@@ -259,6 +259,25 @@ const tenant = '/tenant';
 const csv = applications + '/csv';
 const views = applications + '/draft/views';
 const indexes = applications + '/indexes';
+const portalSummary = z.looseObject({
+  id, name: text, kind: text,
+  currentPublishedVersion: integer.nullable(), currentDraftVersion: integer.nullable(),
+  archivedAt: timestamp.nullable().optional(),
+});
+const portalWidgetDoc = z.looseObject({
+  instanceId: text, typeId: text, config: z.record(text, z.unknown()),
+  layout: z.looseObject({ x: integer, y: integer, w: integer, h: integer }),
+});
+const portalPageDoc = z.looseObject({ id: text, title: text, widgets: z.array(portalWidgetDoc) });
+const portalViewReply = z.looseObject({
+  portal: portalSummary, hasPublished: flag, version: integer.nullable(), pages: z.array(portalPageDoc),
+});
+const portalDraftReply = z.looseObject({
+  portalId: id, version: integer.nullable(), revision: integer, baseVersion: integer.nullable(),
+  pages: z.array(portalPageDoc),
+  evaluations: z.array(z.looseObject({ instanceId: text, status: text, reason: text.optional() })),
+});
+const widgetOutcomeReply = z.looseObject({ state: text, data: z.unknown().optional() });
 const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   '/health': { get: { reply: z.object({ status: z.literal('ok'), database: z.literal('connected') }) } },
   '/auth/login': { post: { status: 200, body: authHttp.loginInput, description: 'Supply exactly one email or login name. Supply a factor after a two-factor challenge.',
@@ -304,6 +323,25 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     delete: { reply: result('deleted'), description: 'Tenant administrators only.' },
   },
   '/work-inbox': { get: { reply: workInbox } },
+  '/portals': {
+    get: { query: portalHttp.portalListQuery, reply: z.array(portalSummary), description: 'Tenant administrators only.' },
+    post: { body: portalHttp.createPortalInput, reply: portalSummary, description: 'Tenant administrators only.' },
+  },
+  '/portals/home': { get: { reply: portalViewReply } },
+  '/portals/{id}/view': { get: { reply: portalViewReply } },
+  '/portals/{id}/draft': {
+    get: { reply: portalDraftReply, description: 'Tenant administrators only.' },
+    put: { body: portalHttp.draftSaveInput, reply: z.looseObject({ version: integer, revision: integer }), conflict: errorSchema, description: 'Tenant administrators only. Optimistic lock: a stale baseVersion or baseRevision is a 409.' },
+  },
+  '/portals/{id}/publish': { post: { reply: z.looseObject({ published: integer }), description: 'Tenant administrators only. A draft referencing missing or inaccessible targets fails with 422 and per-widget problems.' } },
+  '/portals/{id}/versions': { get: { reply: z.array(z.looseObject({ version: integer, status: text, sourceVersion: integer.nullable(), revision: integer, createdBy: id, createdAt: timestamp, publishedAt: timestamp.nullable() })), description: 'Tenant administrators only.' } },
+  '/portals/{id}/rollback': { post: { body: portalHttp.rollbackInput, reply: z.looseObject({ published: integer, rolledBackFrom: integer }), description: 'Tenant administrators only. The superseded source version is copied into a new published version (contract III M-03); pointers are never moved backwards.' } },
+  '/portals/{id}': {
+    patch: { body: portalHttp.renamePortalInput, reply: portalSummary, description: 'Tenant administrators only.' },
+    delete: { reply: z.looseObject({ archived: z.literal(true) }), description: 'Tenant administrators only. The home portal cannot be archived.' },
+  },
+  '/portals/{id}/widgets/{instanceId}/data': { post: { body: portalHttp.widgetDataInput, reply: widgetOutcomeReply, description: 'Data is resolved through the same authorization path as the target application; an inaccessible widget answers 404.' } },
+  '/spaces/{spaceId}/topic-embeds/data': { post: { body: portalHttp.topicEmbedDataInput, reply: widgetOutcomeReply, description: 'Resolves a topic post embed for the current reader; inaccessible targets answer a placeholder state, never data.' } },
   '/spaces': {
     get: { reply: z.array(z.looseObject({ id, name: text, visibility: text, myRole: z.string().nullable() })) },
     post: { body: spacesHttp.createSpaceInput, reply: z.looseObject({ id, name: text, defaultTopicId: id }), conflict: errorSchema },

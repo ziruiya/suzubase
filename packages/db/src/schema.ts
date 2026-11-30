@@ -1021,6 +1021,13 @@ export const spaceTopics = pgTable('space_topics', {
   uniqueIndex('space_topics_one_default_idx').on(t.tenantId, t.spaceId).where(sql`${t.isDefault} AND ${t.archivedAt} IS NULL`),
 ]);
 
+export interface TopicEmbed {
+  kind: 'record-list' | 'chart';
+  appId: string;
+  viewId?: string;
+  chartId?: string;
+}
+
 export const spaceTopicPosts = pgTable('space_topic_posts', {
   tenantId: tenantId(),
   spaceId: uuid('space_id').notNull(),
@@ -1028,6 +1035,7 @@ export const spaceTopicPosts = pgTable('space_topic_posts', {
   id: uuid().notNull().defaultRandom(),
   authorId: uuid('author_id').notNull(),
   body: text().notNull(),
+  embeds: jsonb().$type<TopicEmbed[]>().notNull().default(sql`'[]'::jsonb`),
   createdAt: time('created_at').notNull().defaultNow(),
   updatedAt: time('updated_at').notNull().defaultNow(),
   deletedAt: time('deleted_at'),
@@ -1070,6 +1078,90 @@ export const spaceAuditEvents = pgTable('space_audit_events', {
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.id] }),
   index('space_audit_events_space_idx').on(t.tenantId, t.spaceId, t.occurredAt.desc()),
+]);
+
+/**
+ * R4 (contract III): portal composition. The layout document lives in
+ * portal_versions.pages; it is never an authorization source — every widget
+ * read re-evaluates EffectiveAccess against its target. Published versions
+ * are immutable; rollback copies a SUPERSEDED version into a new PUBLISHED
+ * row (v3 M-03) instead of moving the pointer back.
+ */
+export interface PortalWidgetInstance {
+  instanceId: string;
+  typeId: string;
+  config: Record<string, unknown>;
+  layout: { x: number; y: number; w: number; h: number };
+}
+
+export interface PortalPage {
+  id: string;
+  title: string;
+  widgets: PortalWidgetInstance[];
+}
+
+export const portals = pgTable('portals', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  name: text().notNull(),
+  kind: text().$type<'home' | 'custom'>().notNull().default('custom'),
+  currentPublishedVersion: integer('current_published_version'),
+  currentDraftVersion: integer('current_draft_version'),
+  archivedAt: time('archived_at'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  check('portals_kind_check', sql`${t.kind} IN ('home', 'custom')`),
+  uniqueIndex('portals_one_home_idx').on(t.tenantId).where(sql`${t.kind} = 'home' AND ${t.archivedAt} IS NULL`),
+  index('portals_list_idx').on(t.tenantId, t.archivedAt, t.createdAt, t.id),
+  foreignKey({
+    name: 'portals_author_fk',
+    columns: [t.tenantId, t.createdBy],
+    foreignColumns: [tenantMembers.tenantId, tenantMembers.userId],
+  }),
+]);
+
+export const portalVersions = pgTable('portal_versions', {
+  tenantId: tenantId(),
+  portalId: uuid('portal_id').notNull(),
+  version: integer().notNull(),
+  status: text().$type<'DRAFT' | 'PUBLISHED' | 'SUPERSEDED'>().notNull(),
+  layoutSchemaVersion: integer('layout_schema_version').notNull().default(1),
+  pages: jsonb().$type<PortalPage[]>().notNull(),
+  sourceVersion: integer('source_version'),
+  revision: integer().notNull().default(1),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  publishedAt: time('published_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.portalId, t.version] }),
+  check('portal_versions_status_check', sql`${t.status} IN ('DRAFT', 'PUBLISHED', 'SUPERSEDED')`),
+  index('portal_versions_status_idx').on(t.tenantId, t.portalId, t.status, t.version.desc()),
+  foreignKey({
+    name: 'portal_versions_portal_fk',
+    columns: [t.tenantId, t.portalId],
+    foreignColumns: [portals.tenantId, portals.id],
+  }),
+  foreignKey({
+    name: 'portal_versions_author_fk',
+    columns: [t.tenantId, t.createdBy],
+    foreignColumns: [tenantMembers.tenantId, tenantMembers.userId],
+  }),
+]);
+
+export const portalAuditEvents = pgTable('portal_audit_events', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  portalId: uuid('portal_id'),
+  actorId: uuid('actor_id').notNull(),
+  action: text().notNull(),
+  details: jsonb().$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  occurredAt: time('occurred_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  index('portal_audit_events_portal_idx').on(t.tenantId, t.portalId, t.occurredAt.desc()),
 ]);
 
 export const notifications = pgTable('notifications', {

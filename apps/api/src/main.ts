@@ -23,7 +23,7 @@ import { RecordService, RecordsController } from './records';
 import { AggregationService } from './aggregation';
 import { ChartsController, ChartsService } from './charts';
 import { SampleController, SamplePolicy, clientIp } from './sample';
-import { PortalController, PortalService } from './portal';
+import { PortalController, PortalService, PortalsService, WidgetDataService } from './portal';
 import { SpacesController, SpacesService } from './spaces';
 import { Controller, Get, Module, ServiceUnavailableException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -54,7 +54,7 @@ class HealthController {
     verifyOptions: { algorithms: ['HS256'], issuer: 'suzubase', audience: 'suzubase-session' },
   })],
   controllers: [HealthController, SessionController, SessionProfileController, SampleController, PortalController, SpacesController, AppSchemaController, RecordsController, ChartsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, FileController, NotificationController, SystemNotificationController, CommentController, CsvController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController],
-  providers: [AuthorizationService, SessionGuard, SamplePolicy, PortalService, SpacesService, AppSchemaService, RecordService, RecordQueryService, AggregationService, ChartsService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, FileService, SearchService, NotificationService, NotificationPlanner, CommentService, CsvService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard],
+  providers: [AuthorizationService, SessionGuard, SamplePolicy, PortalService, PortalsService, WidgetDataService, SpacesService, AppSchemaService, RecordService, RecordQueryService, AggregationService, ChartsService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, FileService, SearchService, NotificationService, NotificationPlanner, CommentService, CsvService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard],
 })
 class AppModule {}
 
