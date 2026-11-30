@@ -157,10 +157,14 @@ export class PortalService {
 export const WIDGET_BUDGET_MS = 1500;
 /** Contract III tenant-level provider concurrency cap (set by R4 brief). */
 export const WIDGET_TENANT_CONCURRENCY = 4;
+/** Bounded wait queue per tenant; excess callers get a busy state, not a hang. */
+export const WIDGET_MAX_WAITERS = 16;
+export const WIDGET_QUEUE_WAIT_MS = 5000;
 
 type WidgetDataOutcome =
   | { state: 'ok'; data: unknown }
   | { state: 'timeout' }
+  | { state: 'busy' }
   | { state: 'error' };
 
 /**
@@ -173,7 +177,10 @@ type WidgetDataOutcome =
 @Injectable()
 export class WidgetDataService {
   private readonly logger = new Logger(WidgetDataService.name);
-  private readonly tenantLoad = new Map<string, { active: number; waiters: (() => void)[] }>();
+  private readonly tenantLoad = new Map<string, {
+    active: number;
+    waiters: { grant: () => void; timer: ReturnType<typeof setTimeout> }[];
+  }>();
 
   constructor(
     private readonly portal: PortalService,
@@ -192,7 +199,20 @@ export class WidgetDataService {
       this.tenantLoad.set(tenantId, slot);
     }
     if (slot.active >= WIDGET_TENANT_CONCURRENCY) {
-      await new Promise<void>((resolve) => slot!.waiters.push(resolve));
+      if (slot.waiters.length >= WIDGET_MAX_WAITERS) {
+        throw new Error('widget queue full');
+      }
+      await new Promise<void>((grant, reject) => {
+        const waiter = {
+          grant,
+          timer: setTimeout(() => {
+            const index = slot!.waiters.indexOf(waiter);
+            if (index >= 0) slot!.waiters.splice(index, 1);
+            reject(new Error('widget queue wait timeout'));
+          }, WIDGET_QUEUE_WAIT_MS),
+        };
+        slot!.waiters.push(waiter);
+      });
     }
     slot.active += 1;
     let released = false;
@@ -200,18 +220,39 @@ export class WidgetDataService {
       if (released) return;
       released = true;
       slot!.active -= 1;
-      slot!.waiters.shift()?.();
+      const next = slot!.waiters.shift();
+      if (next) {
+        clearTimeout(next.timer);
+        next.grant();
+      }
       if (slot!.active === 0 && !slot!.waiters.length) this.tenantLoad.delete(tenantId);
     };
   }
 
   async resolve(context: TenantContext, instance: PortalWidgetInstance): Promise<WidgetDataOutcome> {
-    const release = await this.acquire(context.tenantId);
+    let release: () => void;
+    try {
+      release = await this.acquire(context.tenantId);
+    } catch {
+      return { state: 'busy' };
+    }
+    // GPT R4 P1-01: the 1500ms budget is a CLIENT wait budget, not the end of
+    // the underlying work. The concurrency slot is released exactly once,
+    // when the provider actually settles — never at client timeout.
+    const provider = this.provide(context, instance);
+    let released = false;
+    const releaseOnce = () => {
+      if (released) return;
+      released = true;
+      release();
+    };
+    provider.then(releaseOnce, releaseOnce);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
-        this.provide(context, instance).then((data): WidgetDataOutcome => ({ state: 'ok', data })),
+        provider.then((data): WidgetDataOutcome => ({ state: 'ok', data })),
         new Promise<WidgetDataOutcome>((resolve) => {
-          setTimeout(() => resolve({ state: 'timeout' }), WIDGET_BUDGET_MS);
+          timer = setTimeout(() => resolve({ state: 'timeout' }), WIDGET_BUDGET_MS);
         }),
       ]);
     } catch (error) {
@@ -219,7 +260,7 @@ export class WidgetDataService {
       this.logger.error(`widget ${instance.typeId} (${instance.instanceId}) failed: ${String(error)}`);
       return { state: 'error' };
     } finally {
-      release();
+      if (timer) clearTimeout(timer);
     }
   }
 
@@ -497,12 +538,14 @@ export class PortalsService {
       let pages: PortalPage[] = [];
       let version: number | null = null;
       let revision = 0;
+      let basePublishedVersion: number | null = null;
       if (portal.currentDraftVersion) {
         const draft = await this.versionRow(tx, context, portalId, portal.currentDraftVersion);
         if (draft) {
           pages = draft.pages;
           version = draft.version;
           revision = draft.revision;
+          basePublishedVersion = draft.basePublishedVersion;
         }
       } else if (portal.currentPublishedVersion) {
         const published = await this.versionRow(tx, context, portalId, portal.currentPublishedVersion);
@@ -521,6 +564,10 @@ export class PortalsService {
       }
       return {
         portalId, version, revision, baseVersion: portal.currentPublishedVersion, pages, evaluations,
+        basePublishedVersion,
+        // GPT R4 P1-02: a draft whose published baseline moved (e.g. a
+        // rollback landed meanwhile) is stale and cannot publish.
+        stale: version !== null && basePublishedVersion !== portal.currentPublishedVersion,
       };
     });
   }
@@ -556,6 +603,7 @@ export class PortalsService {
       const version = Number(max) + 1;
       await tx.insert(portalVersions).values({
         tenantId: context.tenantId, portalId, version, status: 'DRAFT', pages,
+        basePublishedVersion: portal.currentPublishedVersion,
         createdBy: context.userId,
       });
       await tx.update(portals).set({
@@ -563,6 +611,28 @@ export class PortalsService {
       }).where(and(eq(portals.tenantId, context.tenantId), eq(portals.id, portalId)));
       await this.audit(tx, context, 'portal.draft.save', portalId, { version, revision: 1 });
       return { version, revision: 1 };
+    });
+  }
+
+  /** Discard the current draft (the controlled rebase path after P1-02). */
+  discardDraft(context: TenantContext, portalId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.requireAdmin(tx, context);
+      const portal = await this.portalRow(tx, context, portalId, true);
+      if (!portal.currentDraftVersion) {
+        throw new UnprocessableEntityException('There is no draft to discard');
+      }
+      await tx.delete(portalVersions).where(and(
+        eq(portalVersions.tenantId, context.tenantId), eq(portalVersions.portalId, portalId),
+        eq(portalVersions.version, portal.currentDraftVersion),
+        eq(portalVersions.status, 'DRAFT'),
+      ));
+      await tx.update(portals).set({
+        currentDraftVersion: null, updatedAt: sql`clock_timestamp()`,
+      }).where(and(eq(portals.tenantId, context.tenantId), eq(portals.id, portalId)));
+      await this.audit(tx, context, 'portal.draft.discard', portalId,
+        { version: portal.currentDraftVersion });
+      return { discarded: true };
     });
   }
 
@@ -575,6 +645,13 @@ export class PortalsService {
       }
       const draft = await this.versionRow(tx, context, portalId, portal.currentDraftVersion);
       if (!draft) throw new NotFoundException('Draft not found');
+      // GPT R4 P1-02: never publish a draft whose published baseline moved
+      // (rollback or another publish landed after the draft was created) —
+      // that would silently revert the newer published version.
+      if (draft.basePublishedVersion !== portal.currentPublishedVersion) {
+        throw new ConflictException(
+          '草稿基线已变化（期间发生过发布或回滚），请废弃草稿并基于当前发布版重新编辑（rebase）');
+      }
       const problems: { instanceId: string; typeId: string; status: string; reason?: string }[] = [];
       for (const page of draft.pages) {
         for (const widget of page.widgets) {
@@ -684,12 +761,23 @@ export class PortalsService {
       throw new NotFoundException('Widget not found');
     });
     const { instance, evaluation } = located;
+    // GPT R4 P1-03: the published data API fails closed uniformly — every
+    // non-ok evaluation (unknown, missing-target, no-access) is a 404, so
+    // the endpoint cannot be used to probe target existence or type state.
+    // Placeholder states exist only on the admin-only draft source.
+    if (source === 'published') {
+      if (evaluation.status !== 'ok') throw new NotFoundException('Widget not found');
+      try {
+        return await this.widgets.resolve(context, instance);
+      } catch (error) {
+        // Access may have been revoked between evaluation and resolution.
+        if (error instanceof ForbiddenException) throw new NotFoundException('Widget not found');
+        throw error;
+      }
+    }
     if (evaluation.status === 'unknown') return { state: 'unknown-type' as const };
     if (evaluation.status === 'missing-target') return { state: 'missing-target' as const };
-    if (evaluation.status === 'no-access') {
-      if (source === 'draft') return { state: 'no-access' as const };
-      throw new NotFoundException('Widget not found');
-    }
+    if (evaluation.status === 'no-access') return { state: 'no-access' as const };
     return this.widgets.resolve(context, instance);
   }
 
@@ -779,6 +867,11 @@ export class PortalController {
     @Body() body: unknown) {
     return this.portalsService.saveDraft(context, parseInput(identifier, id),
       parseInput(draftSaveInput, body));
+  }
+
+  @Delete('portals/:id/draft')
+  discardPortalDraft(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.portalsService.discardDraft(context, parseInput(identifier, id));
   }
 
   @Post('portals/:id/publish')

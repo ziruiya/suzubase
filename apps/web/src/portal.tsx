@@ -39,6 +39,7 @@ interface PortalViewModel {
 type WidgetOutcome =
   | { state: 'ok'; data: unknown }
   | { state: 'timeout' }
+  | { state: 'busy' }
   | { state: 'error' }
   | { state: 'no-access' }
   | { state: 'missing-target' }
@@ -313,6 +314,7 @@ function WidgetBlock({ session, portalId, widget, navigate, openSpace, onOpenNot
     {title && <h2>{title}</h2>}
     {!outcome ? <p className="muted">Loading…</p>
       : outcome.state === 'timeout' ? <p className="muted">Loading timed out. <button type="button" onClick={() => setGeneration((value) => value + 1)}>Retry</button></p>
+      : outcome.state === 'busy' ? <p className="muted">This block is busy. <button type="button" onClick={() => setGeneration((value) => value + 1)}>Retry</button></p>
       : outcome.state === 'error' ? <p className="muted">This block failed to load. <button type="button" onClick={() => setGeneration((value) => value + 1)}>Retry</button></p>
       : outcome.state !== 'ok' ? <p className="muted">This block is not available.</p>
       : widget.typeId === 'app-grid' ? <AppGridView session={session} widget={widget} data={outcome.data} navigate={navigate} />
@@ -428,7 +430,8 @@ interface PortalSummary {
 
 interface DraftResponse {
   portalId: string; version: number | null; revision: number;
-  baseVersion: number | null; pages: PortalPageDoc[];
+  baseVersion: number | null; basePublishedVersion: number | null; stale: boolean;
+  pages: PortalPageDoc[];
   evaluations: { instanceId: string; status: string; reason?: string }[];
 }
 
@@ -605,6 +608,17 @@ function PortalEditor({ session, portal, onPublished }: {
     }
   }
 
+  async function discardDraft() {
+    if (!window.confirm('Discard the current draft? The editor restarts from the published version.')) return;
+    setError(''); setNotice('');
+    try {
+      await api('/portals/' + portal.id + '/draft', token, json('DELETE'));
+      setNotice('Draft discarded. The editor now starts from the published version.');
+      await loadDraft();
+      await loadVersions();
+    } catch (error) { setError(message(error)); }
+  }
+
   async function rollback(version: number) {
     if (!window.confirm('Roll back to version ' + version + '? It is copied into a new published version.')) return;
     setError(''); setNotice('');
@@ -622,6 +636,13 @@ function PortalEditor({ session, portal, onPublished }: {
   const evaluations = new Map(draft.evaluations.map((item) => [item.instanceId, item]));
   return <section className="stack" aria-label="Portal editor">
     <h2>Edit: {portal.name}</h2>
+    {draft.stale && <div className="panel stack" role="alert">
+      <strong>This draft is stale.</strong>
+      <p className="muted">The published version moved (a publish or rollback landed after this
+        draft was created), so it cannot be published. Discard it and restart from the
+        published version.</p>
+      <div><button type="button" onClick={() => void discardDraft()}>Discard draft</button></div>
+    </div>}
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {problems.length > 0 && <div className="panel stack"><strong>Publish precheck failed:</strong>

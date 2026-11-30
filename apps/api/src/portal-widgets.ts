@@ -95,7 +95,7 @@ export function validatePortalPages(input: unknown): PortalPage[] {
   const parsed = z.array(rawPageSchema).min(1).max(8).safeParse(input);
   if (!parsed.success) fail(`Invalid portal layout: ${parsed.error.issues[0]?.message ?? 'shape'}`);
   const pages = parsed.data as PortalPage[];
-  if (JSON.stringify(pages).length > MAX_DOCUMENT_BYTES) fail('Portal layout document is too large');
+  if (Buffer.byteLength(JSON.stringify(pages), "utf8") > MAX_DOCUMENT_BYTES) fail('Portal layout document is too large');
   const pageIds = new Set<string>();
   const instanceIds = new Set<string>();
   for (const page of pages) {
@@ -104,7 +104,7 @@ export function validatePortalPages(input: unknown): PortalPage[] {
     for (const widget of page.widgets) {
       if (instanceIds.has(widget.instanceId)) fail(`Duplicate widget instance id ${widget.instanceId}`);
       instanceIds.add(widget.instanceId);
-      if (JSON.stringify(widget.config).length > MAX_CONFIG_BYTES) {
+      if (Buffer.byteLength(JSON.stringify(widget.config), "utf8") > MAX_CONFIG_BYTES) {
         fail(`Widget ${widget.instanceId} config is too large`);
       }
       if (!isWidgetType(widget.typeId)) continue; // preserved, inert

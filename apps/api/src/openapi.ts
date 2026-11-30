@@ -274,6 +274,7 @@ const portalViewReply = z.looseObject({
 });
 const portalDraftReply = z.looseObject({
   portalId: id, version: integer.nullable(), revision: integer, baseVersion: integer.nullable(),
+  basePublishedVersion: integer.nullable(), stale: flag,
   pages: z.array(portalPageDoc),
   evaluations: z.array(z.looseObject({ instanceId: text, status: text, reason: text.optional() })),
 });
@@ -332,8 +333,9 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   '/portals/{id}/draft': {
     get: { reply: portalDraftReply, description: 'Tenant administrators only.' },
     put: { body: portalHttp.draftSaveInput, reply: z.looseObject({ version: integer, revision: integer }), conflict: errorSchema, description: 'Tenant administrators only. Optimistic lock: a stale baseVersion or baseRevision is a 409.' },
+    delete: { reply: z.looseObject({ discarded: z.literal(true) }), description: 'Tenant administrators only. Discards the current draft (the rebase path after a rollback or another publish moved the baseline).' },
   },
-  '/portals/{id}/publish': { post: { reply: z.looseObject({ published: integer }), description: 'Tenant administrators only. A draft referencing missing or inaccessible targets fails with 422 and per-widget problems.' } },
+  '/portals/{id}/publish': { post: { reply: z.looseObject({ published: integer }), conflict: errorSchema, description: 'Tenant administrators only. A draft whose published baseline moved fails with 409 (rebase required); a draft referencing missing or inaccessible targets fails with 422 and per-widget problems.' } },
   '/portals/{id}/versions': { get: { reply: z.array(z.looseObject({ version: integer, status: text, sourceVersion: integer.nullable(), revision: integer, createdBy: id, createdAt: timestamp, publishedAt: timestamp.nullable() })), description: 'Tenant administrators only.' } },
   '/portals/{id}/rollback': { post: { body: portalHttp.rollbackInput, reply: z.looseObject({ published: integer, rolledBackFrom: integer }), description: 'Tenant administrators only. The superseded source version is copied into a new published version (contract III M-03); pointers are never moved backwards.' } },
   '/portals/{id}': {

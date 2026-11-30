@@ -53,9 +53,9 @@ async function saveDraft(token, draft, pages, portalId) {
 async function publishPortal(token, portalId, status = 201) {
   return req(status, 'POST', '/portals/' + portalId + '/publish', { token, body: {} });
 }
-async function widgetData(status, token, portalId, instanceId) {
+async function widgetData(status, token, portalId, instanceId, source = 'published') {
   return req(status, 'POST', '/portals/' + portalId + '/widgets/' + instanceId + '/data', {
-    token, body: { source: 'published' },
+    token, body: { source },
   });
 }
 
@@ -341,4 +341,117 @@ test('R4-06: topic embeds are write-checked and read-authorized', async () => {
   await req(404, 'POST', '/spaces/' + space.id + '/topic-embeds/data', {
     token: strangerToken, body: { embed },
   });
+});
+
+test('R4 P1-02: a draft created before a rollback is stale and cannot publish', async () => {
+  const ctx = await setup();
+  const portalId = await homeId(ctx.adminToken);
+  // Publish v2, then create a draft on top of it.
+  let draft = await getDraft(ctx.adminToken, portalId);
+  draft = await saveDraft(ctx.adminToken, draft, onePage([rich('a1', '<p>second</p>')]), portalId);
+  await publishPortal(ctx.adminToken, portalId);
+  draft = await getDraft(ctx.adminToken, portalId);
+  assert.equal(draft.basePublishedVersion, null);
+  draft = await saveDraft(ctx.adminToken, draft, onePage([rich('a1', '<p>draft on v2</p>')]), portalId);
+  const withBase = await getDraft(ctx.adminToken, portalId);
+  assert.equal(withBase.basePublishedVersion, 2);
+  assert.equal(withBase.stale, false);
+  // Roll back to v1 -> copied into published v4; the draft baseline (2) is stale.
+  const rolled = await expectRequest(201, '/portals/' + portalId + '/rollback', {
+    method: 'POST', token: ctx.adminToken, body: { sourceVersion: 1 },
+  });
+  assert.equal(rolled.published, 4);
+  const stale = await getDraft(ctx.adminToken, portalId);
+  assert.equal(stale.stale, true);
+  await req(409, 'POST', '/portals/' + portalId + '/publish', { token: ctx.adminToken, body: {} });
+  // Discard is the controlled rebase path; a fresh draft publishes cleanly.
+  await expectRequest(200, '/portals/' + portalId + '/draft', { method: 'DELETE', token: ctx.adminToken });
+  const fresh = await getDraft(ctx.adminToken, portalId);
+  assert.equal(fresh.version, null);
+  assert.equal(fresh.baseVersion, 4);
+  const saved = await saveDraft(ctx.adminToken, fresh, onePage([rich('a1', '<p>rebased</p>')]), portalId);
+  assert.equal(saved.basePublishedVersion, 4);
+  const published = await publishPortal(ctx.adminToken, portalId);
+  assert.equal(published.published, 5);
+  const view = await homeView(ctx.adminToken);
+  assert.equal(view.pages[0].widgets[0].config.bodyHtml, '<p>rebased</p>');
+});
+
+test('R4 P1-03: published widget data fails closed uniformly (404)', async () => {
+  const ctx = await setup();
+  const { app, title } = await makeApp(ctx.adminToken, 'r4-failclosed');
+  const chartId = await makeChart(ctx.adminToken, app, title);
+  const portalId = await homeId(ctx.adminToken);
+  let draft = await getDraft(ctx.adminToken, portalId);
+  draft = await saveDraft(ctx.adminToken, draft, onePage([
+    { instanceId: 'future-1', typeId: 'future-thing', config: { anything: true }, layout: { x: 0, y: 0, w: 6, h: 2 } },
+    chartWidget('c1', app.id, chartId, { x: 0, y: 2, w: 6, h: 5 }),
+  ]), portalId);
+  // While the draft exists, the admin-only draft source shows placeholders.
+  const draftOutcome = await widgetData(201, ctx.adminToken, portalId, 'future-1', 'draft');
+  assert.equal(draftOutcome.state, 'unknown-type');
+  await publishPortal(ctx.adminToken, portalId);
+  // Published source: the unknown widget 404s for admins and members alike.
+  await widgetData(404, ctx.adminToken, portalId, 'future-1');
+  await widgetData(404, ctx.memberToken, portalId, 'future-1');
+  // Break the chart target in the stored published config: same uniform 404,
+  // while a fresh draft (copied from the published pages) reports the
+  // missing target as an editor placeholder.
+  await withSql(async (client) => {
+    const result = await client.query(
+      'SELECT portal_id, version, pages FROM portal_versions WHERE tenant_id = $1 AND status = $2',
+      [ctx.admin.tenantId, 'PUBLISHED']);
+    const row = result.rows[0];
+    const pages = typeof row.pages === 'string' ? JSON.parse(row.pages) : row.pages;
+    pages[0].widgets.find((widget) => widget.instanceId === 'c1').config.chartId = 'gone';
+    await client.query(
+      'UPDATE portal_versions SET pages = $1 WHERE tenant_id = $2 AND portal_id = $3 AND version = $4',
+      [JSON.stringify(pages), ctx.admin.tenantId, row.portal_id, row.version]);
+  });
+  await widgetData(404, ctx.adminToken, portalId, 'c1');
+  const fresh = await getDraft(ctx.adminToken, portalId);
+  await saveDraft(ctx.adminToken, fresh, fresh.pages, portalId);
+  const draftMissing = await widgetData(201, ctx.adminToken, portalId, 'c1', 'draft');
+  assert.equal(draftMissing.state, 'missing-target');
+});
+
+test('R4 P1-01: widget slots are held until providers settle; queue is bounded', async () => {
+  const { createRequire } = require('node:module');
+  const { join } = require('node:path');
+  const apiRequire = createRequire(join(__dirname, '../../../apps/api/package.json'));
+  apiRequire('reflect-metadata');
+  const { WidgetDataService } = apiRequire('./dist/portal.js');
+  const instance = {
+    instanceId: 'x', typeId: 'rich-text', config: {}, layout: { x: 0, y: 0, w: 12, h: 2 },
+  };
+  function stubbed(sleepMs) {
+    const service = new WidgetDataService(null, null, null, null, null, null, null);
+    const tracker = { active: 0, maxActive: 0 };
+    service.provide = async () => {
+      tracker.active += 1;
+      tracker.maxActive = Math.max(tracker.maxActive, tracker.active);
+      await new Promise((resolve) => setTimeout(resolve, sleepMs));
+      tracker.active -= 1;
+      return {};
+    };
+    return { service, tracker };
+  }
+  // Core regression: 12 concurrent callers, 2s providers. Every client times
+  // out at the 1500ms budget, yet no more than 4 providers ever run at once —
+  // slots are NOT freed when the client times out.
+  const a = stubbed(2000);
+  const outcomes = await Promise.all(
+    Array.from({ length: 12 }, () => a.service.resolve({ tenantId: 'p1-01-a' }, instance)));
+  assert.ok(outcomes.every((outcome) => outcome.state === 'timeout'),
+    'every accepted caller times out at the client budget');
+  assert.ok(a.tracker.maxActive <= 4, 'providers never exceeded the tenant cap: ' + a.tracker.maxActive);
+  // Slots drain as providers settle; a fast provider then succeeds.
+  a.service.provide = async () => ({});
+  assert.equal((await a.service.resolve({ tenantId: 'p1-01-a' }, instance)).state, 'ok');
+  // Queue bound: 4 running + 16 waiting is the cap; the 21st caller is busy.
+  const b = stubbed(6000);
+  const calls = Array.from({ length: 21 }, () => b.service.resolve({ tenantId: 'p1-01-b' }, instance));
+  assert.equal((await calls[20]).state, 'busy');
+  await Promise.all(calls);
+  assert.ok(b.tracker.maxActive <= 4, 'providers never exceeded the tenant cap: ' + b.tracker.maxActive);
 });

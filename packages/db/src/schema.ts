@@ -1131,6 +1131,7 @@ export const portalVersions = pgTable('portal_versions', {
   layoutSchemaVersion: integer('layout_schema_version').notNull().default(1),
   pages: jsonb().$type<PortalPage[]>().notNull(),
   sourceVersion: integer('source_version'),
+  basePublishedVersion: integer('base_published_version'),
   revision: integer().notNull().default(1),
   createdBy: uuid('created_by').notNull(),
   createdAt: time('created_at').notNull().defaultNow(),

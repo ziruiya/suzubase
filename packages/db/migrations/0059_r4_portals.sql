@@ -41,6 +41,7 @@ CREATE TABLE "portal_versions" (
 	"layout_schema_version" integer DEFAULT 1 NOT NULL,
 	"pages" jsonb NOT NULL,
 	"source_version" integer,
+	"base_published_version" integer,
 	"revision" integer DEFAULT 1 NOT NULL,
 	"created_by" uuid NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
