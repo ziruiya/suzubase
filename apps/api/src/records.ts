@@ -21,7 +21,7 @@ import { fieldChanges, serializeRecord, writeRecordEvent, type EventCausation } 
 import { FileService, fileIds } from './files';
 import { assertCategoryAssignments, categoryIdsInput, recordCategoryIds, replaceRecordCategories } from './categories';
 import { SearchService, searchInput } from './search';
-import { projectSearchValues } from './search-projection';
+import { enqueueSearchEvent, projectSearchValues } from './search-projection';
 import { prepareTableRows, replaceTableRows, tableRowScope } from './table-rows';
 import { attachInitialWorkflow, initialWorkflow } from './workflow-data';
 import { uniqueKey } from './schema-preflight';
@@ -319,6 +319,7 @@ export class RecordService {
     await this.reserveUniqueValues(tx, context, record);
     await this.reconcileFiles(tx, context, record, tables.replacements);
     await projectSearchValues(tx, context, record, fields);
+    await enqueueSearchEvent(tx, context.tenantId, 'record', appId, record.id);
     const eventId = await writeRecordEvent(tx, context, record, 'created', [...fieldChanges({}, data), ...tables.changes], source, undefined, causation);
     if (initial) await attachInitialWorkflow(tx, context.tenantId, record, initial, eventId);
     await this.notifications.recordEvent(tx, context, record, eventId, { source, trigger: 'created', schemaVersion,
@@ -372,6 +373,7 @@ export class RecordService {
     await replaceTableRows(tx, scope, replacements);
     await this.reconcileFiles(tx, context, serializeRecord(updated), replacements);
     await writeRecordEvent(tx, context, serializeRecord(updated), 'updated', changes, 'import');
+    await enqueueSearchEvent(tx, context.tenantId, 'record', appId, entry.id);
   }
 
   async get(context: TenantContext, appId: string, recordId: string) {
@@ -692,6 +694,7 @@ export class RecordService {
       await this.reserveUniqueValues(tx, context, updated);
       await this.reconcileFiles(tx, context, updated, tables.replacements, restoreMeta?.restorableFileIds);
       await projectSearchValues(tx, context, updated, definitions);
+      await enqueueSearchEvent(tx, context.tenantId, 'record', appId, updated.id);
       const eventId = await writeRecordEvent(tx, context, updated, refresh ? 'lookup-refetched' : eventKind,
         [...fieldChanges(current.data, data), ...tables.changes], 'api', undefined, causation,
         restoreMeta?.targetRevision);
@@ -1074,6 +1077,7 @@ export class RecordService {
       if (restore) await this.reserveUniqueValues(tx, context, record);
       else await tx.delete(recordUniqueValues).where(this.uniqueValuesScope(context, appId, id));
       await writeRecordEvent(tx, context, record, restore ? 'restored' : 'deleted', []);
+      await enqueueSearchEvent(tx, context.tenantId, 'record', appId, id);
       return this.visibleRecord(access, record);
     });
   }

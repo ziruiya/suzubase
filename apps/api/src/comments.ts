@@ -12,6 +12,7 @@ import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { NotificationPlanner } from './notification-planner';
 import { serializeRecord, writeRecordEvent } from './record-events';
+import { enqueueSearchEvent } from './search-projection';
 import { SamplePolicy } from './sample';
 import { identifier, parseInput } from './validation';
 
@@ -139,6 +140,7 @@ export class CommentService {
       const [comment] = await tx.insert(recordComments).values({ ...scope, body, authorId: context.userId }).returning();
       if (mentions.length) await tx.insert(commentMentions).values(mentions.map((mention) => ({ ...mention, commentId: comment.id })));
       const { eventId, record } = await this.writeEvent(tx, context, where, 'comment-created', comment.id);
+      await enqueueSearchEvent(tx, context.tenantId, 'record', appId, recordId);
       await this.notifications.recordEvent(tx, context, record, eventId, {
         source: 'api', trigger: 'comment-created', schemaVersion, mentions: ids, commentAuthor: context.userId,
       });
@@ -155,6 +157,7 @@ export class CommentService {
       )).returning({ id: recordComments.id });
       if (!comment) throw new NotFoundException('无权限');
       const { eventId, record } = await this.writeEvent(tx, context, where, 'comment-deleted', commentId);
+      await enqueueSearchEvent(tx, context.tenantId, 'record', appId, recordId);
       return { deleted: true as const, eventId, revision: record.revision };
     });
   }

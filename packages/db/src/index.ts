@@ -13,6 +13,7 @@ export {
   notifications, recordComments, commentMentions, tenantAnnouncements, chartSnapshots,
   spaces, spaceMembers, spaceCovers, spaceTopics, spaceTopicPosts, spaceTopicReactions, spaceAuditEvents,
   portals, portalVersions, portalAuditEvents, type PortalPage, type PortalWidgetInstance, type TopicEmbed,
+  searchDocuments, searchIndexOutbox, searchIndexState,
   workflowDefinitions, workflowStates, workflowActions, recordWorkflowState, workflowAssignments, workflowEvents,
   groupMembers, loginCredentials, memberGroups, organizations, sampleSite, tenantMembers, tenants, users,
 } from './schema';
@@ -83,6 +84,7 @@ export async function verifyApiToken(token: string) {
 export async function withTenantTransaction<T>(
   tenantContext: TenantContext,
   callback: (transaction: TenantTransaction) => Promise<T>,
+  options?: { isolationLevel?: 'repeatable read' },
 ): Promise<T> {
   const { tenantId } = tenantContext;
   if (tenantId.length !== 36 || !uuid.test(tenantId)) throw new Error('Invalid tenant context');
@@ -90,7 +92,7 @@ export async function withTenantTransaction<T>(
     // SET LOCAL does not accept bind parameters. Only a validated UUID becomes a SQL literal.
     await transaction.execute(sql.raw(`SET LOCAL suzubase.tenant_id = '${tenantId}'`));
     return callback(transaction);
-  });
+  }, options);
 }
 
 // Maintenance processes discover tenant identifiers, then use ordinary RLS transactions for all task data.

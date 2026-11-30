@@ -19,7 +19,7 @@ import { dataPreflight, formLayoutInput, isDestructive, migrationInput, referenc
   validLayout, withoutLayoutField, type MigrationStrategy } from './schema-preflight';
 import { retireChangedIndexes } from './runtime-index-state';
 import { fieldChanges, serializeRecord, writeRecordEvent } from './record-events';
-import { projectSearchValues } from './search-projection';
+import { enqueueSearchEvent, projectSearchValues } from './search-projection';
 import { normalizeReferencePresentation, referencePresentation } from './reference-config';
 import { copyWorkflow, publishedWorkflowStates } from './workflow-graph';
 import { conditions, viewInput } from './view-input';
@@ -323,6 +323,7 @@ export class AppSchemaService {
       const [saved] = await tx.update(apps).set(change).where(and(
         eq(apps.tenantId, context.tenantId), eq(apps.id, app.id),
       )).returning();
+      await enqueueSearchEvent(tx, context.tenantId, 'app', appId);
       return saved;
     });
   }
@@ -841,6 +842,7 @@ export class AppSchemaService {
       const confirmation = { ...published, skippedDependencies: [], resolvedDependencies: workflow.resolved };
       const report = plan.length ? await this.applyMigration(tx, context, appId, version, draftFields, plan, disclosedRepairs, migration!) : undefined;
       await moveToAdministratorPool(tx, context, appId, workflow.pool);
+      await enqueueSearchEvent(tx, context.tenantId, 'app', appId);
       return { published: { ...confirmation, ...(report && { migrationReport: report }) } };
     });
     if (result.failure) throw new ConflictException(result.failure);

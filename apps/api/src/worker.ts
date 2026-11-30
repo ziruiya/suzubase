@@ -14,6 +14,7 @@ import { AggregationService } from './aggregation';
 import { ChartsService } from './charts';
 import { FileService } from './files';
 import { RecordService } from './records';
+import { SearchIndexer } from './search-indexer';
 import { WorkflowRuntimeService } from './workflow-runtime';
 
 function configuredInteger(name: string, fallback: number) {
@@ -39,6 +40,40 @@ async function main() {
     stopping = true;
     stop.abort();
   });
+
+  // R5 (contract IV): the search indexer runs on its own short loop so the
+  // 5-second index-latency target holds independently of the 60-second
+  // maintenance cycle. Lag beyond 30s is logged as the alerting signal and
+  // is also exposed on the admin status endpoint.
+  const searchIndexer = new SearchIndexer(new AppSchemaService(new AuthorizationService()));
+  const searchLoop = (async () => {
+    while (!stopping) {
+      try {
+        const tenants = await maintenanceTenants();
+        for (const context of tenants) {
+          if (stopping) break;
+          try {
+            const result = await searchIndexer.process(context);
+            if (result.built || result.applied) {
+              console.info('Search index', { tenantId: context.tenantId, ...result });
+            }
+            if (result.lagSeconds > 30) {
+              console.warn('Search index lag exceeds 30s', { tenantId: context.tenantId, ...result });
+            }
+          } catch (error) {
+            console.error('Search index failed', { tenantId: context.tenantId, error });
+            if (once) process.exitCode = 1;
+          }
+        }
+      } catch (error) {
+        console.error('Search index tenant enumeration failed', error);
+        if (once) process.exitCode = 1;
+      }
+      if (once) break;
+      await delay(2000, undefined, { signal: stop.signal }).catch(() => undefined);
+    }
+  })();
+  void searchLoop;
   do {
     try {
       const tenants = await maintenanceTenants();

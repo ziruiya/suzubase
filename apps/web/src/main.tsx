@@ -19,6 +19,7 @@ import { Tasks, WorkflowDetail } from './workflow-runtime';
 import { AccountSecurity } from './account-security';
 import { Turnstile, sampleInfo, type SampleInfo } from './turnstile';
 import { SampleWatermark } from './watermark';
+import { GlobalSearchPage } from './search';
 import './style.css';
 
 type Item = Pick<RecordResponse, 'id' | 'recordNo' | 'data' | 'revision' | 'schemaVersion'> & { status?: string };
@@ -128,7 +129,7 @@ function SampleLanding({ info, onLogin, onAdmin }: {
 }
 
 
-function Records({ appId, initialRecord, session, narrow, leave, refreshUnread, prefill, navigate }: { appId: string; initialRecord?: string; refreshUnread: () => void; session: Session; narrow: boolean; leave: () => void; prefill?: RecordData; navigate?: (appId: string, prefill?: RecordData) => void }) {
+function Records({ appId, initialRecord, session, narrow, leave, refreshUnread, prefill, navigate, onFullTextSearch }: { appId: string; initialRecord?: string; refreshUnread: () => void; session: Session; narrow: boolean; leave: () => void; prefill?: RecordData; navigate?: (appId: string, prefill?: RecordData) => void; onFullTextSearch?: () => void }) {
   const [app, setApp] = useState<App>();
   const selectors = useSelectorOptions(app, session);
   const [view, setView] = useState<string>();
@@ -422,6 +423,7 @@ function Records({ appId, initialRecord, session, narrow, leave, refreshUnread, 
           {app.can.manage && (!narrow || session.profile.isAdmin) && <button onClick={() => setScreen('settings')}>Settings</button>}
           {app.can.edit && !app.archivedAt && items.length > 0 && <button onClick={() => setBulkEdit(!bulkEdit)}>Batch edit</button>}
           <button onClick={() => setChartsOpen(!chartsOpen)}>Charts</button>
+          {onFullTextSearch && <button type="button" onClick={onFullTextSearch}>Full-text search in this app</button>}
           {session.profile.canManageRecycleBin && app.can.delete && <button onClick={() => setScreen('recycle')}>Record recycle bin</button>}
           {canCreate && <button className="primary" onClick={() => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); setFeedback(''); }}>New record</button>}
         </div>
@@ -536,6 +538,7 @@ function Root() {
   const [security, setSecurity] = useState(false);
   const [directory, setDirectory] = useState(false);
   const [portalAdmin, setPortalAdmin] = useState(false);
+  const [globalSearch, setGlobalSearch] = useState<{ q: string; appId?: string }>();
   const [importsOpen, setImportsOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const narrow = useNarrow();
@@ -547,13 +550,20 @@ function Root() {
     if (!session) return;
     session.draftAllowed.current = false;
     const { tenantId, userId } = session.profile;
-    setSession(undefined); setNotificationOpen(false); setCurrent(undefined); setSpaceId(undefined); setSecurity(false); setDirectory(false); setPortalAdmin(false);
+    setSession(undefined); setNotificationOpen(false); setCurrent(undefined); setSpaceId(undefined); setSecurity(false); setDirectory(false); setPortalAdmin(false); setGlobalSearch(undefined);
     await removeDrafts((draft) => draft.scope[0] === tenantId && draft.scope[1] === userId).catch(() => undefined);
   }
   return session ? <>
     {session.profile.sampleGuest && <SampleWatermark />}
     <header className="top"><div className="top-inner inline spread">
-      <button className="brand" onClick={() => { setCurrent(undefined); setSpaceId(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); }}><span aria-hidden="true">S</span> SuzuBase</button>
+      <button className="brand" onClick={() => { setCurrent(undefined); setSpaceId(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setGlobalSearch(undefined); }}><span aria-hidden="true">S</span> SuzuBase</button>
+      <form className="global-search-form" onSubmit={(event) => {
+        event.preventDefault();
+        const value = String(new FormData(event.currentTarget).get('q') ?? '').trim();
+        if (!value) return;
+        setGlobalSearch({ q: value }); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false);
+      }}><input name="q" type="search" placeholder="Search all apps" aria-label="Global search" />
+        <button type="submit" aria-label="Submit global search">Search</button></form>
       <div className="inline account"><span>{session.profile.displayName ?? session.profile.email}</span>
         <button type="button" aria-label={'Notifications, ' + unread.count + ' unread'} aria-expanded={notificationOpen}
           onClick={() => { setNotificationOpen(!notificationOpen); setSecurity(false); setDirectory(false); setPortalAdmin(false); }}>
@@ -569,7 +579,10 @@ function Root() {
     {session.profile.sampleGuest && <div className="sample-banner" role="note">
       公開サンプル環境です · ひだまり不動産株式会社（架空）の業務システム デモ · テキスト項目は読み取り専用 · データは毎日 04:00 に自動リセット</div>}
     <main className="workspace">
-      {portalAdmin ? <PortalManager session={session} back={() => setPortalAdmin(false)} />
+      {globalSearch ? <GlobalSearchPage session={session} initial={globalSearch}
+        back={() => setGlobalSearch(undefined)}
+        onOpen={(appId, recordId) => { setGlobalSearch(undefined); setSpaceId(undefined); setCurrent({ appId, recordId }); }} />
+      : portalAdmin ? <PortalManager session={session} back={() => setPortalAdmin(false)} />
         : notificationOpen ? <NotificationCenter session={session} onRead={unread.reload} onOpen={(appId, recordId) => {
         setCurrent({ appId, recordId });
         setSpaceId(undefined);
@@ -580,7 +593,8 @@ function Root() {
       }} /> : spaceId ? <SpacePage session={session} spaceId={spaceId} back={() => setSpaceId(undefined)}
           openApp={(appId) => { setSpaceId(undefined); setCurrent({ appId }); }} />
         : current ? <Records key={current.appId + (current.recordId ?? '')} appId={current.appId} initialRecord={current.recordId} refreshUnread={unread.reload} session={session} narrow={narrow} leave={() => setCurrent(undefined)}
-          prefill={current.prefill} navigate={(appId, prefill) => setCurrent({ appId, prefill })} />
+          prefill={current.prefill} navigate={(appId, prefill) => setCurrent({ appId, prefill })}
+          onFullTextSearch={() => setGlobalSearch({ q: '', appId: current.appId })} />
         : <div className="stack">
             <PortalHome session={session} navigate={(appId, recordId) => setCurrent({ appId, recordId })}
               openSpace={setSpaceId} onOpenNotifications={() => setNotificationOpen(true)} />
