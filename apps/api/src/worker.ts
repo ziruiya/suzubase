@@ -44,12 +44,30 @@ function classifyFailure(error: unknown): string {
   if (/smtp|nodemailer|mail/i.test(message)) return 'smtp';
   return 'error';
 }
+// GPT R6C P2-02: the persisted failure sample must never carry raw
+// exception text -- database and service errors can embed SQL literals,
+// URLs, addresses or identifiers. Persist only the error code plus a
+// redacted summary with quoted literals, URLs, emails, UUIDs and long
+// hex/base64 tokens stripped.
+function redactFailureSample(error: unknown): string {
+  const code = (error as { code?: string } | null)?.code ?? '';
+  const message = error instanceof Error ? error.message : String(error);
+  const redacted = message
+    .replace(/https?:\/\/\S+/g, '[url]')
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]')
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '[uuid]')
+    .replace(/'[^']*'|"[^"]*"/g, '[...]')
+    .replace(/\b[A-Za-z0-9+/=_-]{24,}\b/g, '[token]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return ((code ? `[${code}] ` : '') + redacted).slice(0, 300);
+}
 function noteFailure(tenantId: string, component: string, error: unknown) {
   const category = classifyFailure(error);
   const key = tenantId + '|' + component + '|' + category;
   const entry = failureCounts.get(key) ?? { tenantId, component, category, count: 0, sample: '' };
   entry.count++;
-  entry.sample = (error instanceof Error ? error.message : String(error)).slice(0, 300);
+  entry.sample = redactFailureSample(error);
   failureCounts.set(key, entry);
 }
 async function flushWorkerHealth() {

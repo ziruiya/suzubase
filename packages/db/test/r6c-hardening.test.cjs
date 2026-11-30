@@ -107,6 +107,65 @@ test('R6C-A3 revoke removes only elevation rows, never a regular membership', as
   assert.equal((await expectRequest(200, '/spaces/' + space2.id, { token: ctx.adminToken })).access.canEnter, false);
 });
 
+test('R6C-A5 re-elevation after expiry renews the unswept row atomically (GPT R6C P1-01)', async () => {
+  const ctx = await setup();
+  const space = await createSpace(ctx.ownerToken, 'r6c-reelevate');
+  await expectRequest(201, '/spaces/' + space.id + '/elevate', {
+    method: 'POST', token: ctx.adminToken, body: {},
+  });
+  await withSql((db) => db.query(
+    "UPDATE space_members SET elevation_expires_at = now() - interval '1 minute' WHERE tenant_id=$1 AND space_id=$2 AND subject_id=$3",
+    [ctx.admin.tenantId, space.id, ctx.admin.userId]));
+  assert.equal((await expectRequest(200, '/spaces/' + space.id, { token: ctx.adminToken })).access.canEnter, false);
+  // The expired row is still in place (no sweep ran): re-elevation must
+  // renew it instead of colliding with the primary key.
+  const renewed = await expectRequest(201, '/spaces/' + space.id + '/elevate', {
+    method: 'POST', token: ctx.adminToken, body: {},
+  });
+  assert.equal(renewed.elevated, true);
+  assert.ok(new Date(renewed.expiresAt).getTime() > Date.now() + 23 * 3600_000,
+    'renewed expiry is about 24h out: ' + renewed.expiresAt);
+  assert.equal((await expectRequest(200, '/spaces/' + space.id, { token: ctx.adminToken })).access.canEnter, true);
+  await withSql(async (db) => {
+    const rows = (await db.query(
+      'SELECT via_elevation, elevation_expires_at FROM space_members WHERE tenant_id=$1 AND space_id=$2 AND subject_id=$3',
+      [ctx.admin.tenantId, space.id, ctx.admin.userId])).rows;
+    assert.equal(rows.length, 1, 'still exactly one membership row');
+    assert.equal(rows[0].via_elevation, true);
+    assert.ok(new Date(rows[0].elevation_expires_at).getTime() > Date.now());
+  });
+});
+
+test('R6C-A6 elevation converted to a formal membership clears provenance + expiry and survives the sweep (GPT R6C P1-01)', { timeout: 300000 }, async () => {
+  const ctx = await setup();
+  const space = await createSpace(ctx.ownerToken, 'r6c-convert');
+  await expectRequest(201, '/spaces/' + space.id + '/elevate', {
+    method: 'POST', token: ctx.adminToken, body: {},
+  });
+  // The space owner formally grants membership to the elevated admin.
+  await expectRequest(201, '/spaces/' + space.id + '/members', {
+    method: 'POST', token: ctx.ownerToken,
+    body: { subjectKind: 'user', subjectId: ctx.admin.userId, role: 'member' },
+  });
+  await withSql(async (db) => {
+    const row = (await db.query(
+      'SELECT via_elevation, elevation_expires_at FROM space_members WHERE tenant_id=$1 AND space_id=$2 AND subject_id=$3',
+      [ctx.admin.tenantId, space.id, ctx.admin.userId])).rows[0];
+    assert.equal(row.via_elevation, false, 'provenance cleared on conversion');
+    assert.equal(row.elevation_expires_at, null, 'expiry cleared on conversion');
+  });
+  // The worker sweep must not remove the converted membership.
+  const code = await new Promise((resolvePromise, reject) => {
+    const child = spawn(process.execPath, ['apps/api/dist/worker.js', '--once'], {
+      cwd: resolve(__dirname, '../../..'), env: process.env, stdio: 'inherit',
+    });
+    child.on('error', reject);
+    child.on('close', resolvePromise);
+  });
+  assert.equal(code, 0);
+  assert.equal((await expectRequest(200, '/spaces/' + space.id, { token: ctx.adminToken })).access.canEnter, true);
+});
+
 /** Builds an org chain of `edges` parent links; returns root + leaf ids. */
 async function orgChain(db, tenantId, edges) {
   const ids = [];

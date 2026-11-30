@@ -176,13 +176,16 @@ function installRateLimit(adapter: FastifyAdapter) {
     const url = request.url.split('?')[0];
     if (url === '/health' || url.startsWith('/docs')) return done();
     const now = Date.now();
+    // GPT R6C P2-01: resolve the principal before the IP gate so an
+    // IP-tier hit is still attributed to the tenant audit trail when the
+    // credential resolves to one; the 429 behaviour is unchanged.
+    const principal = principalOf(request);
     const ipRetry = hit(`ip:${clientIp(request)}`, ipLimit, now);
     if (ipRetry !== undefined) {
-      recordHit(undefined, 'ip', ipLimit, url, request.method);
+      recordHit(principal, 'ip', ipLimit, url, request.method);
       reply.header('Retry-After', String(ipRetry));
       return reply.status(429).send({ statusCode: 429, message: 'Too many requests' });
     }
-    const principal = principalOf(request);
     if (principal) {
       const { tier, limit } = tierOf(request.method, url);
       const retryAfter = hit(`principal:${principal.key}:${tier}`, limit, now);

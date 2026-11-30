@@ -350,7 +350,14 @@ export class SpacesService {
         role: input.role, includeDescendants: input.subjectKind === 'organization' ? input.includeDescendants : false,
       }).onConflictDoUpdate({
         target: [spaceMembers.tenantId, spaceMembers.spaceId, spaceMembers.subjectKind, spaceMembers.subjectId],
-        set: { role: input.role, includeDescendants: input.subjectKind === 'organization' ? input.includeDescendants : false },
+        // GPT R6C P1-01: a formal membership grant converts any temporary
+        // elevation row into a regular membership -- the provenance flag
+        // and expiry must be cleared, or the member would still lose
+        // access at the original expiry and be swept by the worker.
+        set: {
+          role: input.role, includeDescendants: input.subjectKind === 'organization' ? input.includeDescendants : false,
+          viaElevation: false, elevationExpiresAt: null,
+        },
       }).returning();
       await this.audit(tx, context, 'space.members.change', { spaceId },
         { added: { kind: input.subjectKind, id: input.subjectId, role: input.role } });
@@ -423,9 +430,20 @@ export class SpacesService {
       if (space.visibility === 'public') return { elevated: false, reason: 'public-space' };
       if (access.matched.length) return { elevated: false, reason: 'already-member' };
       const expiresAt = new Date(Date.now() + elevationTtlHours() * 3600_000).toISOString();
+      // GPT R6C P1-01: an expired elevation row may still be present (the
+      // worker sweep is periodic), and a plain INSERT would collide with
+      // it on the primary key, making re-elevation after expiry fail. The
+      // only conflict reachable here is the caller's own expired elevation
+      // (live memberships returned above as already-member), so renew that
+      // row atomically; the WHERE guard ensures a live or regular row can
+      // never be overwritten by this path.
       await tx.insert(spaceMembers).values({
         tenantId: context.tenantId, spaceId, subjectKind: 'user', subjectId: context.userId, role: 'member',
         viaElevation: true, elevationExpiresAt: expiresAt,
+      }).onConflictDoUpdate({
+        target: [spaceMembers.tenantId, spaceMembers.spaceId, spaceMembers.subjectKind, spaceMembers.subjectId],
+        where: sql`${spaceMembers.viaElevation} AND ${spaceMembers.elevationExpiresAt} <= clock_timestamp()`,
+        set: { role: 'member', viaElevation: true, elevationExpiresAt: expiresAt },
       });
       await this.audit(tx, context, 'space.elevate', { spaceId }, { expiresAt });
       const adminUsers = await this.expandSpaceUsers(tx, context.tenantId,

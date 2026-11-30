@@ -89,19 +89,18 @@ export class NotificationPlanner {
       }
     }
 
-    // R6-6C: one event expands to at most 5000 distinct recipients.
-    // Larger audiences are batched across events; a truncation is logged
-    // with the full expansion size so the loss is observable, never silent.
+    // R6-6C + GPT R6C P1-02: one event delivers to at most 5000 distinct
+    // AUTHORIZED recipients. The cap counts only recipients who pass the
+    // access and record-scope re-checks below; unauthorized candidates
+    // never consume delivery budget. Authorized recipients beyond the cap
+    // are dropped -- there is no continuation mechanism -- and the drop is
+    // logged with the full expansion size so the loss is observable,
+    // never silent and never described as batched delivery.
     const FAN_OUT_CAP = 5000;
-    let recipientsSeen = 0;
-    if (enriched.size > FAN_OUT_CAP) {
-      console.warn('notification fan-out truncated', {
-        tenantId: scope.tenantId, appId, expanded: enriched.size, cap: FAN_OUT_CAP,
-      });
-    }
     const deliveries: NotificationDelivery[] = [];
+    let authorizedSeen = 0;
+    let truncated = false;
     for (const [userId, content] of enriched) {
-      if (++recipientsSeen > FAN_OUT_CAP) break;
       const recipient = { tenantId: scope.tenantId, userId };
       const permitted = await this.schema.access(tx, recipient, appId, 'view').catch((error: unknown) => {
         if (error instanceof NotFoundException) return undefined;
@@ -111,6 +110,10 @@ export class NotificationPlanner {
       const [visible] = await tx.select({ data: this.auth.projection(permitted.access) }).from(records)
         .where(and(where, this.auth.recordScope(permitted.access, 'view')));
       if (!visible) continue;
+      // This candidate is authorized and the record is visible to them:
+      // only now do they consume fan-out budget.
+      authorizedSeen++;
+      if (authorizedSeen > FAN_OUT_CAP) { truncated = true; break; }
       const render = (template: string, max: number) => {
         const characters = Array.from(template.replace(notificationPlaceholders, (_, fieldId: string) => visible.data[fieldId.toLowerCase()] ?? ''));
         return characters.slice(0, max).join('');
@@ -131,6 +134,11 @@ export class NotificationPlanner {
           title: render(notice.title, 200).trim() || 'Record notification', body: render(notice.body, 4000),
         });
       }
+    }
+    if (truncated) {
+      console.warn('notification fan-out truncated', {
+        tenantId: scope.tenantId, appId, expanded: enriched.size, cap: FAN_OUT_CAP,
+      });
     }
     if (deliveries.length) await tx.update(outbox).set({ notifications: deliveries })
       .where(and(eq(outbox.tenantId, scope.tenantId), eq(outbox.appId, appId), eq(outbox.eventId, eventId)));
