@@ -19,4 +19,8 @@ export const viewInput = z.strictObject({
   assignedToMe: z.boolean().optional(),
   pastDateFieldId: identifier.optional(),
   sort: z.strictObject({ fieldId: identifier, direction: z.enum(['asc', 'desc']) }).optional(),
+  // R1-02/R1-03: view type, calendar binding and first-column freeze.
+  type: z.enum(['list', 'calendar']).optional(),
+  calendar: z.strictObject({ dateFieldId: identifier, titleFieldId: identifier }).optional(),
+  freezeFirstColumn: z.boolean().optional(),
 });

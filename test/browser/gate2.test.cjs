@@ -16,7 +16,7 @@ async function enter(page, identity) {
   await page.getByLabel('Email or login name').fill(identity.email);
   await page.getByLabel('Password').fill(identity.password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('button', { name: /Gate2 checks/ }).click();
+  await page.getByRole('button', { name: /Gate2 checks gate2-browser/ }).click();
   await page.getByRole('button', { name: 'Record 1', exact: true }).waitFor();
 }
 
@@ -105,11 +105,10 @@ test('G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen
           await page.getByRole('button', { name: 'Open record' }).first().click();
           await page.getByRole('heading', { name: 'Record 1', exact: true }).waitFor();
           await page.getByRole('button', { name: 'SuzuBase' }).click();
-          await page.getByRole('button', { name: 'My tasks' }).click();
           await page.getByRole('button', { name: /Gate2 checks · Record 1 · Review/ }).click();
           await page.getByRole('heading', { name: 'Record 1', exact: true }).waitFor();
           await checkWidth(page);
-          t.diagnostic('390px notification centre open + My tasks navigation passed');
+          t.diagnostic('390px notification centre open + portal work inbox navigation passed');
         }
       } finally {
         await page.close();

@@ -7,14 +7,14 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   and, apps, appCounters, appVersions, eq, records, fields, isNull, lte, memberGroups, organizations, recordReferences, recordUniqueValues, sql, tenantMembers, users, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
-import { AclConfiguration, AppAction, autoNumberHelp, fieldContract, fieldTypes, isRecordInput, layoutKinds, lookupTargets, optionFieldTypes, type CategoryConfiguration, type FieldDefinition, type FormLayout, SavedView, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
+import { AclConfiguration, AppAction, autoNumberHelp, calculationDisplayFormats, defaultNowSentinel, fieldContract, fieldTypes, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, optionFieldTypes, type AppRecordAction, type CategoryConfiguration, type FieldAttributes, type FieldDefinition, type FormLayout, SavedView, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { AuthorizationService, formulaReferences, RecordAccess } from './authorization';
 import { AllowApiToken, AuthenticatedTenant, SessionGuard } from './identity';
 import { inboundReferences, inspectWorkflowChanges, lockSchemaChanges, moveToAdministratorPool, outgoingReferences } from './collaboration-preflight';
 import { aclInput } from './acl-input';
 import { formulaInput, formulaProblems } from './formula';
-import { normalizeValue } from './field-values';
+import { compareDecimals, normalizeDecimal, normalizeValue } from './field-values';
 import { dataPreflight, formLayoutInput, isDestructive, migrationInput, referencesPreflight, uniqueKey,
   validLayout, withoutLayoutField, type MigrationStrategy } from './schema-preflight';
 import { retireChangedIndexes } from './runtime-index-state';
@@ -25,6 +25,7 @@ import { copyWorkflow, publishedWorkflowStates } from './workflow-graph';
 import { conditions, viewInput } from './view-input';
 import { categoryConfigurationInput, categoryRemovalProblems, validateCategoryTree } from './categories';
 import { identifier, parseInput, postgresErrorCode } from './validation';
+import { buildCrmTemplate, buildDailyReportTemplate, buildExpensesTemplate, templateCatalog } from './templates';
 
 const codePattern = /^[a-z][a-z0-9_-]{0,63}$/;
 const metadata = {
@@ -32,12 +33,13 @@ const metadata = {
   name: z.string().trim().min(1).max(120).refine((value) => !/[\x00\p{Surrogate}]/u.test(value)),
 };
 const appInput = z.strictObject(metadata);
-const createAppInput = appInput.extend({ template: z.literal('customers').optional() });
+const createAppInput = appInput.extend({ template: z.enum(['customers', 'crm', 'daily-report', 'expenses']).optional() });
 const settingsInput = z.strictObject({
   name: metadata.name.optional(),
   description: z.string().max(4000).optional(),
   localDrafts: z.boolean().optional(),
   commentsEnabled: z.boolean().optional(),
+  inlineEditEnabled: z.boolean().optional(),
   icon: z.string().max(64).nullable().optional(),
   themeColor: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(),
   titleFieldId: identifier.nullable().optional(),
@@ -85,8 +87,71 @@ const tableInput = z.strictObject({
   new Set(fields.map(({ fieldId }) => fieldId)).size === fields.length &&
   new Set(fields.map(({ code }) => code)).size === fields.length,
 { message: 'Check row bounds and duplicate child field IDs or codes' });
+const fieldUnit = z.strictObject({ symbol: z.string().min(1).max(8), position: z.enum(['prefix', 'suffix']) });
+const fieldAttributes = z.strictObject({
+  hideName: z.boolean().optional(),
+  defaultValue: z.union([z.string().max(100000), z.array(z.string().max(100000)).max(200)]).nullable().optional(),
+  minLength: z.int().min(0).max(100000).optional(),
+  maxLength: z.int().min(0).max(100000).optional(),
+  minValue: z.string().max(200).optional(),
+  maxValue: z.string().max(200).optional(),
+  decimalPlaces: z.int().min(0).max(10).optional(),
+  thousandsSeparator: z.boolean().optional(),
+  unit: fieldUnit.optional(),
+  displayFormat: z.enum(calculationDisplayFormats).optional(),
+  hideFormula: z.boolean().optional(),
+  arrangement: z.enum(['horizontal', 'vertical']).optional(),
+  thumbnailSize: z.union([z.literal(50), z.literal(150), z.literal(250), z.literal(500)]).optional(),
+});
+
+const lengthAttributeTypes = new Set(['text', 'multiline', 'url', 'phone', 'email']);
+const noDefaultTypes = new Set(['calculation', 'autoNumber', 'layout', 'table', 'related', 'lookup', 'attachment']);
+
+/** R1-00 publish/add/edit gate: attributes must fit the field type and be internally consistent. */
+export function validFieldAttributes(
+  type: string, attributes: FieldAttributes | null | undefined, options: { value: string }[],
+): boolean {
+  if (!attributes) return true;
+  const has = (key: keyof FieldAttributes) => attributes[key] !== undefined;
+  if ((has('minLength') || has('maxLength')) && !lengthAttributeTypes.has(type)) return false;
+  if (attributes.minLength !== undefined && attributes.maxLength !== undefined && attributes.minLength > attributes.maxLength) return false;
+  if ((has('minValue') || has('maxValue')) && type !== 'number') return false;
+  if (attributes.minValue !== undefined && normalizeDecimal(attributes.minValue) === undefined) return false;
+  if (attributes.maxValue !== undefined && normalizeDecimal(attributes.maxValue) === undefined) return false;
+  if (attributes.minValue !== undefined && attributes.maxValue !== undefined &&
+    compareDecimals(normalizeDecimal(attributes.minValue)!, normalizeDecimal(attributes.maxValue)!) > 0) return false;
+  if (has('decimalPlaces') && type !== 'number' && type !== 'calculation') return false;
+  if ((has('thousandsSeparator') || has('unit')) && type !== 'number' && type !== 'calculation') return false;
+  if ((has('displayFormat') || has('hideFormula')) && type !== 'calculation') return false;
+  if (has('arrangement') && type !== 'radio' && type !== 'checkbox') return false;
+  if (has('thumbnailSize') && type !== 'attachment') return false;
+  if (has('defaultValue') && attributes.defaultValue !== null && attributes.defaultValue !== undefined) {
+    if (noDefaultTypes.has(type)) return false;
+    const value = attributes.defaultValue;
+    if (multiOptionFieldTypes.has(type as never)) {
+      if (!Array.isArray(value)) return false;
+      const allowed = new Set(options.map(({ value: optionValue }) => optionValue));
+      if (!value.every((entry) => allowed.has(entry))) return false;
+    } else if (optionFieldTypes.has(type as never)) {
+      if (typeof value !== 'string' || !options.some(({ value: optionValue }) => optionValue === value)) return false;
+    } else if (Array.isArray(value)) return false;
+    else if (type === 'number') {
+      if (normalizeDecimal(value) === undefined) return false;
+      if (attributes.minValue !== undefined && compareDecimals(normalizeDecimal(value)!, normalizeDecimal(attributes.minValue)!) < 0) return false;
+      if (attributes.maxValue !== undefined && compareDecimals(normalizeDecimal(value)!, normalizeDecimal(attributes.maxValue)!) > 0) return false;
+    } else if (type === 'date' || type === 'time' || type === 'datetime') {
+      if (value !== defaultNowSentinel && normalizeValue(type, value, []) === undefined) return false;
+    } else if (['text', 'multiline', 'richText', 'url', 'phone', 'email'].includes(type)) {
+      if (normalizeValue(type as never, value, []) === undefined) return false;
+      if (attributes.minLength !== undefined && value.length < attributes.minLength) return false;
+      if (attributes.maxLength !== undefined && value.length > attributes.maxLength) return false;
+    }
+  }
+  return true;
+}
+
 const fieldProperties = z.strictObject({
-  ...metadata, type: z.enum(fieldTypes), lookup: lookupInput.optional(), related: relatedInput.optional(), table: tableInput.optional(), formula: formulaInput.optional(), layoutElement: layoutInput.optional(), autoNumber: numbering.optional(), searchMode: z.enum(textSearchModes).optional(), required: z.boolean().default(false), uniqueValue: z.boolean().default(false), options: z.array(option).max(200).default([]),
+  ...metadata, type: z.enum(fieldTypes), lookup: lookupInput.optional(), related: relatedInput.optional(), table: tableInput.optional(), formula: formulaInput.optional(), layoutElement: layoutInput.optional(), autoNumber: numbering.optional(), searchMode: z.enum(textSearchModes).optional(), required: z.boolean().default(false), uniqueValue: z.boolean().default(false), options: z.array(option).max(200).default([]), attributes: fieldAttributes.nullable().optional(),
 });
 const fieldPatch = fieldProperties.extend({
   required: z.boolean(), uniqueValue: z.boolean(), options: z.array(option).max(200),
@@ -101,9 +166,24 @@ const fieldInput = fieldProperties.refine(({ options, type }) => optionFieldType
   .refine(({ type, table }) => (type === 'table') === Boolean(table), { path: ['table'] })
   .refine(({ type, related }) => (type === 'related') === Boolean(related), { path: ['related'] })
   .refine(({ type, lookup }) => (type === 'lookup') === Boolean(lookup), { path: ['lookup'] })
-  .refine(({ type, searchMode }) => !searchMode || type === 'text', { path: ['searchMode'] });
+  .refine(({ type, searchMode }) => !searchMode || type === 'text', { path: ['searchMode'] })
+  .refine(({ type, attributes, options }) => validFieldAttributes(type, attributes, options), { path: ['attributes'] });
 const lifecycleInput = z.strictObject({ action: z.enum(['archive', 'activate', 'restore']) });
 const defaultViewInput = z.strictObject({ viewId: identifier.nullable() });
+const actionsInput = z.strictObject({
+  actions: z.array(z.strictObject({
+    id: identifier.optional(),
+    name: z.string().trim().min(1).max(120),
+    targetAppId: identifier,
+    mappings: z.array(z.strictObject({
+      targetFieldId: identifier,
+      source: z.discriminatedUnion('kind', [
+        z.strictObject({ kind: z.literal('field'), fieldId: identifier }),
+        z.strictObject({ kind: z.literal('constant'), value: z.string().max(100000) }),
+      ]),
+    })).max(100),
+  })).max(20),
+});
 const previewInput = z.strictObject({
   userId: identifier, recordId: identifier.optional(), conditions: conditions.min(1).optional(),
 }).refine((input) => !(input.recordId && input.conditions));
@@ -112,7 +192,7 @@ const binQuery = z.enum(['true', 'false']).optional();
 
 export const appHttp = {
   createAppInput, appInput, settingsInput, lifecycleInput, fieldInput, fieldPatch, layoutInput, option, numbering, lookupInput, relatedInput, tableInput,
-  formLayoutInput, viewInput, defaultViewInput, aclInput, previewInput, publishInput, binQuery,
+  formLayoutInput, viewInput, defaultViewInput, aclInput, previewInput, publishInput, binQuery, fieldAttributes, actionsInput,
 };
 
 
@@ -143,6 +223,9 @@ export class AppSchemaService {
             eq(apps.tenantId, context.tenantId), eq(apps.id, app.id),
           ));
         }
+        if (template === 'crm') await buildCrmTemplate(tx, context, app, input);
+        if (template === 'daily-report') await buildDailyReportTemplate(tx, context, app);
+        if (template === 'expenses') await buildExpensesTemplate(tx, context, app);
         return app;
       });
     } catch (error) {
@@ -233,9 +316,9 @@ export class AppSchemaService {
         await lockSchemaChanges(tx, context);
         if (!await this.authorization.canCreateApp(tx, context)) throw new ForbiddenException('无权限');
         const source = await this.managedApp(tx, context, appId);
-        const { description, icon, themeColor, duplicateHint, numericPrecision, adminMemo, attachmentMaxBytes, attachmentMaxCount, attachmentTypes, localDrafts, commentsEnabled } = source;
+        const { description, icon, themeColor, duplicateHint, numericPrecision, adminMemo, attachmentMaxBytes, attachmentMaxCount, attachmentTypes, localDrafts, commentsEnabled, inlineEditEnabled } = source;
         const [copy] = await tx.insert(apps).values({
-          ...input, description, icon, themeColor, duplicateHint, numericPrecision, adminMemo, attachmentMaxBytes, attachmentMaxCount, attachmentTypes, localDrafts, commentsEnabled,
+          ...input, description, icon, themeColor, duplicateHint, numericPrecision, adminMemo, attachmentMaxBytes, attachmentMaxCount, attachmentTypes, localDrafts, commentsEnabled, inlineEditEnabled,
           tenantId: context.tenantId, createdBy: context.userId,
         }).returning();
         const identity = { tenantId: context.tenantId, appId: copy.id };
@@ -243,11 +326,11 @@ export class AppSchemaService {
         await tx.insert(appCounters).values(identity);
         const definitions = await this.getFields(tx, context, appId, source.publishedSchemaVersion);
         const fieldMapping = new Map(definitions.map(({ fieldId }) => [fieldId, randomUUID()]));
-        for (const { fieldId, code, name, type, required, uniqueValue, options, autoNumber, searchMode, formula, layoutElement, lookup, related, table } of definitions) {
+        for (const { fieldId, code, name, type, required, uniqueValue, options, autoNumber, searchMode, formula, layoutElement, attributes, lookup, related, table } of definitions) {
           const copiedId = fieldMapping.get(fieldId)!;
           const rowFields = new Map(table?.fields.map(({ fieldId }) => [fieldId, randomUUID()]));
           await tx.insert(fields).values({
-            ...identity, fieldId: copiedId, code, name, type, required, uniqueValue, options, searchMode, layoutElement, introducedIn: 1,
+            ...identity, fieldId: copiedId, code, name, type, required, uniqueValue, options, searchMode, layoutElement, attributes, introducedIn: 1,
             table: table && { ...table, fields: table.fields.map((child) => ({
               ...child, fieldId: rowFields.get(child.fieldId)!,
               formula: child.formula?.map((part) => part.kind === 'field' ? { ...part, fieldId: rowFields.get(part.fieldId)! } : part) ?? null,
@@ -302,6 +385,24 @@ export class AppSchemaService {
             },
           }).where(this.versionScope(context, copy.id, 1));
         }
+        // R1-06: record actions are copied too; self-targeting actions are
+        // repointed at the copy, cross-app targets keep pointing at the
+        // original target application (same rule as Lookup).
+        const sourceActions = (await this.getVersion(tx, context, appId, source.publishedSchemaVersion)).actions;
+        if (sourceActions.length) {
+          await tx.update(appVersions).set({
+            actions: sourceActions.map((action) => ({
+              ...action, id: randomUUID(),
+              targetAppId: action.targetAppId === appId ? copy.id : action.targetAppId,
+              mappings: action.mappings.map((mapping) => ({
+                targetFieldId: action.targetAppId === appId ? fieldMapping.get(mapping.targetFieldId)! : mapping.targetFieldId,
+                source: mapping.source.kind === 'field'
+                  ? { kind: 'field' as const, fieldId: fieldMapping.get(mapping.source.fieldId)! }
+                  : mapping.source,
+              })),
+            })),
+          }).where(this.versionScope(context, copy.id, 1));
+        }
         await copyWorkflow(tx, { tenantId: context.tenantId, appId }, identity, fieldMapping);
         return copy;
       });
@@ -341,6 +442,8 @@ export class AppSchemaService {
         categories: (await this.getVersion(tx, context, appId, app.publishedSchemaVersion)).categoryConfiguration,
         archivedAt: app.archivedAt, localDrafts: app.localDrafts, can,
         commentsEnabled: app.commentsEnabled,
+        inlineEditEnabled: app.inlineEditEnabled,
+        actions: (await this.getVersion(tx, context, appId, app.publishedSchemaVersion)).actions,
         workflowStates: await publishedWorkflowStates(tx, { tenantId: context.tenantId, appId }),
         schemaVersion: app.publishedSchemaVersion, fields: definitions, ...views };
     });
@@ -411,6 +514,7 @@ export class AppSchemaService {
       fieldId: fields.fieldId, code: fields.code, name: fields.name, type: fields.type, required: fields.required,
       uniqueValue: fields.uniqueValue, autoNumber: fields.autoNumber, searchMode: fields.searchMode,
       options: fields.options, lookup: fields.lookup, related: fields.related, table: fields.table, formula: fields.formula, layoutElement: fields.layoutElement,
+      attributes: fields.attributes,
     }).from(fields).where(and(
       eq(fields.tenantId, context.tenantId), eq(fields.appId, appId), lte(fields.introducedIn, version),
     )).orderBy(fields.introducedIn, fields.code);
@@ -446,8 +550,8 @@ export class AppSchemaService {
     const appId = app.id;
     const version = app.draftSchemaVersion ?? app.publishedSchemaVersion + 1;
     if (app.draftSchemaVersion === null) {
-      const { aclConfiguration, viewConfiguration, fieldEdits, formLayout, notificationRules, categoryConfiguration } = await this.getVersion(tx, context, appId, app.publishedSchemaVersion);
-      await tx.insert(appVersions).values({ tenantId: context.tenantId, appId, version, aclConfiguration, viewConfiguration, fieldEdits, formLayout, notificationRules, categoryConfiguration });
+      const { aclConfiguration, viewConfiguration, fieldEdits, formLayout, notificationRules, categoryConfiguration, actions } = await this.getVersion(tx, context, appId, app.publishedSchemaVersion);
+      await tx.insert(appVersions).values({ tenantId: context.tenantId, appId, version, aclConfiguration, viewConfiguration, fieldEdits, formLayout, notificationRules, categoryConfiguration, actions });
     }
     await tx.update(apps).set({ draftSchemaVersion: version, draftStatus: 'editing' })
       .where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, appId)));
@@ -533,6 +637,7 @@ export class AppSchemaService {
         fields: version === null ? [] : await this.getFields(tx, context, appId, version),
         formLayout: (await this.getVersion(tx, context, appId, version ?? app.publishedSchemaVersion)).formLayout,
         categories: (await this.getVersion(tx, context, appId, version ?? app.publishedSchemaVersion)).categoryConfiguration,
+        actions: (await this.getVersion(tx, context, appId, version ?? app.publishedSchemaVersion)).actions,
         ...await this.getViews(tx, context, appId, version ?? app.publishedSchemaVersion),
       };
     });
@@ -562,6 +667,7 @@ export class AppSchemaService {
           lookup: patch.lookup ?? (sameType ? before.lookup ?? undefined : undefined),
           layoutElement: patch.layoutElement ?? (sameType ? before.layoutElement ?? undefined : undefined),
           searchMode: patch.searchMode ?? (sameType ? before.searchMode ?? undefined : undefined),
+          attributes: patch.attributes ?? (sameType ? before.attributes ?? undefined : undefined),
           options: patch.options ?? (sameType ? before.options : []),
         });
         if (definitions.some((entry) => entry.fieldId !== id && entry.code === input.code)) {
@@ -578,7 +684,7 @@ export class AppSchemaService {
         if (input.related) await this.validateRelated(tx, context, input.related, definitions.filter((entry) => entry.fieldId !== id));
         if (input.table) this.validateTable(input.table);
         edited = { ...input, fieldId: id, table: input.table ?? null, related: input.related ?? null, lookup: input.lookup ?? null, autoNumber: input.autoNumber ?? null, formula: input.formula ?? null,
-          layoutElement: input.layoutElement ?? null, searchMode: input.searchMode ?? null };
+          layoutElement: input.layoutElement ?? null, searchMode: input.searchMode ?? null, attributes: input.attributes ?? null };
       }
       const version = await this.beginDraft(tx, context, app);
       const { fieldEdits, formLayout } = await this.getVersion(tx, context, appId, version);
@@ -625,6 +731,7 @@ export class AppSchemaService {
       await tx.insert(appVersions).values({
         tenantId: context.tenantId, appId, version, fieldEdits: current.fieldEdits, aclConfiguration: current.aclConfiguration,
         formLayout: previous.formLayout, viewConfiguration: previous.viewConfiguration, notificationRules: previous.notificationRules,
+        actions: current.actions,
       });
       const [published] = await tx.update(apps).set({ publishedSchemaVersion: version }).where(and(
         eq(apps.tenantId, context.tenantId), eq(apps.id, appId),
@@ -682,8 +789,8 @@ export class AppSchemaService {
       };
       const disclosedIssues = await disclose(issues);
       const disclosedRepairs = await disclose(repaired);
-      const changes = JSON.stringify([draftFields, draft.formLayout, draft.viewConfiguration, draft.aclConfiguration, draft.notificationRules, draft.categoryConfiguration]) !==
-        JSON.stringify([currentFields, previous.formLayout, previous.viewConfiguration, previous.aclConfiguration, previous.notificationRules, previous.categoryConfiguration]);
+      const changes = JSON.stringify([draftFields, draft.formLayout, draft.viewConfiguration, draft.aclConfiguration, draft.notificationRules, draft.categoryConfiguration, draft.actions]) !==
+        JSON.stringify([currentFields, previous.formLayout, previous.viewConfiguration, previous.aclConfiguration, previous.notificationRules, previous.categoryConfiguration, previous.actions]);
       const scope = and(eq(apps.tenantId, context.tenantId), eq(apps.id, appId));
       const needsMigration = destructive && plan.length > 0 && !migration;
       if (version !== app.publishedSchemaVersion + 1 || !changes || issues.length || dependencyProblems.length || needsMigration) {
@@ -796,6 +903,46 @@ export class AppSchemaService {
     });
   }
 
+  /**
+   * R1-06: read or replace the DRAFT record action buttons. Replacement
+   * validates targets against the target app's published fields and constant
+   * values against the target field types; the buttons take effect on publish.
+   */
+  async editActions(context: TenantContext, appId: string, input?: z.infer<typeof actionsInput>) {
+    return withTenantTransaction(context, async (tx) => {
+      const app = await this.managedApp(tx, context, appId);
+      const current = app.draftSchemaVersion ?? app.publishedSchemaVersion;
+      if (!input) return (await this.getVersion(tx, context, appId, current)).actions;
+      const sourceFields = new Map((await this.getFields(tx, context, appId, current)).map((field) => [field.fieldId, field]));
+      const actions: AppRecordAction[] = [];
+      for (const action of input.actions) {
+        const [target] = await tx.select({ id: apps.id, publishedSchemaVersion: apps.publishedSchemaVersion }).from(apps)
+          .where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, action.targetAppId), isNull(apps.deletedAt)));
+        if (!target) throw new BadRequestException('Action target application does not exist');
+        const targetFields = new Map((await this.getFields(tx, context, action.targetAppId, target.publishedSchemaVersion))
+          .map((field) => [field.fieldId, field]));
+        for (const mapping of action.mappings) {
+          const targetField = targetFields.get(mapping.targetFieldId);
+          if (!targetField || !isRecordInput(targetField.type)) {
+            throw new BadRequestException('Action target field is not writable');
+          }
+          if (mapping.source.kind === 'field') {
+            const sourceField = sourceFields.get(mapping.source.fieldId);
+            if (!sourceField || sourceField.type === 'table' || sourceField.type === 'layout') {
+              throw new BadRequestException('Action source field does not exist');
+            }
+          } else if (normalizeValue(targetField.type, mapping.source.value, targetField.options) === undefined) {
+            throw new BadRequestException('Action constant value is invalid for the target field');
+          }
+        }
+        actions.push({ id: action.id ?? randomUUID(), name: action.name, targetAppId: action.targetAppId, mappings: action.mappings });
+      }
+      const version = await this.beginDraft(tx, context, app);
+      await tx.update(appVersions).set({ actions }).where(this.versionScope(context, appId, version));
+      return actions;
+    });
+  }
+
   async editView(
     context: TenantContext, appId: string,
     change: { action: 'save'; id?: string; value: z.infer<typeof viewInput> }
@@ -841,6 +988,16 @@ export class AppSchemaService {
             }
             conditions.push({ ...condition, value });
           } else conditions.push(condition);
+        }
+        if (input.type === 'calendar') {
+          if (!input.calendar) throw new BadRequestException('Calendar views require a date field and a title field');
+          const dateField = definitions.get(input.calendar.dateFieldId);
+          if (!dateField || (dateField.type !== 'date' && dateField.type !== 'datetime')) {
+            throw new BadRequestException('Calendar date field must be a date or datetime field');
+          }
+          if (!definitions.has(input.calendar.titleFieldId)) {
+            throw new BadRequestException('Calendar title field does not exist');
+          }
         }
         const saved: SavedView = { ...input, id: change.id ?? randomUUID(), conditions };
         if (view) Object.assign(view, saved);
@@ -954,6 +1111,11 @@ export class AppSchemaController {
   @Post()
   create(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
     return this.schemas.createApp(context, parseInput(createAppInput, body));
+  }
+
+  @Get('templates')
+  templates() {
+    return templateCatalog;
   }
 
   @Get()
@@ -1090,6 +1252,18 @@ export class AppSchemaController {
   saveCategories(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown) {
     return this.schemas.editCategories(context, parseInput(identifier, id),
       parseInput(categoryConfigurationInput, body));
+  }
+
+  @Get(':appId/draft/actions')
+  @AllowApiToken('manage')
+  actions(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string) {
+    return this.schemas.editActions(context, parseInput(identifier, id));
+  }
+
+  @Put(':appId/draft/actions')
+  @AllowApiToken('manage')
+  saveActions(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown) {
+    return this.schemas.editActions(context, parseInput(identifier, id), parseInput(actionsInput, body));
   }
 
   @Post(':appId/permissions/preview')

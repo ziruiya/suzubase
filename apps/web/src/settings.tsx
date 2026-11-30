@@ -1,4 +1,4 @@
-import { autoNumberHelp, fieldContract, fieldTypes, isRecordInput, layoutKinds, optionFieldTypes, type FieldType, type FormLayout, type ViewConfiguration } from '@suzubase/shared-types';
+import { autoNumberHelp, calculationDisplayFormats, fieldContract, fieldTypes, isRecordInput, layoutKinds, multiOptionFieldTypes, optionFieldTypes, type FieldAttributes, type FieldType, type FormLayout, type ViewConfiguration } from '@suzubase/shared-types';
 import { useEffect, useState, type FormEvent } from 'react';
 import { LookupSettings } from './lookup';
 import { RelatedSettings } from './related';
@@ -12,10 +12,97 @@ import { IndexSettings } from './index-settings';
 import { ExportPanel } from './import-export';
 import { LayoutDesigner } from './form-layout';
 import { CategorySettings } from './category-settings';
-import { api, ApiError, appPath, download, json, message, type App, type Field, type Session } from './api';
+import { api, ApiError, appPath, download, json, message, type App, type AppSummary, type Field, type Session } from './api';
+import { ActionsSettings } from './actions-settings';
 
 type Draft = ViewConfiguration & { version: number | null; status: string | null; fields: Field[]; publishedFields: Field[]; formLayout: FormLayout };
-const tabs = ['Form', 'Views', 'Categories', 'Workflow', 'Automation', 'Notifications', 'Permissions', 'General', 'Import / export', 'Indexes'] as const;
+
+const attributeLengthTypes = new Set(['text', 'multiline', 'url', 'phone', 'email']);
+const attributeDefaultTypes = new Set(['text', 'multiline', 'url', 'phone', 'email', 'number', 'radio', 'select', 'checkbox', 'multiselect', 'date', 'time', 'datetime', 'user', 'organization', 'group']);
+
+/** R1-00 designer controls for FieldDefinition.attributes (uncontrolled, FormData-driven like the rest of this file). */
+export function AttributeFields({ type, initial }: { type: FieldType; initial?: FieldAttributes | null }) {
+  const attributes = initial ?? undefined;
+  const defaultText = Array.isArray(attributes?.defaultValue) ? attributes.defaultValue.join('\n')
+    : attributes?.defaultValue === '$$now' ? '' : attributes?.defaultValue ?? '';
+  return <fieldset><legend>Field attributes</legend>
+    {isRecordInput(type) && <label className="option"><input type="checkbox" name="attr.hideName" defaultChecked={attributes?.hideName} /> Hide field name</label>}
+    {attributeDefaultTypes.has(type) && <>
+      {multiOptionFieldTypes.has(type)
+        ? <label>Default value, one option value per line <textarea name="attr.default" defaultValue={defaultText} /></label>
+        : <label>Default value <input name="attr.default" defaultValue={defaultText} /></label>}
+      {['date', 'time', 'datetime'].includes(type) && <label className="option"><input type="checkbox" name="attr.defaultNow" defaultChecked={attributes?.defaultValue === '$$now'} /> Default to current date/time</label>}
+    </>}
+    {attributeLengthTypes.has(type) && <>
+      <label>Minimum length <input name="attr.minLength" type="number" min={0} max={100000} defaultValue={attributes?.minLength} /></label>
+      <label>Maximum length <input name="attr.maxLength" type="number" min={0} max={100000} defaultValue={attributes?.maxLength} /></label>
+    </>}
+    {type === 'number' && <>
+      <label>Minimum value <input name="attr.minValue" defaultValue={attributes?.minValue} /></label>
+      <label>Maximum value <input name="attr.maxValue" defaultValue={attributes?.maxValue} /></label>
+    </>}
+    {(type === 'number' || type === 'calculation') && <>
+      <label>Decimal places <input name="attr.decimalPlaces" type="number" min={0} max={30} defaultValue={attributes?.decimalPlaces} /></label>
+      <label className="option"><input type="checkbox" name="attr.grouping" defaultChecked={attributes?.thousandsSeparator} /> Thousands separator</label>
+      <label>Unit symbol <input name="attr.unit" maxLength={16} defaultValue={attributes?.unit?.symbol} /></label>
+      <label>Unit position <select name="attr.unitPosition" defaultValue={attributes?.unit?.position ?? 'suffix'}>
+        <option value="suffix">After value</option><option value="prefix">Before value</option></select></label>
+    </>}
+    {type === 'calculation' && <>
+      <label>Display format <select name="attr.displayFormat" defaultValue={attributes?.displayFormat ?? ''}>
+        <option value="">Plain number</option>
+        {calculationDisplayFormats.map((format) => <option key={format} value={format}>{format}</option>)}
+      </select></label>
+      <label className="option"><input type="checkbox" name="attr.hideFormula" defaultChecked={attributes?.hideFormula} /> Hide formula</label>
+    </>}
+    {(type === 'radio' || type === 'checkbox') && <label>Arrangement <select name="attr.arrangement" defaultValue={attributes?.arrangement ?? 'horizontal'}>
+      <option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>}
+    {type === 'attachment' && <label>Thumbnail size <select name="attr.thumbnailSize" defaultValue={attributes?.thumbnailSize ?? ''}>
+      <option value="">Default</option><option>50</option><option>150</option><option>250</option><option>500</option></select></label>}
+  </fieldset>;
+}
+
+/** Builds FieldAttributes from the AttributeFields controls; undefined when nothing is set. */
+export function attributesFromForm(input: FormData, type: FieldType): FieldAttributes | undefined {
+  const attributes: FieldAttributes = {};
+  const text = (name: string) => { const value = String(input.get('attr.' + name) ?? '').trim(); return value || undefined; };
+  const int = (name: string) => { const value = text(name); return value === undefined ? undefined : Number(value); };
+  if (isRecordInput(type) && input.has('attr.hideName')) attributes.hideName = true;
+  if (attributeDefaultTypes.has(type)) {
+    if (input.has('attr.defaultNow')) attributes.defaultValue = '$$now';
+    else {
+      const value = text('default');
+      if (value !== undefined) attributes.defaultValue = multiOptionFieldTypes.has(type)
+        ? value.split('\n').map((entry) => entry.trim()).filter(Boolean) : value;
+    }
+  }
+  if (attributeLengthTypes.has(type)) {
+    const min = int('minLength'); if (min !== undefined) attributes.minLength = min;
+    const max = int('maxLength'); if (max !== undefined) attributes.maxLength = max;
+  }
+  if (type === 'number') {
+    const min = text('minValue'); if (min) attributes.minValue = min;
+    const max = text('maxValue'); if (max) attributes.maxValue = max;
+  }
+  if (type === 'number' || type === 'calculation') {
+    const places = int('decimalPlaces'); if (places !== undefined) attributes.decimalPlaces = places;
+    if (input.has('attr.grouping')) attributes.thousandsSeparator = true;
+    const unit = text('unit');
+    if (unit) attributes.unit = { symbol: unit, position: input.get('attr.unitPosition') === 'prefix' ? 'prefix' : 'suffix' };
+  }
+  if (type === 'calculation') {
+    const format = text('displayFormat');
+    if (format) attributes.displayFormat = format as FieldAttributes['displayFormat'];
+    if (input.has('attr.hideFormula')) attributes.hideFormula = true;
+  }
+  if (type === 'radio' || type === 'checkbox') attributes.arrangement = input.get('attr.arrangement') === 'vertical' ? 'vertical' : 'horizontal';
+  if (type === 'attachment') {
+    const size = int('thumbnailSize');
+    if (size !== undefined) attributes.thumbnailSize = size as FieldAttributes['thumbnailSize'];
+  }
+  return Object.keys(attributes).length ? attributes : undefined;
+}
+const tabs = ['Form', 'Views', 'Categories', 'Workflow', 'Automation', 'Notifications', 'Permissions', 'General', 'Actions', 'Import / export', 'Indexes'] as const;
 
 export function Settings({ app, session, narrow, onClose, reload }: {
   app: App; session: Session; narrow: boolean; onClose: () => void; reload: () => Promise<void>;
@@ -54,8 +141,10 @@ export function Settings({ app, session, narrow, onClose, reload }: {
         const separator = entry.indexOf('=');
         return separator < 0 ? { value: entry, label: entry } : { value: entry.slice(0, separator), label: entry.slice(separator + 1) };
       }) : [];
+      const attributes = attributesFromForm(input, type);
       await api(path + '/fields', token, json('POST', {
         name: input.get('name'), code: input.get('code'), type, required: input.has('required'), options,
+        ...(attributes && { attributes }),
         ...(type === 'table' && { table: tableSettings(input) }),
         ...(type === 'related' && { related: JSON.parse(String(input.get('related'))) }),
         ...(type === 'lookup' && { lookup: JSON.parse(String(input.get('lookup'))) }),
@@ -140,6 +229,7 @@ export function Settings({ app, session, narrow, onClose, reload }: {
               <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}</select></label>
           <label className="option"><input type="checkbox" name="enabled" defaultChecked /> Enabled</label>
         </>}
+        <AttributeFields type={type} />
         <button type="submit" disabled={busy}>Add field to draft</button>
       </form>
       <details><summary>Field help</summary><p>Dropdowns do not replace categories. They have no parent-child hierarchy,
@@ -157,6 +247,7 @@ export function Settings({ app, session, narrow, onClose, reload }: {
       void run(async () => {
         await api(path + '/settings', token, json('PATCH', {
           name: data.get('name'), description: data.get('description'), localDrafts: data.has('drafts'), commentsEnabled: data.has('commentsEnabled'),
+          inlineEditEnabled: data.has('inlineEdit'),
         }));
         await reload(); setNotice('Settings saved.');
       });
@@ -166,8 +257,25 @@ export function Settings({ app, session, narrow, onClose, reload }: {
       <label>Description <textarea name="description" defaultValue={app.description} /></label>
       <label className="option"><input type="checkbox" name="drafts" defaultChecked={app.localDrafts} /> Enable local record drafts</label>
       <label className="option"><input type="checkbox" name="commentsEnabled" defaultChecked={app.commentsEnabled} /> Enable comments</label>
+      <label className="option"><input type="checkbox" name="inlineEdit" defaultChecked={app.inlineEditEnabled} /> Enable inline editing in the record list (double-click a value)</label>
       <button className="primary" disabled={busy}>Save settings</button>
     </form>}
+    {active === 'General' && <form className="stack" onSubmit={(event) => {
+      event.preventDefault(); const data = new FormData(event.currentTarget);
+      void run(async () => {
+        const copy = await api<AppSummary>(path + '/copy', token, json('POST', {
+          name: data.get('copyName'), code: data.get('copyCode'),
+        }));
+        setNotice('Application duplicated as ' + copy.name + '. Find it in the application list.');
+      });
+    }}>
+      <h3>Duplicate this application</h3>
+      <p className="muted">Copies the structure, views, workflow and record actions. Records are not copied; lookups keep pointing at the original target applications.</p>
+      <label>New name <input name="copyName" required defaultValue={app.name + ' (copy)'} /></label>
+      <label>New app code <input name="copyCode" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
+      <button disabled={busy}>Duplicate application</button>
+    </form>}
+    {active === 'Actions' && <ActionsSettings app={app} session={session} fields={definitions} />}
     {active === 'Indexes' && <IndexSettings app={app} session={session} />}
     {active === 'Import / export' && <div className="stack"><CsvSettings app={app} session={session} /><ExportPanel app={app} session={session} /></div>}
     {(active === 'Form' || active === 'Views' || active === 'Categories' || active === 'Permissions' || active === 'Notifications') && draft?.version && <div className="inline">
@@ -225,6 +333,7 @@ function FieldEditor({ field, fields, token, busy, close, save }: {
       }
       save({ name: values.get('name'), code: values.get('code'), type, required: values.has('required'), options,
         uniqueValue: values.has('unique'),
+        attributes: attributesFromForm(values, type) ?? null,
         ...(type === 'table' && { table: tableSettings(values) }),
         ...(type === 'related' && { related: JSON.parse(String(values.get('related'))) }),
         ...(type === 'lookup' && { lookup: JSON.parse(String(values.get('lookup'))) }),
@@ -248,6 +357,7 @@ function FieldEditor({ field, fields, token, busy, close, save }: {
     {type === 'related' && <RelatedSettings token={token} fields={fields} initial={field.related} />}
     {type === 'table' && <TableSettings initial={field.table} />}
     {type === 'calculation' && <label>Formula tokens <textarea name="formula" defaultValue={JSON.stringify(field.formula, null, 2)} required /></label>}
+    <AttributeFields type={type} initial={field.attributes} />
     {type === 'layout' && field.layoutElement && <>
       <label>Element <select name="kind" defaultValue={field.layoutElement.kind}>
         {layoutKinds.map((kind) => <option key={kind}>{kind}</option>)}</select></label>

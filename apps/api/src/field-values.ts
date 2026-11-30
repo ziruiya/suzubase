@@ -1,4 +1,4 @@
-import { FieldOption, FieldType, multiOptionFieldTypes, optionFieldTypes } from '@suzubase/shared-types';
+import { defaultNowSentinel, FieldDefinition, FieldOption, FieldType, isRecordInput, multiOptionFieldTypes, optionFieldTypes, RecordData } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { sanitizeRichText } from './rich-text';
 import { identifier } from './validation';
@@ -17,6 +17,72 @@ export function normalizeDecimal(value: string): string | undefined {
   const partial = fraction.replace(/0+$/, '');
   const prefix = sign === '-' && (whole !== '0' || partial) ? '-' : '';
   return partial ? `${prefix}${whole}.${partial}` : `${prefix}${whole}`;
+}
+
+/** Compares two canonical decimal strings (normalizeDecimal output). */
+export function compareDecimals(a: string, b: string): number {
+  const parse = (value: string) => {
+    const negative = value.startsWith('-');
+    const [integer, fraction = ''] = (negative ? value.slice(1) : value).split('.');
+    return { negative, integer, fraction };
+  };
+  const left = parse(a); const right = parse(b);
+  if (left.negative !== right.negative) return left.negative ? -1 : 1;
+  const magnitude = (() => {
+    if (left.integer.length !== right.integer.length) return left.integer.length < right.integer.length ? -1 : 1;
+    if (left.integer !== right.integer) return left.integer < right.integer ? -1 : 1;
+    const width = Math.max(left.fraction.length, right.fraction.length);
+    const lf = left.fraction.padEnd(width, '0'); const rf = right.fraction.padEnd(width, '0');
+    return lf === rf ? 0 : lf < rf ? -1 : 1;
+  })();
+  return left.negative ? -magnitude : magnitude;
+}
+
+function zonedParts(instant: Date, timeZone: string) {
+  const formatted = new Intl.DateTimeFormat('en-US', {
+    timeZone, hourCycle: 'h23',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(instant);
+  const byType = new Map(formatted.map((part) => [part.type, part.value]));
+  const pad = (value: string | undefined) => (value ?? '00').padStart(2, '0');
+  return {
+    date: `${byType.get('year')}-${pad(byType.get('month'))}-${pad(byType.get('day'))}`,
+    time: `${pad(byType.get('hour'))}:${pad(byType.get('minute'))}:${pad(byType.get('second'))}`,
+  };
+}
+
+/**
+ * R1-00: resolves a field's configured default to a raw input value in storage
+ * format (pre-normalization; callers run normalizeData afterwards). Returns
+ * undefined when the field has no usable default.
+ */
+export function resolveDefaultValue(field: FieldDefinition, timeZone: string, now: Date): string | undefined {
+  const value = field.attributes?.defaultValue;
+  if (value === undefined || value === null) return undefined;
+  if (Array.isArray(value)) return multiOptionFieldTypes.has(field.type) ? JSON.stringify(value) : undefined;
+  if (value === defaultNowSentinel) {
+    if (field.type === 'date') return zonedParts(now, timeZone).date;
+    if (field.type === 'time') return zonedParts(now, timeZone).time;
+    if (field.type === 'datetime') return now.toISOString();
+    return undefined;
+  }
+  return value;
+}
+
+/**
+ * R1-00 single defaults entry point: fills defaults for fields absent from
+ * `data`. Used by the one record-creation funnel (persistCreate), so REST,
+ * CSV import and automation creates all share identical semantics. An
+ * explicitly supplied value (including an empty string) is never overridden.
+ */
+export function applyFieldDefaults(fields: FieldDefinition[], data: RecordData, timeZone: string, now = new Date()): void {
+  for (const field of fields) {
+    if (!isRecordInput(field.type) || field.type === 'table') continue;
+    if (Object.hasOwn(data, field.fieldId)) continue;
+    const resolved = resolveDefaultValue(field, timeZone, now);
+    if (resolved !== undefined) data[field.fieldId] = resolved;
+  }
 }
 
 export function normalizeValue(type: FieldType, value: string, options: FieldOption[]) {

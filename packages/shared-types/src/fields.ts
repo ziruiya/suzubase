@@ -118,6 +118,41 @@ export interface TableConfiguration {
   reorderRows: boolean;
 }
 
+export interface FieldUnit {
+  symbol: string;
+  position: 'prefix' | 'suffix';
+}
+
+export const calculationDisplayFormats = [
+  'plain', 'grouped', 'date', 'datetime', 'time', 'durationHm', 'durationDhm',
+] as const;
+export type CalculationDisplayFormat = (typeof calculationDisplayFormats)[number];
+
+/** Sentinel default for date/time/datetime fields: the value at record creation time (tenant timezone). */
+export const defaultNowSentinel = '$$now';
+
+/**
+ * R1-00 per-type field attributes (kintone S01 capability matrix). Every slot is
+ * optional; absence means the pre-R1 behavior exactly, so legacy schemas and M1
+ * packages keep parsing unchanged. Values are written in the field's storage
+ * format (canonical decimal strings for numbers, option values for choices).
+ */
+export interface FieldAttributes {
+  hideName?: boolean;
+  defaultValue?: string | string[] | null;
+  minLength?: number;
+  maxLength?: number;
+  minValue?: string;
+  maxValue?: string;
+  decimalPlaces?: number;
+  thousandsSeparator?: boolean;
+  unit?: FieldUnit;
+  displayFormat?: CalculationDisplayFormat;
+  hideFormula?: boolean;
+  arrangement?: 'horizontal' | 'vertical';
+  thumbnailSize?: 50 | 150 | 250 | 500;
+}
+
 export interface FieldDefinition {
   table?: TableConfiguration | null;
   lookup?: LookupConfiguration | null;
@@ -133,6 +168,7 @@ export interface FieldDefinition {
   searchMode: TextSearchMode | null;
   formula: Formula | null;
   layoutElement: LayoutElement | null;
+  attributes?: FieldAttributes | null;
 }
 
 export const layoutWidths = [3, 4, 6, 8, 9, 12] as const;

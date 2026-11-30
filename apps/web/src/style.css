@@ -164,3 +164,24 @@ dd { white-space: pre-wrap; }
   position: fixed; inset: 0; z-index: 60; pointer-events: none;
   background-repeat: repeat; overflow: hidden;
 }
+
+/* R1: portal badge, calendar view, frozen first column */
+.badge {
+  background: var(--accent, #b3541e); color: #fff; border-radius: 999px;
+  padding: 0.05rem 0.55rem; font-size: 0.8rem; font-weight: 600;
+}
+.calendar-grid {
+  display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
+}
+.calendar-head { font-weight: 600; text-align: center; padding: 0.25rem 0; }
+.calendar-cell {
+  min-height: 5.5rem; border: 1px solid var(--border, #ccc); border-radius: 6px;
+  padding: 0.25rem; display: flex; flex-direction: column; gap: 0.25rem; align-items: stretch;
+}
+.calendar-day { align-self: flex-start; font-weight: 600; }
+.calendar-entry {
+  text-align: left; font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.frozen-column {
+  position: sticky; top: 0; background: var(--panel, #fff); z-index: 1;
+}

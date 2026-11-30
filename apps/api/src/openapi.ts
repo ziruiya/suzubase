@@ -19,6 +19,7 @@ import { importHttp, importHttp2, importHttp3 } from './import';
 import { identifier } from './validation';
 import { automationHttp } from './automation';
 import { categoryHttp } from './categories';
+import { portalHttp } from './portal';
 
 const id = identifier;
 const text = z.string();
@@ -38,6 +39,29 @@ const field = z.object({
   related: appHttp.relatedInput.nullable().optional(),
   table: appHttp.tableInput.nullable().optional(),
   autoNumber: appHttp.numbering.nullable(), searchMode: z.enum(textSearchModes).nullable(),
+  attributes: appHttp.fieldAttributes.nullable().optional(),
+});
+const recordAction = z.object({
+  id, name: text, targetAppId: id,
+  mappings: z.array(z.object({
+    targetFieldId: id,
+    source: z.union([
+      z.object({ kind: z.literal('field'), fieldId: id }),
+      z.object({ kind: z.literal('constant'), value: text }),
+    ]),
+  })),
+});
+const announcement = z.object({
+  tenantId: id, id, title: text, body: text, pinned: flag, createdBy: id, createdAt: timestamp, updatedAt: timestamp,
+});
+const templateInfo = z.object({
+  id: text, name: text, category: text, description: text, creates: z.array(text),
+});
+const workInbox = z.object({
+  pending: z.array(z.object({ appId: id, appName: text, recordId: id, recordNo, state: text, stateName: text })),
+  processed: z.array(z.object({
+    appId: id, appName: text, recordId: id, recordNo, state: text.nullable(), stateName: text.nullable(), actedAt: timestamp,
+  })),
 });
 const formField = field.extend({ editable: flag });
 const viewConfiguration = z.object({
@@ -58,7 +82,7 @@ const draftStatus = z.enum(['editing', 'validation-failed', 'publishable']).null
 const app = appSummary.extend({
   tenantId: id, icon: text.nullable(), themeColor: text.nullable(), titleFieldId: nullableId, duplicateHint: flag,
   numericPrecision: integer, attachmentMaxBytes: integer, attachmentMaxCount: integer, attachmentTypes: z.array(text),
-  localDrafts: flag, adminMemo: text, createdBy: id, publishedSchemaVersion: integer,
+  localDrafts: flag, commentsEnabled: flag, inlineEditEnabled: flag, adminMemo: text, createdBy: id, publishedSchemaVersion: integer,
   draftSchemaVersion: integer.nullable(), draftStatus,
 });
 const migrationIssue = z.looseObject({
@@ -74,7 +98,8 @@ const publishConflict = z.looseObject({
 });
 const publishedApp = appSummary.omit({ deletedAt: true }).extend({
   icon: text.nullable(), themeColor: text.nullable(), titleFieldId: nullableId, localDrafts: flag, schemaVersion: integer,
-  commentsEnabled: flag, workflowStates: z.array(z.object({ code: text, name: text })),
+  commentsEnabled: flag, inlineEditEnabled: flag, actions: z.array(recordAction),
+  workflowStates: z.array(z.object({ code: text, name: text })),
   fields: z.array(formField), formLayout: appHttp.formLayoutInput, categories: categoryHttp.reply,
   can: z.object({ edit: flag, delete: flag, create: flag, manage: flag, export: flag }),
   ...viewConfiguration.shape,
@@ -82,7 +107,7 @@ const publishedApp = appSummary.omit({ deletedAt: true }).extend({
 const draft = z.object({
   version: integer.nullable(), status: draftStatus, autoNumberHelp: text,
   fields: z.array(field), publishedFields: z.array(field), formLayout: appHttp.formLayoutInput,
-  categories: categoryHttp.reply, ...viewConfiguration.shape,
+  categories: categoryHttp.reply, actions: z.array(recordAction), ...viewConfiguration.shape,
 });
 const choice = z.object({ id, name: text });
 const selectors = z.object({ user: z.array(choice.extend({ disabled: flag })), organization: z.array(choice), group: z.array(choice) });
@@ -253,6 +278,20 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [views]: { post: { body: appHttp.viewInput, reply: versionedViews } },
   [views + '/default']: { put: { body: appHttp.defaultViewInput, reply: versionedViews } },
   [views + '/{viewId}']: { put: { body: appHttp.viewInput, reply: versionedViews }, delete: { reply: versionedViews } },
+  '/apps/templates': { get: { reply: z.array(templateInfo) } },
+  '/announcements': {
+    get: { reply: z.array(announcement) },
+    post: { body: portalHttp.announcementInput, reply: announcement, description: 'Tenant administrators only.' },
+  },
+  '/announcements/{id}': {
+    patch: { body: portalHttp.announcementPatch, reply: announcement, description: 'Tenant administrators only.' },
+    delete: { reply: result('deleted'), description: 'Tenant administrators only.' },
+  },
+  '/work-inbox': { get: { reply: workInbox } },
+  [applications + '/draft/actions']: {
+    get: { reply: z.array(recordAction) },
+    put: { body: appHttp.actionsInput, reply: z.array(recordAction) },
+  },
   [applications + '/draft/acl']: { get: { reply: acl }, put: { body: appHttp.aclInput, reply: acl } },
   [applications + '/draft/categories']: { get: { reply: categoryHttp.reply }, put: { body: categoryHttp.categoryConfigurationInput, reply: categoryHttp.reply } },
   [applications + '/permissions/preview']: { post: { body: appHttp.previewInput, reply: preview,
@@ -392,6 +431,10 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     delete: { body: recordHttp.revisionInput, reply: record, conflict: z.union([revisionConflict, errorSchema]) },
   },
   [entry + '/restore']: { post: { body: recordHttp.revisionInput, reply: record, conflict: z.union([revisionConflict, errorSchema]) } },
+  [entry + '/restore-revision']: { post: { body: recordHttp.restoreInput, reply: record, conflict: z.union([revisionConflict, errorSchema]),
+    description: 'Restores field values (including subtable rows) to a past revision as a new restored event. Workflow state is unchanged.' } },
+  [entry + '/actions/{actionId}/prepare']: { post: { reply: z.object({ targetAppId: id, data }),
+    description: 'Computes prefilled values for a record action button. Nothing is created; the user confirms in the target application.' } },
   [entry + '/form']: { get: { reply: recordForm } },
   [entry + '/archived-fields']: { get: { reply: archive, description: 'Requires the independent archived-field grant and record view permission.' } },
   [entry + '/history']: { get: { query: recordHttp.historyQuery, reply: history } },

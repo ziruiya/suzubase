@@ -372,6 +372,27 @@
       "when": 1795396517000,
       "tag": "0052_sample_site",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1795396518000,
+      "tag": "0053_r1_field_attributes",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1795396519000,
+      "tag": "0054_r1_portal_and_inline_edit",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1795396520000,
+      "tag": "0055_r1_record_actions",
+      "breakpoints": true
     }
   ]
 }

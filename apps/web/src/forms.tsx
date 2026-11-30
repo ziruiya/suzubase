@@ -50,11 +50,74 @@ function inputValue(field: Field, value: string, timeZone: string) {
   return value;
 }
 
+/** R1-00 display formatting for number/calculation values. No attributes = raw stored value (legacy). */
+export function formatNumeric(field: Field, value: string): string {
+  const attributes = field.attributes;
+  if (!attributes) return value;
+  const format = field.type === 'calculation' ? attributes.displayFormat : undefined;
+  if (format === 'durationHm' || format === 'durationDhm') {
+    const seconds = Number(value);
+    if (Number.isFinite(seconds)) {
+      const total = Math.round(Math.abs(seconds));
+      const days = Math.floor(total / 86400); const hours = Math.floor((total % 86400) / 3600); const minutes = Math.floor((total % 3600) / 60);
+      const sign = seconds < 0 ? '-' : '';
+      return format === 'durationDhm' && days > 0 ? `${sign}${days}d ${hours}h ${minutes}m` : `${sign}${days * 24 + hours}h ${minutes}m`;
+    }
+    return value;
+  }
+  if (format === 'date' || format === 'datetime' || format === 'time') {
+    // Calculation snapshots in a date/time shape are already stored as ISO text.
+    return format === 'date' ? value.slice(0, 10) : format === 'time' ? value.slice(11, 19) || value : value.replace('T', ' ');
+  }
+  if (!/^-?[0-9]+(\.[0-9]+)?$/.test(value)) return value;
+  const negative = value.startsWith('-');
+  const [integerRaw, fractionRaw = ''] = (negative ? value.slice(1) : value).split('.');
+  let fraction = fractionRaw;
+  let integerPart: string;
+  if (attributes.decimalPlaces !== undefined) {
+    const places = attributes.decimalPlaces;
+    const digits = (fractionRaw + '0'.repeat(places + 1)).slice(0, places + 1);
+    let rounded = Number(digits.slice(0, places) || '0');
+    let integer = BigInt(integerRaw || '0');
+    if (Number(digits[places] ?? '0') >= 5) {
+      rounded += 1;
+      if (rounded >= 10 ** places) { rounded = 0; integer += 1n; }
+    }
+    fraction = places === 0 ? '' : String(rounded).padStart(places, '0');
+    integerPart = integer.toString();
+  } else {
+    integerPart = integerRaw.replace(/^0+(?=\d)/, '');
+  }
+  const grouped = attributes.thousandsSeparator === true || format === 'grouped'
+    ? integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',') : integerPart;
+  const body = (negative ? '-' : '') + grouped + (fraction ? '.' + fraction : '');
+  return attributes.unit ? (attributes.unit.position === 'prefix' ? attributes.unit.symbol + body : body + attributes.unit.symbol) : body;
+}
+
+/** R1-00: initial form values for a new record, from field attribute defaults ('$$now' resolved client-side). */
+export function defaultRecordValues(fields: Field[], timeZone: string): RecordData {
+  const data: RecordData = {};
+  for (const field of fields) {
+    const value = field.attributes?.defaultValue;
+    if (value === undefined || value === null || !field.editable) continue;
+    if (Array.isArray(value)) { data[field.fieldId] = JSON.stringify(value); continue; }
+    if (value === '$$now') {
+      if (field.type === 'date') data[field.fieldId] = Temporal.Now.plainDateISO(timeZone).toString();
+      else if (field.type === 'time') data[field.fieldId] = Temporal.Now.plainTimeISO(timeZone).toString({ smallestUnit: 'second' });
+      else if (field.type === 'datetime') data[field.fieldId] = Temporal.Now.zonedDateTimeISO(timeZone).toPlainDateTime().toString({ smallestUnit: 'second' });
+      continue;
+    }
+    data[field.fieldId] = value;
+  }
+  return data;
+}
+
 export function displayValue(field: Field, value: string, timeZone: string, directory?: SelectorOptions) {
   if (directoryType(field.type)) {
     const option = directory?.[field.type].find(({ id }) => id === value);
     return option ? option.name + (option.disabled ? '（已停用）' : '') : value;
   }
+  if (field.type === 'number' || field.type === 'calculation') return formatNumeric(field, value);
   if (field.type === 'richText') return richTextSummary(value);
   if (optionFieldTypes.has(field.type)) {
     const values = multiOptionFieldTypes.has(field.type) ? parseArray(value) : [value];
@@ -114,7 +177,7 @@ export function RuntimeField({
   if (field.type === 'richText') return <RichTextEditor id={id} html={value} disabled={disabled} onChange={onChange} />;
   if (field.type === 'multiline') return <textarea id={id} rows={5} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} />;
   if (multiOptionFieldTypes.has(field.type)) {
-    return <div id={id} role="group" aria-labelledby={id + '-label'}>{field.options.map((option) =>
+    return <div id={id} role="group" aria-labelledby={id + '-label'} style={field.attributes?.arrangement === 'vertical' ? { display: 'grid', justifyItems: 'start' } : undefined}>{field.options.map((option) =>
       <label className="option" key={option.value}>
         <input type="checkbox" checked={values.includes(option.value)} disabled={disabled || option.disabled}
           onChange={(event) => onChange(JSON.stringify(event.target.checked
@@ -123,7 +186,7 @@ export function RuntimeField({
       </label>)}</div>;
   }
   if (field.type === 'radio') {
-    return <div id={id} role="group" aria-labelledby={id + '-label'}>{field.options.map((option) =>
+    return <div id={id} role="group" aria-labelledby={id + '-label'} style={field.attributes?.arrangement === 'vertical' ? { display: 'grid', justifyItems: 'start' } : undefined}>{field.options.map((option) =>
       <label className="option" key={option.value}>
         <input type="radio" name={id} checked={value === option.value} disabled={disabled || option.disabled}
           onChange={() => onChange(option.value)} /> {option.label}{option.disabled ? '（已失效选项）' : ''}
@@ -225,7 +288,7 @@ export function RecordValues({ fields, layout, record, session, app, directory, 
   const [error, setError] = useState('');
   return <div className="record-values">
     <FormGrid fields={fields} layout={layout} render={(field) => <dl className="value-row">
-      <dt>{field.name}</dt>
+      <dt>{field.attributes?.hideName ? '' : field.name}</dt>
       <dd>{field.table ? <Subtable field={field} value={record.data[field.fieldId] ?? ''} session={session} app={app} directory={directory} />
         : field.related ? <RelatedRecords token={session.token} appId={app.id} recordId={record.id} fieldId={field.fieldId} /> : field.lookup ? <>
         {record.data[field.lookup.localKeyFieldId] ?? '—'}
@@ -245,9 +308,10 @@ export function RecordValues({ fields, layout, record, session, app, directory, 
 }
 
 export function RecordEditor({
-  session, app, fields, layout, record, onSaved, onCancel, directory,
+  session, app, fields, layout, record, onSaved, onCancel, directory, initialData,
 }: {
   session: Session; app: App; fields: Field[]; layout: FormLayout; directory?: SelectorOptions; record?: RecordResponse;
+  initialData?: RecordData;
   onSaved: (record: RecordResponse) => void; onCancel: () => void;
 }) {
   const newId = useRef('new:' + crypto.randomUUID());
@@ -267,7 +331,7 @@ export function RecordEditor({
   const [turnstileReset, setTurnstileReset] = useState(0);
   const allowDraft = profile.localDrafts && app.localDrafts;
   const scope: DraftScope = [profile.tenantId, profile.userId, app.id, record?.id ?? newId.current, app.schemaVersion];
-  const form = useForm<RecordData>({ defaultValues: record?.data ?? {} });
+  const form = useForm<RecordData>({ defaultValues: record?.data ?? { ...defaultRecordValues(fields, profile.timeZone), ...initialData } });
   const [focusInset, setFocusInset] = useState(0);
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -430,7 +494,7 @@ export function RecordEditor({
       }}>Copy my changes onto the latest version</button>
     </section>}
     <FormGrid fields={fields} layout={layout} render={(field) => <div className="form-field">
-      <label htmlFor={'field-' + field.fieldId} id={'field-' + field.fieldId + '-label'}>{field.name}{field.required ? ' *' : ''}</label>
+      <label htmlFor={'field-' + field.fieldId} id={'field-' + field.fieldId + '-label'}>{field.attributes?.hideName ? '' : field.name}{field.required ? ' *' : ''}</label>
       {field.table ? <Controller name={field.fieldId} control={form.control} defaultValue="" render={({ field: input, fieldState }) => <>
         <Subtable field={field} value={input.value ?? ''} session={session} app={app} directory={directory} disabled={busy} creating={!record}
           onChange={(value) => { input.onChange(value); if (!latest) setState('editing'); }} />

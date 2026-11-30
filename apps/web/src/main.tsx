@@ -1,9 +1,9 @@
-import { categoryPath, fieldContract, type FormLayout, type RecordResponse } from '@suzubase/shared-types';
+import { categoryPath, fieldContract, type FormLayout, type RecordData, type RecordResponse } from '@suzubase/shared-types';
 import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, appPath, download, json, message, type App, type AppSummary, type Field, type Profile, type Session } from './api';
 import { removeDrafts } from './drafts';
-import { displayValue, RecordEditor, RecordValues } from './forms';
+import { displayValue, normalizeInForm, RecordEditor, RecordValues, RuntimeField } from './forms';
 import { BulkEdit } from './bulk-edit';
 import { useSelectorOptions } from './selector-options';
 import { RecycleBin } from './recycle-bin';
@@ -23,7 +23,7 @@ type RecordForm = { record: RecordResponse; fields: Field[]; formLayout: FormLay
 type Search = { field: string; mode: string; query: string };
 type Archive = { data: Record<string, string>; definitions: Record<string, Field> };
 type History = {
-  events: { eventId: string; actorLabel: string; kind: string; occurredAt: string; schemaVersion: number;
+  events: { eventId: string; recordRevision?: number; actorLabel: string; kind: string; occurredAt: string; schemaVersion: number;
     workflow?: { action: string | null; from: string | null; to: string | null; reason: string | null; assigneeIds: string[] };
     source?: string; migration?: { importJobId: string; sourceActorId: string | null; sourceTimestamp: string | null };
     changes: { fieldId: string; rowId?: string; childFieldId?: string; rowChange?: string; oldValue: string | null; newValue: string | null }[] }[];
@@ -124,14 +124,27 @@ function SampleLanding({ info, onLogin, onAdmin }: {
   </main>;
 }
 
+type Announcement = { id: string; title: string; body: string; pinned: boolean; createdAt: string };
+type WorkInbox = {
+  pending: { appId: string; appName: string; recordId: string; recordNo: string; state: string; stateName: string }[];
+  processed: { appId: string; appName: string; recordId: string; recordNo: string; stateName: string | null; actedAt: string }[];
+};
+type TemplateInfo = { id: string; name: string; category: string; description: string; creates: string[] };
+
 function Portal({ session, navigate, narrow }: { session: Session; navigate: (id: string, recordId?: string) => void; narrow: boolean }) {
   const [apps, setApps] = useState<AppSummary[]>([]);
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
-  const [tasks, setTasks] = useState(false);
   const [imports, setImports] = useState(false);
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [inbox, setInbox] = useState<WorkInbox>();
+  const [inboxTab, setInboxTab] = useState<'pending' | 'processed'>('pending');
+  const [templates, setTemplates] = useState<TemplateInfo[]>([]);
   const { profile, token } = session;
   useEffect(() => { void api<AppSummary[]>('/apps', token).then(setApps).catch((error) => setError(message(error))); }, []);
+  useEffect(() => { void api<Announcement[]>('/announcements', token).then(setAnnouncements).catch(() => undefined); }, []);
+  useEffect(() => { void api<WorkInbox>('/work-inbox', token).then(setInbox).catch(() => undefined); }, []);
+  useEffect(() => { void api<TemplateInfo[]>('/templates', token).then(setTemplates).catch(() => undefined); }, []);
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -144,19 +157,77 @@ function Portal({ session, navigate, narrow }: { session: Session; navigate: (id
       setError(message(error));
     }
   }
+  async function addAnnouncement(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    try {
+      const created = await api<Announcement>('/announcements', token, json('POST', {
+        title: data.get('title'), body: data.get('body'), pinned: data.has('pinned'),
+      }));
+      setAnnouncements((current) => [created, ...current]);
+      form.reset();
+    } catch (error) {
+      setError(message(error));
+    }
+  }
   return <div className="stack">
+    <section aria-label="Announcements" className="stack">
+      <h2>Announcements</h2>
+      {announcements.length ? <ul className="plain stack">{announcements.map((item) => <li className="panel stack" key={item.id}>
+        <div className="inline spread"><strong>{item.pinned ? '📌 ' : ''}{item.title}</strong>
+          {profile.isAdmin && <button type="button" onClick={() => {
+            void api('/announcements/' + item.id, token, json('DELETE')).then(() =>
+              setAnnouncements((current) => current.filter(({ id }) => id !== item.id))).catch((error) => setError(message(error)));
+          }}>Delete</button>}</div>
+        <p className="comment-body">{item.body}</p>
+        <small className="muted">{new Date(item.createdAt).toLocaleString(undefined, { timeZone: profile.timeZone })}</small>
+      </li>)}</ul> : <p className="muted">No announcements.</p>}
+      {profile.isAdmin && <form className="panel stack" onSubmit={(event) => void addAnnouncement(event)}>
+        <label>Title <input name="title" required maxLength={200} /></label>
+        <label>Body <textarea name="body" required rows={3} maxLength={10000} /></label>
+        <label className="option"><input type="checkbox" name="pinned" /> Pin to top</label>
+        <button className="primary">Post announcement</button>
+      </form>}
+    </section>
+    <section aria-label="Work inbox" className="stack">
+      <div className="inline"><h2>Work inbox</h2>
+        {inbox && inbox.pending.length > 0 && <span className="badge">{inbox.pending.length} pending</span>}</div>
+      <div className="inline" role="tablist" aria-label="Work inbox tabs">
+        <button type="button" role="tab" aria-selected={inboxTab === 'pending'} onClick={() => setInboxTab('pending')}>Pending</button>
+        <button type="button" role="tab" aria-selected={inboxTab === 'processed'} onClick={() => setInboxTab('processed')}>Processed by me</button>
+      </div>
+      {!inbox ? <p className="muted">Loading…</p> : inboxTab === 'pending'
+        ? (inbox.pending.length ? <ul className="plain stack">{inbox.pending.map((task) => <li key={task.appId + task.recordId}>
+            <button type="button" onClick={() => navigate(task.appId, task.recordId)}>
+              {task.appName} · Record {task.recordNo} · {task.stateName}</button></li>)}</ul>
+          : <p className="muted">Nothing waiting for you.</p>)
+        : (inbox.processed.length ? <ul className="plain stack">{inbox.processed.map((task) => <li key={task.appId + task.recordId}>
+            <button type="button" onClick={() => navigate(task.appId, task.recordId)}>
+              {task.appName} · Record {task.recordNo}{task.stateName ? ' · ' + task.stateName : ''} · {new Date(task.actedAt).toLocaleString(undefined, { timeZone: profile.timeZone })}</button></li>)}</ul>
+          : <p className="muted">No processed items yet.</p>)}
+    </section>
+    <section aria-label="Spaces" className="stack">
+      <h2>Spaces</h2>
+      <p className="muted">Spaces are not available yet. Applications are listed below directly.</p>
+    </section>
     <div className="inline spread"><h1>Applications</h1>
       {!narrow && (profile.isAdmin || profile.canCreateApps || profile.allowAppCreation) &&
         <button className="primary" onClick={() => setCreating(!creating)}>{creating ? 'Cancel' : 'New application'}</button>}</div>
-    <button type="button" aria-expanded={tasks} onClick={() => setTasks(!tasks)}>My tasks</button>
-    {tasks && <Tasks token={token} apps={apps} open={navigate} />}
     {profile.isAdmin && <button type="button" aria-expanded={imports} onClick={() => setImports(!imports)}>Import migration package</button>}
     {imports && profile.isAdmin && <ImportWizard session={session} />}
     {error && <p className="error" role="alert">{error}</p>}
     {creating && <form className="panel stack" onSubmit={(event) => void create(event)}>
       <label>Name <input name="name" required /></label>
       <label>App code <input name="code" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
-      <label>Template <select name="template"><option value="">Blank application</option><option value="customers">Customers</option></select></label>
+      <fieldset className="stack"><legend>Template catalog</legend>
+        <label className="option"><input type="radio" name="template" value="" defaultChecked /> Blank application</label>
+        {templates.map((template) => <label className="option" key={template.id}>
+          <input type="radio" name="template" value={template.id} />
+          <span><strong>{template.name}</strong> <small className="muted">{template.category} · {template.creates.join(' + ')}</small>
+          <br /><small>{template.description}</small></span>
+        </label>)}
+      </fieldset>
       <button className="primary">Create application</button>
     </form>}
     <div className="app-grid">{apps.map((app) =>
@@ -168,7 +239,7 @@ function Portal({ session, navigate, narrow }: { session: Session; navigate: (id
   </div>;
 }
 
-function Records({ appId, initialRecord, session, narrow, leave, refreshUnread }: { appId: string; initialRecord?: string; refreshUnread: () => void; session: Session; narrow: boolean; leave: () => void }) {
+function Records({ appId, initialRecord, session, narrow, leave, refreshUnread, prefill, navigate }: { appId: string; initialRecord?: string; refreshUnread: () => void; session: Session; narrow: boolean; leave: () => void; prefill?: RecordData; navigate?: (appId: string, prefill?: RecordData) => void }) {
   const [app, setApp] = useState<App>();
   const selectors = useSelectorOptions(app, session);
   const [view, setView] = useState<string>();
@@ -194,6 +265,13 @@ function Records({ appId, initialRecord, session, narrow, leave, refreshUnread }
     loadHistory(filter);
   };
   const [archive, setArchive] = useState<Archive>();
+  const [inlineEdit, setInlineEdit] = useState<{ recordId: string; fieldId: string; value: string }>();
+  const [localPrefill, setLocalPrefill] = useState<RecordData>();
+  const [restoreTarget, setRestoreTarget] = useState<number>();
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const now = new Date();
+    return now.getFullYear() * 12 + now.getMonth();
+  });
   const [screen, setScreen] = useState<'list' | 'detail' | 'edit' | 'new' | 'settings' | 'recycle' | 'tasks' | 'unassigned' | 'notifications'>('list');
   const [search, setSearch] = useState<Search>();
   const [searchField, setSearchField] = useState('');
@@ -255,6 +333,7 @@ function Records({ appId, initialRecord, session, narrow, leave, refreshUnread }
     }
   }
   useEffect(() => { if (initialRecord) void open(initialRecord); }, [initialRecord]);
+  useEffect(() => { if (prefill && !initialRecord) setScreen('new'); }, []);
 
   function back() {
     setScreen('list'); setError(''); setForm(undefined); setConfirm(false);
@@ -268,6 +347,49 @@ function Records({ appId, initialRecord, session, narrow, leave, refreshUnread }
   const columns = selectedView?.columns.length
     ? selectedView.columns.map(({ fieldId }) => app.fields.find((field) => field.fieldId === fieldId)!).filter(Boolean)
     : app.fields.filter(({ type }) => type !== 'layout');
+  // R1-01 inline editing (F2/F10): double-click a card value to edit it in place.
+  const inlineAllowed = !!app.inlineEditEnabled && !session.profile.sampleGuest && app.can.edit && !app.archivedAt;
+  const inlineExcluded = ['table', 'lookup', 'related', 'calculation', 'autoNumber', 'attachment', 'richText', 'layout'];
+  async function saveInlineEdit(record: Item, field: Field) {
+    if (!inlineEdit) return;
+    try {
+      const value = inlineEdit.value === '' ? null : normalizeInForm(field, inlineEdit.value, session.profile.timeZone);
+      const { results } = await api<{ results: { id: string; status: number }[] }>(root + '/batch', token, json('PATCH', {
+        fieldId: field.fieldId, value, items: [{ id: record.id, revision: record.revision }],
+      }));
+      if (results[0] && results[0].status !== 200) throw new Error('The record changed or the value was rejected. Reload and try again.');
+      setInlineEdit(undefined);
+      await load();
+    } catch (error) { setError(message(error)); }
+  }
+  // R1-03 calendar view (G5): bucket the loaded records by the view's date field, in the tenant timezone.
+  const calendar = selectedView?.type === 'calendar' ? selectedView.calendar : undefined;
+  const calendarDateField = calendar ? app.fields.find(({ fieldId }) => fieldId === calendar.dateFieldId) : undefined;
+  const calendarTitleField = calendar ? app.fields.find(({ fieldId }) => fieldId === calendar.titleFieldId) : undefined;
+  const calendarYear = Math.floor(calendarMonth / 12);
+  const calendarMonthIndex = calendarMonth % 12;
+  const calendarDays = new Date(Date.UTC(calendarYear, calendarMonthIndex + 1, 0)).getUTCDate();
+  const calendarOffset = (new Date(Date.UTC(calendarYear, calendarMonthIndex, 1)).getUTCDay() + 6) % 7;
+  const calendarByDay = new Map<number, Item[]>();
+  if (calendar) {
+    for (const item of items) {
+      const raw = item.data[calendar.dateFieldId];
+      if (!raw) continue;
+      const datePart = calendarDateField?.type === 'datetime'
+        ? displayValue(calendarDateField, raw, session.profile.timeZone).slice(0, 10) : raw.slice(0, 10);
+      const [y, m, d] = datePart.split('-').map(Number);
+      if (y === calendarYear && m === calendarMonthIndex + 1) {
+        calendarByDay.set(d, [...(calendarByDay.get(d) ?? []), item]);
+      }
+    }
+  }
+  function createOnDay(day: number) {
+    if (!calendar) return;
+    const date = calendarYear + '-' + String(calendarMonthIndex + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+    setLocalPrefill({ [calendar.dateFieldId]: calendarDateField?.type === 'datetime' ? date + 'T09:00:00' : date });
+    setForm(undefined);
+    setScreen('new');
+  }
   const searchable = app.fields.filter(({ searchMode, type }) => searchMode || ['phone', 'email'].includes(type));
   const currentSearchField = searchable.find(({ fieldId }) => fieldId === searchField) ?? searchable[0];
 
@@ -287,6 +409,7 @@ function Records({ appId, initialRecord, session, narrow, leave, refreshUnread }
     {(screen === 'new' || screen === 'edit') && <RecordEditor key={form?.record.id ?? 'new'}
       session={session} app={app} directory={selectors.options} fields={screen === 'edit' ? form!.fields : app.fields} layout={screen === 'edit' ? form!.formLayout : app.formLayout}
       record={screen === 'edit' ? form!.record : undefined}
+      initialData={screen === 'new' ? (localPrefill ?? prefill) : undefined}
       onCancel={() => screen === 'edit' ? setScreen('detail') : back()}
       onSaved={(saved) => { setFeedback('Saved to the server'); void open(saved.id); }} />}
     {screen === 'detail' && form && <section className="panel stack">
@@ -298,6 +421,13 @@ function Records({ appId, initialRecord, session, narrow, leave, refreshUnread }
         </div>
       </div>
       {form.record.migration && <p className="notice">Migrated record · source record no. {form.record.migration.sourceRecordNo ?? '—'} · original author {form.record.migration.sourceActorName ?? form.record.migration.sourceActorId ?? 'unknown'}</p>}
+      {!app.archivedAt && navigate && (app.actions?.length ?? 0) > 0 && <div className="inline" aria-label="Record actions">
+        {app.actions!.map((action) => <button key={action.id} type="button" onClick={() => {
+          void api<{ targetAppId: string; data: RecordData }>(root + '/' + form.record.id + '/actions/' + action.id + '/prepare', token, json('POST'))
+            .then((prepared) => navigate(prepared.targetAppId, prepared.data))
+            .catch((error) => setError(message(error)));
+        }}>{action.name}</button>)}
+      </div>}
       {confirm && <section className="notice" aria-label="Confirm record deletion">
         <p>Move record {form.record.recordNo} from Active to Recycle bin?</p>
         <div className="inline"><button onClick={() => setConfirm(false)}>Cancel</button>
@@ -353,6 +483,16 @@ function Records({ appId, initialRecord, session, narrow, leave, refreshUnread }
               {change.rowChange && ' · ' + change.rowChange} · {format(change.oldValue)} → {format(change.newValue)}
             </div>;
           })}
+          {!app.archivedAt && app.can.edit && form.can.edit && event.recordRevision !== undefined &&
+            event.recordRevision < form.record.revision && (restoreTarget === event.recordRevision
+              ? <span className="inline"><button type="button" onClick={() => {
+                  void api(root + '/' + form.record.id + '/restore-revision', token, json('POST', {
+                    revision: form.record.revision, targetRevision: event.recordRevision,
+                  })).then(() => { setRestoreTarget(undefined); setFeedback('Record restored to revision ' + event.recordRevision); void open(form.record.id); })
+                    .catch((error) => setError(message(error)));
+                }}>Confirm restore to this version</button>
+                <button type="button" onClick={() => setRestoreTarget(undefined)}>Cancel</button></span>
+              : <button type="button" onClick={() => setRestoreTarget(event.recordRevision)}>Restore to this version</button>)}
         </li>)}</ol></section>}
       {archive && <section aria-label="Archived fields"><h2>Archived fields</h2>
         {Object.keys(archive.data).length ? <dl>{Object.entries(archive.data).map(([id, value]) => <div key={id}>
@@ -373,7 +513,7 @@ function Records({ appId, initialRecord, session, narrow, leave, refreshUnread }
           {app.can.manage && (!narrow || session.profile.isAdmin) && <button onClick={() => setScreen('settings')}>Settings</button>}
           {app.can.edit && !app.archivedAt && items.length > 0 && <button onClick={() => setBulkEdit(!bulkEdit)}>Batch edit</button>}
           {session.profile.canManageRecycleBin && app.can.delete && <button onClick={() => setScreen('recycle')}>Record recycle bin</button>}
-          {canCreate && <button className="primary" onClick={() => { setForm(undefined); setScreen('new'); setFeedback(''); }}>New record</button>}
+          {canCreate && <button className="primary" onClick={() => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); setFeedback(''); }}>New record</button>}
         </div>
       </div>
       {bulkEdit && app.can.edit && <BulkEdit app={app} directory={selectors.options} path={root} rows={items} session={session} done={() => load()}
@@ -419,23 +559,53 @@ function Records({ appId, initialRecord, session, narrow, leave, refreshUnread }
       {summary.length > 0 && <div className="inline summaries">{summary.map((entry) =>
         <span key={entry.fieldId}><strong>{app.fields.find(({ fieldId }) => fieldId === entry.fieldId)?.name}</strong> ·
           {' Sum '}{entry.sum ?? '—'} · Average {entry.average === null ? '—' : entry.average.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1')}</span>)}</div>}
-      {items.length > 0 ? <section aria-label="Records" className="record-grid">{items.map((record) =>
+      {calendar ? <section aria-label="Calendar" className="stack">
+        <div className="inline spread">
+          <button type="button" onClick={() => setCalendarMonth(calendarMonth - 1)}>← Previous month</button>
+          <strong>{calendarYear} / {calendarMonthIndex + 1}</strong>
+          <button type="button" onClick={() => setCalendarMonth(calendarMonth + 1)}>Next month →</button>
+        </div>
+        <div className="calendar-grid">
+          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => <div key={day} className="calendar-head">{day}</div>)}
+          {Array.from({ length: calendarOffset }, (_, index) => <div key={'blank-' + index} className="calendar-cell muted" />)}
+          {Array.from({ length: calendarDays }, (_, index) => index + 1).map((day) => <div key={day} className="calendar-cell">
+            <button type="button" className="calendar-day" disabled={!canCreate} onClick={() => createOnDay(day)}>{day}</button>
+            {(calendarByDay.get(day) ?? []).map((record) => <button type="button" key={record.id} className="calendar-entry"
+              onClick={() => { setFeedback(''); void open(record.id); }}>
+              {calendarTitleField && record.data[calendarTitleField.fieldId]
+                ? displayValue(calendarTitleField, record.data[calendarTitleField.fieldId], session.profile.timeZone, selectors.options)
+                : 'Record ' + record.recordNo}
+            </button>)}
+          </div>)}
+        </div>
+        {cursor && <p className="muted">Showing the loaded records only — load more from the list to fill the calendar.</p>}
+      </section> : items.length > 0 ? <section aria-label="Records" className="record-grid">{items.map((record) =>
         <article className="record-card" key={record.id}>
           <button className="record-link" onClick={() => { setFeedback(''); void open(record.id); }}>Record {record.recordNo}</button>
           {record.status && app.workflowStates.some(({ code }) => code === record.status) &&
             <p>State · {app.workflowStates.find(({ code }) => code === record.status)?.name}</p>}
-          <dl className={selectedView?.columns.length ? 'view-columns' : undefined}>{columns.map((field) => <div key={field.fieldId}
+          <dl className={selectedView?.columns.length ? 'view-columns' : undefined}>{columns.map((field, columnIndex) => <div key={field.fieldId}
+            className={selectedView?.freezeFirstColumn && columnIndex === 0 ? 'frozen-column' : undefined}
             style={selectedView?.columns.length ? { flexBasis: selectedView.columns.find(({ fieldId }) => fieldId === field.fieldId)?.width } : undefined}>
-            <dt>{field.name}</dt>
-            <dd>{field.table ? record.data[field.fieldId] ? record.data[field.fieldId] + ' rows' : '—' : record.data[field.fieldId]
-              ? displayValue(field, record.data[field.fieldId], session.profile.timeZone, selectors.options)
-              : field.lookup ? record.data[field.lookup.localKeyFieldId] ?? '—' : '—'}</dd>
+            <dt>{field.attributes?.hideName ? '' : field.name}</dt>
+            <dd>{inlineEdit?.recordId === record.id && inlineEdit.fieldId === field.fieldId
+              ? <span className="inline"><RuntimeField field={field} value={inlineEdit.value} session={session} app={app}
+                  directory={selectors.options} disabled={false} onPending={() => undefined}
+                  onChange={(value) => setInlineEdit({ recordId: record.id, fieldId: field.fieldId, value })} />
+                <button type="button" onClick={() => void saveInlineEdit(record, field)}>Save</button>
+                <button type="button" onClick={() => setInlineEdit(undefined)}>Cancel</button></span>
+              : <span onDoubleClick={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? () =>
+                  setInlineEdit({ recordId: record.id, fieldId: field.fieldId, value: record.data[field.fieldId] ?? '' }) : undefined}
+                title={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? 'Double-click to edit' : undefined}>
+                {field.table ? record.data[field.fieldId] ? record.data[field.fieldId] + ' rows' : '—' : record.data[field.fieldId]
+                  ? displayValue(field, record.data[field.fieldId], session.profile.timeZone, selectors.options)
+                  : field.lookup ? record.data[field.lookup.localKeyFieldId] ?? '—' : '—'}</span>}</dd>
           </div>)}</dl>
         </article>)}</section> : !busy && <section className="panel stack">
           <h2>No records found</h2>
           <div className="inline">
             {search && <button onClick={() => setSearch(undefined)}>Clear filters</button>}
-            {canCreate && <button className="primary" onClick={() => { setForm(undefined); setScreen('new'); }}>New record</button>}
+            {canCreate && <button className="primary" onClick={() => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); }}>New record</button>}
           </div>
         </section>}
       {search && items.length > 0 && <div><button onClick={() => setSearch(undefined)}>Clear filters</button></div>}
@@ -449,7 +619,7 @@ function Root() {
   const [sample, setSample] = useState<SampleInfo>();
   const [adminLogin, setAdminLogin] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
-  const [current, setCurrent] = useState<{ appId: string; recordId?: string }>();
+  const [current, setCurrent] = useState<{ appId: string; recordId?: string; prefill?: RecordData }>();
   const [security, setSecurity] = useState(false);
   const [directory, setDirectory] = useState(false);
   const [notice, setNotice] = useState('');
@@ -489,7 +659,8 @@ function Root() {
       }} /> : directory ? <Directory session={session} back={() => setDirectory(false)} /> : security ? <AccountSecurity token={session.token} close={() => setSecurity(false)} signInAgain={() => {
         setNotice('Two-factor settings changed. Sign in again to continue.');
         void logout();
-      }} /> : current ? <Records key={current.appId + (current.recordId ?? '')} appId={current.appId} initialRecord={current.recordId} refreshUnread={unread.reload} session={session} narrow={narrow} leave={() => setCurrent(undefined)} />
+      }} /> : current ? <Records key={current.appId + (current.recordId ?? '')} appId={current.appId} initialRecord={current.recordId} refreshUnread={unread.reload} session={session} narrow={narrow} leave={() => setCurrent(undefined)}
+          prefill={current.prefill} navigate={(appId, prefill) => setCurrent({ appId, prefill })} />
         : <Portal session={session} narrow={narrow} navigate={(appId, recordId) => setCurrent({ appId, recordId })} />}
     </main>
   </> : sample?.enabled && !adminLogin

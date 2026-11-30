@@ -1,4 +1,4 @@
-import { fieldTypes, type AclConfiguration, type ApiTokenAction, type AutoNumberConfiguration, type CategoryConfiguration, type FieldChange, type FieldOption, type RecordData, type RecordResponse, type ViewConfiguration, type TextSearchMode, type Formula, type LayoutElement, type FieldDefinition, type FormLayout, type IndexPurpose, type FieldType, type LookupConfiguration, type RelatedConfiguration, type TableConfiguration, type NotificationRule, type NotificationDelivery, type WorkflowCondition, type AssigneeSource, type ViewCondition } from '@suzubase/shared-types';
+import { fieldTypes, type AclConfiguration, type ApiTokenAction, type AutoNumberConfiguration, type CategoryConfiguration, type FieldChange, type FieldOption, type RecordData, type RecordResponse, type ViewConfiguration, type AppRecordAction, type TextSearchMode, type Formula, type LayoutElement, type FieldDefinition, type FormLayout, type IndexPurpose, type FieldType, type LookupConfiguration, type RelatedConfiguration, type TableConfiguration, type FieldAttributes, type NotificationRule, type NotificationDelivery, type WorkflowCondition, type AssigneeSource, type ViewCondition } from '@suzubase/shared-types';
 import { sql } from 'drizzle-orm';
 import {
   bigint, boolean, check, foreignKey, index, integer, jsonb, pgEnum, pgSchema, pgTable, primaryKey, uniqueIndex,
@@ -107,6 +107,7 @@ export const apps = pgTable('apps', {
   attachmentTypes: jsonb('attachment_types').$type<string[]>().notNull().default(sql`'["image/png","image/jpeg","application/pdf"]'::jsonb`),
   localDrafts: boolean('local_drafts').notNull().default(true),
   commentsEnabled: boolean('comments_enabled').notNull().default(true),
+  inlineEditEnabled: boolean('inline_edit_enabled').notNull().default(false),
   workflowEnabled: boolean('workflow_enabled').notNull().default(false),
   adminMemo: text('admin_memo').notNull().default(''),
   archivedAt: time('archived_at'),
@@ -131,6 +132,7 @@ export const appVersions = pgTable('app_versions', {
   fieldEdits: jsonb('field_edits').$type<Record<string, FieldDefinition | null>>().notNull().default(sql`'{}'::jsonb`),
   formLayout: jsonb('form_layout').$type<FormLayout>().notNull().default(sql`'[]'::jsonb`),
   notificationRules: jsonb('notification_rules').$type<NotificationRule[]>().notNull().default(sql`'[]'::jsonb`),
+  actions: jsonb('actions').$type<AppRecordAction[]>().notNull().default(sql`'[]'::jsonb`),
   migrationReport: jsonb('migration_report').$type<unknown>(),
   viewConfiguration: jsonb('view_configuration').$type<ViewConfiguration>().notNull().default(sql`'{"views":[],"defaultId":null}'::jsonb`),
   categoryConfiguration: jsonb('category_configuration').$type<CategoryConfiguration>().notNull().default(sql`'{"enabled":false,"nodes":[]}'::jsonb`),
@@ -157,6 +159,7 @@ export const fields = pgTable('fields', {
   table: jsonb().$type<TableConfiguration>(),
   related: jsonb().$type<RelatedConfiguration>(),
   layoutElement: jsonb('layout_element').$type<LayoutElement>(),
+  attributes: jsonb().$type<FieldAttributes>(),
   autoNumber: jsonb('auto_number').$type<AutoNumberConfiguration>(),
   options: jsonb().$type<FieldOption[]>().notNull().default(sql`'[]'::jsonb`),
 }, (t) => [
@@ -921,6 +924,25 @@ export const automationAuditEvents = pgTable('automation_audit_events', {
   check('automation_audit_events_actor_type_check', sql`${t.actorType} IN ('USER','SYSTEM')`),
   check('automation_audit_events_actor_consistency_check', sql`(${t.actorType} = 'USER' AND ${t.actorId} IS NOT NULL) OR (${t.actorType} = 'SYSTEM' AND ${t.actorId} IS NULL)`),
   index('automation_audit_rule_idx').on(t.tenantId, t.ruleId, t.occurredAt.desc()),
+]);
+
+export const tenantAnnouncements = pgTable('tenant_announcements', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  title: text().notNull(),
+  body: text().notNull(),
+  pinned: boolean().notNull().default(false),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  index('tenant_announcements_list_idx').on(t.tenantId, t.pinned, t.createdAt.desc(), t.id.desc()),
+  foreignKey({
+    name: 'tenant_announcements_author_fk',
+    columns: [t.tenantId, t.createdBy],
+    foreignColumns: [tenantMembers.tenantId, tenantMembers.userId],
+  }),
 ]);
 
 export const notifications = pgTable('notifications', {

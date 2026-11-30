@@ -1,4 +1,4 @@
-import type { AutoNumberConfiguration, CategoryConfiguration, FieldOption, FieldType, FormLayout, Formula, LayoutElement, LookupConfiguration, RelatedConfiguration, TableConfiguration, TextSearchMode, ViewConfiguration } from '@suzubase/shared-types';
+import type { AppRecordAction, AutoNumberConfiguration, CategoryConfiguration, FieldAttributes, FieldOption, FieldType, FormLayout, Formula, LayoutElement, LookupConfiguration, RelatedConfiguration, TableConfiguration, TextSearchMode, ViewConfiguration } from '@suzubase/shared-types';
 
 export interface Profile {
   tenantId: string;
@@ -36,6 +36,7 @@ export interface Field {
   options: FieldOption[];
   autoNumber: AutoNumberConfiguration | null;
   searchMode: TextSearchMode | null;
+  attributes?: FieldAttributes | null;
   editable: boolean;
   lookup?: LookupConfiguration | null;
   related?: RelatedConfiguration | null;
@@ -45,6 +46,8 @@ export interface Field {
 export interface App extends AppSummary, ViewConfiguration {
   schemaVersion: number;
   commentsEnabled: boolean;
+  inlineEditEnabled?: boolean;
+  actions?: AppRecordAction[];
   workflowStates: { code: string; name: string }[];
   localDrafts: boolean;
   fields: Field[];

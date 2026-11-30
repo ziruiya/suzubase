@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiProduces, ApiTags } from '@nestjs/swagger';
 import {
-  and, appCounters, eq, gt, inArray, isNull, memberGroups, organizations, tenantMembers, recordCategories, recordCreateKeys, recordEvents, recordReferences, recordTableRows, recordUniqueValues, records, sql, TenantContext,
+  and, appCounters, eq, gt, inArray, isNull, lte, memberGroups, organizations, tenantMembers, tenants, recordCategories, recordCreateKeys, recordEvents, recordReferences, recordTableRows, recordUniqueValues, records, sql, TenantContext,
   TenantTransaction, users, withTenantTransaction, workflowActions, workflowEvents, workflowStates,
 } from '@suzubase/db';
 import { categorySubtreeIds, FieldChange, FieldDefinition, isRecordInput, lookupTargets, multiOptionFieldTypes, RecordAction, RecordData, RecordResponse, TableRow } from '@suzubase/shared-types';
@@ -25,7 +25,7 @@ import { prepareTableRows, replaceTableRows, tableRowScope } from './table-rows'
 import { attachInitialWorkflow, initialWorkflow } from './workflow-data';
 import { uniqueKey } from './schema-preflight';
 import { calculateFields } from './formula';
-import { normalizeValue } from './field-values';
+import { applyFieldDefaults, compareDecimals, normalizeDecimal, normalizeValue } from './field-values';
 import { identifier, parseInput } from './validation';
 import { SamplePolicy, clientIp, isFreeTextFieldType, isSampleGuest } from './sample';
 
@@ -36,10 +36,15 @@ const updateInput = z.strictObject({
 });
 const revisionInput = updateInput.pick({ revision: true });
 const lookupPreviewInput = z.strictObject({ fieldId: identifier, key: z.string().min(1).max(4000) });
+// The bound refine must never throw on non-numeric input: zod runs refinements
+// even when the regex check already failed, and a throwing refine escapes
+// safeParse as a 500 (the after=abc defect). Non-digits are the regex's job.
+const recordNoCursor = z.string().regex(/^[0-9]{1,19}$/)
+  .refine((value) => !/^[0-9]+$/.test(value) || BigInt(value) <= 9223372036854775807n);
 const lookupSearchInput = z.strictObject({
   fieldId: identifier, query: z.string().max(200).regex(/^[^\x00\p{Surrogate}]*$/u).default(''),
   recordId: identifier.optional(),
-  after: z.string().regex(/^[0-9]{1,19}$/).refine((value) => BigInt(value) <= 9223372036854775807n).optional(),
+  after: recordNoCursor.optional(),
 });
 const lookupRefreshInput = revisionInput.extend({ confirmation: z.string().regex(/^[a-f0-9]{64}$/) });
 const batchUpdateInput = z.strictObject({
@@ -48,10 +53,13 @@ const batchUpdateInput = z.strictObject({
     .refine((items) => new Set(items.map(({ id }) => id.toLowerCase())).size === items.length),
 });
 type SingleFieldUpdate = z.infer<typeof batchUpdateInput>['items'][number] & { fieldId: string; value: string | null };
+const restoreInput = z.strictObject({
+  revision: z.number().int().min(0), targetRevision: z.number().int().min(1),
+});
 const pageInput = z.strictObject({
   view: identifier.optional(),
   category: identifier.optional(),
-  after: z.string().regex(/^[0-9]{1,19}$/).refine((value) => BigInt(value) <= 9223372036854775807n).optional(),
+  after: recordNoCursor.optional(),
   limit: z.string().regex(/^[1-9][0-9]{0,2}$/).transform(Number).pipe(z.number().max(100)).optional(),
 });
 const relatedQuery = pageInput.pick({ after: true });
@@ -64,7 +72,7 @@ const recycleQuery = pageInput.omit({ view: true });
 const batchCreateInput = z.strictObject({ items: z.array(createInput).min(1).max(100) });
 const historyExportQuery = z.strictObject({ includeArchived: z.enum(['true', 'false']).optional() });
 const historyQuery = z.strictObject({ kind: z.string().min(1).max(64).optional(), fieldId: identifier.optional() });
-export const recordHttp = { createInput, updateInput, revisionInput, batchUpdateInput, batchCreateInput,
+export const recordHttp = { createInput, updateInput, revisionInput, batchUpdateInput, batchCreateInput, restoreInput,
   pageInput, searchInput, aggregateQuery, recycleQuery, historyExportQuery, historyQuery, lookupPreviewInput, lookupRefreshInput, lookupSearchInput, relatedQuery };
 
 const keyPattern = /^[!-~]{1,128}$/;
@@ -119,6 +127,28 @@ export class RecordService {
         errors.push({ field: fieldId, message: `Invalid ${field.type} value` });
       } else {
         normalizedData[fieldId] = normalized;
+      }
+      // R1-00 attribute limits (create + update share this path). Empty values
+      // are governed by `required`, never by length/range limits.
+      const accepted = normalizedData[fieldId];
+      if (accepted !== undefined && accepted !== '' && accepted !== '[]' && field.attributes) {
+        const attributes = field.attributes;
+        let problem: string | undefined;
+        if (field.type === 'number') {
+          if (attributes.minValue !== undefined && compareDecimals(accepted, normalizeDecimal(attributes.minValue) ?? attributes.minValue) < 0) {
+            problem = 'Value is below the field minimum';
+          } else if (attributes.maxValue !== undefined && compareDecimals(accepted, normalizeDecimal(attributes.maxValue) ?? attributes.maxValue) > 0) {
+            problem = 'Value is above the field maximum';
+          }
+        } else if (['text', 'multiline', 'url', 'phone', 'email'].includes(field.type)) {
+          const length = [...accepted].length;
+          if (attributes.minLength !== undefined && length < attributes.minLength) problem = 'Value is shorter than the field minimum length';
+          else if (attributes.maxLength !== undefined && length > attributes.maxLength) problem = 'Value is longer than the field maximum length';
+        }
+        if (problem) {
+          delete normalizedData[fieldId];
+          errors.push({ field: fieldId, message: problem });
+        }
       }
     }
     for (const field of definitions) {
@@ -246,6 +276,11 @@ export class RecordService {
         }
       }
     }
+    // R1-00: field defaults fill absent keys exactly once, here in the single
+    // creation funnel shared by REST, CSV import and automation creates.
+    const [tenant] = await tx.select({ timeZone: tenants.timeZone }).from(tenants)
+      .where(eq(tenants.id, context.tenantId));
+    applyFieldDefaults(fields, fieldData, tenant?.timeZone ?? 'Asia/Tokyo');
     const tables = await prepareTableRows(fields, fieldData, new Map(), true, (type, value) =>
       this.validDirectoryValue(tx, context, type, value));
     const data = await this.normalizeData(tx, context, appId, schemaVersion, fieldData);
@@ -427,12 +462,110 @@ export class RecordService {
     return withTenantTransaction(context, (tx) => this.persistUpdate(tx, context, appId, recordId, input));
   }
 
+  /**
+   * R1-07 history restore: rebuilds the record's field values as of a past
+   * revision — top-level values from that event's snapshot, subtable rows by
+   * replaying the recorded row changes forward — then applies them through
+   * the normal update pipeline as a new 'restored' event. Workflow state is
+   * untouched.
+   */
+  async restoreToRevision(context: TenantContext, appId: string, recordId: string,
+    input: { revision: number; targetRevision: number }) {
+    return withTenantTransaction(context, async (tx) => {
+      const current = await this.findRecord(tx, context, appId, recordId, 'edit', false, true);
+      const scope = and(eq(recordEvents.tenantId, context.tenantId), eq(recordEvents.appId, appId),
+        eq(recordEvents.recordId, recordId));
+      const [target] = await tx.select({ snapshotData: recordEvents.snapshotData }).from(recordEvents)
+        .where(and(scope, eq(recordEvents.recordRevision, input.targetRevision)));
+      if (!target) throw new NotFoundException('History version not found');
+      const definitions = await this.appSchema.getFields(tx, context, appId, current.schemaVersion);
+      const data: RecordData = {};
+      for (const field of definitions) {
+        if (!isRecordInput(field.type) || field.type === 'table') continue;
+        if (Object.hasOwn(target.snapshotData, field.fieldId)) data[field.fieldId] = target.snapshotData[field.fieldId];
+      }
+      const tableFields = definitions.filter(({ type }) => type === 'table');
+      if (tableFields.length) {
+        const events = await tx.select({ changes: recordEvents.changes }).from(recordEvents)
+          .where(and(scope, lte(recordEvents.recordRevision, input.targetRevision)))
+          .orderBy(recordEvents.recordRevision);
+        for (const field of tableFields) {
+          const rows: { rowId: string; data: RecordData }[] = [];
+          const byId = new Map<string, { rowId: string; data: RecordData }>();
+          const insertAt = (row: { rowId: string; data: RecordData }, position: string | null | undefined) => {
+            const index = Math.max(0, Math.min(Number(position ?? rows.length + 1) - 1, rows.length));
+            rows.splice(index, 0, row);
+          };
+          for (const event of events) {
+            for (const change of event.changes) {
+              if (change.fieldId !== field.fieldId || !change.rowId) continue;
+              if (change.rowChange === 'added') {
+                if (byId.has(change.rowId)) continue;
+                const row = { rowId: change.rowId, data: {} as RecordData };
+                byId.set(change.rowId, row);
+                insertAt(row, change.newValue);
+              } else if (change.rowChange === 'removed') {
+                const row = byId.get(change.rowId);
+                if (row) { rows.splice(rows.indexOf(row), 1); byId.delete(change.rowId); }
+              } else if (change.rowChange === 'moved') {
+                const row = byId.get(change.rowId);
+                if (row) { rows.splice(rows.indexOf(row), 1); insertAt(row, change.newValue); }
+              } else if (change.childFieldId) {
+                const row = byId.get(change.rowId);
+                if (row) {
+                  if (change.newValue === null) delete row.data[change.childFieldId];
+                  else row.data[change.childFieldId] = change.newValue;
+                }
+              }
+            }
+          }
+          const childIds = new Set(field.table!.fields.map(({ fieldId }) => fieldId));
+          data[field.fieldId] = JSON.stringify(rows.map((row) => ({
+            rowId: row.rowId,
+            data: Object.fromEntries(Object.entries(row.data).filter(([id]) => childIds.has(id))),
+          })));
+        }
+      }
+      return this.persistUpdate(tx, context, appId, recordId,
+        { revision: input.revision, data }, undefined, 'restored');
+    });
+  }
+
+  /**
+   * R1-06: computes the prefilled values for a record action button. Nothing
+   * is written — the client opens the target app's create form with these
+   * values and the user confirms there. Source values come only from fields
+   * the caller may view; the caller must hold create access on the target.
+   */
+  async prepareAction(context: TenantContext, appId: string, recordId: string, actionId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const { app, fields, access } = await this.appSchema.access(tx, context, appId, 'view');
+      const record = await this.findRecord(tx, context, appId, recordId);
+      const actions = (await this.appSchema.getVersion(tx, context, appId, app.publishedSchemaVersion)).actions;
+      const action = actions.find(({ id }) => id === actionId);
+      if (!action) throw new NotFoundException('Action not found');
+      await this.appSchema.access(tx, context, action.targetAppId, 'create');
+      const visible = new Set(fields
+        .filter(({ fieldId }) => this.authorization.fieldDecision(access, fieldId, 'view').allowed)
+        .map(({ fieldId }) => fieldId));
+      const data: RecordData = {};
+      for (const mapping of action.mappings) {
+        if (mapping.source.kind === 'constant') {
+          data[mapping.targetFieldId] = mapping.source.value;
+        } else if (visible.has(mapping.source.fieldId) && record.data[mapping.source.fieldId] !== undefined) {
+          data[mapping.targetFieldId] = record.data[mapping.source.fieldId];
+        }
+      }
+      return { targetAppId: action.targetAppId, data };
+    });
+  }
+
   // P3-B: transaction-scoped update core shared by the HTTP path and the
   // automation engine, which supplies the delegated grant-approver context
   // plus the causation quintuple for the emitted record event.
   async persistUpdate(tx: TenantTransaction, context: TenantContext, appId: string, recordId: string,
     input: z.infer<typeof updateInput> | SingleFieldUpdate | { revision: number; lookupFieldId: string; confirmation: string },
-    causation?: EventCausation) {
+    causation?: EventCausation, eventKind: 'updated' | 'restored' = 'updated') {
       const { app, access, fields } = await this.appSchema.writable(tx, context, appId, 'edit');
       const current = await this.findRecord(tx, context, appId, recordId, 'edit', false, true);
       if (current.revision !== input.revision) this.rejectRevision(this.visibleRecord(access, current));
@@ -498,7 +631,7 @@ export class RecordService {
       await this.reserveUniqueValues(tx, context, updated);
       await this.reconcileFiles(tx, context, updated, tables.replacements);
       await projectSearchValues(tx, context, updated, definitions);
-      const eventId = await writeRecordEvent(tx, context, updated, refresh ? 'lookup-refetched' : 'updated',
+      const eventId = await writeRecordEvent(tx, context, updated, refresh ? 'lookup-refetched' : eventKind,
         [...fieldChanges(current.data, data), ...tables.changes], 'api', undefined, causation);
       await this.notifications.recordEvent(tx, context, updated, eventId, {
         source: 'api', trigger: 'updated', schemaVersion: app.publishedSchemaVersion,
@@ -1161,5 +1294,24 @@ export class RecordsController {
   ) {
     await this.guestGate(context, turnstile, cfIp, forwardedFor);
     return this.service.update(context, parseInput(identifier, appId), parseInput(identifier, id), parseInput(updateInput, body));
+  }
+
+  @Post(':recordId/restore-revision')
+  async restoreRevision(
+    @AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
+    @Param('recordId') id: string, @Body() body: unknown,
+    @Headers('x-turnstile-token') turnstile: string | undefined,
+    @Headers('cf-connecting-ip') cfIp: string | undefined, @Headers('x-forwarded-for') forwardedFor: string | undefined,
+  ) {
+    await this.guestGate(context, turnstile, cfIp, forwardedFor);
+    return this.service.restoreToRevision(context, parseInput(identifier, appId), parseInput(identifier, id),
+      parseInput(restoreInput, body));
+  }
+
+  @Post(':recordId/actions/:actionId/prepare')
+  prepareAction(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
+    @Param('recordId') id: string, @Param('actionId') actionId: string) {
+    return this.service.prepareAction(context, parseInput(identifier, appId), parseInput(identifier, id),
+      parseInput(identifier, actionId));
   }
 }

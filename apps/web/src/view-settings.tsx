@@ -21,7 +21,7 @@ export function ViewSettings({ configuration, fields, workflowStates, path, sess
     setSelected(id);
     setRemove(false);
     setView(saved ? { name: saved.name, columns: saved.columns, sort: saved.sort, conditions: saved.conditions, aggregateFields: saved.aggregateFields, workflowState: saved.workflowState, assignedToMe: saved.assignedToMe,
-      pastDateFieldId: saved.pastDateFieldId } : blank);
+      pastDateFieldId: saved.pastDateFieldId, type: saved.type, calendar: saved.calendar, freezeFirstColumn: saved.freezeFirstColumn } : blank);
   }
 
   async function run(action: () => Promise<void>) {
@@ -46,6 +46,28 @@ export function ViewSettings({ configuration, fields, workflowStates, path, sess
     </select></label>
     <form className="stack" onSubmit={submit}>
       <label>View name <input value={view.name} onChange={(event) => setView({ ...view, name: event.target.value })} maxLength={120} required /></label>
+      <div className="inline">
+        <label>View type <select value={view.type ?? 'list'} onChange={(event) =>
+          setView({ ...view, type: event.target.value as 'list' | 'calendar' })}>
+          <option value="list">List</option><option value="calendar">Calendar</option>
+        </select></label>
+        <label className="option"><input type="checkbox" checked={!!view.freezeFirstColumn} onChange={(event) =>
+          setView({ ...view, freezeFirstColumn: event.target.checked || undefined })} /> Freeze first column</label>
+      </div>
+      {view.type === 'calendar' && <div className="inline">
+        <label>Date field <select required value={view.calendar?.dateFieldId ?? ''} onChange={(event) =>
+          setView({ ...view, calendar: { dateFieldId: event.target.value, titleFieldId: view.calendar?.titleFieldId ?? '' } })}>
+          <option value="">Choose a date field</option>
+          {fields.filter(({ type }) => type === 'date' || type === 'datetime').map(({ fieldId, name }) =>
+            <option key={fieldId} value={fieldId}>{name}</option>)}
+        </select></label>
+        <label>Title field <select required value={view.calendar?.titleFieldId ?? ''} onChange={(event) =>
+          setView({ ...view, calendar: { dateFieldId: view.calendar?.dateFieldId ?? '', titleFieldId: event.target.value } })}>
+          <option value="">Choose a title field</option>
+          {fields.filter(({ type }) => type !== 'layout' && type !== 'table').map(({ fieldId, name }) =>
+            <option key={fieldId} value={fieldId}>{name}</option>)}
+        </select></label>
+      </div>}
       <Conditions fields={fields} conditions={view.conditions} onChange={(conditions) => setView({ ...view, conditions })} />
       {!!workflowStates.length && <div className="inline">
         <label>Workflow state <select value={view.workflowState ?? ''} onChange={(event) =>

@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { JwtModule } from '@nestjs/jwt';
 import { SessionController, SessionProfileController, SessionGuard } from './identity';
 import { TenantAdminController, TenantAdminService } from './tenant-admin';
@@ -20,7 +20,8 @@ import { WorkflowRuntimeController, WorkflowRuntimeService } from './workflow-ru
 import { WorkflowDefinitionController, WorkflowDefinitionService } from './workflow-definitions';
 import { AutomationController, AutomationService } from './automation';
 import { RecordService, RecordsController } from './records';
-import { SampleController, SamplePolicy } from './sample';
+import { SampleController, SamplePolicy, clientIp } from './sample';
+import { PortalController, PortalService } from './portal';
 import { Controller, Get, Module, ServiceUnavailableException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -49,13 +50,52 @@ class HealthController {
     signOptions: { algorithm: 'HS256', expiresIn: '1h', issuer: 'suzubase', audience: 'suzubase-session' },
     verifyOptions: { algorithms: ['HS256'], issuer: 'suzubase', audience: 'suzubase-session' },
   })],
-  controllers: [HealthController, SessionController, SessionProfileController, SampleController, AppSchemaController, RecordsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, FileController, NotificationController, SystemNotificationController, CommentController, CsvController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController],
-  providers: [AuthorizationService, SessionGuard, SamplePolicy, AppSchemaService, RecordService, RecordQueryService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, FileService, SearchService, NotificationService, NotificationPlanner, CommentService, CsvService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard],
+  controllers: [HealthController, SessionController, SessionProfileController, SampleController, PortalController, AppSchemaController, RecordsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, FileController, NotificationController, SystemNotificationController, CommentController, CsvController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController],
+  providers: [AuthorizationService, SessionGuard, SamplePolicy, PortalService, AppSchemaService, RecordService, RecordQueryService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, FileService, SearchService, NotificationService, NotificationPlanner, CommentService, CsvService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard],
 })
 class AppModule {}
 
+/**
+ * R1-11 basic inbound rate limiting (full governance lands in R6): sliding
+ * 60-second windows per client IP and per credential principal (the bearer
+ * value is hashed, never stored). Health and docs are exempt. Defaults are
+ * sized so dense legitimate use behind one NAT address (many users, unread
+ * polling) is never throttled; thresholds are env-overridable, 0 disables.
+ */
+function installRateLimit(adapter: FastifyAdapter) {
+  const ipLimit = Number(process.env.RATE_LIMIT_IP_PER_MINUTE ?? 10000);
+  const principalLimit = Number(process.env.RATE_LIMIT_PRINCIPAL_PER_MINUTE ?? 3000);
+  if (!(ipLimit > 0) && !(principalLimit > 0)) return;
+  const windows = new Map<string, number[]>();
+  const hit = (key: string, limit: number, now: number): number | undefined => {
+    if (!(limit > 0)) return undefined;
+    const entries = (windows.get(key) ?? []).filter((at) => now - at < 60_000);
+    entries.push(now);
+    windows.set(key, entries);
+    if (entries.length > limit) return Math.max(1, Math.ceil((entries[0] + 60_000 - now) / 1000));
+    return undefined;
+  };
+  adapter.getInstance().addHook('onRequest', (request, reply, done) => {
+    const url = request.url.split('?')[0];
+    if (url === '/health' || url.startsWith('/docs')) return done();
+    const now = Date.now();
+    const retryAfter = hit(`ip:${clientIp(request)}`, ipLimit, now) ??
+      hit(`principal:${createHash('sha256').update(String(request.headers.authorization ?? '')).digest('hex')}`,
+        request.headers.authorization ? principalLimit : 0, now);
+    if (retryAfter !== undefined) {
+      reply.header('Retry-After', String(retryAfter));
+      return reply.status(429).send({ statusCode: 429, message: 'Too many requests' });
+    }
+    if (windows.size > 10000) { // opportunistic cleanup of idle keys
+      for (const [key, entries] of windows) if (!entries.length || now - entries[entries.length - 1] >= 60_000) windows.delete(key);
+    }
+    return done();
+  });
+}
+
 async function main() {
   const adapter = new FastifyAdapter();
+  installRateLimit(adapter);
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter);
   // Route-scoped body limits (Wave C gap fix): a single global parser limit
   // of maxAttachmentBytes made every import package above 8 MB die in the
