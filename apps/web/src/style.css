@@ -196,3 +196,16 @@ dd { white-space: pre-wrap; }
 .space-banner { border-radius: 10px; width: 100%; }
 .space-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
 @media (max-width: 900px) { .space-layout { grid-template-columns: 1fr; } }
+
+/* R4 portal composition */
+.portal-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: .85rem; align-items: start; }
+.portal-widget { min-width: 0; overflow: hidden; }
+.portal-table-wrap { overflow-x: auto; }
+.portal-table { border-collapse: collapse; width: 100%; font-size: .9em; }
+.portal-table th, .portal-table td { border-bottom: 1px solid #dbe3ec; padding: .3rem .5rem; text-align: left; white-space: nowrap; }
+.portal-table tbody tr { cursor: pointer; }
+.portal-table tbody tr:hover { background: #f2f6fb; }
+@media (max-width: 640px) {
+  .portal-grid { display: flex; flex-direction: column; }
+  .portal-widget { grid-column: auto !important; grid-row: auto !important; width: 100%; }
+}

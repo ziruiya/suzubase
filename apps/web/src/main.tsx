@@ -7,7 +7,8 @@ import { displayValue, normalizeInForm, RecordEditor, RecordValues, RuntimeField
 import { BulkEdit } from './bulk-edit';
 import { useSelectorOptions } from './selector-options';
 import { RecycleBin } from './recycle-bin';
-import { DeletedSpaces, SpacePage, SpacesSection, type SpaceSummary } from './spaces';
+import { DeletedSpaces, SpacePage } from './spaces';
+import { PortalHome, PortalManager } from './portal';
 import { ChartsPanel } from './charts';
 import { Settings } from './settings';
 import { ImportWizard } from './import-export';
@@ -126,125 +127,6 @@ function SampleLanding({ info, onLogin, onAdmin }: {
   </main>;
 }
 
-type Announcement = { id: string; title: string; body: string; pinned: boolean; createdAt: string };
-type WorkInbox = {
-  pending: { appId: string; appName: string; recordId: string; recordNo: string; state: string; stateName: string }[];
-  processed: { appId: string; appName: string; recordId: string; recordNo: string; stateName: string | null; actedAt: string }[];
-};
-type TemplateInfo = { id: string; name: string; category: string; description: string; creates: string[] };
-
-function Portal({ session, navigate, narrow, openSpace }: { session: Session; navigate: (id: string, recordId?: string) => void; narrow: boolean; openSpace: (id: string) => void }) {
-  const [apps, setApps] = useState<AppSummary[]>([]);
-  const [error, setError] = useState('');
-  const [creating, setCreating] = useState(false);
-  const [imports, setImports] = useState(false);
-  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
-  const [inbox, setInbox] = useState<WorkInbox>();
-  const [inboxTab, setInboxTab] = useState<'pending' | 'processed'>('pending');
-  const [templates, setTemplates] = useState<TemplateInfo[]>([]);
-  const [portalSpaces, setPortalSpaces] = useState<SpaceSummary[]>([]);
-  const { profile, token } = session;
-  useEffect(() => { void api<AppSummary[]>('/apps', token).then(setApps).catch((error) => setError(message(error))); }, []);
-  useEffect(() => { void api<SpaceSummary[]>('/spaces', token).then(setPortalSpaces).catch(() => undefined); }, []);
-  useEffect(() => { void api<Announcement[]>('/announcements', token).then(setAnnouncements).catch(() => undefined); }, []);
-  useEffect(() => { void api<WorkInbox>('/work-inbox', token).then(setInbox).catch(() => undefined); }, []);
-  useEffect(() => { void api<TemplateInfo[]>('/templates', token).then(setTemplates).catch(() => undefined); }, []);
-  async function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    try {
-      const app = await api<AppSummary>('/apps', token, json('POST', {
-        code: data.get('code'), name: data.get('name'), ...(data.get('template') && { template: data.get('template') }),
-        ...(data.get('spaceId') && { spaceId: data.get('spaceId') }),
-      }));
-      navigate(app.id);
-    } catch (error) {
-      setError(message(error));
-    }
-  }
-  async function addAnnouncement(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    try {
-      const created = await api<Announcement>('/announcements', token, json('POST', {
-        title: data.get('title'), body: data.get('body'), pinned: data.has('pinned'),
-      }));
-      setAnnouncements((current) => [created, ...current]);
-      form.reset();
-    } catch (error) {
-      setError(message(error));
-    }
-  }
-  return <div className="stack">
-    <section aria-label="Announcements" className="stack">
-      <h2>Announcements</h2>
-      {announcements.length ? <ul className="plain stack">{announcements.map((item) => <li className="panel stack" key={item.id}>
-        <div className="inline spread"><strong>{item.pinned ? '📌 ' : ''}{item.title}</strong>
-          {profile.isAdmin && <button type="button" onClick={() => {
-            void api('/announcements/' + item.id, token, json('DELETE')).then(() =>
-              setAnnouncements((current) => current.filter(({ id }) => id !== item.id))).catch((error) => setError(message(error)));
-          }}>Delete</button>}</div>
-        <p className="comment-body">{item.body}</p>
-        <small className="muted">{new Date(item.createdAt).toLocaleString(undefined, { timeZone: profile.timeZone })}</small>
-      </li>)}</ul> : <p className="muted">No announcements.</p>}
-      {profile.isAdmin && <form className="panel stack" onSubmit={(event) => void addAnnouncement(event)}>
-        <label>Title <input name="title" required maxLength={200} /></label>
-        <label>Body <textarea name="body" required rows={3} maxLength={10000} /></label>
-        <label className="option"><input type="checkbox" name="pinned" /> Pin to top</label>
-        <button className="primary">Post announcement</button>
-      </form>}
-    </section>
-    <section aria-label="Work inbox" className="stack">
-      <div className="inline"><h2>Work inbox</h2>
-        {inbox && inbox.pending.length > 0 && <span className="badge">{inbox.pending.length} pending</span>}</div>
-      <div className="inline" role="tablist" aria-label="Work inbox tabs">
-        <button type="button" role="tab" aria-selected={inboxTab === 'pending'} onClick={() => setInboxTab('pending')}>Pending</button>
-        <button type="button" role="tab" aria-selected={inboxTab === 'processed'} onClick={() => setInboxTab('processed')}>Processed by me</button>
-      </div>
-      {!inbox ? <p className="muted">Loading…</p> : inboxTab === 'pending'
-        ? (inbox.pending.length ? <ul className="plain stack">{inbox.pending.map((task) => <li key={task.appId + task.recordId}>
-            <button type="button" onClick={() => navigate(task.appId, task.recordId)}>
-              {task.appName} · Record {task.recordNo} · {task.stateName}</button></li>)}</ul>
-          : <p className="muted">Nothing waiting for you.</p>)
-        : (inbox.processed.length ? <ul className="plain stack">{inbox.processed.map((task) => <li key={task.appId + task.recordId}>
-            <button type="button" onClick={() => navigate(task.appId, task.recordId)}>
-              {task.appName} · Record {task.recordNo}{task.stateName ? ' · ' + task.stateName : ''} · {new Date(task.actedAt).toLocaleString(undefined, { timeZone: profile.timeZone })}</button></li>)}</ul>
-          : <p className="muted">No processed items yet.</p>)}
-    </section>
-    <SpacesSection session={session} openSpace={openSpace} />
-    {profile.isAdmin && <DeletedSpaces session={session} />}
-    <div className="inline spread"><h1>Applications</h1>
-      {!narrow && (profile.isAdmin || profile.canCreateApps || profile.allowAppCreation) &&
-        <button className="primary" onClick={() => setCreating(!creating)}>{creating ? 'Cancel' : 'New application'}</button>}</div>
-    {profile.isAdmin && <button type="button" aria-expanded={imports} onClick={() => setImports(!imports)}>Import migration package</button>}
-    {imports && profile.isAdmin && <ImportWizard session={session} />}
-    {error && <p className="error" role="alert">{error}</p>}
-    {creating && <form className="panel stack" onSubmit={(event) => void create(event)}>
-      <label>Name <input name="name" required /></label>
-      <label>App code <input name="code" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
-      {portalSpaces.length > 0 && <label>Space <select name="spaceId">
-        <option value="">No space (tenant level)</option>
-        {portalSpaces.map((space) => <option key={space.id} value={space.id}>{space.name}</option>)}
-      </select></label>}
-      <fieldset className="stack"><legend>Template catalog</legend>
-        <label className="option"><input type="radio" name="template" value="" defaultChecked /> Blank application</label>
-        {templates.map((template) => <label className="option" key={template.id}>
-          <input type="radio" name="template" value={template.id} />
-          <span><strong>{template.name}</strong> <small className="muted">{template.category} · {template.creates.join(' + ')}</small>
-          <br /><small>{template.description}</small></span>
-        </label>)}
-      </fieldset>
-      <button className="primary">Create application</button>
-    </form>}
-    <div className="app-grid">{apps.map((app) =>
-      <button className="app-card" key={app.id} onClick={() => navigate(app.id)}>
-        <span className="app-icon" aria-hidden="true">{app.name.slice(0, 1)}</span>
-        <span><strong>{app.name}</strong><small>{app.description || app.code}</small>{app.archivedAt && <small>Archived</small>}</span>
-      </button>)}</div>
-    {!apps.length && !error && <p className="muted">No applications are available.</p>}
-  </div>;
-}
 
 function Records({ appId, initialRecord, session, narrow, leave, refreshUnread, prefill, navigate }: { appId: string; initialRecord?: string; refreshUnread: () => void; session: Session; narrow: boolean; leave: () => void; prefill?: RecordData; navigate?: (appId: string, prefill?: RecordData) => void }) {
   const [app, setApp] = useState<App>();
@@ -653,6 +535,8 @@ function Root() {
   const [spaceId, setSpaceId] = useState<string>();
   const [security, setSecurity] = useState(false);
   const [directory, setDirectory] = useState(false);
+  const [portalAdmin, setPortalAdmin] = useState(false);
+  const [importsOpen, setImportsOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const narrow = useNarrow();
   const unread = useUnread(session?.token);
@@ -663,28 +547,30 @@ function Root() {
     if (!session) return;
     session.draftAllowed.current = false;
     const { tenantId, userId } = session.profile;
-    setSession(undefined); setNotificationOpen(false); setCurrent(undefined); setSpaceId(undefined); setSecurity(false); setDirectory(false);
+    setSession(undefined); setNotificationOpen(false); setCurrent(undefined); setSpaceId(undefined); setSecurity(false); setDirectory(false); setPortalAdmin(false);
     await removeDrafts((draft) => draft.scope[0] === tenantId && draft.scope[1] === userId).catch(() => undefined);
   }
   return session ? <>
     {session.profile.sampleGuest && <SampleWatermark />}
     <header className="top"><div className="top-inner inline spread">
-      <button className="brand" onClick={() => { setCurrent(undefined); setSpaceId(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); }}><span aria-hidden="true">S</span> SuzuBase</button>
+      <button className="brand" onClick={() => { setCurrent(undefined); setSpaceId(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); }}><span aria-hidden="true">S</span> SuzuBase</button>
       <div className="inline account"><span>{session.profile.displayName ?? session.profile.email}</span>
         <button type="button" aria-label={'Notifications, ' + unread.count + ' unread'} aria-expanded={notificationOpen}
-          onClick={() => { setNotificationOpen(!notificationOpen); setSecurity(false); setDirectory(false); }}>
+          onClick={() => { setNotificationOpen(!notificationOpen); setSecurity(false); setDirectory(false); setPortalAdmin(false); }}>
           <span aria-hidden="true">🔔</span> {unread.count}
         </button>
         {session.profile.isAdmin && <>
-          <button onClick={() => { setDirectory(true); setSecurity(false); setNotificationOpen(false); }}>Directory</button>
-          <button onClick={() => { setSecurity(true); setDirectory(false); setNotificationOpen(false); }}>Account security</button>
+          <button onClick={() => { setDirectory(true); setSecurity(false); setNotificationOpen(false); setPortalAdmin(false); }}>Directory</button>
+          <button onClick={() => { setSecurity(true); setDirectory(false); setNotificationOpen(false); setPortalAdmin(false); }}>Account security</button>
+          <button onClick={() => { setPortalAdmin(true); setDirectory(false); setSecurity(false); setNotificationOpen(false); }}>Portals</button>
         </>}
         <button onClick={() => { setNotice(''); void logout(); }}>Sign out</button></div>
     </div></header>
     {session.profile.sampleGuest && <div className="sample-banner" role="note">
       公開サンプル環境です · ひだまり不動産株式会社（架空）の業務システム デモ · テキスト項目は読み取り専用 · データは毎日 04:00 に自動リセット</div>}
     <main className="workspace">
-      {notificationOpen ? <NotificationCenter session={session} onRead={unread.reload} onOpen={(appId, recordId) => {
+      {portalAdmin ? <PortalManager session={session} back={() => setPortalAdmin(false)} />
+        : notificationOpen ? <NotificationCenter session={session} onRead={unread.reload} onOpen={(appId, recordId) => {
         setCurrent({ appId, recordId });
         setSpaceId(undefined);
         setNotificationOpen(false);
@@ -695,7 +581,15 @@ function Root() {
           openApp={(appId) => { setSpaceId(undefined); setCurrent({ appId }); }} />
         : current ? <Records key={current.appId + (current.recordId ?? '')} appId={current.appId} initialRecord={current.recordId} refreshUnread={unread.reload} session={session} narrow={narrow} leave={() => setCurrent(undefined)}
           prefill={current.prefill} navigate={(appId, prefill) => setCurrent({ appId, prefill })} />
-        : <Portal session={session} narrow={narrow} navigate={(appId, recordId) => setCurrent({ appId, recordId })} openSpace={setSpaceId} />}
+        : <div className="stack">
+            <PortalHome session={session} navigate={(appId, recordId) => setCurrent({ appId, recordId })}
+              openSpace={setSpaceId} onOpenNotifications={() => setNotificationOpen(true)} />
+            {session.profile.isAdmin && <DeletedSpaces session={session} />}
+            {session.profile.isAdmin && <section className="stack">
+              <button type="button" aria-expanded={importsOpen} onClick={() => setImportsOpen(!importsOpen)}>Import migration package</button>
+              {importsOpen && <ImportWizard session={session} />}
+            </section>}
+          </div>}
     </main>
   </> : sample?.enabled && !adminLogin
     ? <SampleLanding info={sample} onAdmin={() => setAdminLogin(true)}

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, appPath, json, message, response, type AppSummary, type Session } from './api';
+import { PostBody, type TopicEmbed } from './portal';
 import { RichTextEditor, RichTextValue } from './rich-text';
 
 export interface SpaceRow {
@@ -42,6 +43,7 @@ interface SpacePost {
   authorId: string;
   authorEmail: string;
   body: string;
+  embeds: TopicEmbed[];
   createdAt: string;
   updatedAt: string;
   reactions: { userId: string; emoji: string; mine: boolean }[];
@@ -211,6 +213,56 @@ async function runMove(token: string, appId: string, targetSpaceId: string | nul
   return true;
 }
 
+/** R4-06: insert an application view (record list or chart) into a topic post. */
+function EmbedPicker({ token, apps, onAdd }: {
+  token: string; apps: { id: string; name: string }[]; onAdd: (embed: TopicEmbed) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [appId, setAppId] = useState('');
+  const [kind, setKind] = useState<'record-list' | 'chart'>('record-list');
+  const [target, setTarget] = useState('');
+  const [views, setViews] = useState<{ id: string; name?: string }[]>([]);
+  const [charts, setCharts] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    if (!appId) { setViews([]); setCharts([]); return; }
+    void api<{ views?: { id: string; name?: string }[] }>(appPath(appId), token)
+      .then((app) => setViews(app.views ?? [])).catch(() => setViews([]));
+    void api<{ id: string; name: string }[]>(appPath(appId) + '/charts', token)
+      .then(setCharts).catch(() => setCharts([]));
+  }, [appId]);
+  if (!open) return <button type="button" onClick={() => setOpen(true)}>Insert application view</button>;
+  return <div className="panel stack">
+    <div className="inline">
+      <label>Application <select value={appId} onChange={(event) => { setAppId(event.target.value); setTarget(''); }}>
+        <option value="">Select…</option>
+        {apps.map((app) => <option key={app.id} value={app.id}>{app.name}</option>)}
+      </select></label>
+      <label>Kind <select value={kind} onChange={(event) => setKind(event.target.value as 'record-list' | 'chart')}>
+        <option value="record-list">Record list</option>
+        <option value="chart">Chart</option>
+      </select></label>
+      {kind === 'record-list'
+        ? <label>View <select value={target} onChange={(event) => setTarget(event.target.value)}>
+            <option value="">Default view</option>
+            {views.map((view) => <option key={view.id} value={view.id}>{view.name ?? view.id}</option>)}
+          </select></label>
+        : <label>Chart <select value={target} onChange={(event) => setTarget(event.target.value)}>
+            <option value="">Select…</option>
+            {charts.map((chart) => <option key={chart.id} value={chart.id}>{chart.name}</option>)}
+          </select></label>}
+    </div>
+    <div className="inline">
+      <button type="button" disabled={!appId || (kind === 'chart' && !target)} onClick={() => {
+        onAdd(kind === 'chart'
+          ? { kind, appId, chartId: target }
+          : { kind, appId, ...(target ? { viewId: target } : {}) });
+        setOpen(false); setAppId(''); setTarget('');
+      }}>Insert</button>
+      <button type="button" onClick={() => setOpen(false)}>Cancel</button>
+    </div>
+  </div>;
+}
+
 export function SpacePage({ session, spaceId, back, openApp }: {
   session: Session; spaceId: string; back: () => void; openApp: (id: string) => void;
 }) {
@@ -222,8 +274,10 @@ export function SpacePage({ session, spaceId, back, openApp }: {
   const [activeTopic, setActiveTopic] = useState<string>();
   const [posts, setPosts] = useState<SpacePost[]>([]);
   const [draft, setDraft] = useState('');
+  const [embeds, setEmbeds] = useState<TopicEmbed[]>([]);
   const [moveAppId, setMoveAppId] = useState('');
   const [myApps, setMyApps] = useState<(AppSummary & { spaceId?: string | null })[]>([]);
+  const [embedApps, setEmbedApps] = useState<{ id: string; name: string }[]>([]);
   const { token, profile } = session;
   async function load() {
     const next = await api<SpaceDetail>('/spaces/' + spaceId, token);
@@ -236,7 +290,10 @@ export function SpacePage({ session, spaceId, back, openApp }: {
       void api<DirectoryData>('/spaces/directory', token).then(setDirectory).catch(() => undefined);
       void api<(AppSummary & { spaceId?: string | null })[]>('/apps', token).then(setMyApps).catch(() => undefined);
     }
-  }, [detail?.access.canManageMetadata]);
+    if (detail?.access.canEnter) {
+      void api<{ id: string; name: string }[]>('/apps', token).then(setEmbedApps).catch(() => undefined);
+    }
+  }, [detail?.access.canManageMetadata, detail?.access.canEnter]);
   const topic = detail?.topics.find((item) => item.id === activeTopic) ?? detail?.topics[0];
   useEffect(() => {
     if (!detail?.access.canEnter || !topic) { setPosts([]); return; }
@@ -260,10 +317,25 @@ export function SpacePage({ session, spaceId, back, openApp }: {
     if (!topic || !draft.trim()) return;
     setError('');
     try {
-      await api('/spaces/' + spaceId + '/topics/' + topic.id + '/posts', token, json('POST', { body: draft }));
+      await api('/spaces/' + spaceId + '/topics/' + topic.id + '/posts', token,
+        json('POST', { body: draft, ...(embeds.length ? { embeds } : {}) }));
       setDraft('');
+      setEmbeds([]);
       await reloadPosts();
     } catch (error) { setError(message(error)); }
+  }
+  function addEmbed(embed: TopicEmbed) {
+    const index = embeds.length;
+    setEmbeds([...embeds, embed]);
+    setDraft((current) => current + '<p>[[suzubase-embed:' + index + ']]</p>');
+  }
+  function removeEmbed(index: number) {
+    setEmbeds(embeds.filter((_, i) => i !== index));
+    setDraft((current) => current.replace(/\[\[suzubase-embed:(\d+)\]\]/g, (whole, digits: string) => {
+      const value = Number(digits);
+      if (value === index) return '';
+      return value > index ? '[[suzubase-embed:' + (value - 1) + ']]' : whole;
+    }));
   }
   async function moveApp() {
     const app = myApps.find((item) => item.id === moveAppId);
@@ -310,7 +382,7 @@ export function SpacePage({ session, spaceId, back, openApp }: {
         </div>}
         {topic && <>
           <ul className="plain stack">{posts.map((post) => <li className="panel stack" key={post.id}>
-            <RichTextValue html={post.body} />
+            <PostBody session={session} spaceId={spaceId} post={post} openApp={openApp} />
             <small className="muted">{post.authorEmail} · {new Date(post.createdAt).toLocaleString(undefined, { timeZone: profile.timeZone })}</small>
             <div className="inline">
               {REACTION_EMOJI.map((emoji) => {
@@ -333,6 +405,12 @@ export function SpacePage({ session, spaceId, back, openApp }: {
           {!posts.length && <p className="muted">No posts yet.</p>}
           <form className="panel stack" onSubmit={(event) => void postMessage(event)}>
             <RichTextEditor id={'space-post-' + topic.id} html={draft} disabled={false} onChange={setDraft} />
+            {embeds.length > 0 && <ul className="plain inline">
+              {embeds.map((embed, index) => <li key={index}>
+                <span className="badge">{embed.kind === 'chart' ? 'Chart' : 'Record list'} · {embed.appId.slice(0, 8)}…</span>
+                <button type="button" onClick={() => removeEmbed(index)}>Remove</button></li>)}
+            </ul>}
+            <EmbedPicker token={token} apps={embedApps} onAdd={addEmbed} />
             <div className="inline"><button className="primary" disabled={!draft.trim()}>Post</button>
               <NotifyPicker detail={detail} topicId={topic.id} token={token} /></div>
           </form>

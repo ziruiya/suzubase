@@ -5,14 +5,15 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, apiTokens, apps, automationGrants, automationRules, eq, fields, groupMembers, isNull, memberGroups,
-  notifications, organizations, recordReferences, spaceAuditEvents, spaceCovers, spaceMembers, spaceTopicPosts,
-  spaceTopicReactions, spaceTopics, spaces, sql, tenantMembers, users, withTenantTransaction,
-  type TenantContext, type TenantTransaction,
+  and, apiTokens, apps, appVersions, automationGrants, automationRules, eq, fields, groupMembers, isNull,
+  memberGroups, notifications, organizations, recordReferences, spaceAuditEvents, spaceCovers, spaceMembers,
+  spaceTopicPosts, spaceTopicReactions, spaceTopics, spaces, sql, tenantMembers, users,
+  withTenantTransaction, type TenantContext, type TenantTransaction, type TopicEmbed,
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, SessionGuard } from './identity';
+import { topicEmbedInput } from './portal-widgets';
 import { sanitizeRichText } from './rich-text';
 import { identifier, parseInput } from './validation';
 
@@ -39,8 +40,12 @@ const coverInput = z.strictObject({
   dataBase64: z.string().min(1).max(7_200_000),
 });
 const topicInput = z.strictObject({ title: z.string().trim().min(1).max(200) });
-const postInput = z.strictObject({ body: z.string().min(1).max(20000) });
-const postPatch = z.strictObject({ body: z.string().min(1).max(20000) });
+const postInput = z.strictObject({
+  body: z.string().min(1).max(20000), embeds: topicEmbedInput.optional(),
+});
+const postPatch = z.strictObject({
+  body: z.string().min(1).max(20000), embeds: topicEmbedInput.optional(),
+});
 const reactionInput = z.strictObject({ emoji: z.string().min(1).max(8) });
 const notifyInput = z.strictObject({
   userIds: z.array(identifier).min(1).max(100),
@@ -556,13 +561,51 @@ export class SpacesService {
     });
   }
 
+  /**
+   * R4-06 embed write-time gate: the target must exist in the published
+   * configuration (and, for space-bound apps, the poster must be able to
+   * enter that space — otherwise existence itself would leak). Read-time
+   * authorization is re-evaluated per reader by the embed data endpoint.
+   */
+  private async validateEmbeds(tx: TenantTransaction, context: TenantContext, embeds: TopicEmbed[]) {
+    for (const embed of embeds) {
+      const [app] = await tx.select({
+        id: apps.id, spaceId: apps.spaceId, publishedSchemaVersion: apps.publishedSchemaVersion,
+      }).from(apps).where(and(
+        eq(apps.tenantId, context.tenantId), eq(apps.id, embed.appId), isNull(apps.deletedAt),
+      ));
+      if (!app) throw new BadRequestException('Embed target app does not exist');
+      if (app.spaceId) {
+        const access = await this.authorization.spaceAccess(tx, context, app.spaceId);
+        if (!access.canEnter) throw new BadRequestException('Embed target app does not exist');
+      }
+      const [version] = await tx.select({
+        chartConfiguration: appVersions.chartConfiguration,
+        viewConfiguration: appVersions.viewConfiguration,
+      }).from(appVersions).where(and(
+        eq(appVersions.tenantId, context.tenantId), eq(appVersions.appId, embed.appId),
+        eq(appVersions.version, app.publishedSchemaVersion),
+      ));
+      if (!version) throw new BadRequestException('Embed target app has no published version');
+      if (embed.kind === 'chart'
+        && !version.chartConfiguration.charts.some(({ id }) => id === embed.chartId)) {
+        throw new BadRequestException('Embed chart does not exist in the published configuration');
+      }
+      if (embed.viewId
+        && !version.viewConfiguration.views.some(({ id }) => id === embed.viewId)) {
+        throw new BadRequestException('Embed view does not exist in the published configuration');
+      }
+    }
+  }
+
   async listPosts(context: TenantContext, spaceId: string, topicId: string) {
     return withTenantTransaction(context, async (tx) => {
       await this.requireEnterable(tx, context, spaceId);
       await this.topicRow(tx, context.tenantId, spaceId, topicId);
       const rows = await tx.select({
         id: spaceTopicPosts.id, authorId: spaceTopicPosts.authorId, authorEmail: users.email,
-        body: spaceTopicPosts.body, createdAt: spaceTopicPosts.createdAt, updatedAt: spaceTopicPosts.updatedAt,
+        body: spaceTopicPosts.body, embeds: spaceTopicPosts.embeds,
+        createdAt: spaceTopicPosts.createdAt, updatedAt: spaceTopicPosts.updatedAt,
       }).from(spaceTopicPosts).innerJoin(users, and(
         eq(users.tenantId, spaceTopicPosts.tenantId), eq(users.id, spaceTopicPosts.authorId),
       )).where(and(
@@ -588,8 +631,10 @@ export class SpacesService {
     return withTenantTransaction(context, async (tx) => {
       await this.requireEnterable(tx, context, spaceId);
       await this.topicRow(tx, context.tenantId, spaceId, topicId);
+      if (input.embeds?.length) await this.validateEmbeds(tx, context, input.embeds);
       const [post] = await tx.insert(spaceTopicPosts).values({
         tenantId: context.tenantId, spaceId, topicId, authorId: context.userId, body,
+        embeds: input.embeds ?? [],
       }).returning();
       return post;
     });
@@ -607,7 +652,11 @@ export class SpacesService {
       ));
       if (!post) throw new NotFoundException('无权限');
       if (post.authorId !== context.userId && !access.canManageMetadata) throw new ForbiddenException('无权限');
-      const [row] = await tx.update(spaceTopicPosts).set({ body, updatedAt: sql`clock_timestamp()` }).where(and(
+      if (input.embeds?.length) await this.validateEmbeds(tx, context, input.embeds);
+      const [row] = await tx.update(spaceTopicPosts).set({
+        body, updatedAt: sql`clock_timestamp()`,
+        ...(input.embeds !== undefined ? { embeds: input.embeds } : {}),
+      }).where(and(
         eq(spaceTopicPosts.tenantId, context.tenantId), eq(spaceTopicPosts.id, postId),
       )).returning();
       return row;
