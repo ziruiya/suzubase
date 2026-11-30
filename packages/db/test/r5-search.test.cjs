@@ -588,3 +588,120 @@ test('R5-12 cursor binding (M-02): foreign or garbage cursors are rejected; a sc
     q: '結合キーワード', appId: app.id, cursor: first.nextCursor,
   }).toString(), { token: ctx.memberToken });
 });
+
+test('R5-13 P1-01 (final gate): concurrent rebuild requests -- exactly one 200, one 409, audit belongs to the winner', async () => {
+  const ctx = await setup();
+  const admin2 = await provision({ tenantId: ctx.admin.tenantId, isAdmin: true });
+  const admin2Token = await login(admin2);
+  const app = await makeApp(ctx.adminToken, 'r5-conc');
+  const name = await addSearchField(ctx.adminToken, app.id, 'name', 'name');
+  await publish(ctx.adminToken, app.id);
+  await createRecord(ctx.adminToken, app.id, { [name.fieldId]: '並行テスト' });
+  await sync(ctx.adminToken);
+  const [r1, r2] = await Promise.all([
+    request('/search/admin/rebuild', { token: ctx.adminToken, method: 'POST', body: {} }),
+    request('/search/admin/rebuild', { token: admin2Token, method: 'POST', body: {} }),
+  ]);
+  assert.deepEqual([r1.status, r2.status].sort(), [200, 409],
+    'exactly one concurrent rebuild request may be accepted');
+  const winnerId = r1.status === 200 ? ctx.admin.userId : admin2.userId;
+  const status = await req(200, 'GET', '/search/admin/status', { token: ctx.adminToken });
+  assert.equal(status.buildStatus, 'requested');
+  assert.equal(status.lastRebuildBy, winnerId,
+    'the audit fields belong to the accepted request only');
+});
+
+test('R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed', async () => {
+  const ctx = await setup();
+  const app = await makeApp(ctx.adminToken, 'r5-observe');
+  const name = await addSearchField(ctx.adminToken, app.id, 'name', 'name');
+  await publish(ctx.adminToken, app.id);
+  // Bulk-load 1200 authoritative rows directly so the build takes a few
+  // seconds (a rebuild projects from the records table, no outbox events
+  // needed) while staying inside the test client's 10s request timeout.
+  const bulk = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
+  await bulk.connect();
+  try {
+    await bulk.query(
+      `INSERT INTO records (tenant_id, app_id, record_no, data, schema_version, created_by, updated_by)
+       SELECT $1, $2, g, jsonb_build_object($3::text, '観測キーワード ' || g), 1, $4, $4
+       FROM generate_series(1, 1200) AS g`,
+      [ctx.admin.tenantId, app.id, name.fieldId, ctx.admin.userId]);
+  } finally {
+    await bulk.end();
+  }
+  await sync(ctx.adminToken);
+  const before = await req(200, 'GET', '/search/admin/status', { token: ctx.adminToken });
+  assert.equal(before.activeGeneration, 1);
+  assert.equal(before.documentCount, 1200);
+
+  await req(200, 'POST', '/search/admin/rebuild', { token: ctx.adminToken, body: {} });
+  const syncPromise = request('/search/admin/sync', { token: ctx.adminToken, method: 'POST', body: {} });
+  // Poll the state row directly (the admin status endpoint reads this same
+  // row): HTTP polling is too slow to reliably catch the building window.
+  const seen = new Set();
+  let sawStartedAt = false;
+  let generationDuring = null;
+  const watcher = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
+  await watcher.connect();
+  try {
+    const deadline = Date.now() + 60000;
+    while (Date.now() < deadline) {
+      const { rows } = await watcher.query(
+        'SELECT build_status, build_started_at, active_generation FROM search_index_state WHERE tenant_id = $1',
+        [ctx.admin.tenantId]);
+      const row = rows[0];
+      seen.add(row.build_status);
+      if (row.build_status === 'building') {
+        sawStartedAt = sawStartedAt || !!row.build_started_at;
+        generationDuring = row.active_generation;
+      }
+      if (row.build_status === 'idle' && seen.has('building')) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  } finally {
+    await watcher.end();
+  }
+  const syncResult = await syncPromise;
+  assert.equal(syncResult.status, 200, JSON.stringify(syncResult.body));
+  assert.ok(seen.has('building'), 'building must be observable while the build runs: ' + [...seen].join(','));
+  assert.ok(sawStartedAt, 'buildStartedAt is persisted during the build');
+  assert.equal(generationDuring, 1, 'the old generation stays active during the build');
+  const during = await req(200, 'GET', '/search/admin/status', { token: ctx.adminToken });
+  assert.equal(during.buildStatus, 'idle');
+  const after = await req(200, 'GET', '/search/admin/status', { token: ctx.adminToken });
+  assert.equal(after.activeGeneration, 2);
+  assert.equal(after.buildStatus, 'idle');
+  assert.equal(after.metrics.rebuildLag, 0);
+
+  // Failure path: an injected trigger breaks the projection. The old
+  // active generation must survive, status must report 'failed' with the
+  // error, and a retry after removing the fault must succeed.
+  const failer = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
+  await failer.connect();
+  try {
+    await failer.query(
+      `CREATE OR REPLACE FUNCTION r5_fail_search_docs() RETURNS trigger AS $f$
+       BEGIN RAISE EXCEPTION 'injected build failure'; END; $f$ LANGUAGE plpgsql`);
+    await failer.query(
+      `CREATE TRIGGER r5_fail_search_docs BEFORE INSERT ON search_documents
+       FOR EACH ROW WHEN (NEW.tenant_id = '${ctx.admin.tenantId}')
+       EXECUTE FUNCTION r5_fail_search_docs()`);
+    await req(200, 'POST', '/search/admin/rebuild', { token: ctx.adminToken, body: {} });
+    const failed = await request('/search/admin/sync', { token: ctx.adminToken, method: 'POST', body: {} });
+    assert.equal(failed.status, 500, JSON.stringify(failed.body));
+    const st = await req(200, 'GET', '/search/admin/status', { token: ctx.adminToken });
+    assert.equal(st.buildStatus, 'failed');
+    assert.match(st.buildError ?? '', /injected build failure/);
+    assert.equal(st.activeGeneration, 2, 'a failed build keeps the previous active generation');
+    await failer.query('DROP TRIGGER r5_fail_search_docs ON search_documents');
+    await req(200, 'POST', '/search/admin/rebuild', { token: ctx.adminToken, body: {} });
+    await sync(ctx.adminToken);
+    const recovered = await req(200, 'GET', '/search/admin/status', { token: ctx.adminToken });
+    assert.equal(recovered.buildStatus, 'idle');
+    assert.equal(recovered.activeGeneration, 3);
+  } finally {
+    await failer.query('DROP TRIGGER IF EXISTS r5_fail_search_docs ON search_documents').catch(() => undefined);
+    await failer.end();
+  }
+});

@@ -68,6 +68,7 @@ CREATE TABLE "search_index_state" (
 	"build_snapshot_seq" bigint,
 	"build_status" text DEFAULT 'idle' NOT NULL,
 	"build_error" text,
+	"build_started_at" timestamp with time zone,
 	"last_built_at" timestamp with time zone,
 	"last_apply_lag_ms" bigint,
 	"last_rebuild_by" uuid,

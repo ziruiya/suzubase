@@ -166,8 +166,11 @@ export class SearchIndexer {
     const [{ max }] = await tx.select({ max: sql<number>`COALESCE(MAX(${searchIndexOutbox.seq}), 0)::int` })
       .from(searchIndexOutbox).where(eq(searchIndexOutbox.tenantId, tenantId));
     const snapshotSeq = Number(max);
+    // buildStatus/buildStartedAt were already persisted by the marker
+    // transaction in process() so observers can see 'building' in real
+    // time; only the snapshot watermark is recorded here.
     await tx.update(searchIndexState).set({
-      buildGeneration: target, buildSnapshotSeq: snapshotSeq, buildStatus: 'building', buildError: null,
+      buildGeneration: target, buildSnapshotSeq: snapshotSeq, buildError: null,
       updatedAt: sql`now()`,
     }).where(eq(searchIndexState.tenantId, tenantId));
     await tx.delete(searchDocuments).where(and(eq(searchDocuments.tenantId, tenantId),
@@ -210,7 +213,8 @@ export class SearchIndexer {
     }
     await tx.update(searchIndexState).set({
       activeGeneration: target, consumedSeq: consumed, buildGeneration: null, buildSnapshotSeq: null,
-      buildStatus: 'idle', buildError: null, lastBuiltAt: sql`now()`, updatedAt: sql`now()`,
+      buildStatus: 'idle', buildError: null, buildStartedAt: null,
+      lastBuiltAt: sql`now()`, updatedAt: sql`now()`,
     }).where(eq(searchIndexState.tenantId, tenantId));
     if (state.activeGeneration && state.activeGeneration !== target) {
       await tx.delete(searchDocuments).where(and(eq(searchDocuments.tenantId, tenantId),
@@ -221,6 +225,12 @@ export class SearchIndexer {
 
   async process(context: TenantContext): Promise<{ built: number; applied: number; backlog: number; lagSeconds: number }> {
     let wasBuilding = false;
+    // Phase 0: make sure the state row exists and is COMMITTED, so the
+    // marker transaction below can update it without waiting on an
+    // uncommitted insert from this process call.
+    await withTenantTransaction(context, async (tx) => {
+      await this.ensureState(tx, context.tenantId);
+    });
     try {
       return await withTenantTransaction(context, async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'search-index:' + context.tenantId}))`);
@@ -229,6 +239,21 @@ export class SearchIndexer {
           || state.buildStatus === 'building';
         if (needsBuild) {
           wasBuilding = true;
+          // R5-04 P1-02: persist 'building' + buildStartedAt in a separate
+          // short transaction BEFORE the long build transaction, so the
+          // admin status endpoint observes the build while it runs. The
+          // build itself (projection, catch-up, generation flip) stays
+          // atomic in the main transaction; an unfinished generation is
+          // never exposed. Holding the advisory lock here means a
+          // 'building' row seen at this point can only be an abandoned
+          // attempt (its builder is gone), which this call resumes.
+          const target = state.buildGeneration ?? state.activeGeneration + 1;
+          await withTenantTransaction(context, async (marker) => {
+            await marker.update(searchIndexState).set({
+              buildStatus: 'building', buildGeneration: target,
+              buildStartedAt: sql`now()`, buildError: null, updatedAt: sql`now()`,
+            }).where(eq(searchIndexState.tenantId, context.tenantId));
+          });
           const { consumed, ...result } = await this.build(tx, context, state);
           return { ...result, ...(await this.backlog(tx, context.tenantId)) };
         }
@@ -252,10 +277,17 @@ export class SearchIndexer {
       });
     } catch (error) {
       if (wasBuilding) {
+        // Report the ROOT cause (walk the cause chain past the ORM wrapper)
+        // so the admin status shows the actual database failure.
+        let root: unknown = error;
+        for (let depth = 0; depth < 5 && root instanceof Error && root.cause instanceof Error; depth++) {
+          root = root.cause;
+        }
+        const message = root instanceof Error ? root.message : String(root);
         await withTenantTransaction(context, async (tx) => {
           await tx.update(searchIndexState).set({
             buildStatus: 'failed',
-            buildError: error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500),
+            buildError: message.slice(0, 500),
             updatedAt: sql`now()`,
           }).where(eq(searchIndexState.tenantId, context.tenantId));
         }).catch(() => undefined);
@@ -282,7 +314,13 @@ export class SearchIndexer {
       const pending = await this.backlog(tx, context.tenantId);
       const [stateRow] = await tx.select().from(searchIndexState)
         .where(eq(searchIndexState.tenantId, context.tenantId));
-      const building = stateRow.buildStatus === 'requested' || stateRow.buildStatus === 'building';
+      // rebuildLag (seconds): how long the current rebuild has been
+      // pending -- since the request while 'requested', since the build
+      // start while 'building'; 0 when no rebuild is in flight. (R5-04
+      // P1-02: it previously reused the outbox backlog count, which does
+      // not measure rebuild progress at all.)
+      const rebuildSince = stateRow.buildStatus === 'building' ? stateRow.buildStartedAt
+        : stateRow.buildStatus === 'requested' ? stateRow.lastRebuildAt : null;
       return {
         activeGeneration: state.activeGeneration,
         consumedSeq: state.consumedSeq,
@@ -291,6 +329,7 @@ export class SearchIndexer {
         lagSeconds: pending.lagSeconds,
         buildStatus: stateRow.buildStatus,
         buildError: stateRow.buildError,
+        buildStartedAt: stateRow.buildStartedAt,
         lastBuiltAt: stateRow.lastBuiltAt,
         lastRebuildBy: stateRow.lastRebuildBy,
         lastRebuildAt: stateRow.lastRebuildAt,
@@ -301,7 +340,9 @@ export class SearchIndexer {
           outboxAgeSeconds: pending.lagSeconds,
           applyLagMs: stateRow.lastApplyLagMs,
           watermarkLag: pending.backlog,
-          rebuildLag: building ? pending.backlog : 0,
+          rebuildLag: rebuildSince
+            ? Math.max(0, Math.round((Date.now() - new Date(rebuildSince).getTime()) / 1000))
+            : 0,
         },
       };
     });
@@ -309,13 +350,18 @@ export class SearchIndexer {
 
   async requestRebuild(context: TenantContext) {
     return withTenantTransaction(context, async (tx) => {
-      const state = await this.ensureState(tx, context.tenantId);
-      if (state.buildStatus === 'requested' || state.buildStatus === 'building') return false;
-      await tx.update(searchIndexState).set({
-        buildStatus: 'requested', buildGeneration: null, buildError: null,
+      await this.ensureState(tx, context.tenantId);
+      // Atomic compare-and-swap (R5-04 P1-01): the status predicate is part
+      // of the UPDATE itself, so two concurrent requests cannot both win.
+      // The loser updates zero rows, returns false (the controller answers
+      // 409) and never overwrites the winner's lastRebuildBy/At audit.
+      const updated = await tx.update(searchIndexState).set({
+        buildStatus: 'requested', buildGeneration: null, buildError: null, buildStartedAt: null,
         lastRebuildBy: context.userId, lastRebuildAt: sql`now()`, updatedAt: sql`now()`,
-      }).where(eq(searchIndexState.tenantId, context.tenantId));
-      return true;
+      }).where(and(eq(searchIndexState.tenantId, context.tenantId),
+        sql`${searchIndexState.buildStatus} IN ('idle', 'failed')`))
+        .returning({ tenantId: searchIndexState.tenantId });
+      return updated.length > 0;
     });
   }
 }

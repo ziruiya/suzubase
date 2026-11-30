@@ -1608,6 +1608,7 @@ export const searchIndexState = pgTable('search_index_state', {
   buildSnapshotSeq: bigint('build_snapshot_seq', { mode: 'number' }),
   buildStatus: text('build_status').$type<'idle' | 'requested' | 'building' | 'failed'>().notNull().default('idle'),
   buildError: text('build_error'),
+  buildStartedAt: time('build_started_at'),
   lastBuiltAt: time('last_built_at'),
   lastApplyLagMs: bigint('last_apply_lag_ms', { mode: 'number' }),
   lastRebuildBy: uuid('last_rebuild_by'),
