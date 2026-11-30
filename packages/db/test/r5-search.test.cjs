@@ -427,3 +427,121 @@ test('R5-09 P0-01: a late-committing outbox event is never skipped (incremental,
   await scenario('r5p0init', 'initial', await setup());
   await scenario('r5p0reb', 'rebuild');
 });
+
+test('R5-10 P1-01: exact count on every cursor page including past-the-end; keyset walk visits each record once', async () => {
+  const ctx = await setup();
+  const app = await makeApp(ctx.adminToken, 'r5-cursor');
+  const name = await addSearchField(ctx.adminToken, app.id, 'name', 'name');
+  await publish(ctx.adminToken, app.id);
+  for (let i = 0; i < 60; i++) {
+    await createRecord(ctx.adminToken, app.id, { [name.fieldId]: '数多キーワード ' + i });
+  }
+  await sync(ctx.adminToken);
+  for (const sort of ['created', 'relevance']) {
+    const seen = [];
+    let cursor;
+    do {
+      const page = await gsearch(ctx.adminToken, {
+        q: '数多キーワード', sort, ...(cursor ? { cursor } : {}),
+      });
+      assert.equal(page.count, '60', sort + ': exact count on every page');
+      seen.push(...page.items.map(({ recordId }) => recordId));
+      cursor = page.nextCursor;
+    } while (cursor);
+    assert.equal(seen.length, 60, sort + ': walk length');
+    assert.equal(new Set(seen).size, 60, sort + ': no duplicates or misses');
+  }
+  // Past-the-end page (the old OFFSET bug returned count 0 here): take the
+  // first page's cursor envelope and reposition it at the very last record.
+  const first = await gsearch(ctx.adminToken, { q: '数多キーワード', sort: 'created' });
+  const second = await gsearch(ctx.adminToken, {
+    q: '数多キーワード', sort: 'created', cursor: first.nextCursor,
+  });
+  const lastItem = second.items[second.items.length - 1];
+  const crafted = JSON.parse(Buffer.from(first.nextCursor, 'base64url').toString('utf8'));
+  crafted.createdAt = lastItem.createdAt;
+  crafted.recordId = lastItem.recordId;
+  const pastEnd = await gsearch(ctx.adminToken, {
+    q: '数多キーワード', sort: 'created',
+    cursor: Buffer.from(JSON.stringify(crafted), 'utf8').toString('base64url'),
+  });
+  assert.equal(pastEnd.items.length, 0);
+  assert.equal(pastEnd.count, '60', 'empty page must still report the exact authorized total');
+  assert.equal(pastEnd.nextCursor, null);
+});
+
+test('R5-11 P1-02: one search reads one snapshot -- a mid-search revocation cannot mix authorization views', async () => {
+  const ctx = await setup();
+  const app = await makeApp(ctx.adminToken, 'r5-snapshot');
+  // The API search now runs withTenantTransaction(..., 'repeatable read'):
+  // enumeration, matching, count, paging and snippets share one snapshot.
+  // This replicates that read pattern at SQL level (as R5-09 replicates the
+  // write path): enumerate inside RR, commit a change outside, and the
+  // in-flight reader must still see the enumerated state, while a fresh
+  // reader sees the new state immediately.
+  const reader = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
+  await reader.connect();
+  try {
+    await reader.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+    const enumerated = await reader.query(
+      'SELECT name FROM apps WHERE tenant_id = $1 AND id = $2', [ctx.admin.tenantId, app.id]);
+    assert.equal(enumerated.rows[0].name, 'App r5-snapshot');
+    const writer = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
+    await writer.connect();
+    try {
+      await writer.query('UPDATE apps SET name = $1 WHERE tenant_id = $2 AND id = $3',
+        ['App r5-snapshot-renamed', ctx.admin.tenantId, app.id]);
+    } finally {
+      await writer.end();
+    }
+    const reread = await reader.query(
+      'SELECT name FROM apps WHERE tenant_id = $1 AND id = $2', [ctx.admin.tenantId, app.id]);
+    assert.equal(reread.rows[0].name, 'App r5-snapshot',
+      'in-flight search snapshot must not drift mid-query');
+    await reader.query('COMMIT');
+    const fresh = await reader.query(
+      'SELECT name FROM apps WHERE tenant_id = $1 AND id = $2', [ctx.admin.tenantId, app.id]);
+    assert.equal(fresh.rows[0].name, 'App r5-snapshot-renamed',
+      'the next search sees the committed change');
+  } finally {
+    await reader.end();
+  }
+});
+
+test('R5-12 cursor binding (M-02): foreign or garbage cursors are rejected; a scope change invalidates paging', async () => {
+  const ctx = await setup();
+  const app = await makeApp(ctx.adminToken, 'r5-bind');
+  const name = await addSearchField(ctx.adminToken, app.id, 'name', 'name');
+  await publish(ctx.adminToken, app.id);
+  for (let i = 0; i < 55; i++) {
+    await createRecord(ctx.adminToken, app.id, { [name.fieldId]: '結合キーワード ' + i });
+  }
+  await grantView(ctx.adminToken, app.id, [ctx.member.userId]);
+  await sync(ctx.adminToken);
+  const first = await gsearch(ctx.memberToken, { q: '結合キーワード', appId: app.id });
+  assert.equal(first.count, '55');
+  assert.ok(first.nextCursor, 'first page issues a cursor');
+  await req(400, 'GET', '/search/global?' + new URLSearchParams({
+    q: '別キーワード', appId: app.id, cursor: first.nextCursor,
+  }).toString(), { token: ctx.memberToken });
+  await req(400, 'GET', '/search/global?' + new URLSearchParams({
+    q: '結合キーワード', appId: app.id, cursor: 'not-a-cursor',
+  }).toString(), { token: ctx.memberToken });
+  // Revoke the member's record view between pages: the authorization scope
+  // fingerprint changes, so the previously issued cursor must be rejected
+  // rather than paging the old scope.
+  const member = { kind: 'user', id: ctx.member.userId };
+  const owner = { kind: 'user', id: ctx.admin.userId };
+  await req(200, 'PUT', '/apps/' + app.id + '/draft/acl', {
+    token: ctx.adminToken,
+    body: {
+      app: [{ action: 'view', subject: member }],
+      record: [{ action: 'view', subject: owner, conditions: [] }],
+      field: [],
+    },
+  });
+  await publish(ctx.adminToken, app.id);
+  await req(400, 'GET', '/search/global?' + new URLSearchParams({
+    q: '結合キーワード', appId: app.id, cursor: first.nextCursor,
+  }).toString(), { token: ctx.memberToken });
+});

@@ -23,16 +23,14 @@ interface SearchItem {
 }
 interface SearchResult {
   count: string;
-  page: number;
   pageSize: number;
   indexReady: boolean;
   generation: number;
+  nextCursor: string | null;
   items: SearchItem[];
 }
 interface SpaceOption { id: string; name: string }
 interface DirectoryUsers { users: { id: string; email: string }[] }
-
-const PAGE_SIZE = 50;
 
 export function GlobalSearchPage({ session, initial, onOpen, back }: {
   session: Session;
@@ -49,7 +47,9 @@ export function GlobalSearchPage({ session, initial, onOpen, back }: {
   const [appId, setAppId] = useState(initial.appId ?? '');
   const [spaceId, setSpaceId] = useState('');
   const [sort, setSort] = useState<'relevance' | 'created'>('relevance');
-  const [page, setPage] = useState(1);
+  // Cursor stack: cursors[k] is the keyset cursor that loads page k+1
+  // (null loads the first page). Previous = pop, Next = push nextCursor.
+  const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const [result, setResult] = useState<SearchResult>();
   const [apps, setApps] = useState<(AppSummary & { spaceId?: string | null })[]>([]);
   const [spaces, setSpaces] = useState<SpaceOption[]>([]);
@@ -61,19 +61,20 @@ export function GlobalSearchPage({ session, initial, onOpen, back }: {
     void api<(AppSummary & { spaceId?: string | null })[]>('/apps', token).then(setApps).catch(() => undefined);
     void api<SpaceOption[]>('/spaces', token).then(setSpaces).catch(() => undefined);
     void api<DirectoryUsers>('/spaces/directory', token).then((data) => setUsers(data.users)).catch(() => undefined);
-    if (initial.q) void run(initial.q, 1, {
+    if (initial.q) void run(initial.q, null, {
       type: '', from: '', to: '', creator: '', appId: initial.appId ?? '', spaceId: '', sort: 'relevance',
-    });
+    }, [null]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function run(query: string, targetPage: number, filters: {
+  async function run(query: string, cursor: string | null, filters: {
     type: string; from: string; to: string; creator: string; appId: string; spaceId: string;
     sort: 'relevance' | 'created';
-  }) {
+  }, stack: (string | null)[]) {
     if (!query.trim()) { setError('Enter a search term.'); return; }
     setBusy(true); setError('');
-    const params = new URLSearchParams({ q: query, sort: filters.sort, page: String(targetPage) });
+    const params = new URLSearchParams({ q: query, sort: filters.sort });
+    if (cursor) params.set('cursor', cursor);
     if (filters.type) params.set('type', filters.type);
     if (filters.from) params.set('from', filters.from);
     if (filters.to) params.set('to', filters.to);
@@ -83,7 +84,7 @@ export function GlobalSearchPage({ session, initial, onOpen, back }: {
     try {
       const output = await api<SearchResult>('/search/global?' + params.toString(), token);
       setResult(output);
-      setPage(targetPage);
+      setCursors(stack);
     } catch (caught) {
       setError(message(caught));
     } finally {
@@ -93,11 +94,17 @@ export function GlobalSearchPage({ session, initial, onOpen, back }: {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void run(q, 1, { type, from, to, creator, appId, spaceId, sort });
+    void run(q, null, { type, from, to, creator, appId, spaceId, sort }, [null]);
   }
 
   function move(delta: number) {
-    void run(q, page + delta, { type, from, to, creator, appId, spaceId, sort });
+    if (delta > 0 && result?.nextCursor) {
+      void run(q, result.nextCursor, { type, from, to, creator, appId, spaceId, sort },
+        [...cursors, result.nextCursor]);
+    } else if (delta < 0 && cursors.length > 1) {
+      const stack = cursors.slice(0, -1);
+      void run(q, stack[stack.length - 1], { type, from, to, creator, appId, spaceId, sort }, stack);
+    }
   }
 
   const total = result ? Number(result.count) : 0;
@@ -163,9 +170,9 @@ export function GlobalSearchPage({ session, initial, onOpen, back }: {
         </article>)}
       </div>
       <div className="inline">
-        <button type="button" disabled={busy || page <= 1} onClick={() => move(-1)}>Previous</button>
-        <span>Page {page}</span>
-        <button type="button" disabled={busy || page * PAGE_SIZE >= total} onClick={() => move(1)}>Next</button>
+        <button type="button" disabled={busy || cursors.length <= 1} onClick={() => move(-1)}>Previous</button>
+        <span>Page {cursors.length}</span>
+        <button type="button" disabled={busy || !result.nextCursor} onClick={() => move(1)}>Next</button>
       </div>
     </>}
   </section>;

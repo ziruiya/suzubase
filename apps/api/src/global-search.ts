@@ -7,6 +7,7 @@ import {
   and, apps, eq, searchIndexState, sql, tenantMembers, withTenantTransaction,
   type TenantContext, type TenantTransaction,
 } from '@suzubase/db';
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { AuthorizationService } from './authorization';
@@ -26,9 +27,48 @@ export const globalSearchInput = z.strictObject({
   appId: identifier.optional(),
   spaceId: z.union([identifier, z.literal('none')]).optional(),
   sort: z.enum(['relevance', 'created']).default('relevance'),
-  page: z.coerce.number().int().min(1).max(100000).default(1),
+  cursor: z.string().min(1).max(4096).optional(),
 });
 type GlobalSearchInput = z.infer<typeof globalSearchInput>;
+
+/**
+ * M-02 frozen cursor: an opaque keyset position bound to the query spec
+ * (normalized text + filters + sort) and to a fingerprint of the exact
+ * authorization scope it was issued under. Any spec or scope change makes
+ * the cursor invalid (400) instead of silently paging a different result
+ * set; every page still re-derives authorization from current state.
+ */
+interface SearchCursor {
+  v: 1;
+  spec: string;
+  scope: string;
+  sort: 'relevance' | 'created';
+  score?: string;
+  createdAt: string;
+  recordId: string;
+}
+
+function sha256(text: string) {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+function encodeCursor(cursor: SearchCursor) {
+  return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
+}
+
+function decodeCursor(raw: string): SearchCursor {
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as SearchCursor;
+    if (parsed?.v !== 1 || typeof parsed.spec !== 'string' || typeof parsed.scope !== 'string'
+      || (parsed.sort !== 'relevance' && parsed.sort !== 'created')
+      || typeof parsed.createdAt !== 'string' || typeof parsed.recordId !== 'string') {
+      throw new Error('shape');
+    }
+    return parsed;
+  } catch {
+    throw new BadRequestException('Invalid search cursor. Restart the search.');
+  }
+}
 
 interface AppInfo {
   appId: string;
@@ -38,6 +78,7 @@ interface AppInfo {
   fieldNames: Map<string, string>;
   titleFieldId: string | null;
   recordPredicate: ReturnType<AuthorizationService['recordScope']>;
+  scopePart: string;
 }
 
 function escapeLike(value: string) {
@@ -66,6 +107,15 @@ function buildSnippet(text: string, query: string) {
  * post-filtering a candidate page. Deletions are rejected by authoritative
  * state (records/record_comments deleted_at joins), so a just-deleted
  * record or comment cannot surface through a not-yet-consumed index event.
+ *
+ * Consistency (R5-02 P1-02): the whole search runs in ONE REPEATABLE READ
+ * transaction, so app enumeration, matching, the exact count, keyset
+ * paging and snippets all read a single snapshot -- a permission change
+ * committed mid-search cannot mix authorization views inside one response;
+ * it takes effect from the next search (the linearization point is the
+ * search transaction's snapshot). The exact count (M-05) is carried by a
+ * LEFT JOIN against the count CTE, so an empty page still reports the
+ * true authorized total instead of a false zero (P1-01).
  */
 const queryDurations: number[] = [];
 function recordQueryDuration(ms: number) {
@@ -95,6 +145,18 @@ export class GlobalSearchService {
   private async searchInner(context: TenantContext, input: GlobalSearchInput) {
     const query = fullTextNormalize(input.q);
     if (!query) throw new BadRequestException('Enter a valid search value.');
+    const spec = sha256(JSON.stringify({
+      q: query, type: input.type ?? null, from: input.from ?? null, to: input.to ?? null,
+      creator: input.creator ?? null, appId: input.appId ?? null, spaceId: input.spaceId ?? null,
+      sort: input.sort,
+    }));
+    let cursor: SearchCursor | undefined;
+    if (input.cursor) {
+      cursor = decodeCursor(input.cursor);
+      if (cursor.spec !== spec || cursor.sort !== input.sort) {
+        throw new BadRequestException('Search cursor does not match this search. Restart the search.');
+      }
+    }
     try {
       return await withTenantTransaction(context, async (tx) => {
         await tx.execute(sql`SET LOCAL statement_timeout = '3000ms'`);
@@ -102,11 +164,19 @@ export class GlobalSearchService {
           .from(searchIndexState).where(eq(searchIndexState.tenantId, context.tenantId));
         const generation = state?.activeGeneration ?? 0;
         if (!generation) {
-          return { count: '0', page: input.page, pageSize: PAGE_SIZE, indexReady: false, generation: 0, items: [] };
+          if (cursor) {
+            throw new BadRequestException('Search cursor is stale (index was reset). Restart the search.');
+          }
+          return { count: '0', pageSize: PAGE_SIZE, indexReady: false, generation: 0, nextCursor: null, items: [] };
         }
         const infos = await this.visibleApps(tx, context, input);
+        const scope = sha256(JSON.stringify(infos.map((info) => info.scopePart)));
+        if (cursor && cursor.scope !== scope) {
+          throw new BadRequestException(
+            'Search authorization scope changed while paging. Restart the search.');
+        }
         if (!infos.length) {
-          return { count: '0', page: input.page, pageSize: PAGE_SIZE, indexReady: true, generation, items: [] };
+          return { count: '0', pageSize: PAGE_SIZE, indexReady: true, generation, nextCursor: null, items: [] };
         }
         const visibility = sql`(${sql.join(infos.map((info) => {
           const fieldPart = info.visibleFieldIds.length
@@ -144,38 +214,58 @@ export class GlobalSearchService {
             ${sql.join(filters, sql` `)}
         `;
         const order = input.sort === 'created'
-          ? sql`records.created_at DESC, pr.record_id`
-          : sql`pr.score DESC, records.created_at DESC, pr.record_id`;
-        const offset = (input.page - 1) * PAGE_SIZE;
+          ? sql`records.created_at DESC, pr.record_id DESC`
+          : sql`pr.score DESC, records.created_at DESC, pr.record_id DESC`;
+        const keyset = !cursor ? sql``
+          : input.sort === 'created'
+            ? sql`WHERE (records.created_at, pr.record_id)
+                < (${cursor.createdAt}::timestamptz, ${cursor.recordId}::uuid)`
+            : sql`WHERE (pr.score::numeric, records.created_at, pr.record_id)
+                < (${cursor.score ?? '0'}::numeric, ${cursor.createdAt}::timestamptz, ${cursor.recordId}::uuid)`;
         const { rows } = await tx.execute(sql`
           WITH matched AS (${matched}),
           per_record AS (
             SELECT record_id, app_id, count(*)::int AS doc_count,
               (count(*) * 1000 + COALESCE(sum(hits), 0))::text AS score
             FROM matched GROUP BY record_id, app_id
+          ),
+          tot AS (SELECT count(*)::text AS total FROM per_record),
+          page_rows AS (
+            SELECT pr.record_id, pr.app_id, pr.score, pr.doc_count,
+              records.record_no::text AS record_no, records.data,
+              records.created_at, records.updated_at, records.created_by,
+              apps.name AS app_name, apps.space_id
+            FROM per_record pr
+            JOIN records ON records.tenant_id = ${context.tenantId}
+              AND records.app_id = pr.app_id AND records.id = pr.record_id
+            JOIN apps ON apps.tenant_id = ${context.tenantId} AND apps.id = pr.app_id
+            ${keyset}
+            ORDER BY ${order}
+            LIMIT ${PAGE_SIZE + 1}
           )
-          SELECT (SELECT count(*) FROM per_record)::text AS total,
-            pr.record_id, pr.app_id, pr.score, pr.doc_count,
-            records.record_no::text AS record_no, records.data,
-            records.created_at, records.updated_at, records.created_by,
-            apps.name AS app_name, apps.space_id
-          FROM per_record pr
-          JOIN records ON records.tenant_id = ${context.tenantId}
-            AND records.app_id = pr.app_id AND records.id = pr.record_id
-          JOIN apps ON apps.tenant_id = ${context.tenantId} AND apps.id = pr.app_id
-          ORDER BY ${order}
-          LIMIT ${PAGE_SIZE} OFFSET ${offset}
+          SELECT tot.total, page_rows.record_id, page_rows.app_id, page_rows.score,
+            page_rows.doc_count, page_rows.record_no, page_rows.data, page_rows.created_at,
+            page_rows.updated_at, page_rows.created_by, page_rows.app_name, page_rows.space_id
+          FROM tot LEFT JOIN page_rows ON true
         `) as unknown as { rows: {
-          total: string; record_id: string; app_id: string; score: string; doc_count: number;
+          total: string; record_id: string | null; app_id: string; score: string; doc_count: number;
           record_no: string; data: Record<string, string>; created_at: string; updated_at: string;
           created_by: string; app_name: string; space_id: string | null;
         }[] };
         const total = rows[0]?.total ?? '0';
-        if (!rows.length) {
-          return { count: total, page: input.page, pageSize: PAGE_SIZE, indexReady: true, generation, items: [] };
+        const fetched = rows.filter((row) => row.record_id !== null);
+        const hasMore = fetched.length > PAGE_SIZE;
+        const pageRows = fetched.slice(0, PAGE_SIZE);
+        if (!pageRows.length) {
+          return { count: total, pageSize: PAGE_SIZE, indexReady: true, generation, nextCursor: null, items: [] };
         }
+        const last = pageRows[pageRows.length - 1];
+        const nextCursor = hasMore ? encodeCursor({
+          v: 1, spec, scope, sort: input.sort, score: last.score,
+          createdAt: new Date(last.created_at).toISOString(), recordId: last.record_id!,
+        }) : null;
         const snippets = await this.snippets(tx, context, generation, query, pattern, visibility,
-          rows.map(({ record_id }) => record_id));
+          pageRows.map(({ record_id }) => record_id!));
         const byRecord = new Map<string, Map<string, {
           kind: 'field' | 'comment'; fieldId?: string; fieldName?: string; commentId?: string;
           segments: { text: string; hit: boolean }[];
@@ -193,19 +283,19 @@ export class GlobalSearchService {
             ? { kind: 'comment', commentId: doc.comment_id!, segments }
             : { kind: 'field', fieldId: doc.field_id!, fieldName: info.fieldNames.get(doc.field_id!) ?? '', segments });
         }
-        const items = rows.map((row) => {
+        const items = pageRows.map((row) => {
           const info = infos.find(({ appId }) => appId === row.app_id);
           const title = info?.titleFieldId && row.data[info.titleFieldId]
             ? row.data[info.titleFieldId] : `${row.app_name} #${row.record_no}`;
           return {
-            recordId: row.record_id, recordNo: row.record_no, appId: row.app_id, appName: row.app_name,
+            recordId: row.record_id!, recordNo: row.record_no, appId: row.app_id, appName: row.app_name,
             spaceId: row.space_id, title, createdAt: row.created_at, updatedAt: row.updated_at,
             createdBy: row.created_by, score: row.score,
-            sources: [...(byRecord.get(row.record_id)?.values() ?? [])],
+            sources: [...(byRecord.get(row.record_id!)?.values() ?? [])],
           };
         });
-        return { count: total, page: input.page, pageSize: PAGE_SIZE, indexReady: true, generation, items };
-      });
+        return { count: total, pageSize: PAGE_SIZE, indexReady: true, generation, nextCursor, items };
+      }, { isolationLevel: 'repeatable read' });
     } catch (error) {
       if (postgresErrorCode(error) === '57014') {
         throw new ServiceUnavailableException('Search timed out. Narrow the search and retry.');
@@ -249,13 +339,21 @@ export class GlobalSearchService {
       const visibleFieldIds = fields.filter((field) => searchableKinds(field).length
         && this.authorization.fieldDecision(access, field.fieldId, 'view').allowed)
         .map(({ fieldId }) => fieldId);
+      const titleFieldId = app.titleFieldId
+        && this.authorization.fieldDecision(access, app.titleFieldId, 'view').allowed
+        ? app.titleFieldId : null;
       infos.push({
         appId: app.id, appName: app.name, spaceId: app.spaceId, visibleFieldIds,
         fieldNames: new Map(fields.map((field) => [field.fieldId, field.name])),
-        titleFieldId: app.titleFieldId
-          && this.authorization.fieldDecision(access, app.titleFieldId, 'view').allowed
-          ? app.titleFieldId : null,
+        titleFieldId,
         recordPredicate: this.authorization.recordScope(access, 'view'),
+        // M-02 cursor scope fingerprint: any change to this app's ACL,
+        // principal, space, visible field set or title field invalidates
+        // cursors issued under the previous scope.
+        scopePart: JSON.stringify({
+          app: app.id, space: app.spaceId, fields: [...visibleFieldIds].sort(),
+          title: titleFieldId, acl: access.acl, principal: access.principal ?? null,
+        }),
       });
     }
     return infos;
@@ -320,11 +418,11 @@ export const searchHttp = {
     q: z.string(), type: z.enum(['record', 'comment']).optional(),
     from: z.string().optional(), to: z.string().optional(),
     creator: identifier.optional(), appId: identifier.optional(), spaceId: z.string().optional(),
-    sort: z.enum(['relevance', 'created']).optional(), page: z.string().optional(),
+    sort: z.enum(['relevance', 'created']).optional(), cursor: z.string().optional(),
   }),
   globalReply: z.object({
-    count: z.string().regex(/^[0-9]+$/), page: z.number(), pageSize: z.number(),
-    indexReady: z.boolean(), generation: z.number(),
+    count: z.string().regex(/^[0-9]+$/), pageSize: z.number(),
+    indexReady: z.boolean(), generation: z.number(), nextCursor: z.string().nullable(),
     items: z.array(z.object({
       recordId: identifier, recordNo: z.string(), appId: identifier, appName: z.string(),
       spaceId: identifier.nullable(), title: z.string(), createdAt: z.string(), updatedAt: z.string(),
