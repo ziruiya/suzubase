@@ -2518,7 +2518,13 @@ export class AutomationService {
         // notifications -- whose (tenant, app, event, user, rule_key)
         // unique key cannot fire with a NULL event -- can still be
         // reconciled back to exactly one run action by the audit tool.
-        payload: { runId: args.runId, actionId: args.action.actionId, actionIdempotencyKey: args.idempotencyKey },
+        payload: {
+          runId: args.runId, actionId: args.action.actionId, actionIdempotencyKey: args.idempotencyKey,
+          // GPT R3 P0-02-R1: the read path re-checks exactly these fields
+          // against the reader's current field ACL before unmasking the
+          // stored body.
+          templateFieldIds: templateFields,
+        },
         title: renderTemplate(notify.title ?? 'Automation notification', args.record.data, readable),
         body: renderTemplate(notify.body ?? '', args.record.data, readable),
         emailState: 'skipped' as const,

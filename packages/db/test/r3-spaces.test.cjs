@@ -687,3 +687,86 @@ test('R3-14 authorization latch is consistent across cadence and date-relative t
     }
   });
 });
+
+test('R3-15 stored notification bodies re-check template fields at read time (GPT P0-02-R1)', async () => {
+  configureRuntime();
+  const ctx = await setup();
+  const space = await createSpace(ctx.ownerToken, 'R3 Field Revoke Space');
+  await addMember(ctx.ownerToken, space.id, 'user', ctx.member.userId);
+  const app = await expectRequest(201, '/apps', {
+    method: 'POST', token: ctx.ownerToken, body: { code: 'r3-fieldrevoke', name: 'FieldRevoke', spaceId: space.id },
+  });
+  const name = await addField(ctx.ownerToken, app.id, 'case_name', 'text');
+  const secret = await addField(ctx.ownerToken, app.id, 'case_secret', 'text');
+  await publish(ctx.ownerToken, app.id);
+  const base = '/apps/' + app.id;
+  const aclWith = (fieldSubjects) => ({
+    app: [{ action: 'view', subject: { kind: 'user', id: ctx.member.userId } }],
+    record: [ctx.member.userId, ctx.owner.userId].map((id) => ({ action: 'view', subject: { kind: 'user', id }, conditions: [] })),
+    field: fieldSubjects.map((id) => ({ fieldId: secret.fieldId, action: 'view', subject: { kind: 'user', id } })),
+  });
+  await expectRequest(200, base + '/draft/acl', {
+    method: 'PUT', token: ctx.ownerToken, body: aclWith([ctx.member.userId, ctx.owner.userId]),
+  });
+  await publish(ctx.ownerToken, app.id);
+  const config = {
+    schemaVersion: 1,
+    trigger: { eventType: 'record.created' },
+    conditions: emptyConditions,
+    actions: [{
+      actionId: randomUUID(), type: 'NOTIFY',
+      notify: {
+        recipientUserIds: [ctx.member.userId],
+        title: 'Case {{' + name.fieldId + '}}', body: 'secret is {{' + secret.fieldId + '}}',
+      },
+    }],
+  };
+  const saved = await expectRequest(201, base + '/automation/rules', {
+    method: 'POST', token: ctx.ownerToken, body: { name: 'Field revoke rule', config },
+  });
+  const version = saved.version.version;
+  await expectRequest(201, base + '/automation/rules/' + saved.rule.id + '/grants', {
+    method: 'POST', token: ctx.ownerToken,
+    body: {
+      version, sourceAppId: app.id, readableFieldIds: [name.fieldId, secret.fieldId],
+      targetAppIds: [], writableFieldIds: [], allowedOperations: ['NOTIFY'],
+    },
+  });
+  await expectRequest(201, base + '/automation/rules/' + saved.rule.id + '/publish', {
+    method: 'POST', token: ctx.ownerToken, body: { version },
+  });
+  await expectRequest(201, base + '/automation/rules/' + saved.rule.id + '/enable', {
+    method: 'POST', token: ctx.ownerToken, body: { enabled: true },
+  });
+  await expectRequest(201, base + '/records', {
+    method: 'POST', token: ctx.ownerToken,
+    body: { data: { [name.fieldId]: 'Alpha', [secret.fieldId]: 'TOPSECRET' } },
+  });
+  const engine = buildEngine();
+  await engine.processOutbox({ tenantId: ctx.owner.tenantId, userId: ctx.owner.userId });
+  const listed = await expectRequest(200, '/notifications', { token: ctx.memberToken });
+  const item = listed.items.find((entry) => entry.appId === app.id);
+  assert.ok(item, 'notification delivered and listed');
+  assert.equal(item.body, 'secret is TOPSECRET');
+  // Revoke ONLY the field view (space membership, app and record view stay).
+  await expectRequest(200, base + '/draft/acl', {
+    method: 'PUT', token: ctx.ownerToken, body: aclWith([ctx.owner.userId]),
+  });
+  await publish(ctx.ownerToken, app.id);
+  const masked = await expectRequest(200, '/notifications', { token: ctx.memberToken });
+  const maskedItem = masked.items.find((entry) => entry.id === item.id);
+  assert.ok(maskedItem, 'notification still listed after field revocation');
+  assert.equal(maskedItem.title, 'Notification', 'stored title masked once a template field is revoked');
+  assert.equal(maskedItem.body, '', 'stored body masked once a template field is revoked');
+  const opened = await request('/notifications/' + item.id + '/open', { method: 'POST', token: ctx.memberToken });
+  assert.equal(opened.status, 404, 'open refuses once a template field is revoked');
+  // Policy: masking follows CURRENT authorization -- re-granting the field
+  // restores display of the stored notification.
+  await expectRequest(200, base + '/draft/acl', {
+    method: 'PUT', token: ctx.ownerToken, body: aclWith([ctx.member.userId, ctx.owner.userId]),
+  });
+  await publish(ctx.ownerToken, app.id);
+  const restored = await expectRequest(200, '/notifications', { token: ctx.memberToken });
+  const restoredItem = restored.items.find((entry) => entry.id === item.id);
+  assert.equal(restoredItem.body, 'secret is TOPSECRET', 're-grant restores display (current-authorization policy)');
+});

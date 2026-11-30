@@ -154,8 +154,9 @@ export class NotificationService {
           continue;
         }
         if (!item.appId || !recordId) continue;
-        const key = item.appId + recordId;
-        if (!cache.has(key)) cache.set(key, await this.recordAccess(tx, context, item.appId, recordId));
+        const templateFieldIds = (payload as { templateFieldIds?: string[] } | null)?.templateFieldIds;
+        const key = item.appId + recordId + ':' + (templateFieldIds ?? []).join(',');
+        if (!cache.has(key)) cache.set(key, await this.recordAccess(tx, context, item.appId, recordId, templateFieldIds));
         items.push(cache.get(key) ? item : { ...item, appName: '', title: 'Notification', body: '' });
       }
       return { items, next: rows.length > limit ? page[limit - 1].id : null };
@@ -180,7 +181,8 @@ export class NotificationService {
         .where(and(own(context), eq(notifications.id, id)));
       if (!link) throw new NotFoundException('无权限');
       if (link.sourceType === 'RECORD') {
-        if (!link.appId || !link.recordId || !await this.recordAccess(tx, context, link.appId, link.recordId)) throw new NotFoundException('无权限');
+        const templateFieldIds = (link.payload as { templateFieldIds?: string[] } | null)?.templateFieldIds;
+        if (!link.appId || !link.recordId || !await this.recordAccess(tx, context, link.appId, link.recordId, templateFieldIds)) throw new NotFoundException('无权限');
       }
       if (link.sourceType === 'SPACE') {
         const spaceId = (link.payload as { spaceId?: string } | null)?.spaceId;
@@ -202,7 +204,8 @@ export class NotificationService {
     return Boolean(access?.canEnter);
   }
 
-  private async recordAccess(tx: TenantTransaction, context: TenantContext, appId: string, recordId: string) {
+  private async recordAccess(tx: TenantTransaction, context: TenantContext, appId: string, recordId: string,
+    templateFieldIds?: string[]) {
     const grant = await this.schema.access(tx, context, appId, 'view').catch((error: unknown) => {
       if (error instanceof NotFoundException) return undefined;
       throw error;
@@ -211,7 +214,17 @@ export class NotificationService {
     const [target] = await tx.select({ id: records.id }).from(records).where(and(
       eq(records.tenantId, context.tenantId), eq(records.appId, appId), eq(records.id, recordId), isNull(records.deletedAt),
       this.auth.recordScope(grant.access, 'view')));
-    return Boolean(target);
+    if (!target) return false;
+    // GPT R3 P0-02-R1: a stored notification body embeds the values of its
+    // template fields as they were at send time. Unmasking requires those
+    // exact fields to STILL be visible to the reader; a revoked or deleted
+    // field fails closed.
+    if (templateFieldIds?.length) {
+      for (const fieldId of templateFieldIds) {
+        if (!grant.access.types.has(fieldId) || !this.auth.fieldDecision(grant.access, fieldId, 'view').allowed) return false;
+      }
+    }
+    return true;
   }
 }
 
