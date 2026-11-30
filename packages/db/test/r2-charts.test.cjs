@@ -432,3 +432,86 @@ test('R2 P0-01: snapshots are readable only by the chart creator', async () => {
   const other = await as(200, 'GET', '/charts/' + chartId + '/snapshots', undefined, reader);
   assert.deepEqual(other, []);
 });
+
+test('R2 P1-01-R1: an expired worker cannot overwrite or delete the new claim owner', async () => {
+  const { identity, token, app, request } = await setup('r2-fence');
+  const status = await request(201, 'POST', '/fields', {
+    name: 'Status', code: 'status', type: 'select',
+    options: [{ value: 'open', label: 'Open' }],
+  });
+  await publish(token, app.id);
+  await request(201, 'POST', '/records', { data: { [status.fieldId]: 'open' } });
+  const saved = await request(201, 'POST', '/draft/charts', {
+    name: 'Fenced', type: 'bar',
+    groupBy: [{ fieldId: status.fieldId }], measures: [{ kind: 'count' }],
+    schedule: { cadence: 'daily', time: '00:00', enabled: true },
+  });
+  const chartId = saved.charts[0].id;
+  await publish(token, app.id);
+
+  const { claimSnapshotRow, settleSnapshotRow, releaseSnapshotRow } =
+    require('../../../apps/api/dist/charts.js');
+  const maintenance = Object.freeze({
+    tenantId: identity.tenantId, userId: '00000000-0000-0000-0000-000000000000',
+  });
+  const slot = '2099-01-01';
+  // Worker A claims the slot.
+  const claimA = await claimSnapshotRow(maintenance, app.id, chartId, slot, new Date());
+  assert.ok(claimA);
+  // A's lease expires; worker B reclaims (claim evaluated 16 minutes later).
+  const claimB = await claimSnapshotRow(maintenance, app.id, chartId, slot,
+    new Date(Date.now() + 16 * 60_000));
+  assert.ok(claimB);
+  assert.notEqual(claimA, claimB);
+  // A finally finishes: its settle must match zero rows (fenced out).
+  assert.equal(await settleSnapshotRow(maintenance, claimA, 'ok', { marker: 'A' }), false);
+  // A's failure cleanup must not delete B's claim either.
+  await releaseSnapshotRow(maintenance, claimA);
+  // B settles normally and its payload is the one stored.
+  assert.equal(await settleSnapshotRow(maintenance, claimB, 'ok', { marker: 'B' }), true);
+  const snapshots = await request(200, 'GET', '/charts/' + chartId + '/snapshots');
+  const row = snapshots.find(({ slotKey }) => slotKey === slot);
+  assert.equal(row.status, 'ok');
+  assert.equal(row.payload.marker, 'B');
+});
+
+test('R2 P1-05: numeric cursors keep exact decimal text beyond 2^53', async () => {
+  const { token, app, request } = await setup('r2-precision');
+  const score = await addField(token, app.id, 'score', 'number');
+  await publish(token, app.id);
+  const create = (value) => request(201, 'POST', '/records', { data: { [score.fieldId]: value } });
+  await create('0.123456789012345678901234567890');
+  await create('0.123456789012345678901234567891');
+  await create('9007199254740992'); // 2^53
+  await create('9007199254740993'); // 2^53 + 1: indistinguishable as JS Number
+
+  const spec = {
+    groupBy: [{ fieldId: score.fieldId }],
+    measures: [{ kind: 'count' }],
+    sort: { by: 'groupKey', direction: 'asc' },
+    page: { limit: 1 },
+  };
+  const seen = [];
+  let cursor;
+  for (let page = 0; page < 4; page++) {
+    const result = await agg(request, cursor ? { ...spec, page: { limit: 1, cursor } } : spec);
+    assert.equal(result.result.rows.length, 1);
+    seen.push(result.result.rows[0].keys[0]);
+    cursor = result.result.next;
+    if (page < 3) {
+      assert.ok(cursor);
+      // The cursor tuple itself must carry decimal STRINGS, not numbers.
+      const decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+      assert.equal(typeof decoded.v[0], 'string');
+    }
+  }
+  assert.equal(cursor, null);
+  // The write path canonicalizes decimal text (trailing zeros stripped),
+  // so the first key is stored and paged in its canonical form.
+  assert.deepEqual(seen, [
+    '0.12345678901234567890123456789',
+    '0.123456789012345678901234567891',
+    '9007199254740992',
+    '9007199254740993',
+  ]);
+});

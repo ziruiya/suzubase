@@ -168,22 +168,14 @@ export class ChartsService {
       // transient failure deletes the claim, so a later tick retries the
       // slot instead of being blocked forever by a failure row; a
       // permission failure is terminal for the slot ('skipped-no-access').
-      const claimed = await withTenantTransaction(tenantContext, async (tx) => {
-        await tx.delete(chartSnapshots).where(and(
-          eq(chartSnapshots.tenantId, tenantContext.tenantId), eq(chartSnapshots.appId, appId),
-          eq(chartSnapshots.chartId, chart.id), eq(chartSnapshots.slotKey, slotKey),
-          eq(chartSnapshots.status, 'running'),
-          sql`${chartSnapshots.takenAt} < ${new Date(now.getTime() - SNAPSHOT_LEASE_MS)}`));
-        const inserted = await tx.insert(chartSnapshots).values({
-          tenantId: tenantContext.tenantId, appId, chartId: chart.id, slotKey,
-          status: 'running', payload: null,
-        }).onConflictDoNothing().returning({ id: chartSnapshots.id });
-        return inserted.length > 0;
-      });
-      if (!claimed) continue;
-      const slotScope = and(eq(chartSnapshots.tenantId, tenantContext.tenantId),
-        eq(chartSnapshots.appId, appId), eq(chartSnapshots.chartId, chart.id),
-        eq(chartSnapshots.slotKey, slotKey), eq(chartSnapshots.status, 'running'));
+      const claimId = await claimSnapshotRow(tenantContext, appId, chart.id, slotKey, now);
+      if (!claimId) continue;
+      // Fencing (GPT R2 re-review P1-01-R1): every settle/release below is
+      // bound to THIS claim's row id. If the lease expired and another
+      // worker re-claimed the slot, this worker's writes match zero rows
+      // and cannot overwrite or delete the new owner's claim or result.
+      const claimScope = and(eq(chartSnapshots.tenantId, tenantContext.tenantId),
+        eq(chartSnapshots.id, claimId), eq(chartSnapshots.status, 'running'));
       const creator: TenantContext = Object.freeze({ tenantId: tenantContext.tenantId, userId: chart.createdBy! });
       try {
         const result = chart.type === 'crosstab'
@@ -191,30 +183,67 @@ export class ChartsService {
           : await this.aggregation.queryAll(creator, appId, chartToSpec(chart));
         // The payload binds the exact chart definition that produced it.
         const payload = { ...result, definition: chart };
-        await withTenantTransaction(tenantContext, async (tx) => {
-          await tx.update(chartSnapshots).set({ status: 'ok', payload, takenAt: new Date().toISOString() })
-            .where(slotScope);
-        });
-        created++;
+        const settled = await settleSnapshotRow(tenantContext, claimId, 'ok', payload);
+        if (settled) created++; else failed++; // lease lost: not our slot anymore
       } catch (error) {
         if (error instanceof NotFoundException) {
           // Fail-closed: the creator lost (or never had) the access this
           // chart needs — no payload is produced for the slot.
-          await withTenantTransaction(tenantContext, async (tx) => {
-            await tx.update(chartSnapshots).set({ status: 'skipped-no-access', takenAt: new Date().toISOString() })
-              .where(slotScope);
-          });
-          skipped++;
+          const settled = await settleSnapshotRow(tenantContext, claimId, 'skipped-no-access', null);
+          if (settled) skipped++; else failed++; // lease lost
         } else {
-          await withTenantTransaction(tenantContext, async (tx) => {
-            await tx.delete(chartSnapshots).where(slotScope);
-          });
+          await releaseSnapshotRow(tenantContext, claimId);
           failed++;
         }
       }
     }
     return { created, skipped, failed, due: due.length };
   }
+}
+
+/**
+ * Snapshot claim protocol (GPT R2 review P1-01 + re-review P1-01-R1).
+ * claimSnapshotRow inserts the 'running' row for a slot and returns its id
+ * — that id IS the fencing token. settle/release only ever touch the row
+ * with that exact id in status 'running', so a worker whose lease expired
+ * (and whose row was reclaimed by someone else) writes nothing.
+ */
+export async function claimSnapshotRow(
+  context: TenantContext, appId: string, chartId: string, slotKey: string, now: Date,
+): Promise<string | null> {
+  return withTenantTransaction(context, async (tx) => {
+    await tx.delete(chartSnapshots).where(and(
+      eq(chartSnapshots.tenantId, context.tenantId), eq(chartSnapshots.appId, appId),
+      eq(chartSnapshots.chartId, chartId), eq(chartSnapshots.slotKey, slotKey),
+      eq(chartSnapshots.status, 'running'),
+      sql`${chartSnapshots.takenAt} < ${new Date(now.getTime() - SNAPSHOT_LEASE_MS)}`));
+    const inserted = await tx.insert(chartSnapshots).values({
+      tenantId: context.tenantId, appId, chartId, slotKey,
+      status: 'running', payload: null,
+    }).onConflictDoNothing().returning({ id: chartSnapshots.id });
+    return inserted[0]?.id ?? null;
+  });
+}
+
+export async function settleSnapshotRow(
+  context: TenantContext, claimId: string, status: 'ok' | 'skipped-no-access', payload: unknown,
+): Promise<boolean> {
+  return withTenantTransaction(context, async (tx) => {
+    const updated = await tx.update(chartSnapshots)
+      .set({ status, payload, takenAt: new Date().toISOString() })
+      .where(and(eq(chartSnapshots.tenantId, context.tenantId),
+        eq(chartSnapshots.id, claimId), eq(chartSnapshots.status, 'running')))
+      .returning({ id: chartSnapshots.id });
+    return updated.length > 0;
+  });
+}
+
+export async function releaseSnapshotRow(context: TenantContext, claimId: string): Promise<void> {
+  await withTenantTransaction(context, async (tx) => {
+    await tx.delete(chartSnapshots).where(and(
+      eq(chartSnapshots.tenantId, context.tenantId),
+      eq(chartSnapshots.id, claimId), eq(chartSnapshots.status, 'running')));
+  });
 }
 
 @ApiTags('charts')

@@ -149,18 +149,30 @@ export class AggregationService {
     return createHash('sha256').update(canonical).digest('hex').slice(0, 16);
   }
 
-  private encodeCursor(values: (string | number | null)[], canonical: string, emitted: number, hash: string) {
+  private encodeCursor(values: (string | null)[], canonical: string, emitted: number, hash: string) {
     return Buffer.from(JSON.stringify({ v: values, k: canonical, n: emitted, h: hash }), 'utf8').toString('base64url');
   }
 
-  private decodeCursor(cursor: string, hash: string, tupleLength: number) {
-    let parsed: { v: (string | number | null)[]; k: string; n: number; h: string };
+  /**
+   * Cursor tuples carry EXACT decimal text for numeric elements (GPT R2
+   * re-review P1-05): routing a PostgreSQL numeric through JS Number would
+   * collapse distinct values beyond 2^53 and break the keyset boundary.
+   * decodeCursor therefore requires numeric positions to be canonical
+   * decimal strings of bounded length; anything else is a 400.
+   */
+  private decodeCursor(cursor: string, hash: string, kinds: ('numeric' | 'text' | 'date')[]) {
+    let parsed: { v: (string | null)[]; k: string; n: number; h: string };
     try {
       parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
     } catch {
       throw new BadRequestException('Invalid aggregation cursor');
     }
-    if (parsed.h !== hash || !Array.isArray(parsed.v) || parsed.v.length !== tupleLength
+    const tupleOk = Array.isArray(parsed.v) && parsed.v.length === kinds.length && parsed.v.every((value, i) => {
+      if (value === null) return true;
+      if (typeof value !== 'string') return false;
+      return kinds[i] !== 'numeric' || (/^-?\d+(\.\d+)?$/.test(value) && value.length <= 128);
+    });
+    if (parsed.h !== hash || !tupleOk
       || typeof parsed.k !== 'string' || !Number.isSafeInteger(parsed.n) || parsed.n < 0) {
       throw new BadRequestException('Aggregation cursor does not match this query; restart pagination');
     }
@@ -404,7 +416,7 @@ export class AggregationService {
     let emitted = 0;
     let predicate: ReturnType<typeof sql> | undefined;
     if (spec.page?.cursor) {
-      const cursor = this.decodeCursor(spec.page.cursor, hash, sortElements.length);
+      const cursor = this.decodeCursor(spec.page.cursor, hash, sortElements.map(({ kind }) => kind));
       emitted = cursor.n;
       if (emitted + limit > MAX_OUTPUT_ROWS) {
         throw new BadRequestException(`Aggregation output exceeds ${MAX_OUTPUT_ROWS} rows`);
@@ -432,10 +444,12 @@ export class AggregationService {
     let next: string | null = null;
     if (rows.length > limit && pageRows.length) {
       const last = pageRows[pageRows.length - 1];
-      const values = sortElements.map(({ kind }, i) => {
+      const values = sortElements.map((_, i) => {
         const value = last['s' + i];
         if (value === null || value === undefined) return null;
-        return kind === 'numeric' ? Number(value) : String(value);
+        // Exact text for every kind — numerics keep their full PostgreSQL
+        // decimal representation (never a JS Number round-trip).
+        return String(value);
       });
       next = this.encodeCursor(values, last.canon as string, emitted + pageRows.length, hash);
     }
