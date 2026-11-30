@@ -385,35 +385,45 @@ async function pendingEvents(tenantId) {
 test('R5-09 P0-01: a late-committing outbox event is never skipped (incremental, initial build, rebuild)', async () => {
   const ctx = await setup();
 
-  async function scenario(code, phase) {
-    const app = await makeApp(ctx.adminToken, code);
-    const name = await addSearchField(ctx.adminToken, app.id, 'name', 'name');
-    await publish(ctx.adminToken, app.id);
-    const held = await createRecord(ctx.adminToken, app.id, { [name.fieldId]: '初期値' + code });
-    const prompt = await createRecord(ctx.adminToken, app.id, { [name.fieldId]: '初期値' + code });
-    if (phase !== 'initial') await sync(ctx.adminToken);
-    if (phase === 'rebuild') {
-      await req(200, 'POST', '/search/admin/rebuild', { token: ctx.adminToken, body: {} });
+  async function scenario(code, phase, sctx = ctx) {
+    const app = await makeApp(sctx.adminToken, code);
+    const name = await addSearchField(sctx.adminToken, app.id, 'name', 'name');
+    await publish(sctx.adminToken, app.id);
+    const held = await createRecord(sctx.adminToken, app.id, { [name.fieldId]: '初期値' + code });
+    const prompt = await createRecord(sctx.adminToken, app.id, { [name.fieldId]: '初期値' + code });
+    if (phase === 'initial') {
+      // A genuinely fresh tenant: no generation has ever been built, so the
+      // first sync below must take the build() path (GPT fix-review point).
+      const st = await req(200, 'GET', '/search/admin/status', { token: sctx.adminToken });
+      assert.equal(st.activeGeneration, 0, 'initial: fresh tenant starts at generation 0');
     }
-    const heldTx = await holdEvent(ctx.admin.tenantId, app.id, held.id, name.fieldId, '遅延コミット' + code);
-    const promptTx = await holdEvent(ctx.admin.tenantId, app.id, prompt.id, name.fieldId, '即時コミット' + code);
+    if (phase !== 'initial') await sync(sctx.adminToken);
+    if (phase === 'rebuild') {
+      await req(200, 'POST', '/search/admin/rebuild', { token: sctx.adminToken, body: {} });
+    }
+    const heldTx = await holdEvent(sctx.admin.tenantId, app.id, held.id, name.fieldId, '遅延コミット' + code);
+    const promptTx = await holdEvent(sctx.admin.tenantId, app.id, prompt.id, name.fieldId, '即時コミット' + code);
     await promptTx.query('COMMIT');
     await promptTx.end();
-    await sync(ctx.adminToken);
+    await sync(sctx.adminToken);
+    if (phase === 'initial') {
+      const st = await req(200, 'GET', '/search/admin/status', { token: sctx.adminToken });
+      assert.equal(st.activeGeneration, 1, 'initial: first sync actually built generation 1');
+    }
     // While the earlier transaction is still open, the snapshot-xmin horizon
     // cannot prove ANY later event safe either, so the held change must be
     // invisible and nothing may be consumed past it; once it commits, both
     // events must land (a seq watermark would have lost the held one).
-    assert.equal((await gsearch(ctx.adminToken, { q: '遅延コミット' + code })).count, '0', phase + ': held event not yet visible');
+    assert.equal((await gsearch(sctx.adminToken, { q: '遅延コミット' + code })).count, '0', phase + ': held event not yet visible');
     await heldTx.query('COMMIT');
     await heldTx.end();
-    await sync(ctx.adminToken);
-    assert.equal((await gsearch(ctx.adminToken, { q: '遅延コミット' + code })).count, '1', phase + ': late event applied after commit');
-    assert.equal((await gsearch(ctx.adminToken, { q: '即時コミット' + code })).count, '1', phase + ': prompt event applied after horizon passed');
-    assert.equal(await pendingEvents(ctx.admin.tenantId), 0, phase + ': outbox drained');
+    await sync(sctx.adminToken);
+    assert.equal((await gsearch(sctx.adminToken, { q: '遅延コミット' + code })).count, '1', phase + ': late event applied after commit');
+    assert.equal((await gsearch(sctx.adminToken, { q: '即時コミット' + code })).count, '1', phase + ': prompt event applied after horizon passed');
+    assert.equal(await pendingEvents(sctx.admin.tenantId), 0, phase + ': outbox drained');
   }
 
   await scenario('r5p0inc', 'incremental');
-  await scenario('r5p0init', 'initial');
+  await scenario('r5p0init', 'initial', await setup());
   await scenario('r5p0reb', 'rebuild');
 });
