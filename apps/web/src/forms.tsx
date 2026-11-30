@@ -152,7 +152,14 @@ export function RuntimeField({
     const uploaded = [...values];
     for (const file of files) {
       try {
-        const path = appPath(app.id) + '/files?' + new URLSearchParams({ name: file.name, type: file.type });
+        const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
+        const type = file.type || {
+          pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv', md: 'text/markdown',
+          docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        }[extension] || '';
+        const path = appPath(app.id) + '/files?' + new URLSearchParams({ name: file.name, type });
         const { id } = await api<{ id: string }>(path, session.token, {
           method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' },
         });
@@ -206,7 +213,7 @@ export function RuntimeField({
   }
   if (field.type === 'attachment') {
     return <div className="attachment">
-      <input id={id} type="file" multiple accept="image/png,image/jpeg,application/pdf" disabled={uploading || disabled}
+      <input id={id} type="file" multiple accept="image/png,image/jpeg,application/pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/csv,text/markdown" disabled={uploading || disabled}
         onChange={(event) => { void upload(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
       <label htmlFor={id + '-camera'}>Take a photo</label>
       <input id={id + '-camera'} type="file" accept="image/*" capture="environment" disabled={uploading || disabled}

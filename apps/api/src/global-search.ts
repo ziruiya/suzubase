@@ -13,6 +13,7 @@ import { AppSchemaService } from './app-schema';
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { SearchIndexer } from './search-indexer';
+import { AttachmentExtractionService } from './attachment-extraction';
 import { fullTextNormalize, searchableKinds } from './search-projection';
 import { identifier, parseInput, postgresErrorCode } from './validation';
 
@@ -75,6 +76,7 @@ interface AppInfo {
   appName: string;
   spaceId: string | null;
   visibleFieldIds: string[];
+  visibleAttachmentFieldIds: string[];
   fieldNames: Map<string, string>;
   titleFieldId: string | null;
   recordPredicate: ReturnType<AuthorizationService['recordScope']>;
@@ -107,6 +109,11 @@ function buildSnippet(text: string, query: string) {
  * post-filtering a candidate page. Deletions are rejected by authoritative
  * state (records/record_comments deleted_at joins), so a just-deleted
  * record or comment cannot surface through a not-yet-consumed index event.
+ * Attachment documents carry the same guarantee through their own joins:
+ * the file must still be ATTACHED, an extraction row must match its
+ * current sha256, and a reference from this record through this field
+ * must still exist -- unlinking, deleting or replacing a file removes it
+ * from results immediately, without waiting for the indexer.
  *
  * Consistency (R5-02 P1-02): the whole search runs in ONE REPEATABLE READ
  * transaction, so app enumeration, matching, the exact count, keyset
@@ -183,7 +190,15 @@ export class GlobalSearchService {
             ? sql`(d.source_kind = 'record' AND d.field_id IN (${sql.join(
               info.visibleFieldIds.map((id) => sql`${id}`), sql`, `)}))`
             : sql`false`;
-          return sql`(d.app_id = ${info.appId} AND (${fieldPart} OR d.source_kind = 'comment')${
+          // R5 gate 2: attachment sources are visible through the fields
+          // that carry them (the attachment field itself, or the table
+          // field for subtable files), under the same field-view decision
+          // the file download authorization uses.
+          const attachmentPart = info.visibleAttachmentFieldIds.length
+            ? sql`(d.source_kind = 'attachment' AND d.field_id IN (${sql.join(
+              info.visibleAttachmentFieldIds.map((id) => sql`${id}`), sql`, `)}))`
+            : sql`false`;
+          return sql`(d.app_id = ${info.appId} AND (${fieldPart} OR d.source_kind = 'comment' OR ${attachmentPart})${
             info.recordPredicate ? sql` AND ${info.recordPredicate}` : sql``})`;
         }), sql` OR `)})`;
         const pattern = '%' + escapeLike(query) + '%';
@@ -207,9 +222,24 @@ export class GlobalSearchService {
             AND record_comments.tenant_id = d.tenant_id AND record_comments.app_id = d.app_id
             AND record_comments.record_id = d.record_id AND record_comments.id = d.comment_id
             AND record_comments.deleted_at IS NULL
+          LEFT JOIN files af ON d.source_kind = 'attachment'
+            AND af.tenant_id = d.tenant_id AND af.app_id = d.app_id
+            AND af.id = split_part(d.doc_key, ':', 2)::uuid
+            AND af.state = 'ATTACHED' AND af.sha256 IS NOT NULL
+          LEFT JOIN file_extractions ae ON ae.tenant_id = d.tenant_id AND ae.file_id = af.id
+            AND ae.status = 'done' AND ae.sha256 = af.sha256
           WHERE d.tenant_id = ${context.tenantId} AND d.generation = ${generation}
             AND d.text_normalized LIKE ${pattern} ESCAPE '\'
-            AND (d.source_kind = 'record' OR record_comments.id IS NOT NULL)
+            AND (d.source_kind = 'record' OR record_comments.id IS NOT NULL
+              OR (d.source_kind = 'attachment' AND af.id IS NOT NULL AND ae.file_id IS NOT NULL
+                AND (EXISTS (SELECT 1 FROM file_references afr
+                      WHERE afr.tenant_id = d.tenant_id AND afr.app_id = d.app_id
+                        AND afr.record_id = d.record_id AND afr.field_id = d.field_id
+                        AND afr.file_id = af.id)
+                  OR EXISTS (SELECT 1 FROM table_file_references atfr
+                      WHERE atfr.tenant_id = d.tenant_id AND atfr.app_id = d.app_id
+                        AND atfr.record_id = d.record_id AND atfr.field_id = d.field_id
+                        AND atfr.file_id = af.id))))
             AND ${visibility}
             ${sql.join(filters, sql` `)}
         `;
@@ -274,7 +304,8 @@ export class GlobalSearchService {
         const snippets = await this.snippets(tx, context, generation, query, pattern, visibility,
           pageRows.map(({ record_id }) => record_id!));
         const byRecord = new Map<string, Map<string, {
-          kind: 'field' | 'comment'; fieldId?: string; fieldName?: string; commentId?: string;
+          kind: 'field' | 'comment' | 'attachment'; fieldId?: string; fieldName?: string;
+          commentId?: string; fileId?: string; fileName?: string;
           segments: { text: string; hit: boolean }[];
         }>>();
         for (const doc of snippets) {
@@ -282,13 +313,19 @@ export class GlobalSearchService {
           if (!info) continue;
           const segments = buildSnippet(doc.text_normalized, query);
           if (!segments) continue;
-          const key = doc.source_kind === 'comment' ? 'comment:' + doc.comment_id : 'field:' + doc.field_id;
+          const key = doc.source_kind === 'comment' ? 'comment:' + doc.comment_id
+            : doc.source_kind === 'attachment' ? 'attachment:' + doc.doc_key : 'field:' + doc.field_id;
           if (!byRecord.has(doc.record_id)) byRecord.set(doc.record_id, new Map());
           const sources = byRecord.get(doc.record_id)!;
           if (sources.has(key)) continue;
           sources.set(key, doc.source_kind === 'comment'
             ? { kind: 'comment', commentId: doc.comment_id!, segments }
-            : { kind: 'field', fieldId: doc.field_id!, fieldName: info.fieldNames.get(doc.field_id!) ?? '', segments });
+            : doc.source_kind === 'attachment'
+              ? {
+                kind: 'attachment', fieldId: doc.field_id!, fileId: doc.doc_key.split(':')[1],
+                fileName: doc.file_name ?? '', segments,
+              }
+              : { kind: 'field', fieldId: doc.field_id!, fieldName: info.fieldNames.get(doc.field_id!) ?? '', segments });
         }
         const items = pageRows.map((row) => {
           const info = infos.find(({ appId }) => appId === row.app_id);
@@ -314,7 +351,8 @@ export class GlobalSearchService {
   private async snippets(tx: TenantTransaction, context: TenantContext, generation: number,
     query: string, pattern: string, visibility: ReturnType<typeof sql>, recordIds: string[]) {
     const { rows } = await tx.execute(sql`
-      SELECT d.record_id, d.app_id, d.source_kind, d.field_id, d.comment_id, d.text_normalized
+      SELECT d.record_id, d.app_id, d.source_kind, d.field_id, d.comment_id, d.text_normalized,
+        d.doc_key, af.name AS file_name
       FROM search_documents d
       JOIN records ON records.tenant_id = d.tenant_id AND records.app_id = d.app_id
         AND records.id = d.record_id AND records.deleted_at IS NULL
@@ -322,15 +360,31 @@ export class GlobalSearchService {
         AND record_comments.tenant_id = d.tenant_id AND record_comments.app_id = d.app_id
         AND record_comments.record_id = d.record_id AND record_comments.id = d.comment_id
         AND record_comments.deleted_at IS NULL
+      LEFT JOIN files af ON d.source_kind = 'attachment'
+        AND af.tenant_id = d.tenant_id AND af.app_id = d.app_id
+        AND af.id = split_part(d.doc_key, ':', 2)::uuid
+        AND af.state = 'ATTACHED' AND af.sha256 IS NOT NULL
+      LEFT JOIN file_extractions ae ON ae.tenant_id = d.tenant_id AND ae.file_id = af.id
+        AND ae.status = 'done' AND ae.sha256 = af.sha256
       WHERE d.tenant_id = ${context.tenantId} AND d.generation = ${generation}
         AND d.record_id IN (${sql.join(recordIds.map((id) => sql`${id}`), sql`, `)})
         AND d.text_normalized LIKE ${pattern} ESCAPE '\'
-        AND (d.source_kind = 'record' OR record_comments.id IS NOT NULL)
+        AND (d.source_kind = 'record' OR record_comments.id IS NOT NULL
+          OR (d.source_kind = 'attachment' AND af.id IS NOT NULL AND ae.file_id IS NOT NULL
+            AND (EXISTS (SELECT 1 FROM file_references afr
+                  WHERE afr.tenant_id = d.tenant_id AND afr.app_id = d.app_id
+                    AND afr.record_id = d.record_id AND afr.field_id = d.field_id
+                    AND afr.file_id = af.id)
+              OR EXISTS (SELECT 1 FROM table_file_references atfr
+                  WHERE atfr.tenant_id = d.tenant_id AND atfr.app_id = d.app_id
+                    AND atfr.record_id = d.record_id AND atfr.field_id = d.field_id
+                    AND atfr.file_id = af.id))))
         AND ${visibility}
       ORDER BY d.record_id, d.source_kind, d.field_id NULLS LAST, d.comment_id
     `) as unknown as { rows: {
-      record_id: string; app_id: string; source_kind: 'record' | 'comment';
+      record_id: string; app_id: string; source_kind: 'record' | 'comment' | 'attachment';
       field_id: string | null; comment_id: string | null; text_normalized: string;
+      doc_key: string; file_name: string | null;
     }[] };
     return rows.filter((row) => row.text_normalized.includes(query));
   }
@@ -346,11 +400,15 @@ export class GlobalSearchService {
       const visibleFieldIds = fields.filter((field) => searchableKinds(field).length
         && this.authorization.fieldDecision(access, field.fieldId, 'view').allowed)
         .map(({ fieldId }) => fieldId);
+      const visibleAttachmentFieldIds = fields.filter((field) => (field.type === 'attachment' || field.type === 'table')
+        && this.authorization.fieldDecision(access, field.fieldId, 'view').allowed)
+        .map(({ fieldId }) => fieldId);
       const titleFieldId = app.titleFieldId
         && this.authorization.fieldDecision(access, app.titleFieldId, 'view').allowed
         ? app.titleFieldId : null;
       infos.push({
         appId: app.id, appName: app.name, spaceId: app.spaceId, visibleFieldIds,
+        visibleAttachmentFieldIds,
         fieldNames: new Map(fields.map((field) => [field.fieldId, field.name])),
         titleFieldId,
         recordPredicate: this.authorization.recordScope(access, 'view'),
@@ -359,6 +417,7 @@ export class GlobalSearchService {
         // cursors issued under the previous scope.
         scopePart: JSON.stringify({
           app: app.id, space: app.spaceId, fields: [...visibleFieldIds].sort(),
+          attachments: [...visibleAttachmentFieldIds].sort(),
           title: titleFieldId, acl: access.acl, principal: access.principal ?? null,
         }),
       });
@@ -394,12 +453,18 @@ export class GlobalSearchController {
 @UseGuards(SessionGuard)
 @Controller('search/admin')
 export class GlobalSearchAdminController {
-  constructor(private readonly indexer: SearchIndexer) {}
+  constructor(
+    private readonly indexer: SearchIndexer,
+    private readonly extraction: AttachmentExtractionService,
+  ) {}
 
   @Get('status')
   async status(@AuthenticatedTenant() context: TenantContext) {
     await withTenantTransaction(context, (tx) => assertTenantAdmin(tx, context));
-    return { ...(await this.indexer.status(context)), queryP95Ms: searchQueryP95Ms() };
+    return {
+      ...(await this.indexer.status(context)), queryP95Ms: searchQueryP95Ms(),
+      attachmentExtraction: await this.extraction.summary(context),
+    };
   }
 
   @Post('rebuild')
@@ -416,6 +481,10 @@ export class GlobalSearchAdminController {
   @HttpCode(200)
   async sync(@AuthenticatedTenant() context: TenantContext) {
     await withTenantTransaction(context, (tx) => assertTenantAdmin(tx, context));
+    // Gate 2: extraction runs before indexing so freshly extracted
+    // attachment text is projected by the same sync pass (its outbox
+    // events are committed before the indexer takes its snapshot).
+    await this.extraction.process(context, 50);
     return this.indexer.process(context);
   }
 }
@@ -435,8 +504,9 @@ export const searchHttp = {
       spaceId: identifier.nullable(), title: z.string(), createdAt: z.string(), updatedAt: z.string(),
       createdBy: identifier, score: z.string(),
       sources: z.array(z.object({
-        kind: z.enum(['field', 'comment']), fieldId: identifier.optional(),
+        kind: z.enum(['field', 'comment', 'attachment']), fieldId: identifier.optional(),
         fieldName: z.string().optional(), commentId: identifier.optional(),
+        fileId: identifier.optional(), fileName: z.string().optional(),
         segments: z.array(z.object({ text: z.string(), hit: z.boolean() })),
       })),
     })),

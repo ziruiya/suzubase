@@ -1577,7 +1577,7 @@ export const searchDocuments = pgTable('search_documents', {
   generation: integer().notNull(),
   appId: uuid('app_id').notNull(),
   recordId: uuid('record_id').notNull(),
-  sourceKind: text('source_kind').$type<'record' | 'comment'>().notNull(),
+  sourceKind: text('source_kind').$type<'record' | 'comment' | 'attachment'>().notNull(),
   fieldId: uuid('field_id'),
   commentId: uuid('comment_id'),
   docKey: text('doc_key').notNull(),
@@ -1586,13 +1586,39 @@ export const searchDocuments = pgTable('search_documents', {
   updatedAt: time('updated_at').notNull().defaultNow(),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.generation, t.appId, t.recordId, t.sourceKind, t.docKey] }),
-  check('search_documents_source_kind_check', sql`${t.sourceKind} IN ('record','comment')`),
+  check('search_documents_source_kind_check', sql`${t.sourceKind} IN ('record','comment','attachment')`),
   foreignKey({
     columns: [t.tenantId, t.appId, t.recordId],
     foreignColumns: [records.tenantId, records.appId, records.id],
   }),
   index('search_documents_record_idx').on(t.tenantId, t.generation, t.recordId),
   index('search_documents_app_idx').on(t.tenantId, t.generation, t.appId, t.recordId),
+]);
+
+// R5 gate 2 (R5-05): attachment extraction outcomes, one row per file
+// content version (sha256). No FK to files on purpose: file rows are
+// physically purged by file maintenance; orphan rows are reaped by the
+// extraction service. text_normalized is the only payload the search
+// indexer projects (source_kind='attachment'); visibility is always
+// re-derived at query time from the file, its references and the version.
+export const fileExtractions = pgTable('file_extractions', {
+  tenantId: tenantId(),
+  appId: uuid('app_id').notNull(),
+  fileId: uuid('file_id').notNull(),
+  sha256: text().notNull(),
+  claimToken: uuid('claim_token'),
+  status: text().$type<'processing' | 'done' | 'failed' | 'unsupported'>().notNull(),
+  reasonCode: text('reason_code'),
+  textNormalized: text('text_normalized'),
+  extractedChars: integer('extracted_chars').notNull().default(0),
+  textTruncated: boolean('text_truncated').notNull().default(false),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.fileId] }),
+  check('file_extractions_status_check', sql`${t.status} IN ('processing','done','failed','unsupported')`),
+  check('file_extractions_chars_check', sql`${t.extractedChars} >= 0`),
+  index('file_extractions_tenant_status_idx').on(t.tenantId, t.status),
 ]);
 
 export const searchIndexOutbox = pgTable('search_index_outbox', {

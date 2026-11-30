@@ -574,6 +574,7 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [tenant + '/groups/{id}/members/{userId}']: { put: { body: tenantHttp.membershipInput, reply: z.object({ included: flag }) } },
   [applications + '/files']: { post: { query: fileHttp.uploadInput, binaryBody: true, reply: file } },
   [applications + '/files/{id}']: { get: { download: ['application/octet-stream'] } },
+  [applications + '/files/{id}/extraction']: { get: { reply: fileHttp.extractionStatus } },
   [csv + '/preflight']: { post: { body: csvHttp.preflightInput, reply: importJob } },
   [csv + '/{jobId}/apply']: { post: { body: csvHttp.batchInput, reply: importJob, conflict: errorSchema } },
   [csv + '/{jobId}/errors']: { get: { download: ['text/csv'] } },

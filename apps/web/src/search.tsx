@@ -3,10 +3,12 @@ import { api, message, type AppSummary, type Session } from './api';
 
 interface SearchSegment { text: string; hit: boolean }
 interface SearchSource {
-  kind: 'field' | 'comment';
+  kind: 'field' | 'comment' | 'attachment';
   fieldId?: string;
   fieldName?: string;
   commentId?: string;
+  fileId?: string;
+  fileName?: string;
   segments: SearchSegment[];
 }
 interface SearchItem {
@@ -160,7 +162,7 @@ export function GlobalSearchPage({ session, initial, onOpen, back }: {
             <span className="search-result-title">{item.title}</span>
           </button>
           {item.sources.map((source, index) => <p key={index} className="search-snippet">
-            <span className="search-source">{source.kind === 'comment' ? 'Comment' : source.fieldName}</span>{' '}
+            <span className="search-source">{source.kind === 'comment' ? 'Comment' : source.kind === 'attachment' ? (source.fileName || 'Attachment') : source.fieldName}</span>{' '}
             {source.segments.map((segment, segmentIndex) => segment.hit
               ? <mark key={segmentIndex}>{segment.text}</mark>
               : <span key={segmentIndex}>{segment.text}</span>)}

@@ -15,6 +15,7 @@ import { ChartsService } from './charts';
 import { FileService } from './files';
 import { RecordService } from './records';
 import { SearchIndexer } from './search-indexer';
+import { AttachmentExtractionService } from './attachment-extraction';
 import { WorkflowRuntimeService } from './workflow-runtime';
 
 function configuredInteger(name: string, fallback: number) {
@@ -46,6 +47,7 @@ async function main() {
   // maintenance cycle. Lag beyond 30s is logged as the alerting signal and
   // is also exposed on the admin status endpoint.
   const searchIndexer = new SearchIndexer(new AppSchemaService(new AuthorizationService()));
+  const attachmentExtractor = new AttachmentExtractionService();
   const searchLoop = (async () => {
     while (!stopping) {
       try {
@@ -53,6 +55,17 @@ async function main() {
         for (const context of tenants) {
           if (stopping) break;
           try {
+            // R5 gate 2: extraction feeds the indexer -- run it first so
+            // its outbox events are committed before the indexer consumes.
+            try {
+              const extraction = await attachmentExtractor.process(context);
+              if (extraction.processed) {
+                console.info('Attachment extraction', { tenantId: context.tenantId, ...extraction });
+              }
+            } catch (error) {
+              console.error('Attachment extraction failed', { tenantId: context.tenantId, error });
+              if (once) process.exitCode = 1;
+            }
             const result = await searchIndexer.process(context);
             if (result.built || result.applied) {
               console.info('Search index', { tenantId: context.tenantId, ...result });

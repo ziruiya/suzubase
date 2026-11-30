@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import {
-  and, apps, eq, inArray, fileReferences, files, isNull, records, sql, tableFileReferences, TenantContext, TenantTransaction, withTenantTransaction,
+  and, apps, eq, inArray, fileExtractions, fileReferences, files, isNull, records, sql, tableFileReferences, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
@@ -14,7 +14,13 @@ import { attachmentKey, localAttachmentStorage } from './storage';
 import { SamplePolicy } from './sample';
 import { identifier, parseInput } from './validation';
 
-export const attachmentTypes = ['image/png', 'image/jpeg', 'application/pdf'] as const;
+export const attachmentTypes = [
+  'image/png', 'image/jpeg', 'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'text/plain', 'text/csv', 'text/markdown',
+] as const;
 export const maxAttachmentBytes = 8 * 1024 * 1024;
 export const fileIds = z.array(identifier).refine((ids) => new Set(ids).size === ids.length);
 const uploadInput = z.strictObject({
@@ -22,11 +28,29 @@ const uploadInput = z.strictObject({
   type: z.enum(attachmentTypes),
 });
 
-export const fileHttp = { uploadInput };
+const extractionStatus = z.object({
+  status: z.enum(['pending', 'processing', 'done', 'failed', 'unsupported']),
+  reasonCode: z.string().nullable(),
+  extractedChars: z.int(),
+  textTruncated: z.boolean(),
+  updatedAt: z.string().nullable(),
+});
+
+export const fileHttp = { uploadInput, extractionStatus };
 
 function hasSignature(type: (typeof attachmentTypes)[number], data: Buffer) {
+  // Plain-text types have no magic bytes: the authenticity check is that
+  // the payload is not binary (no NUL in the sampled prefix). OOXML types
+  // are ZIP containers; the extraction pipeline verifies the OOXML marker
+  // entries before trusting the classification.
+  if (type === 'text/plain' || type === 'text/csv' || type === 'text/markdown') {
+    return !data.subarray(0, 8192).includes(0);
+  }
   const signature = {
     'image/png': '89504e470d0a1a0a', 'image/jpeg': 'ffd8ff', 'application/pdf': '255044462d',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '504b0304',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '504b0304',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation': '504b0304',
   }[type];
   return data.toString('hex', 0, signature.length / 2) === signature;
 }
@@ -171,8 +195,7 @@ export class FileService {
     }
   }
 
-  async readAuthorized(context: TenantContext, appId: string, id: string) {
-    return withTenantTransaction(context, async (tx) => {
+  private async findAuthorizedFile(tx: TenantTransaction, context: TenantContext, appId: string, id: string) {
       const { access, fields } = await this.schema.access(tx, context, appId, 'view');
       const fieldIds = fields.filter(({ fieldId, type }) => type === 'attachment' &&
         this.authorization.fieldDecision(access, fieldId, 'view').allowed).map(({ fieldId }) => fieldId);
@@ -205,8 +228,39 @@ export class FileService {
           inArray(tableFileReferences.fieldId, tableFieldIds), this.authorization.recordScope(access, 'view'))).limit(1).for('share', { of: files });
       }
       if (!found?.file.sha256) throw new NotFoundException('无权限');
-      const data = await this.storage.read(attachmentKey(context.tenantId, appId, id), found.file.sha256);
-      return { file: found.file, data };
+      return found.file;
+  }
+
+  async readAuthorized(context: TenantContext, appId: string, id: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const file = await this.findAuthorizedFile(tx, context, appId, id);
+      const data = await this.storage.read(attachmentKey(context.tenantId, appId, id), file.sha256!);
+      return { file, data };
+    });
+  }
+
+  /**
+   * R5 gate 2: per-file extraction status, visible under exactly the same
+   * authorization as the file download itself (reference plus app, record
+   * and field ACL). A file whose current content version has no extraction
+   * row yet reports 'pending' -- never a replaced version's stale outcome.
+   */
+  async extractionStatus(context: TenantContext, appId: string, id: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const file = await this.findAuthorizedFile(tx, context, appId, id);
+      const [row] = await tx.select().from(fileExtractions).where(and(
+        eq(fileExtractions.tenantId, context.tenantId), eq(fileExtractions.fileId, id),
+      ));
+      if (!row || row.sha256 !== file.sha256) {
+        return {
+          status: 'pending' as const, reasonCode: null, extractedChars: 0,
+          textTruncated: false, updatedAt: null,
+        };
+      }
+      return {
+        status: row.status, reasonCode: row.reasonCode, extractedChars: row.extractedChars,
+        textTruncated: row.textTruncated, updatedAt: row.updatedAt,
+      };
     });
   }
 
@@ -239,5 +293,10 @@ export class FileController {
   @AllowApiToken('view')
   download(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('id') id: string) {
     return this.files.download(context, parseInput(identifier, appId), parseInput(identifier, id));
+  }
+
+  @Get(':id/extraction')
+  extraction(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('id') id: string) {
+    return this.files.extractionStatus(context, parseInput(identifier, appId), parseInput(identifier, id));
   }
 }

@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import {
-  and, apps, eq, gt, isNull, recordComments, records, searchDocuments, searchIndexOutbox, searchIndexState,
-  sql, withTenantTransaction, type TenantContext, type TenantTransaction,
+  and, apps, eq, fileExtractions, fileReferences, files, gt, isNull, recordComments, records,
+  searchDocuments, searchIndexOutbox, searchIndexState,
+  sql, tableFileReferences, withTenantTransaction, type TenantContext, type TenantTransaction,
 } from '@suzubase/db';
 import type { FieldDefinition } from '@suzubase/shared-types';
 import { AppSchemaService } from './app-schema';
@@ -24,7 +25,7 @@ interface DocRow {
   generation: number;
   appId: string;
   recordId: string;
-  sourceKind: 'record' | 'comment';
+  sourceKind: 'record' | 'comment' | 'attachment';
   fieldId: string | null;
   commentId: string | null;
   docKey: string;
@@ -86,6 +87,43 @@ export class SearchIndexer {
       if (textNormalized) docs.push({
         ...base, sourceKind: 'comment', fieldId: null, commentId: comment.id,
         docKey: comment.id, textNormalized,
+      });
+    }
+    // R5 gate 2 (R5-05): attachment documents. The reference tables are the
+    // authoritative link set; a file contributes its extracted text only
+    // while it is ATTACHED and the extraction row matches its current
+    // content version (files.sha256). The field binding (the attachment
+    // field, or the table field for subtable files) lets the query layer
+    // re-check field visibility per source, exactly like record sources.
+    const hasFileFields = fields.some((field) => field.type === 'attachment' || field.type === 'table');
+    const directRefs = hasFileFields ? await tx.select({ fieldId: fileReferences.fieldId, fileId: fileReferences.fileId })
+      .from(fileReferences).where(and(
+        eq(fileReferences.tenantId, context.tenantId), eq(fileReferences.appId, appId),
+        eq(fileReferences.recordId, record.id),
+      )) : [] as Array<{ fieldId: string; fileId: string }>;
+    const tableRefs = hasFileFields ? await tx.select({ fieldId: tableFileReferences.fieldId, fileId: tableFileReferences.fileId })
+      .from(tableFileReferences).where(and(
+        eq(tableFileReferences.tenantId, context.tenantId), eq(tableFileReferences.appId, appId),
+        eq(tableFileReferences.recordId, record.id),
+      )) : [] as Array<{ fieldId: string; fileId: string }>;
+    const attachmentRefs = new Map<string, { fieldId: string; fileId: string }>();
+    for (const ref of [...directRefs, ...tableRefs]) {
+      attachmentRefs.set(ref.fieldId + ':' + ref.fileId, ref);
+    }
+    for (const { fieldId, fileId } of attachmentRefs.values()) {
+      const [row] = await tx.select({ textNormalized: fileExtractions.textNormalized })
+        .from(files)
+        .innerJoin(fileExtractions, and(
+          eq(fileExtractions.tenantId, files.tenantId), eq(fileExtractions.fileId, files.id),
+        ))
+        .where(and(
+          eq(files.tenantId, context.tenantId), eq(files.appId, appId), eq(files.id, fileId),
+          eq(files.state, 'ATTACHED'),
+          sql`${fileExtractions.status} = 'done' AND ${fileExtractions.sha256} = ${files.sha256}`,
+        ));
+      if (row?.textNormalized) docs.push({
+        ...base, sourceKind: 'attachment', fieldId, commentId: null,
+        docKey: fieldId + ':' + fileId, textNormalized: row.textNormalized,
       });
     }
     return docs;

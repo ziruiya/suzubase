@@ -52,7 +52,13 @@ const settingsInput = z.strictObject({
   adminMemo: z.string().max(4000).optional(),
   attachmentMaxBytes: z.int().min(1).max(8 * 1024 * 1024).optional(),
   attachmentMaxCount: z.int().min(0).max(25).optional(),
-  attachmentTypes: z.array(z.enum(['image/png', 'image/jpeg', 'application/pdf'])).max(3).optional(),
+  attachmentTypes: z.array(z.enum([
+    'image/png', 'image/jpeg', 'application/pdf',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'text/plain', 'text/csv', 'text/markdown',
+  ])).max(9).optional(),
 }).refine((settings) => Object.keys(settings).length > 0 &&
   [settings.description, settings.icon, settings.adminMemo].every((value) => !value || !/[\x00\p{Surrogate}]/u.test(value)));
 const option = z.strictObject({ value: z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,63}$/i), label: metadata.name, disabled: z.boolean().default(false) });

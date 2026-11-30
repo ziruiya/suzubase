@@ -435,6 +435,20 @@
       "when": 1796100000000,
       "tag": "0061_r6a_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796100001000,
+      "tag": "0062_r5b_attachment_extraction",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1796100002000,
+      "tag": "0063_r5b_claim_token",
+      "breakpoints": true
     }
   ]
 }
