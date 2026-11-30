@@ -675,6 +675,19 @@ export class AutomationService {
           readableFieldIds: input.readableFieldIds, writableFieldIds: input.writableFieldIds,
           allowedOperations: input.allowedOperations },
       });
+      // Contract II B-03: a fresh grant approval is the reauthorization act
+      // that clears a latched authorization pause.
+      const [resumed] = await tx.update(automationRules).set({
+        authPausedAt: null, authPauseReason: null, updatedAt: sql`clock_timestamp()`,
+      }).where(and(eq(automationRules.tenantId, context.tenantId), eq(automationRules.appId, appId),
+        eq(automationRules.id, ruleId), sql`${automationRules.authPausedAt} IS NOT NULL`))
+        .returning({ id: automationRules.id });
+      if (resumed) {
+        await tx.insert(automationAuditEvents).values({
+          tenantId: context.tenantId, appId, ruleId, ruleVersion: input.version,
+          actorId: context.userId, action: 'AUTHORIZATION_RESUMED', details: {},
+        });
+      }
       // P3-C cadence: re-approving a grant for the enabled rule's current
       // version revives its plan (it was invalidated on revoke).
       const [ruleForPlan] = await tx.select({ enabled: automationRules.enabled, currentVersion: automationRules.currentVersion })
@@ -1074,6 +1087,7 @@ export class AutomationService {
             eq(automationGrants.ruleVersion, automationRuleVersions.version),
           )).where(and(eq(automationRules.tenantId, context.tenantId), eq(automationRules.appId, event.appId),
             eq(automationRules.enabled, true), isNull(automationRules.archivedAt),
+            isNull(automationRules.authPausedAt),
             eq(automationRuleVersions.status, 'published')));
           // P3-C date-relative: record lifecycle events maintain the
           // per-record plans of every enabled date-relative rule on this
@@ -1274,6 +1288,10 @@ export class AutomationService {
                 emailState: 'skipped',
               }).onConflictDoNothing();
             }
+            if (status === 'SKIPPED_UNAUTHORIZED') {
+              await this.latchAuthorizationPause(tx, context, event.appId, candidate.rule.id,
+                candidate.version.version);
+            }
             const insertedActions: { actionId: string; idempotencyKey: string }[] = [];
             for (const [position, action] of cfg.actions.entries()) {
               const [row] = await tx.insert(automationRunActions).values({
@@ -1406,6 +1424,7 @@ export class AutomationService {
         isNull(automationGrants.revokedAt),
       )).where(and(eq(automationRules.tenantId, context.tenantId),
         eq(automationRules.enabled, true), isNull(automationRules.archivedAt),
+        isNull(automationRules.authPausedAt),
         eq(automationRuleVersions.status, 'published'),
         sql`${automationRuleVersions.trigger}->>'eventType' = 'schedule.fixed'`));
     for (const { rule, version } of candidates) {
@@ -1438,6 +1457,7 @@ export class AutomationService {
         JOIN automation_rules r ON r.tenant_id = p.tenant_id AND r.id = p.rule_id
         WHERE p.tenant_id = ${context.tenantId} AND p.status = 'ACTIVE'
           AND p.next_due_at <= ${now.toISOString()} AND r.enabled = true AND r.archived_at IS NULL
+          AND r.auth_paused_at IS NULL
           AND r.current_version = p.rule_version
         ORDER BY p.next_due_at, p.id
       `);
@@ -1539,8 +1559,13 @@ export class AutomationService {
         eq(automationGrants.ruleVersion, plan.ruleVersion), isNull(automationGrants.revokedAt))) : [];
       const cfg = version ? this.configOf(version) : null;
       const schedule = cfg ? this.scheduleConfigOf(cfg) : null;
+      const covers = grant && cfg
+        ? await this.grantCoversExecution(tx, context.tenantId, plan.appId, cfg, grant) : false;
       if (!rule?.enabled || rule.archivedAt || !version || version.status !== 'published' || !grant || !cfg || !schedule ||
-        !await this.grantCoversExecution(tx, context.tenantId, plan.appId, cfg, grant)) {
+        !covers) {
+        if (rule?.enabled && !rule.archivedAt && version?.status === 'published' && grant && cfg && !covers) {
+          await this.latchAuthorizationPause(tx, context, plan.appId, plan.ruleId, plan.ruleVersion);
+        }
         await this.invalidateCadencePlans(tx, context.tenantId, plan.ruleId,
           !rule?.enabled || rule.archivedAt ? 'rule-disabled' : !grant ? 'grant-revoked' : 'version-superseded',
           { onlyVersion: plan.ruleVersion });
@@ -1921,6 +1946,7 @@ export class AutomationService {
         isNull(automationGrants.revokedAt),
       )).where(and(eq(automationRules.tenantId, context.tenantId),
         eq(automationRules.enabled, true), isNull(automationRules.archivedAt),
+        isNull(automationRules.authPausedAt),
         eq(automationRuleVersions.status, 'published'),
         sql`${automationRuleVersions.trigger}->>'eventType' = 'schedule.dateRelative'`));
     for (const { rule, version } of candidates) {
@@ -2139,6 +2165,7 @@ export class AutomationService {
         return { plan, invalidated: true };
       }
       if (!grant || !await this.grantCoversExecution(tx, context.tenantId, plan.appId, cfg, grant)) {
+        await this.latchAuthorizationPause(tx, context, plan.appId, plan.ruleId, plan.ruleVersion);
         await finalize('INVALIDATED', { invalidated: true, reason: 'grant-revoked' });
         return { plan, invalidated: true };
       }
@@ -2267,6 +2294,30 @@ export class AutomationService {
       return false;
     }
     return true;
+  }
+
+  /**
+   * Contract II B-03: when execution-time grant revalidation fails (member
+   * change, app moved, space visibility change, grant revoked), the rule
+   * latches into paused-pending-reauthorization instead of silently skipping
+   * on every later trigger. A fresh grant approval is the reauthorization
+   * act that clears the latch (see the grant approval flow).
+   */
+  private async latchAuthorizationPause(tx: TenantTransaction, context: TenantContext,
+    appId: string, ruleId: string, ruleVersion: number) {
+    const [updated] = await tx.update(automationRules).set({
+      authPausedAt: sql`clock_timestamp()`, authPauseReason: 'grant-reauthorization-required',
+      updatedAt: sql`clock_timestamp()`,
+    }).where(and(eq(automationRules.tenantId, context.tenantId), eq(automationRules.appId, appId),
+      eq(automationRules.id, ruleId), isNull(automationRules.authPausedAt))).returning({ id: automationRules.id });
+    if (!updated) return;
+    await tx.insert(automationAuditEvents).values({
+      tenantId: context.tenantId, appId, ruleId, ruleVersion,
+      ...auditActor(context), action: 'AUTHORIZATION_PAUSED',
+      details: { reason: 'grant-reauthorization-required' },
+    });
+    await this.invalidateCadencePlans(tx, context.tenantId, ruleId, 'authorization-paused');
+    await this.invalidateDateRelativePlans(tx, context.tenantId, ruleId, 'authorization-paused');
   }
 
   private async resolveNotifyRecipients(tx: TenantTransaction, tenantId: string, appId: string,
@@ -3068,6 +3119,7 @@ export class AutomationService {
       await this.schema.managedApp(tx, context, appId);
       const rules = await tx.select({
         id: automationRules.id, name: automationRules.name, enabled: automationRules.enabled,
+        authPausedAt: automationRules.authPausedAt,
       }).from(automationRules).where(and(
         eq(automationRules.tenantId, context.tenantId), eq(automationRules.appId, appId),
         isNull(automationRules.archivedAt)));
@@ -3091,7 +3143,7 @@ export class AutomationService {
           eq(automationRuns.ruleId, rule.id)))
           .orderBy(sql`${automationRuns.startedAt} DESC, ${automationRuns.id} DESC`).limit(1);
         summaries.push({
-          ruleId: rule.id, name: rule.name, enabled: rule.enabled,
+          ruleId: rule.id, name: rule.name, enabled: rule.enabled, authPausedAt: rule.authPausedAt,
           succeeded: byStatus.get('SUCCEEDED') ?? 0, failed: byStatus.get('FAILED') ?? 0, skipped,
           lastStatus: last?.status ?? null, lastRunAt: last?.startedAt ?? null, lastError: last?.lastError ?? null,
         });

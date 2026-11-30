@@ -24,6 +24,7 @@ import { AggregationService } from './aggregation';
 import { ChartsController, ChartsService } from './charts';
 import { SampleController, SamplePolicy, clientIp } from './sample';
 import { PortalController, PortalService } from './portal';
+import { SpacesController, SpacesService } from './spaces';
 import { Controller, Get, Module, ServiceUnavailableException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -52,8 +53,8 @@ class HealthController {
     signOptions: { algorithm: 'HS256', expiresIn: '1h', issuer: 'suzubase', audience: 'suzubase-session' },
     verifyOptions: { algorithms: ['HS256'], issuer: 'suzubase', audience: 'suzubase-session' },
   })],
-  controllers: [HealthController, SessionController, SessionProfileController, SampleController, PortalController, AppSchemaController, RecordsController, ChartsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, FileController, NotificationController, SystemNotificationController, CommentController, CsvController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController],
-  providers: [AuthorizationService, SessionGuard, SamplePolicy, PortalService, AppSchemaService, RecordService, RecordQueryService, AggregationService, ChartsService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, FileService, SearchService, NotificationService, NotificationPlanner, CommentService, CsvService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard],
+  controllers: [HealthController, SessionController, SessionProfileController, SampleController, PortalController, SpacesController, AppSchemaController, RecordsController, ChartsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, FileController, NotificationController, SystemNotificationController, CommentController, CsvController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController],
+  providers: [AuthorizationService, SessionGuard, SamplePolicy, PortalService, SpacesService, AppSchemaService, RecordService, RecordQueryService, AggregationService, ChartsService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, FileService, SearchService, NotificationService, NotificationPlanner, CommentService, CsvService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard],
 })
 class AppModule {}
 

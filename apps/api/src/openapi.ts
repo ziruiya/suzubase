@@ -20,6 +20,7 @@ import { identifier } from './validation';
 import { automationHttp } from './automation';
 import { categoryHttp } from './categories';
 import { portalHttp } from './portal';
+import { spacesHttp } from './spaces';
 import { aggregateQueryInput, chartInput } from './chart-input';
 
 const id = identifier;
@@ -303,6 +304,45 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     delete: { reply: result('deleted'), description: 'Tenant administrators only.' },
   },
   '/work-inbox': { get: { reply: workInbox } },
+  '/spaces': {
+    get: { reply: z.array(z.looseObject({ id, name: text, visibility: text, myRole: z.string().nullable() })) },
+    post: { body: spacesHttp.createSpaceInput, reply: z.looseObject({ id, name: text, defaultTopicId: id }), conflict: errorSchema },
+  },
+  '/spaces/directory': { get: { reply: z.looseObject({ users: z.array(z.looseObject({})), organizations: z.array(z.looseObject({})), groups: z.array(z.looseObject({})) }) } },
+  '/spaces/{id}': {
+    get: { reply: z.looseObject({ space: z.looseObject({ id, name: text }), access: z.looseObject({ canEnter: flag }) }) },
+    patch: { body: spacesHttp.patchSpaceInput, reply: z.looseObject({ id, name: text }), conflict: errorSchema },
+    delete: { reply: z.looseObject({ id, status: text }) },
+  },
+  '/spaces/{id}/cover': {
+    get: { download: ['application/octet-stream'] },
+    post: { body: spacesHttp.coverInput, reply: z.looseObject({ coverRef: text, bytes: integer }) },
+  },
+  '/spaces/{id}/members': { post: { body: spacesHttp.memberInput, reply: z.looseObject({ subjectKind: text, subjectId: id, role: text }), conflict: errorSchema } },
+  '/spaces/{id}/members/{kind}/{subjectId}': { delete: { reply: result('removed') } },
+  '/spaces/{id}/join': { post: { reply: z.looseObject({ joined: flag }) } },
+  '/spaces/{id}/leave': { post: { reply: z.looseObject({ left: flag }), conflict: errorSchema } },
+  '/spaces/{id}/elevate': {
+    post: { reply: z.looseObject({ elevated: flag }) },
+    delete: { reply: z.looseObject({ revoked: flag }) },
+  },
+  '/spaces/{id}/restore': { post: { reply: z.looseObject({ id, status: text }) } },
+  '/spaces/{id}/purge': { post: { reply: result('purged'), conflict: errorSchema } },
+  '/spaces/{id}/topics': { post: { body: spacesHttp.topicInput, reply: z.looseObject({ id, title: text }), conflict: errorSchema } },
+  '/spaces/{id}/topics/{topicId}': { delete: { reply: result('archived') } },
+  '/spaces/{id}/topics/{topicId}/posts': {
+    get: { reply: z.array(z.looseObject({ id, body: text, authorId: id })) },
+    post: { body: spacesHttp.postInput, reply: z.looseObject({ id, body: text, authorId: id }), conflict: errorSchema },
+  },
+  '/spaces/{id}/topics/{topicId}/posts/{postId}': {
+    patch: { body: spacesHttp.postPatch, reply: z.looseObject({ id, body: text }), conflict: errorSchema },
+    delete: { reply: result('deleted') },
+  },
+  '/spaces/{id}/topics/{topicId}/posts/{postId}/reactions': { post: { body: spacesHttp.reactionInput, reply: z.looseObject({ reacted: flag }) } },
+  '/spaces/{id}/topics/{topicId}/notify': { post: { body: spacesHttp.notifyInput, reply: z.looseObject({ notified: integer }) } },
+  '/admin/deleted-spaces': { get: { reply: z.array(z.looseObject({ id, name: text, restorable: flag })) } },
+  [applications + '/move-space/precheck']: { post: { body: spacesHttp.movePrecheckInput, reply: z.looseObject({ appId: id, aclImpact: z.looseObject({ gaining: integer, losing: integer }) }), conflict: errorSchema } },
+  [applications + '/move-space']: { post: { body: spacesHttp.moveInput, reply: z.looseObject({ appId: id, replayed: flag }), conflict: errorSchema } },
   [applications + '/draft/actions']: {
     get: { reply: z.array(recordAction) },
     put: { body: appHttp.actionsInput, reply: z.array(recordAction) },

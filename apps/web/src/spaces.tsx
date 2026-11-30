@@ -1,0 +1,552 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { api, appPath, json, message, response, type AppSummary, type Session } from './api';
+import { RichTextEditor, RichTextValue } from './rich-text';
+
+export interface SpaceRow {
+  id: string;
+  name: string;
+  visibility: 'public' | 'members-only';
+  coverRef: string | null;
+  portalMultiTopic: boolean;
+  lockMembership: boolean;
+  onlyAdminsCreateApps: boolean;
+  status: string;
+  deletedAt: string | null;
+  createdBy: string;
+}
+
+export interface SpaceSummary extends SpaceRow {
+  myRole: 'admin' | 'member' | null;
+  memberSubjects: number;
+  appCount: number;
+}
+
+interface SpaceMemberRow {
+  id: string;
+  subjectKind: 'user' | 'organization' | 'group';
+  subjectId: string;
+  role: 'admin' | 'member';
+  includeDescendants: boolean;
+  label: string;
+}
+
+interface SpaceTopic {
+  id: string;
+  title: string;
+  isDefault: boolean;
+  createdBy: string;
+}
+
+interface SpacePost {
+  id: string;
+  authorId: string;
+  authorEmail: string;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+  reactions: { userId: string; emoji: string; mine: boolean }[];
+}
+
+interface SpaceDetail {
+  space: SpaceRow;
+  members: SpaceMemberRow[];
+  apps: { id: string; code: string; name: string }[];
+  topics: SpaceTopic[];
+  access: {
+    canEnter: boolean;
+    isSpaceAdmin: boolean;
+    isTenantAdmin: boolean;
+    canManageMetadata: boolean;
+    matchedSubjects: { subjectKind: string; subjectId: string; role: string }[];
+  };
+}
+
+interface DirectoryData {
+  users: { id: string; email: string }[];
+  organizations: { id: string; name: string }[];
+  groups: { id: string; name: string }[];
+}
+
+interface DeletedSpace extends SpaceRow {
+  appCount: number;
+  restoreDeadline: string;
+  restorable: boolean;
+}
+
+const PRESET_COLORS: Record<string, string> = {
+  ocean: 'linear-gradient(120deg,#0e5a8a,#2f9e8f)',
+  forest: 'linear-gradient(120deg,#1e5631,#6aa84f)',
+  sunset: 'linear-gradient(120deg,#b3541e,#e0a458)',
+  slate: 'linear-gradient(120deg,#3a4356,#6b7686)',
+  sakura: 'linear-gradient(120deg,#c86b98,#e8b4c8)',
+};
+const REACTION_EMOJI = ['👍', '❤️', '🎉', '👀'];
+
+function useCoverUrl(spaceId: string, coverRef: string | null, token: string) {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    if (coverRef !== 'upload') { setUrl(undefined); return; }
+    let live = true;
+    let objectUrl: string | undefined;
+    void response('/spaces/' + spaceId + '/cover', token).then(async (result) => {
+      objectUrl = URL.createObjectURL(await result.blob());
+      if (live) setUrl(objectUrl);
+    }).catch(() => undefined);
+    return () => { live = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [spaceId, coverRef, token]);
+  return url;
+}
+
+function SpaceBanner({ spaceId, coverRef, token, height }: { spaceId: string; coverRef: string | null; token: string; height?: number }) {
+  const coverUrl = useCoverUrl(spaceId, coverRef, token);
+  const preset = coverRef?.startsWith('preset:') ? coverRef.slice(7) : null;
+  const style = coverUrl
+    ? { backgroundImage: 'url(' + coverUrl + ')', backgroundSize: 'cover', backgroundPosition: 'center', height: height ?? 64 }
+    : { background: PRESET_COLORS[preset ?? 'slate'] ?? PRESET_COLORS.slate, height: height ?? 64 };
+  return <div className="space-banner" style={style} aria-hidden="true" />;
+}
+
+export function SpacesSection({ session, openSpace }: { session: Session; openSpace: (id: string) => void }) {
+  const [spaces, setSpaces] = useState<SpaceSummary[]>([]);
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState('');
+  const { token } = session;
+  useEffect(() => {
+    void api<SpaceSummary[]>('/spaces', token).then(setSpaces).catch((error) => setError(message(error)));
+  }, []);
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    try {
+      const created = await api<SpaceSummary>('/spaces', token, json('POST', {
+        name: data.get('name'), visibility: data.get('visibility'),
+      }));
+      setCreating(false);
+      openSpace(created.id);
+    } catch (error) {
+      setError(message(error));
+    }
+  }
+  return <section aria-label="Spaces" className="stack">
+    <div className="inline spread"><h2>Spaces</h2>
+      <button type="button" className="primary" onClick={() => setCreating(!creating)}>{creating ? 'Cancel' : 'New space'}</button></div>
+    {error && <p className="error" role="alert">{error}</p>}
+    {creating && <form className="panel stack" onSubmit={(event) => void create(event)}>
+      <label>Name <input name="name" required maxLength={120} /></label>
+      <label>Visibility <select name="visibility" defaultValue="public">
+        <option value="public">Public — everyone in the tenant can enter</option>
+        <option value="members-only">Members only — hidden from everyone else</option>
+      </select></label>
+      <button className="primary">Create space</button>
+    </form>}
+    <div className="app-grid">{spaces.map((space) => (
+      <button className="app-card" key={space.id} onClick={() => openSpace(space.id)}>
+        <span style={{ display: 'block', width: '100%' }}><SpaceBanner spaceId={space.id} coverRef={space.coverRef} token={token} height={40} /></span>
+        <span><strong>{space.name}</strong>
+          <small>{space.visibility === 'members-only' ? 'Members only' : 'Public'} · {space.appCount} apps · {space.memberSubjects} members</small></span>
+      </button>))}</div>
+    {!spaces.length && !error && <p className="muted">No spaces you can enter yet. Applications without a space are listed below directly.</p>}
+  </section>;
+}
+
+export function DeletedSpaces({ session }: { session: Session }) {
+  const [items, setItems] = useState<DeletedSpace[]>([]);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const { token } = session;
+  async function load() {
+    setItems(await api<DeletedSpace[]>('/admin/deleted-spaces', token));
+  }
+  useEffect(() => { void load().catch(() => undefined); }, []);
+  if (!items.length && !notice) return null;
+  async function act(id: string, action: 'restore' | 'purge') {
+    setError(''); setNotice('');
+    try {
+      await api('/spaces/' + id + '/' + action, token, json('POST', {}));
+      setNotice(action === 'restore' ? 'Space restored.' : 'Space permanently deleted.');
+      await load();
+    } catch (error) {
+      setError(message(error));
+    }
+  }
+  return <section aria-label="Deleted spaces" className="stack">
+    <h2>Deleted spaces</h2>
+    {error && <p className="error" role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    <ul className="plain stack">{items.map((item) => <li className="inline" key={item.id}>
+      <strong>{item.name}</strong>
+      <span className="muted">{item.appCount} apps still assigned · restorable until {new Date(item.restoreDeadline).toLocaleDateString()}</span>
+      <button type="button" disabled={!item.restorable} onClick={() => void act(item.id, 'restore')}>Restore</button>
+      <button type="button" onClick={() => void act(item.id, 'purge')}>Delete permanently</button>
+    </li>)}</ul>
+  </section>;
+}
+
+interface MovePrecheck {
+  appId: string;
+  fromSpaceId: string | null;
+  toSpaceId: string | null;
+  aclImpact: { gaining: number; losing: number; basis: string };
+  apiTokenIssuers: { userId: string; email: string; activeTokens: number }[];
+  inboundReferences: { appId: string; appName: string }[];
+}
+
+async function runMove(token: string, appId: string, targetSpaceId: string | null, expectedSpaceId: string | null) {
+  const precheck = await api<MovePrecheck>('/apps/' + appId + '/move-space/precheck', token,
+    json('POST', { targetSpaceId }));
+  const lines = [
+    'Space boundary impact: ' + precheck.aclImpact.losing + ' people lose entry, ' + precheck.aclImpact.gaining + ' gain entry.',
+    precheck.aclImpact.basis,
+  ];
+  if (precheck.apiTokenIssuers.length) {
+    lines.push('Active API tokens: ' + precheck.apiTokenIssuers.map((issuer) => issuer.email + ' (' + issuer.activeTokens + ')').join(', ') + '. Tokens follow their issuer across the move.');
+  }
+  if (precheck.inboundReferences.length) {
+    lines.push('Referenced by: ' + precheck.inboundReferences.map((ref) => ref.appName).join(', ') + ' — references keep working only while the referencing user passes both boundaries.');
+  }
+  if (!window.confirm(lines.join('\n') + '\n\nMove the application?')) return false;
+  await api('/apps/' + appId + '/move-space', token, json('POST', {
+    targetSpaceId, expectedSpaceId, moveId: crypto.randomUUID(),
+  }));
+  return true;
+}
+
+export function SpacePage({ session, spaceId, back, openApp }: {
+  session: Session; spaceId: string; back: () => void; openApp: (id: string) => void;
+}) {
+  const [detail, setDetail] = useState<SpaceDetail>();
+  const [loadError, setLoadError] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [directory, setDirectory] = useState<DirectoryData>();
+  const [activeTopic, setActiveTopic] = useState<string>();
+  const [posts, setPosts] = useState<SpacePost[]>([]);
+  const [draft, setDraft] = useState('');
+  const [moveAppId, setMoveAppId] = useState('');
+  const [myApps, setMyApps] = useState<(AppSummary & { spaceId?: string | null })[]>([]);
+  const { token, profile } = session;
+  async function load() {
+    const next = await api<SpaceDetail>('/spaces/' + spaceId, token);
+    setDetail(next);
+    setActiveTopic((current) => current ?? next.topics.find((topic) => topic.isDefault)?.id ?? next.topics[0]?.id);
+  }
+  useEffect(() => { void load().catch((error) => setLoadError(message(error))); }, [spaceId]);
+  useEffect(() => {
+    if (detail?.access.canManageMetadata) {
+      void api<DirectoryData>('/spaces/directory', token).then(setDirectory).catch(() => undefined);
+      void api<(AppSummary & { spaceId?: string | null })[]>('/apps', token).then(setMyApps).catch(() => undefined);
+    }
+  }, [detail?.access.canManageMetadata]);
+  const topic = detail?.topics.find((item) => item.id === activeTopic) ?? detail?.topics[0];
+  useEffect(() => {
+    if (!detail?.access.canEnter || !topic) { setPosts([]); return; }
+    void api<SpacePost[]>('/spaces/' + spaceId + '/topics/' + topic.id + '/posts', token)
+      .then(setPosts).catch(() => setPosts([]));
+  }, [detail?.access.canEnter, topic?.id]);
+  if (!detail) return <div className="stack"><button type="button" onClick={back}>← Portal</button>
+    {loadError ? <p className="error" role="alert">This space is not available. It may be private or deleted.</p>
+      : <p className="muted">Loading…</p>}</div>;
+  const { space, access } = detail;
+  async function run(action: () => Promise<void>, ok?: string) {
+    setError(''); setNotice('');
+    try { await action(); if (ok) setNotice(ok); await load(); } catch (error) { setError(message(error)); }
+  }
+  async function reloadPosts() {
+    if (!topic) return;
+    setPosts(await api<SpacePost[]>('/spaces/' + spaceId + '/topics/' + topic.id + '/posts', token));
+  }
+  async function postMessage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!topic || !draft.trim()) return;
+    setError('');
+    try {
+      await api('/spaces/' + spaceId + '/topics/' + topic.id + '/posts', token, json('POST', { body: draft }));
+      setDraft('');
+      await reloadPosts();
+    } catch (error) { setError(message(error)); }
+  }
+  async function moveApp() {
+    const app = myApps.find((item) => item.id === moveAppId);
+    if (!app) return;
+    setError(''); setNotice('');
+    try {
+      if (await runMove(token, app.id, spaceId, app.spaceId ?? null)) {
+        setNotice('Application moved into this space.');
+        await load();
+      }
+    } catch (error) { setError(message(error)); }
+  }
+  const ownMemberRow = detail.members.find((member) => member.subjectKind === 'user' && member.subjectId === profile.userId);
+  return <div className="stack">
+    <button type="button" onClick={back}>← Portal</button>
+    <SpaceBanner spaceId={space.id} coverRef={space.coverRef} token={token} height={110} />
+    <div className="inline spread"><h1>{space.name}</h1>
+      <span className="muted">{space.visibility === 'members-only' ? 'Members only' : 'Public'}{space.status === 'deleted' ? ' · Deleted' : ''}</span></div>
+    {error && <p className="error" role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {!access.canEnter && <div className="panel stack">
+      <p>As a tenant administrator you can see this space's settings, but not its applications or topics, until you join it.</p>
+      {access.isTenantAdmin && space.visibility === 'members-only' && <div className="inline">
+        <button type="button" className="primary" onClick={() => void run(async () => {
+          await api('/spaces/' + spaceId + '/elevate', token, json('POST', {}));
+        }, 'You joined the space. Space administrators were notified.')}>Join with admin elevation (notified)</button>
+        {ownMemberRow && <button type="button" onClick={() => void run(async () => {
+          await api('/spaces/' + spaceId + '/elevate', token, json('DELETE'));
+        }, 'Elevation revoked.')}>Revoke my elevation</button>}
+      </div>}
+    </div>}
+    {access.canEnter && <div className="space-layout">
+      <section aria-label="Topics" className="stack">
+        {space.portalMultiTopic && <div className="inline" role="tablist" aria-label="Topics">
+          {detail.topics.map((item) => <button type="button" role="tab" key={item.id} aria-selected={topic?.id === item.id}
+            onClick={() => setActiveTopic(item.id)}>{item.title}</button>)}
+          {access.isSpaceAdmin && <form className="inline" onSubmit={(event) => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            void run(async () => {
+              await api('/spaces/' + spaceId + '/topics', token, json('POST', { title: data.get('title') }));
+            });
+          }}><input name="title" required maxLength={200} placeholder="New topic" /><button type="submit">Add topic</button></form>}
+        </div>}
+        {topic && <>
+          <ul className="plain stack">{posts.map((post) => <li className="panel stack" key={post.id}>
+            <RichTextValue html={post.body} />
+            <small className="muted">{post.authorEmail} · {new Date(post.createdAt).toLocaleString(undefined, { timeZone: profile.timeZone })}</small>
+            <div className="inline">
+              {REACTION_EMOJI.map((emoji) => {
+                const mine = post.reactions.some((reaction) => reaction.emoji === emoji && reaction.mine);
+                const count = post.reactions.filter((reaction) => reaction.emoji === emoji).length;
+                return <button type="button" key={emoji} aria-pressed={mine} onClick={() => {
+                  void (async () => {
+                    await api('/spaces/' + spaceId + '/topics/' + topic.id + '/posts/' + post.id + '/reactions', token,
+                      json('POST', { emoji }));
+                    await reloadPosts();
+                  })().catch((error) => setError(message(error)));
+                }}>{emoji}{count ? ' ' + count : ''}</button>;
+              })}
+              {(post.authorId === profile.userId || access.canManageMetadata) && <button type="button" onClick={() => void run(async () => {
+                await api('/spaces/' + spaceId + '/topics/' + topic.id + '/posts/' + post.id, token, json('DELETE'));
+                await reloadPosts();
+              })}>Delete</button>}
+            </div>
+          </li>)}</ul>
+          {!posts.length && <p className="muted">No posts yet.</p>}
+          <form className="panel stack" onSubmit={(event) => void postMessage(event)}>
+            <RichTextEditor id={'space-post-' + topic.id} html={draft} disabled={false} onChange={setDraft} />
+            <div className="inline"><button className="primary" disabled={!draft.trim()}>Post</button>
+              <NotifyPicker detail={detail} topicId={topic.id} token={token} /></div>
+          </form>
+        </>}
+      </section>
+      <aside className="stack" aria-label="Space sidebar">
+        <section className="panel stack">
+          <h2>Applications</h2>
+          <ul className="plain stack">{detail.apps.map((app) => <li key={app.id}>
+            <button type="button" onClick={() => openApp(app.id)}>{app.name}</button></li>)}</ul>
+          {!detail.apps.length && <p className="muted">No applications in this space yet.</p>}
+          {access.canManageMetadata && <div className="stack">
+            <form className="stack" onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              void run(async () => {
+                const created = await api<AppSummary>('/apps', token, json('POST', {
+                  name: data.get('name'), code: data.get('code'), spaceId,
+                }));
+                openApp(created.id);
+              });
+            }}>
+              <label>New application name <input name="name" required /></label>
+              <label>App code <input name="code" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
+              <button type="submit">Create in this space</button>
+            </form>
+            <label>Move an existing application here
+              <select value={moveAppId} onChange={(event) => setMoveAppId(event.target.value)}>
+                <option value="">Select application…</option>
+                {myApps.filter((app) => app.spaceId !== spaceId)
+                  .map((app) => <option key={app.id} value={app.id}>{app.name}</option>)}
+              </select></label>
+            <button type="button" disabled={!moveAppId} onClick={() => void moveApp()}>Review impact & move</button>
+          </div>}
+        </section>
+        <section className="panel stack">
+          <h2>Members</h2>
+          <ul className="plain stack">{detail.members.map((member) => <li className="inline" key={member.id}>
+            <span>{member.label} <small className="muted">{member.subjectKind}{member.role === 'admin' ? ' · admin' : ''}{member.includeDescendants ? ' · incl. sub-orgs' : ''}</small></span>
+            {access.isSpaceAdmin && <button type="button" onClick={() => void run(async () => {
+              await api('/spaces/' + spaceId + '/members/' + member.subjectKind + '/' + member.subjectId, token, json('DELETE'));
+            })}>Remove</button>}
+          </li>)}</ul>
+          {access.isSpaceAdmin && directory && <AddMemberForm directory={directory} onAdd={async (body) => {
+            await run(async () => {
+              await api('/spaces/' + spaceId + '/members', token, json('POST', body));
+            }, 'Member added.');
+          }} />}
+          {space.visibility === 'public' && !ownMemberRow && !space.lockMembership &&
+            <button type="button" onClick={() => void run(async () => {
+              await api('/spaces/' + spaceId + '/join', token, json('POST', {}));
+            }, 'You joined the space.')}>Join space</button>}
+          {ownMemberRow && <button type="button" onClick={() => void run(async () => {
+            await api('/spaces/' + spaceId + '/leave', token, json('POST', {}));
+          }, 'You left the space.')}>Leave space</button>}
+        </section>
+        {access.canManageMetadata && <SpaceSettings detail={detail} token={token} run={run} back={back} />}
+      </aside>
+    </div>}
+    {!access.canEnter && access.canManageMetadata && <SpaceSettings detail={detail} token={token} run={run} back={back} />}
+  </div>;
+}
+
+function AddMemberForm({ directory, onAdd }: {
+  directory: DirectoryData;
+  onAdd: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  const [kind, setKind] = useState<'user' | 'organization' | 'group'>('user');
+  const subjects = kind === 'user' ? directory.users.map((user) => ({ id: user.id, label: user.email }))
+    : kind === 'organization' ? directory.organizations.map((org) => ({ id: org.id, label: org.name }))
+      : directory.groups.map((group) => ({ id: group.id, label: group.name }));
+  return <form className="stack" onSubmit={(event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    void onAdd({
+      subjectKind: kind, subjectId: data.get('subjectId'), role: data.get('role'),
+      includeDescendants: kind === 'organization' && data.has('descendants'),
+    });
+  }}>
+    <label>Kind <select value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}>
+      <option value="user">User</option><option value="organization">Organization</option><option value="group">Group</option>
+    </select></label>
+    <label>Subject <select name="subjectId" required>
+      {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.label}</option>)}
+    </select></label>
+    <label>Role <select name="role" defaultValue="member">
+      <option value="member">Member</option><option value="admin">Space admin</option>
+    </select></label>
+    {kind === 'organization' && <label className="option"><input type="checkbox" name="descendants" /> Include sub-organizations</label>}
+    <button type="submit">Add member</button>
+  </form>;
+}
+
+function NotifyPicker({ detail, topicId, token }: { detail: SpaceDetail; topicId: string; token: string }) {
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [notice, setNotice] = useState('');
+  const userMembers = detail.members.filter((member) => member.subjectKind === 'user');
+  if (!userMembers.length) return null;
+  return <span className="inline">
+    <button type="button" onClick={() => setOpen(!open)}>Notify members</button>
+    {open && <span className="inline">
+      {userMembers.map((member) => <label className="option" key={member.id}>
+        <input type="checkbox" checked={selected.includes(member.subjectId)}
+          onChange={(event) => setSelected((current) => event.target.checked
+            ? [...current, member.subjectId] : current.filter((id) => id !== member.subjectId))} />
+        {member.label}</label>)}
+      <button type="button" disabled={!selected.length} onClick={() => {
+        void api('/spaces/' + detail.space.id + '/topics/' + topicId + '/notify', token,
+          json('POST', { userIds: selected }))
+          .then(() => setNotice('Notified.')).catch((error) => setNotice(message(error)));
+      }}>Send notification</button>
+      {notice && <small role="status">{notice}</small>}
+    </span>}
+  </span>;
+}
+
+function SpaceSettings({ detail, token, run, back }: {
+  detail: SpaceDetail; token: string;
+  run: (action: () => Promise<void>, ok?: string) => Promise<void>; back: () => void;
+}) {
+  const { space } = detail;
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  async function uploadCover(file: File) {
+    const dataBase64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    await api('/spaces/' + space.id + '/cover', token, json('POST', { contentType: file.type, dataBase64 }));
+  }
+  return <section className="panel stack" aria-label="Space settings">
+    <h2>Space settings</h2>
+    <form className="stack" onSubmit={(event) => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      void run(async () => {
+        const coverRef = data.get('coverRef');
+        await api('/spaces/' + space.id, token, json('PATCH', {
+          name: data.get('name'), visibility: data.get('visibility'),
+          portalMultiTopic: data.has('multiTopic'), onlyAdminsCreateApps: data.has('onlyAdmins'),
+          lockMembership: data.has('lockMembership'),
+          ...(coverRef === 'upload' ? {} : { coverRef: coverRef === '' ? null : coverRef }),
+        }));
+      }, 'Space settings saved.');
+    }}>
+      <label>Name <input name="name" defaultValue={space.name} required maxLength={120} /></label>
+      <label>Visibility <select name="visibility" defaultValue={space.visibility}>
+        <option value="public">Public</option>
+        <option value="members-only">Members only</option>
+      </select></label>
+      <label className="option"><input type="checkbox" name="multiTopic" defaultChecked={space.portalMultiTopic} /> Multiple topics on the portal</label>
+      <label className="option"><input type="checkbox" name="onlyAdmins" defaultChecked={space.onlyAdminsCreateApps} /> Only space admins can create applications</label>
+      <label className="option"><input type="checkbox" name="lockMembership" defaultChecked={space.lockMembership} /> Lock membership (no self join/leave)</label>
+      <label>Cover preset <select name="coverRef" defaultValue={space.coverRef ?? ''}>
+        <option value="">None</option>
+        {Object.keys(PRESET_COLORS).map((preset) => <option key={preset} value={'preset:' + preset}>{preset}</option>)}
+        {space.coverRef === 'upload' && <option value="upload">Uploaded image (current)</option>}
+      </select></label>
+      <button className="primary">Save settings</button>
+    </form>
+    <label>Upload cover image (max 5MB)
+      <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
+        const file = event.target.files?.[0];
+        if (file) void run(async () => { await uploadCover(file); }, 'Cover updated.');
+      }} /></label>
+    {space.status === 'active' && <div className="stack">
+      <h3>Danger zone</h3>
+      {confirmDelete ? <div className="inline">
+        <button type="button" onClick={() => void run(async () => {
+          await api('/spaces/' + space.id, token, json('DELETE'));
+          back();
+        })}>Confirm delete space</button>
+        <button type="button" onClick={() => setConfirmDelete(false)}>Cancel</button>
+      </div> : <button type="button" onClick={() => setConfirmDelete(true)}>Delete space</button>}
+      <small className="muted">Deleting a space hides it and its applications immediately. A tenant administrator can restore it within 14 days; applications keep their data.</small>
+    </div>}
+  </section>;
+}
+
+export function AppSpaceSettings({ appId, token }: { appId: string; token: string }) {
+  const [spaces, setSpaces] = useState<SpaceSummary[]>([]);
+  const [currentSpaceId, setCurrentSpaceId] = useState<string | null>();
+  const [target, setTarget] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    void api<SpaceSummary[]>('/spaces', token).then(setSpaces).catch(() => undefined);
+    void api<AppSummary & { spaceId?: string | null }>(appPath(appId), token)
+      .then((app) => setCurrentSpaceId(app.spaceId ?? null)).catch(() => undefined);
+  }, [appId]);
+  async function move() {
+    setError(''); setNotice('');
+    try {
+      const targetId = target === '' ? null : target;
+      if (await runMove(token, appId, targetId, currentSpaceId ?? null)) {
+        setCurrentSpaceId(targetId);
+        setNotice('Application moved.');
+      }
+    } catch (error) {
+      setError(message(error));
+    }
+  }
+  const current = spaces.find((space) => space.id === currentSpaceId);
+  return <section className="panel stack" aria-label="Space">
+    <h3>Space</h3>
+    <p className="muted">Current space: {current ? current.name : currentSpaceId === null ? 'None (tenant level)' : 'Not visible to you'}</p>
+    {error && <p className="error" role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    <label>Move to <select value={target} onChange={(event) => setTarget(event.target.value)}>
+      <option value="">None (tenant level)</option>
+      {spaces.filter((space) => space.id !== currentSpaceId).map((space) => <option key={space.id} value={space.id}>{space.name}</option>)}
+    </select></label>
+    <button type="button" onClick={() => void move()}>Review impact & move</button>
+  </section>;
+}

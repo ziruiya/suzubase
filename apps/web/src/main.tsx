@@ -7,6 +7,7 @@ import { displayValue, normalizeInForm, RecordEditor, RecordValues, RuntimeField
 import { BulkEdit } from './bulk-edit';
 import { useSelectorOptions } from './selector-options';
 import { RecycleBin } from './recycle-bin';
+import { DeletedSpaces, SpacePage, SpacesSection, type SpaceSummary } from './spaces';
 import { ChartsPanel } from './charts';
 import { Settings } from './settings';
 import { ImportWizard } from './import-export';
@@ -132,7 +133,7 @@ type WorkInbox = {
 };
 type TemplateInfo = { id: string; name: string; category: string; description: string; creates: string[] };
 
-function Portal({ session, navigate, narrow }: { session: Session; navigate: (id: string, recordId?: string) => void; narrow: boolean }) {
+function Portal({ session, navigate, narrow, openSpace }: { session: Session; navigate: (id: string, recordId?: string) => void; narrow: boolean; openSpace: (id: string) => void }) {
   const [apps, setApps] = useState<AppSummary[]>([]);
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
@@ -141,8 +142,10 @@ function Portal({ session, navigate, narrow }: { session: Session; navigate: (id
   const [inbox, setInbox] = useState<WorkInbox>();
   const [inboxTab, setInboxTab] = useState<'pending' | 'processed'>('pending');
   const [templates, setTemplates] = useState<TemplateInfo[]>([]);
+  const [portalSpaces, setPortalSpaces] = useState<SpaceSummary[]>([]);
   const { profile, token } = session;
   useEffect(() => { void api<AppSummary[]>('/apps', token).then(setApps).catch((error) => setError(message(error))); }, []);
+  useEffect(() => { void api<SpaceSummary[]>('/spaces', token).then(setPortalSpaces).catch(() => undefined); }, []);
   useEffect(() => { void api<Announcement[]>('/announcements', token).then(setAnnouncements).catch(() => undefined); }, []);
   useEffect(() => { void api<WorkInbox>('/work-inbox', token).then(setInbox).catch(() => undefined); }, []);
   useEffect(() => { void api<TemplateInfo[]>('/templates', token).then(setTemplates).catch(() => undefined); }, []);
@@ -152,6 +155,7 @@ function Portal({ session, navigate, narrow }: { session: Session; navigate: (id
     try {
       const app = await api<AppSummary>('/apps', token, json('POST', {
         code: data.get('code'), name: data.get('name'), ...(data.get('template') && { template: data.get('template') }),
+        ...(data.get('spaceId') && { spaceId: data.get('spaceId') }),
       }));
       navigate(app.id);
     } catch (error) {
@@ -208,10 +212,8 @@ function Portal({ session, navigate, narrow }: { session: Session; navigate: (id
               {task.appName} · Record {task.recordNo}{task.stateName ? ' · ' + task.stateName : ''} · {new Date(task.actedAt).toLocaleString(undefined, { timeZone: profile.timeZone })}</button></li>)}</ul>
           : <p className="muted">No processed items yet.</p>)}
     </section>
-    <section aria-label="Spaces" className="stack">
-      <h2>Spaces</h2>
-      <p className="muted">Spaces are not available yet. Applications are listed below directly.</p>
-    </section>
+    <SpacesSection session={session} openSpace={openSpace} />
+    {profile.isAdmin && <DeletedSpaces session={session} />}
     <div className="inline spread"><h1>Applications</h1>
       {!narrow && (profile.isAdmin || profile.canCreateApps || profile.allowAppCreation) &&
         <button className="primary" onClick={() => setCreating(!creating)}>{creating ? 'Cancel' : 'New application'}</button>}</div>
@@ -221,6 +223,10 @@ function Portal({ session, navigate, narrow }: { session: Session; navigate: (id
     {creating && <form className="panel stack" onSubmit={(event) => void create(event)}>
       <label>Name <input name="name" required /></label>
       <label>App code <input name="code" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
+      {portalSpaces.length > 0 && <label>Space <select name="spaceId">
+        <option value="">No space (tenant level)</option>
+        {portalSpaces.map((space) => <option key={space.id} value={space.id}>{space.name}</option>)}
+      </select></label>}
       <fieldset className="stack"><legend>Template catalog</legend>
         <label className="option"><input type="radio" name="template" value="" defaultChecked /> Blank application</label>
         {templates.map((template) => <label className="option" key={template.id}>
@@ -644,6 +650,7 @@ function Root() {
   const [adminLogin, setAdminLogin] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [current, setCurrent] = useState<{ appId: string; recordId?: string; prefill?: RecordData }>();
+  const [spaceId, setSpaceId] = useState<string>();
   const [security, setSecurity] = useState(false);
   const [directory, setDirectory] = useState(false);
   const [notice, setNotice] = useState('');
@@ -656,13 +663,13 @@ function Root() {
     if (!session) return;
     session.draftAllowed.current = false;
     const { tenantId, userId } = session.profile;
-    setSession(undefined); setNotificationOpen(false); setCurrent(undefined); setSecurity(false); setDirectory(false);
+    setSession(undefined); setNotificationOpen(false); setCurrent(undefined); setSpaceId(undefined); setSecurity(false); setDirectory(false);
     await removeDrafts((draft) => draft.scope[0] === tenantId && draft.scope[1] === userId).catch(() => undefined);
   }
   return session ? <>
     {session.profile.sampleGuest && <SampleWatermark />}
     <header className="top"><div className="top-inner inline spread">
-      <button className="brand" onClick={() => { setCurrent(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); }}><span aria-hidden="true">S</span> SuzuBase</button>
+      <button className="brand" onClick={() => { setCurrent(undefined); setSpaceId(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); }}><span aria-hidden="true">S</span> SuzuBase</button>
       <div className="inline account"><span>{session.profile.displayName ?? session.profile.email}</span>
         <button type="button" aria-label={'Notifications, ' + unread.count + ' unread'} aria-expanded={notificationOpen}
           onClick={() => { setNotificationOpen(!notificationOpen); setSecurity(false); setDirectory(false); }}>
@@ -679,13 +686,16 @@ function Root() {
     <main className="workspace">
       {notificationOpen ? <NotificationCenter session={session} onRead={unread.reload} onOpen={(appId, recordId) => {
         setCurrent({ appId, recordId });
+        setSpaceId(undefined);
         setNotificationOpen(false);
       }} /> : directory ? <Directory session={session} back={() => setDirectory(false)} /> : security ? <AccountSecurity token={session.token} close={() => setSecurity(false)} signInAgain={() => {
         setNotice('Two-factor settings changed. Sign in again to continue.');
         void logout();
-      }} /> : current ? <Records key={current.appId + (current.recordId ?? '')} appId={current.appId} initialRecord={current.recordId} refreshUnread={unread.reload} session={session} narrow={narrow} leave={() => setCurrent(undefined)}
+      }} /> : spaceId ? <SpacePage session={session} spaceId={spaceId} back={() => setSpaceId(undefined)}
+          openApp={(appId) => { setSpaceId(undefined); setCurrent({ appId }); }} />
+        : current ? <Records key={current.appId + (current.recordId ?? '')} appId={current.appId} initialRecord={current.recordId} refreshUnread={unread.reload} session={session} narrow={narrow} leave={() => setCurrent(undefined)}
           prefill={current.prefill} navigate={(appId, prefill) => setCurrent({ appId, prefill })} />
-        : <Portal session={session} narrow={narrow} navigate={(appId, recordId) => setCurrent({ appId, recordId })} />}
+        : <Portal session={session} narrow={narrow} navigate={(appId, recordId) => setCurrent({ appId, recordId })} openSpace={setSpaceId} />}
     </main>
   </> : sample?.enabled && !adminLogin
     ? <SampleLanding info={sample} onAdmin={() => setAdminLogin(true)}

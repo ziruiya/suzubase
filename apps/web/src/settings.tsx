@@ -7,6 +7,7 @@ import { PermissionsSettings } from './permissions-settings';
 import { NotificationSettings } from './notification-settings';
 import { WorkflowSettings } from './workflow-settings';
 import { AutomationSettings } from './automation-settings';
+import { AppSpaceSettings } from './spaces';
 import { ViewSettings } from './view-settings';
 import { IndexSettings } from './index-settings';
 import { ExportPanel } from './import-export';
@@ -277,6 +278,7 @@ export function Settings({ app, session, narrow, onClose, reload }: {
       <label>New app code <input name="copyCode" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
       <button disabled={busy}>Duplicate application</button>
     </form>}
+    {active === 'General' && <AppSpaceSettings appId={app.id} token={token} />}
     {active === 'Actions' && <ActionsSettings app={app} session={session} fields={definitions} />}
     {active === 'Indexes' && <IndexSettings app={app} session={session} />}
     {active === 'Import / export' && <div className="stack"><CsvSettings app={app} session={session} /><ExportPanel app={app} session={session} /></div>}

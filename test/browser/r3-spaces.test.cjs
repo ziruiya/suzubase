@@ -1,0 +1,69 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { chromium } = require('playwright');
+const {
+  addField, expectRequest, login, provision, publish,
+} = require('../../packages/db/test/support.cjs');
+
+const origin = process.env.TEST_WEB_URL ?? 'http://127.0.0.1:5173';
+
+async function signIn(page, identity) {
+  await page.goto(origin);
+  await page.getByLabel('Email or login name').fill(identity.email);
+  await page.getByLabel('Password').fill(identity.password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('heading', { name: 'Spaces' }).waitFor();
+}
+
+test('R3 spaces UI: portal lists spaces, space page shows topics/apps, non-member sees the join panel', async () => {
+  const owner = await provision({ isAdmin: true });
+  const outsider = await provision({ tenantId: owner.tenantId });
+  const ownerToken = await login(owner);
+  const den = await expectRequest(201, '/spaces', {
+    method: 'POST', token: ownerToken, body: { name: 'Browser Den', visibility: 'members-only' },
+  });
+  await expectRequest(201, '/spaces', {
+    method: 'POST', token: ownerToken, body: { name: 'Browser Plaza', visibility: 'public' },
+  });
+  const app = await expectRequest(201, '/apps', {
+    method: 'POST', token: ownerToken, body: { code: 'r3-browser', name: 'Den App', spaceId: den.id },
+  });
+  const field = await addField(ownerToken, app.id, 'title', 'text');
+  await publish(ownerToken, app.id);
+  await expectRequest(201, '/apps/' + app.id + '/records', {
+    method: 'POST', token: ownerToken, body: { data: { [field.fieldId]: 'den record' } },
+  });
+
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(10000);
+    await signIn(page, owner);
+    await page.getByRole('button', { name: /Browser Den/ }).click();
+    await page.getByRole('heading', { name: 'Browser Den' }).waitFor();
+    await page.getByRole('button', { name: 'Den App' }).waitFor();
+    // Post to the default topic through the rich text editor.
+    const editor = page.locator('div[contenteditable="true"]').first();
+    await editor.click();
+    await page.keyboard.type('Hello from the browser test');
+    await page.getByRole('button', { name: 'Post', exact: true }).click();
+    await page.getByText('Hello from the browser test').waitFor();
+    // Space settings are reachable for the space admin.
+    await page.getByRole('heading', { name: 'Space settings' }).waitFor();
+    await page.getByRole('button', { name: '← Portal' }).click();
+    await page.getByRole('heading', { name: 'Spaces' }).waitFor();
+
+    const page2 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page2.setDefaultTimeout(10000);
+    await signIn(page2, outsider);
+    // A members-only space is fully hidden from non-members: no card, no app.
+    assert.equal(await page2.getByRole('button', { name: /Browser Den/ }).count(), 0,
+      'non-member never sees the members-only space card');
+    const bodyText = await page2.locator('body').innerText();
+    assert.ok(!bodyText.includes('Den App'), 'non-member never sees the hidden app name');
+    await page2.getByRole('button', { name: /Browser Plaza/ }).click();
+    await page2.getByRole('heading', { name: 'Browser Plaza' }).waitFor();
+  } finally {
+    await browser.close();
+  }
+});

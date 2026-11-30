@@ -1,0 +1,996 @@
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, Injectable,
+  NotFoundException, Param, Patch, Post, StreamableFile, UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import {
+  and, apiTokens, apps, automationGrants, automationRules, eq, fields, groupMembers, isNull, memberGroups,
+  notifications, organizations, recordReferences, spaceAuditEvents, spaceCovers, spaceMembers, spaceTopicPosts,
+  spaceTopicReactions, spaceTopics, spaces, sql, tenantMembers, users, withTenantTransaction,
+  type TenantContext, type TenantTransaction,
+} from '@suzubase/db';
+import { z } from 'zod';
+import { AuthorizationService } from './authorization';
+import { AuthenticatedTenant, SessionGuard } from './identity';
+import { sanitizeRichText } from './rich-text';
+import { identifier, parseInput } from './validation';
+
+const subjectKind = z.enum(['user', 'organization', 'group']);
+const createSpaceInput = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  visibility: z.enum(['public', 'members-only']).default('public'),
+});
+const patchSpaceInput = z.strictObject({
+  name: z.string().trim().min(1).max(120).optional(),
+  visibility: z.enum(['public', 'members-only']).optional(),
+  coverRef: z.string().max(64).nullable().optional(),
+  portalMultiTopic: z.boolean().optional(),
+  lockMembership: z.boolean().optional(),
+  onlyAdminsCreateApps: z.boolean().optional(),
+}).refine((value) => Object.keys(value).length > 0);
+const memberInput = z.strictObject({
+  subjectKind, subjectId: identifier,
+  role: z.enum(['admin', 'member']).default('member'),
+  includeDescendants: z.boolean().default(false),
+});
+const coverInput = z.strictObject({
+  contentType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+  dataBase64: z.string().min(1).max(7_200_000),
+});
+const topicInput = z.strictObject({ title: z.string().trim().min(1).max(200) });
+const postInput = z.strictObject({ body: z.string().min(1).max(20000) });
+const postPatch = z.strictObject({ body: z.string().min(1).max(20000) });
+const reactionInput = z.strictObject({ emoji: z.string().min(1).max(8) });
+const notifyInput = z.strictObject({
+  userIds: z.array(identifier).min(1).max(100),
+  message: z.string().trim().max(500).optional(),
+});
+const moveInput = z.strictObject({
+  targetSpaceId: identifier.nullable(),
+  expectedSpaceId: identifier.nullable(),
+  moveId: identifier,
+});
+const movePrecheckInput = z.strictObject({ targetSpaceId: identifier.nullable() });
+
+export const spacesHttp = {
+  createSpaceInput, patchSpaceInput, memberInput, coverInput, topicInput, postInput, postPatch, reactionInput,
+  notifyInput, moveInput, movePrecheckInput,
+};
+
+const coverPresets = ['ocean', 'forest', 'sunset', 'slate', 'sakura'];
+const restoreWindowMs = 14 * 24 * 60 * 60 * 1000;
+
+type SpaceRow = typeof spaces.$inferSelect;
+type MemberRow = typeof spaceMembers.$inferSelect;
+
+@Injectable()
+export class SpacesService {
+  constructor(private readonly authorization: AuthorizationService) {}
+
+  private audit(tx: TenantTransaction, context: TenantContext, action: string,
+    target: { spaceId?: string | null; appId?: string | null }, details: Record<string, unknown> = {}) {
+    return tx.insert(spaceAuditEvents).values({
+      tenantId: context.tenantId, spaceId: target.spaceId ?? null, appId: target.appId ?? null,
+      actorId: context.userId, action, details,
+    });
+  }
+
+  private async requireTenantAdmin(tx: TenantTransaction, context: TenantContext) {
+    const [member] = await tx.select({ isAdmin: tenantMembers.isAdmin }).from(tenantMembers).where(and(
+      eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId),
+      isNull(tenantMembers.disabledAt),
+    ));
+    if (!member?.isAdmin) throw new ForbiddenException('无权限');
+  }
+
+  /** Expand a space's member subjects to the concrete tenant user ids they cover. */
+  private async expandSpaceUsers(tx: TenantTransaction, tenantId: string, members: MemberRow[]) {
+    const result = new Set<string>();
+    const orgs = await tx.select({ id: organizations.id, parentId: organizations.parentId })
+      .from(organizations).where(eq(organizations.tenantId, tenantId));
+    const children = new Map<string, string[]>();
+    for (const org of orgs) {
+      if (!org.parentId) continue;
+      children.set(org.parentId, [...(children.get(org.parentId) ?? []), org.id]);
+    }
+    const descendantsOf = (root: string) => {
+      const found = new Set<string>();
+      const queue = [root];
+      while (queue.length) {
+        const current = queue.pop()!;
+        for (const child of children.get(current) ?? []) {
+          if (!found.has(child)) { found.add(child); queue.push(child); }
+        }
+      }
+      return found;
+    };
+    for (const member of members) {
+      if (member.subjectKind === 'user') result.add(member.subjectId);
+      if (member.subjectKind === 'group') {
+        const rows = await tx.select({ userId: groupMembers.userId }).from(groupMembers).where(and(
+          eq(groupMembers.tenantId, tenantId), eq(groupMembers.groupId, member.subjectId),
+        ));
+        rows.forEach(({ userId }) => result.add(userId));
+      }
+      if (member.subjectKind === 'organization') {
+        const orgIds = member.includeDescendants
+          ? [member.subjectId, ...descendantsOf(member.subjectId)] : [member.subjectId];
+        const rows = await tx.select({ userId: tenantMembers.userId }).from(tenantMembers).where(and(
+          eq(tenantMembers.tenantId, tenantId), isNull(tenantMembers.disabledAt),
+          sql`${tenantMembers.organizationId} IN (${sql.join(orgIds.map((id) => sql`${id}`), sql`,`)})`,
+        ));
+        rows.forEach(({ userId }) => result.add(userId));
+      }
+    }
+    return result;
+  }
+
+  private async allTenantUsers(tx: TenantTransaction, tenantId: string) {
+    const rows = await tx.select({ userId: tenantMembers.userId }).from(tenantMembers)
+      .where(and(eq(tenantMembers.tenantId, tenantId), isNull(tenantMembers.disabledAt)));
+    return new Set(rows.map(({ userId }) => userId));
+  }
+
+  /** Users who pass the space boundary (boundary only; AppACL still applies per app). */
+  private async boundaryUsers(tx: TenantTransaction, tenantId: string,
+    space: Pick<SpaceRow, 'visibility'> | null, members: MemberRow[]) {
+    if (!space || space.visibility === 'public') return this.allTenantUsers(tx, tenantId);
+    return this.expandSpaceUsers(tx, tenantId, members);
+  }
+
+  private async membersOf(tx: TenantTransaction, tenantId: string, spaceId: string) {
+    return tx.select().from(spaceMembers)
+      .where(and(eq(spaceMembers.tenantId, tenantId), eq(spaceMembers.spaceId, spaceId)));
+  }
+
+  /** Tenant directory labels for member pickers (ids + display names only). */
+  async directory(context: TenantContext) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.authorization.principal(tx, context);
+      const userRows = await tx.select({ id: users.id, email: users.email }).from(users)
+        .innerJoin(tenantMembers, and(eq(tenantMembers.tenantId, users.tenantId),
+          eq(tenantMembers.userId, users.id), isNull(tenantMembers.disabledAt)))
+        .where(eq(users.tenantId, context.tenantId)).orderBy(users.email);
+      const orgRows = await tx.select({ id: organizations.id, name: organizations.name })
+        .from(organizations).where(eq(organizations.tenantId, context.tenantId)).orderBy(organizations.name);
+      const groupRows = await tx.select({ id: memberGroups.id, name: memberGroups.name })
+        .from(memberGroups).where(eq(memberGroups.tenantId, context.tenantId)).orderBy(memberGroups.name);
+      return { users: userRows, organizations: orgRows, groups: groupRows };
+    });
+  }
+
+  async createSpace(context: TenantContext, input: z.infer<typeof createSpaceInput>) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.authorization.principal(tx, context);
+      const [space] = await tx.insert(spaces).values({
+        tenantId: context.tenantId, name: input.name, visibility: input.visibility,
+        createdBy: context.userId,
+      }).returning();
+      await tx.insert(spaceMembers).values({
+        tenantId: context.tenantId, spaceId: space.id, subjectKind: 'user',
+        subjectId: context.userId, role: 'admin',
+      });
+      const [topic] = await tx.insert(spaceTopics).values({
+        tenantId: context.tenantId, spaceId: space.id, title: 'General', isDefault: true,
+        createdBy: context.userId,
+      }).returning();
+      await this.audit(tx, context, 'space.create', { spaceId: space.id },
+        { name: space.name, visibility: space.visibility });
+      return { ...space, defaultTopicId: topic.id, myRole: 'admin' as const };
+    });
+  }
+
+  async listSpaces(context: TenantContext) {
+    return withTenantTransaction(context, async (tx) => {
+      const principal = await this.authorization.principal(tx, context);
+      const rows = await tx.select().from(spaces).where(and(
+        eq(spaces.tenantId, context.tenantId), eq(spaces.status, 'active'),
+      )).orderBy(spaces.name, spaces.id);
+      const allMembers = await tx.select().from(spaceMembers)
+        .where(eq(spaceMembers.tenantId, context.tenantId));
+      const ancestors = await this.authorization.organizationAncestors(tx, context.tenantId, principal.organizationId);
+      const visibleApps = await tx.select({ spaceId: apps.spaceId }).from(apps)
+        .where(this.authorization.appScope(context, undefined));
+      const appCounts = new Map<string, number>();
+      for (const { spaceId } of visibleApps) {
+        if (spaceId) appCounts.set(spaceId, (appCounts.get(spaceId) ?? 0) + 1);
+      }
+      const result = [];
+      for (const space of rows) {
+        const members = allMembers.filter(({ spaceId }) => spaceId === space.id);
+        const matched = this.authorization.matchedSpaceSubjects(principal, members, ancestors);
+        const canEnter = space.visibility === 'public' || matched.length > 0;
+        if (!canEnter) continue;
+        result.push({
+          ...space,
+          myRole: matched.some(({ role }) => role === 'admin') ? 'admin' : matched.length ? 'member' : null,
+          memberSubjects: members.length,
+          appCount: appCounts.get(space.id) ?? 0,
+        });
+      }
+      return result;
+    });
+  }
+
+  private async memberLabels(tx: TenantTransaction, tenantId: string, members: MemberRow[]) {
+    const labels = new Map<string, string>();
+    const userIds = members.filter(({ subjectKind }) => subjectKind === 'user').map(({ subjectId }) => subjectId);
+    if (userIds.length) {
+      const rows = await tx.select({ id: users.id, email: users.email }).from(users).where(and(
+        eq(users.tenantId, tenantId), sql`${users.id} IN (${sql.join(userIds.map((id) => sql`${id}`), sql`,`)})`,
+      ));
+      rows.forEach(({ id, email }) => labels.set(`user:${id}`, email));
+    }
+    const orgIds = members.filter(({ subjectKind }) => subjectKind === 'organization').map(({ subjectId }) => subjectId);
+    if (orgIds.length) {
+      const rows = await tx.select({ id: organizations.id, name: organizations.name }).from(organizations).where(and(
+        eq(organizations.tenantId, tenantId), sql`${organizations.id} IN (${sql.join(orgIds.map((id) => sql`${id}`), sql`,`)})`,
+      ));
+      rows.forEach(({ id, name }) => labels.set(`organization:${id}`, name));
+    }
+    const groupIds = members.filter(({ subjectKind }) => subjectKind === 'group').map(({ subjectId }) => subjectId);
+    if (groupIds.length) {
+      const rows = await tx.select({ id: memberGroups.id, name: memberGroups.name }).from(memberGroups).where(and(
+        eq(memberGroups.tenantId, tenantId), sql`${memberGroups.id} IN (${sql.join(groupIds.map((id) => sql`${id}`), sql`,`)})`,
+      ));
+      rows.forEach(({ id, name }) => labels.set(`group:${id}`, name));
+    }
+    return members.map((member) => ({
+      ...member, label: labels.get(`${member.subjectKind}:${member.subjectId}`) ?? member.subjectId,
+    }));
+  }
+
+  async getSpace(context: TenantContext, spaceId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const access = await this.authorization.spaceAccess(tx, context, spaceId);
+      if (!access.canEnter && !access.canManageMetadata) throw new NotFoundException('无权限');
+      const { space } = access;
+      const members = await this.memberLabels(tx, context.tenantId, access.members);
+      let spaceApps: { id: string; code: string; name: string }[] = [];
+      let topics: (typeof spaceTopics.$inferSelect)[] = [];
+      if (access.canEnter) {
+        spaceApps = await tx.select({ id: apps.id, code: apps.code, name: apps.name }).from(apps).where(and(
+          this.authorization.appScope(context, undefined), eq(apps.spaceId, spaceId), isNull(apps.deletedAt),
+        )).orderBy(apps.name, apps.id);
+        topics = await tx.select().from(spaceTopics).where(and(
+          eq(spaceTopics.tenantId, context.tenantId), eq(spaceTopics.spaceId, spaceId),
+          isNull(spaceTopics.archivedAt),
+        )).orderBy(sql`${spaceTopics.isDefault} DESC, ${spaceTopics.createdAt}, ${spaceTopics.id}`);
+      }
+      return {
+        space, members, apps: spaceApps, topics,
+        access: {
+          canEnter: access.canEnter, isSpaceAdmin: access.isSpaceAdmin,
+          isTenantAdmin: access.isTenantAdmin, canManageMetadata: access.canManageMetadata,
+          matchedSubjects: access.matched.map(({ subjectKind, subjectId, role }) => ({ subjectKind, subjectId, role })),
+        },
+      };
+    });
+  }
+
+  async patchSpace(context: TenantContext, spaceId: string, input: z.infer<typeof patchSpaceInput>) {
+    return withTenantTransaction(context, async (tx) => {
+      const access = await this.authorization.spaceAccess(tx, context, spaceId);
+      if (!access.canManageMetadata || access.space.status !== 'active') throw new NotFoundException('无权限');
+      if (input.coverRef !== undefined && input.coverRef !== null) {
+        if (input.coverRef === 'upload') throw new BadRequestException('Use the cover upload endpoint');
+        if (!input.coverRef.startsWith('preset:') || !coverPresets.includes(input.coverRef.slice(7))) {
+          throw new BadRequestException('Unknown cover preset');
+        }
+      }
+      const { visibility, ...rest } = input;
+      const [row] = await tx.update(spaces).set({
+        ...rest, ...(visibility ? { visibility } : {}), updatedAt: sql`clock_timestamp()`,
+      }).where(and(eq(spaces.tenantId, context.tenantId), eq(spaces.id, spaceId))).returning();
+      await this.audit(tx, context, 'space.update', { spaceId },
+        { fields: Object.keys(input) });
+      if (visibility && visibility !== access.space.visibility) {
+        await this.audit(tx, context, 'space.visibility.change', { spaceId },
+          { from: access.space.visibility, to: visibility });
+      }
+      return row;
+    });
+  }
+
+  async uploadCover(context: TenantContext, spaceId: string, input: z.infer<typeof coverInput>) {
+    const data = Buffer.from(input.dataBase64, 'base64');
+    if (!data.length || data.length > 5 * 1024 * 1024) throw new BadRequestException('Cover image must be at most 5MB');
+    return withTenantTransaction(context, async (tx) => {
+      const access = await this.authorization.spaceAccess(tx, context, spaceId);
+      if (!access.canManageMetadata || access.space.status !== 'active') throw new NotFoundException('无权限');
+      const sha256 = createHash('sha256').update(data).digest('hex');
+      await tx.insert(spaceCovers).values({
+        tenantId: context.tenantId, spaceId, contentType: input.contentType, data, sha256,
+      }).onConflictDoUpdate({
+        target: [spaceCovers.tenantId, spaceCovers.spaceId],
+        set: { contentType: input.contentType, data, sha256, updatedAt: sql`clock_timestamp()` },
+      });
+      await tx.update(spaces).set({ coverRef: 'upload', updatedAt: sql`clock_timestamp()` })
+        .where(and(eq(spaces.tenantId, context.tenantId), eq(spaces.id, spaceId)));
+      await this.audit(tx, context, 'space.update', { spaceId }, { fields: ['cover'] });
+      return { coverRef: 'upload', bytes: data.length };
+    });
+  }
+
+  async getCover(context: TenantContext, spaceId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const access = await this.authorization.spaceAccess(tx, context, spaceId);
+      if ((!access.canEnter && !access.canManageMetadata) || access.space.coverRef !== 'upload') {
+        throw new NotFoundException('无权限');
+      }
+      const [cover] = await tx.select().from(spaceCovers).where(and(
+        eq(spaceCovers.tenantId, context.tenantId), eq(spaceCovers.spaceId, spaceId),
+      ));
+      if (!cover) throw new NotFoundException('无权限');
+      return new StreamableFile(cover.data, { type: cover.contentType, length: cover.data.length });
+    });
+  }
+
+  async addMember(context: TenantContext, spaceId: string, input: z.infer<typeof memberInput>) {
+    return withTenantTransaction(context, async (tx) => {
+      const access = await this.authorization.spaceAccess(tx, context, spaceId);
+      if (!access.canManageMetadata || access.space.status !== 'active') throw new NotFoundException('无权限');
+      await this.authorization.validateDirectorySubject(tx, context,
+        { kind: input.subjectKind, id: input.subjectId });
+      const [row] = await tx.insert(spaceMembers).values({
+        tenantId: context.tenantId, spaceId, subjectKind: input.subjectKind, subjectId: input.subjectId,
+        role: input.role, includeDescendants: input.subjectKind === 'organization' ? input.includeDescendants : false,
+      }).onConflictDoUpdate({
+        target: [spaceMembers.tenantId, spaceMembers.spaceId, spaceMembers.subjectKind, spaceMembers.subjectId],
+        set: { role: input.role, includeDescendants: input.subjectKind === 'organization' ? input.includeDescendants : false },
+      }).returning();
+      await this.audit(tx, context, 'space.members.change', { spaceId },
+        { added: { kind: input.subjectKind, id: input.subjectId, role: input.role } });
+      return row;
+    });
+  }
+
+  async removeMember(context: TenantContext, spaceId: string, kind: string, subjectId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const access = await this.authorization.spaceAccess(tx, context, spaceId);
+      if (!access.canManageMetadata || access.space.status !== 'active') throw new NotFoundException('无权限');
+      const target = access.members.find(({ subjectKind, subjectId: id }) => subjectKind === kind && id === subjectId);
+      if (!target) throw new NotFoundException('Member not found');
+      if (target.role === 'admin'
+        && access.members.filter(({ role }) => role === 'admin').length <= 1) {
+        throw new ConflictException('A space must keep at least one admin');
+      }
+      await tx.delete(spaceMembers).where(and(
+        eq(spaceMembers.tenantId, context.tenantId), eq(spaceMembers.spaceId, spaceId),
+        eq(spaceMembers.subjectKind, target.subjectKind), eq(spaceMembers.subjectId, subjectId),
+      ));
+      await this.audit(tx, context, 'space.members.change', { spaceId },
+        { removed: { kind, id: subjectId } });
+      return { removed: true };
+    });
+  }
+
+  async joinSpace(context: TenantContext, spaceId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const access = await this.authorization.spaceAccess(tx, context, spaceId);
+      const { space } = access;
+      if (space.status !== 'active') throw new NotFoundException('无权限');
+      if (access.matched.length) return { joined: false, alreadyMember: true };
+      if (space.visibility !== 'public' || space.lockMembership) throw new ForbiddenException('无权限');
+      await tx.insert(spaceMembers).values({
+        tenantId: context.tenantId, spaceId, subjectKind: 'user', subjectId: context.userId, role: 'member',
+      }).onConflictDoNothing();
+      await this.audit(tx, context, 'space.members.change', { spaceId }, { selfJoin: true });
+      return { joined: true };
+    });
+  }
+
+  async leaveSpace(context: TenantContext, spaceId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const access = await this.authorization.spaceAccess(tx, context, spaceId);
+      const { space } = access;
+      if (space.status !== 'active') throw new NotFoundException('无权限');
+      if (space.lockMembership) throw new ForbiddenException('无权限');
+      const own = access.members.find(({ subjectKind, subjectId }) =>
+        subjectKind === 'user' && subjectId === context.userId);
+      if (!own) return { left: false, note: 'Membership comes from an organization or group subject, not a direct entry.' };
+      if (own.role === 'admin' && access.members.filter(({ role }) => role === 'admin').length <= 1) {
+        throw new ConflictException('A space must keep at least one admin');
+      }
+      await tx.delete(spaceMembers).where(and(
+        eq(spaceMembers.tenantId, context.tenantId), eq(spaceMembers.spaceId, spaceId),
+        eq(spaceMembers.subjectKind, 'user'), eq(spaceMembers.subjectId, context.userId),
+      ));
+      await this.audit(tx, context, 'space.members.change', { spaceId }, { selfLeave: true });
+      return { left: true };
+    });
+  }
+
+  async elevate(context: TenantContext, spaceId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.requireTenantAdmin(tx, context);
+      const access = await this.authorization.spaceAccess(tx, context, spaceId);
+      const { space } = access;
+      if (space.status !== 'active') throw new NotFoundException('无权限');
+      if (space.visibility === 'public') return { elevated: false, reason: 'public-space' };
+      if (access.matched.length) return { elevated: false, reason: 'already-member' };
+      await tx.insert(spaceMembers).values({
+        tenantId: context.tenantId, spaceId, subjectKind: 'user', subjectId: context.userId, role: 'member',
+      });
+      await this.audit(tx, context, 'space.elevate', { spaceId }, {});
+      const adminUsers = await this.expandSpaceUsers(tx, context.tenantId,
+        access.members.filter(({ role }) => role === 'admin'));
+      const eventId = randomUUID();
+      for (const userId of adminUsers) {
+        if (userId === context.userId) continue;
+        await tx.insert(notifications).values({
+          tenantId: context.tenantId, sourceType: 'SPACE', appId: null, recordId: null, eventId: null,
+          userId, ruleKey: `space-elevation:${spaceId}`, title: 'Tenant admin joined a members-only space',
+          body: `A tenant administrator used controlled elevation to join the space "${space.name}".`,
+          sourceEventId: eventId, dedupKey: `space-elevation:${eventId}:${userId}`,
+          eventType: 'SPACE_ELEVATION', targetRole: null, payload: { spaceId },
+          occurredAt: new Date().toISOString(), emailState: 'skipped',
+        }).onConflictDoNothing();
+      }
+      return { elevated: true };
+    });
+  }
+
+  async revokeElevation(context: TenantContext, spaceId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.requireTenantAdmin(tx, context);
+      const rows = await tx.delete(spaceMembers).where(and(
+        eq(spaceMembers.tenantId, context.tenantId), eq(spaceMembers.spaceId, spaceId),
+        eq(spaceMembers.subjectKind, 'user'), eq(spaceMembers.subjectId, context.userId),
+        eq(spaceMembers.role, 'member'),
+      )).returning({ subjectId: spaceMembers.subjectId });
+      if (rows.length) await this.audit(tx, context, 'space.elevate.revoke', { spaceId }, {});
+      return { revoked: rows.length > 0 };
+    });
+  }
+
+  async deleteSpace(context: TenantContext, spaceId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const access = await this.authorization.spaceAccess(tx, context, spaceId);
+      if (!access.canManageMetadata || access.space.status !== 'active') throw new NotFoundException('无权限');
+      const [row] = await tx.update(spaces).set({
+        status: 'deleted', deletedAt: sql`clock_timestamp()`, updatedAt: sql`clock_timestamp()`,
+      }).where(and(eq(spaces.tenantId, context.tenantId), eq(spaces.id, spaceId))).returning();
+      await this.audit(tx, context, 'space.delete', { spaceId }, { name: access.space.name });
+      return row;
+    });
+  }
+
+  async listDeletedSpaces(context: TenantContext) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.requireTenantAdmin(tx, context);
+      const rows = await tx.select().from(spaces).where(and(
+        eq(spaces.tenantId, context.tenantId), eq(spaces.status, 'deleted'),
+      )).orderBy(sql`${spaces.deletedAt} DESC`);
+      const result = [];
+      for (const space of rows) {
+        const assigned = await tx.select({ id: apps.id }).from(apps)
+          .where(and(eq(apps.tenantId, context.tenantId), eq(apps.spaceId, space.id)));
+        const deletedAt = space.deletedAt ? Date.parse(space.deletedAt) : 0;
+        result.push({
+          ...space, appCount: assigned.length,
+          restoreDeadline: new Date(deletedAt + restoreWindowMs).toISOString(),
+          restorable: Date.now() - deletedAt <= restoreWindowMs,
+        });
+      }
+      return result;
+    });
+  }
+
+  async restoreSpace(context: TenantContext, spaceId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.requireTenantAdmin(tx, context);
+      const access = await this.authorization.spaceAccess(tx, context, spaceId);
+      const { space } = access;
+      if (space.status !== 'deleted' || !space.deletedAt) throw new NotFoundException('无权限');
+      if (Date.now() - Date.parse(space.deletedAt) > restoreWindowMs) {
+        throw new BadRequestException('The 14-day restore window has passed; the space can only be purged.');
+      }
+      const [row] = await tx.update(spaces).set({
+        status: 'active', deletedAt: null, updatedAt: sql`clock_timestamp()`,
+      }).where(and(eq(spaces.tenantId, context.tenantId), eq(spaces.id, spaceId))).returning();
+      await this.audit(tx, context, 'space.restore', { spaceId }, {});
+      return row;
+    });
+  }
+
+  async purgeSpace(context: TenantContext, spaceId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.requireTenantAdmin(tx, context);
+      const access = await this.authorization.spaceAccess(tx, context, spaceId);
+      if (access.space.status !== 'deleted') throw new NotFoundException('无权限');
+      const assigned = await tx.select({ id: apps.id, name: apps.name, archivedAt: apps.archivedAt, deletedAt: apps.deletedAt })
+        .from(apps).where(and(eq(apps.tenantId, context.tenantId), eq(apps.spaceId, spaceId)));
+      if (assigned.length) {
+        throw new ConflictException({
+          message: 'Every app must be moved out, moved to no space, or archived and detached before purge',
+          apps: assigned,
+        });
+      }
+      await tx.delete(spaces).where(and(eq(spaces.tenantId, context.tenantId), eq(spaces.id, spaceId)));
+      await this.audit(tx, context, 'space.purge', { spaceId }, { name: access.space.name });
+      return { purged: true };
+    });
+  }
+
+  private async requireEnterable(tx: TenantTransaction, context: TenantContext, spaceId: string) {
+    const access = await this.authorization.spaceAccess(tx, context, spaceId);
+    if (!access.canEnter || access.space.status !== 'active') throw new NotFoundException('无权限');
+    return access;
+  }
+
+  private async topicRow(tx: TenantTransaction, tenantId: string, spaceId: string, topicId: string) {
+    const [topic] = await tx.select().from(spaceTopics).where(and(
+      eq(spaceTopics.tenantId, tenantId), eq(spaceTopics.spaceId, spaceId), eq(spaceTopics.id, topicId),
+      isNull(spaceTopics.archivedAt),
+    ));
+    if (!topic) throw new NotFoundException('无权限');
+    return topic;
+  }
+
+  async createTopic(context: TenantContext, spaceId: string, input: z.infer<typeof topicInput>) {
+    return withTenantTransaction(context, async (tx) => {
+      const access = await this.requireEnterable(tx, context, spaceId);
+      if (!access.space.portalMultiTopic) {
+        throw new BadRequestException('Multi-topic is disabled for this space');
+      }
+      const [topic] = await tx.insert(spaceTopics).values({
+        tenantId: context.tenantId, spaceId, title: input.title, createdBy: context.userId,
+      }).returning();
+      return topic;
+    });
+  }
+
+  async archiveTopic(context: TenantContext, spaceId: string, topicId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const access = await this.requireEnterable(tx, context, spaceId);
+      const topic = await this.topicRow(tx, context.tenantId, spaceId, topicId);
+      if (topic.isDefault) throw new BadRequestException('The default topic cannot be archived');
+      if (topic.createdBy !== context.userId && !access.canManageMetadata) throw new ForbiddenException('无权限');
+      await tx.update(spaceTopics).set({ archivedAt: sql`clock_timestamp()` }).where(and(
+        eq(spaceTopics.tenantId, context.tenantId), eq(spaceTopics.spaceId, spaceId), eq(spaceTopics.id, topicId),
+      ));
+      return { archived: true };
+    });
+  }
+
+  async listPosts(context: TenantContext, spaceId: string, topicId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.requireEnterable(tx, context, spaceId);
+      await this.topicRow(tx, context.tenantId, spaceId, topicId);
+      const rows = await tx.select({
+        id: spaceTopicPosts.id, authorId: spaceTopicPosts.authorId, authorEmail: users.email,
+        body: spaceTopicPosts.body, createdAt: spaceTopicPosts.createdAt, updatedAt: spaceTopicPosts.updatedAt,
+      }).from(spaceTopicPosts).innerJoin(users, and(
+        eq(users.tenantId, spaceTopicPosts.tenantId), eq(users.id, spaceTopicPosts.authorId),
+      )).where(and(
+        eq(spaceTopicPosts.tenantId, context.tenantId), eq(spaceTopicPosts.spaceId, spaceId),
+        eq(spaceTopicPosts.topicId, topicId), isNull(spaceTopicPosts.deletedAt),
+      )).orderBy(sql`${spaceTopicPosts.createdAt} DESC, ${spaceTopicPosts.id} DESC`).limit(100);
+      const reactions = rows.length ? await tx.select().from(spaceTopicReactions).where(and(
+        eq(spaceTopicReactions.tenantId, context.tenantId), eq(spaceTopicReactions.spaceId, spaceId),
+        eq(spaceTopicReactions.topicId, topicId),
+        sql`${spaceTopicReactions.postId} IN (${sql.join(rows.map(({ id }) => sql`${id}`), sql`,`)})`,
+      )) : [];
+      return rows.map((row) => ({
+        ...row,
+        reactions: reactions.filter(({ postId }) => postId === row.id)
+          .map(({ userId, emoji }) => ({ userId, emoji, mine: userId === context.userId })),
+      })).reverse();
+    });
+  }
+
+  async createPost(context: TenantContext, spaceId: string, topicId: string, input: z.infer<typeof postInput>) {
+    const body = sanitizeRichText(input.body);
+    if (!body) throw new BadRequestException('Post body is empty');
+    return withTenantTransaction(context, async (tx) => {
+      await this.requireEnterable(tx, context, spaceId);
+      await this.topicRow(tx, context.tenantId, spaceId, topicId);
+      const [post] = await tx.insert(spaceTopicPosts).values({
+        tenantId: context.tenantId, spaceId, topicId, authorId: context.userId, body,
+      }).returning();
+      return post;
+    });
+  }
+
+  async patchPost(context: TenantContext, spaceId: string, topicId: string, postId: string,
+    input: z.infer<typeof postPatch>) {
+    const body = sanitizeRichText(input.body);
+    if (!body) throw new BadRequestException('Post body is empty');
+    return withTenantTransaction(context, async (tx) => {
+      const access = await this.requireEnterable(tx, context, spaceId);
+      const [post] = await tx.select().from(spaceTopicPosts).where(and(
+        eq(spaceTopicPosts.tenantId, context.tenantId), eq(spaceTopicPosts.spaceId, spaceId),
+        eq(spaceTopicPosts.topicId, topicId), eq(spaceTopicPosts.id, postId), isNull(spaceTopicPosts.deletedAt),
+      ));
+      if (!post) throw new NotFoundException('无权限');
+      if (post.authorId !== context.userId && !access.canManageMetadata) throw new ForbiddenException('无权限');
+      const [row] = await tx.update(spaceTopicPosts).set({ body, updatedAt: sql`clock_timestamp()` }).where(and(
+        eq(spaceTopicPosts.tenantId, context.tenantId), eq(spaceTopicPosts.id, postId),
+      )).returning();
+      return row;
+    });
+  }
+
+  async deletePost(context: TenantContext, spaceId: string, topicId: string, postId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const access = await this.requireEnterable(tx, context, spaceId);
+      const [post] = await tx.select().from(spaceTopicPosts).where(and(
+        eq(spaceTopicPosts.tenantId, context.tenantId), eq(spaceTopicPosts.spaceId, spaceId),
+        eq(spaceTopicPosts.topicId, topicId), eq(spaceTopicPosts.id, postId), isNull(spaceTopicPosts.deletedAt),
+      ));
+      if (!post) throw new NotFoundException('无权限');
+      if (post.authorId !== context.userId && !access.canManageMetadata) throw new ForbiddenException('无权限');
+      await tx.update(spaceTopicPosts).set({ deletedAt: sql`clock_timestamp()` }).where(and(
+        eq(spaceTopicPosts.tenantId, context.tenantId), eq(spaceTopicPosts.id, postId),
+      ));
+      return { deleted: true };
+    });
+  }
+
+  async toggleReaction(context: TenantContext, spaceId: string, topicId: string, postId: string,
+    input: z.infer<typeof reactionInput>) {
+    if (/[\u0000-\u0020\u007f]/.test(input.emoji)) throw new BadRequestException('Invalid reaction');
+    return withTenantTransaction(context, async (tx) => {
+      await this.requireEnterable(tx, context, spaceId);
+      const [post] = await tx.select({ id: spaceTopicPosts.id }).from(spaceTopicPosts).where(and(
+        eq(spaceTopicPosts.tenantId, context.tenantId), eq(spaceTopicPosts.spaceId, spaceId),
+        eq(spaceTopicPosts.topicId, topicId), eq(spaceTopicPosts.id, postId), isNull(spaceTopicPosts.deletedAt),
+      ));
+      if (!post) throw new NotFoundException('无权限');
+      const scope = and(
+        eq(spaceTopicReactions.tenantId, context.tenantId), eq(spaceTopicReactions.postId, postId),
+        eq(spaceTopicReactions.userId, context.userId), eq(spaceTopicReactions.emoji, input.emoji),
+      );
+      const [existing] = await tx.select().from(spaceTopicReactions).where(scope);
+      if (existing) {
+        await tx.delete(spaceTopicReactions).where(scope);
+        return { reacted: false };
+      }
+      await tx.insert(spaceTopicReactions).values({
+        tenantId: context.tenantId, spaceId, topicId, postId, userId: context.userId, emoji: input.emoji,
+      });
+      return { reacted: true };
+    });
+  }
+
+  async notifyMembers(context: TenantContext, spaceId: string, topicId: string,
+    input: z.infer<typeof notifyInput>) {
+    return withTenantTransaction(context, async (tx) => {
+      const access = await this.requireEnterable(tx, context, spaceId);
+      await this.topicRow(tx, context.tenantId, spaceId, topicId);
+      const memberUsers = await this.expandSpaceUsers(tx, context.tenantId, access.members);
+      const recipients = [...new Set(input.userIds)].filter((id) => id !== context.userId);
+      const outsiders = recipients.filter((id) => !memberUsers.has(id));
+      if (outsiders.length) throw new BadRequestException('Recipients must be space members');
+      const eventId = randomUUID();
+      let inserted = 0;
+      for (const userId of recipients) {
+        const result = await tx.insert(notifications).values({
+          tenantId: context.tenantId, sourceType: 'SPACE', appId: null, recordId: null, eventId: null,
+          userId, ruleKey: `space-topic:${topicId}`, title: `Reminder in space "${access.space.name}"`,
+          body: input.message ?? 'You were mentioned in a space topic.',
+          sourceEventId: eventId, dedupKey: `space-notify:${eventId}:${userId}`,
+          eventType: 'SPACE_TOPIC_NOTIFY', targetRole: null,
+          payload: { spaceId, topicId }, occurredAt: new Date().toISOString(), emailState: 'skipped',
+        }).onConflictDoNothing();
+        inserted += result.rowCount ?? 0;
+      }
+      return { notified: inserted };
+    });
+  }
+
+  /** Move precheck (contract II R-B4): every item computed live, nothing cached. */
+  async movePrecheck(context: TenantContext, appId: string, targetSpaceId: string | null) {
+    return withTenantTransaction(context, async (tx) => {
+      const { app } = await this.moveGate(tx, context, appId, targetSpaceId);
+      const sourceMembers = app.spaceId ? await this.membersOf(tx, context.tenantId, app.spaceId) : [];
+      const [sourceSpace] = app.spaceId ? await tx.select().from(spaces).where(and(
+        eq(spaces.tenantId, context.tenantId), eq(spaces.id, app.spaceId),
+      )) : [];
+      const targetMembers = targetSpaceId ? await this.membersOf(tx, context.tenantId, targetSpaceId) : [];
+      const [targetSpace] = targetSpaceId ? await tx.select().from(spaces).where(and(
+        eq(spaces.tenantId, context.tenantId), eq(spaces.id, targetSpaceId),
+      )) : [];
+      const sourceUsers = await this.boundaryUsers(tx, context.tenantId, sourceSpace ?? null, sourceMembers);
+      const targetUsers = await this.boundaryUsers(tx, context.tenantId, targetSpace ?? null, targetMembers);
+      const gaining = [...targetUsers].filter((id) => !sourceUsers.has(id)).length;
+      const losing = [...sourceUsers].filter((id) => !targetUsers.has(id)).length;
+      const tokenRows = await tx.select({
+        issuedBy: apiTokens.issuedBy, email: users.email, count: sql<string>`count(*)::text`,
+      }).from(apiTokens).innerJoin(users, and(
+        eq(users.tenantId, apiTokens.tenantId), eq(users.id, apiTokens.issuedBy),
+      )).where(and(
+        eq(apiTokens.tenantId, context.tenantId), eq(apiTokens.appId, appId), isNull(apiTokens.revokedAt),
+      )).groupBy(apiTokens.issuedBy, users.email);
+      const [rulesAsSource] = await tx.select({ count: sql<string>`count(*)::text` }).from(automationRules)
+        .where(and(eq(automationRules.tenantId, context.tenantId), eq(automationRules.appId, appId),
+          isNull(automationRules.archivedAt)));
+      const grants = await tx.select({
+        id: automationGrants.id, sourceAppId: automationGrants.sourceAppId,
+        targetAppIds: automationGrants.targetAppIds, revokedAt: automationGrants.revokedAt,
+      }).from(automationGrants).where(eq(automationGrants.tenantId, context.tenantId));
+      const grantsAsSource = grants.filter(({ sourceAppId, revokedAt }) => sourceAppId === appId && !revokedAt).length;
+      const grantsAsTarget = grants.filter(({ targetAppIds, revokedAt }) => !revokedAt && targetAppIds.includes(appId)).length;
+      const runtimeRefs = await tx.select({ appId: recordReferences.appId }).from(recordReferences).where(and(
+        eq(recordReferences.tenantId, context.tenantId), eq(recordReferences.targetAppId, appId),
+      ));
+      const schemaRefs = await tx.select({ appId: fields.appId }).from(fields).where(and(
+        eq(fields.tenantId, context.tenantId),
+        sql`(${fields.lookup}->>'appId' = ${appId} OR ${fields.related}->>'appId' = ${appId})`,
+      ));
+      const inboundIds = [...new Set([...runtimeRefs, ...schemaRefs].map(({ appId: id }) => id))]
+        .filter((id) => id !== appId);
+      const inbound = inboundIds.length ? await tx.select({ id: apps.id, name: apps.name }).from(apps).where(and(
+        eq(apps.tenantId, context.tenantId),
+        sql`${apps.id} IN (${sql.join(inboundIds.map((id) => sql`${id}`), sql`,`)})`,
+      )) : [];
+      return {
+        appId, fromSpaceId: app.spaceId, toSpaceId: targetSpaceId,
+        aclImpact: {
+          gaining, losing,
+          basis: 'space-boundary membership only; per-user AppACL/record/field ACLs still apply unchanged',
+        },
+        apiTokenIssuers: tokenRows.map(({ issuedBy, email, count }) => ({ userId: issuedBy, email, activeTokens: Number(count) })),
+        automation: {
+          rulesAsSource: Number(rulesAsSource.count), grantsAsSource, grantsAsTarget,
+          note: 'grants revalidate against the new boundary before every execution; failures pause the rule pending reauthorization',
+        },
+        inboundReferences: inbound.map(({ id, name }) => ({ appId: id, appName: name })),
+        portalWidgets: 'none (configurable portal widgets arrive in R4)',
+        search: 'space filtering happens at query time; the move takes effect immediately with no index rebuild',
+        notificationsAndTempLinks: 'already-issued attachment temp links keep their own expiry; new reads follow the new boundary',
+        inFlight: 'requests already running finish under the authorization snapshot taken at entry, or are rejected at the next revalidation point',
+      };
+    });
+  }
+
+  /**
+   * Gate shared by precheck and move: the actor must manage the app under the
+   * current boundary, or be a tenant admin doing a disposition move out of a
+   * deleted space. Returns the raw app row (loaded without the boundary).
+   */
+  private async moveGate(tx: TenantTransaction, context: TenantContext, appId: string,
+    targetSpaceId: string | null) {
+    const [app] = await tx.select().from(apps).where(and(
+      eq(apps.tenantId, context.tenantId), eq(apps.id, appId),
+    )).for('update');
+    if (!app || app.deletedAt) throw new NotFoundException('无权限');
+    const [manageable] = await tx.select({ id: apps.id }).from(apps).where(and(
+      this.authorization.appManagementScope(context), eq(apps.id, appId), isNull(apps.deletedAt),
+    ));
+    let disposition = false;
+    if (!manageable) {
+      const [member] = await tx.select({ isAdmin: tenantMembers.isAdmin }).from(tenantMembers).where(and(
+        eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId),
+        isNull(tenantMembers.disabledAt),
+      ));
+      const [source] = app.spaceId ? await tx.select().from(spaces).where(and(
+        eq(spaces.tenantId, context.tenantId), eq(spaces.id, app.spaceId),
+      )) : [];
+      disposition = Boolean(member?.isAdmin && source && source.status === 'deleted');
+      if (!disposition) throw new NotFoundException('无权限');
+    }
+    if (targetSpaceId) {
+      const [target] = await tx.select().from(spaces).where(and(
+        eq(spaces.tenantId, context.tenantId), eq(spaces.id, targetSpaceId),
+      )).for('update');
+      if (!target) throw new NotFoundException('Target space not found');
+      if (target.status !== 'active') throw new BadRequestException('Target space is not active');
+      if (!disposition) {
+        const access = await this.authorization.spaceAccess(tx, context, targetSpaceId);
+        if (!access.canEnter && !access.isTenantAdmin) {
+          throw new ForbiddenException('You cannot move an app into a space you cannot enter');
+        }
+      }
+    }
+    return { app, disposition };
+  }
+
+  async moveApp(context: TenantContext, appId: string, input: z.infer<typeof moveInput>) {
+    return withTenantTransaction(context, async (tx) => {
+      const { app } = await this.moveGate(tx, context, appId, input.targetSpaceId);
+      const [prior] = await tx.select({ details: spaceAuditEvents.details }).from(spaceAuditEvents).where(and(
+        eq(spaceAuditEvents.tenantId, context.tenantId), eq(spaceAuditEvents.appId, appId),
+        eq(spaceAuditEvents.action, 'app.move'),
+        sql`${spaceAuditEvents.details}->>'moveId' = ${input.moveId}`,
+      ));
+      if (prior) {
+        return { ...(prior.details as Record<string, unknown>), replayed: true };
+      }
+      if ((app.spaceId ?? null) !== input.expectedSpaceId) {
+        throw new ConflictException('The app has moved since the precheck; run the precheck again');
+      }
+      const precheck = await this.movePrecheckInTx(tx, context, app, input.targetSpaceId);
+      const precheckHash = createHash('sha256').update(JSON.stringify(precheck)).digest('hex');
+      await tx.update(apps).set({ spaceId: input.targetSpaceId }).where(and(
+        eq(apps.tenantId, context.tenantId), eq(apps.id, appId),
+      ));
+      const result = {
+        appId, fromSpaceId: app.spaceId, toSpaceId: input.targetSpaceId, moveId: input.moveId,
+      };
+      await this.audit(tx, context, 'app.move', { spaceId: input.targetSpaceId, appId },
+        { ...result, precheckHash });
+      return { ...result, replayed: false };
+    });
+  }
+
+  /** Precheck core reused by moveApp inside its transaction (app already locked). */
+  private async movePrecheckInTx(tx: TenantTransaction, context: TenantContext,
+    app: typeof apps.$inferSelect, targetSpaceId: string | null) {
+    const sourceMembers = app.spaceId ? await this.membersOf(tx, context.tenantId, app.spaceId) : [];
+    const [sourceSpace] = app.spaceId ? await tx.select().from(spaces).where(and(
+      eq(spaces.tenantId, context.tenantId), eq(spaces.id, app.spaceId),
+    )) : [];
+    const targetMembers = targetSpaceId ? await this.membersOf(tx, context.tenantId, targetSpaceId) : [];
+    const [targetSpace] = targetSpaceId ? await tx.select().from(spaces).where(and(
+      eq(spaces.tenantId, context.tenantId), eq(spaces.id, targetSpaceId),
+    )) : [];
+    const sourceUsers = await this.boundaryUsers(tx, context.tenantId, sourceSpace ?? null, sourceMembers);
+    const targetUsers = await this.boundaryUsers(tx, context.tenantId, targetSpace ?? null, targetMembers);
+    return {
+      gaining: [...targetUsers].filter((id) => !sourceUsers.has(id)).length,
+      losing: [...sourceUsers].filter((id) => !targetUsers.has(id)).length,
+    };
+  }
+}
+
+@ApiTags('spaces')
+@ApiBearerAuth()
+@UseGuards(SessionGuard)
+@Controller()
+export class SpacesController {
+  constructor(private readonly spacesService: SpacesService) {}
+
+  @Get('spaces/directory')
+  directory(@AuthenticatedTenant() context: TenantContext) {
+    return this.spacesService.directory(context);
+  }
+
+  @Post('spaces')
+  create(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
+    return this.spacesService.createSpace(context, parseInput(createSpaceInput, body));
+  }
+
+  @Get('spaces')
+  list(@AuthenticatedTenant() context: TenantContext) {
+    return this.spacesService.listSpaces(context);
+  }
+
+  @Get('admin/deleted-spaces')
+  deleted(@AuthenticatedTenant() context: TenantContext) {
+    return this.spacesService.listDeletedSpaces(context);
+  }
+
+  @Get('spaces/:id')
+  get(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.spacesService.getSpace(context, parseInput(identifier, id));
+  }
+
+  @Patch('spaces/:id')
+  patch(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
+    return this.spacesService.patchSpace(context, parseInput(identifier, id), parseInput(patchSpaceInput, body));
+  }
+
+  @Post('spaces/:id/cover')
+  uploadCover(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
+    return this.spacesService.uploadCover(context, parseInput(identifier, id), parseInput(coverInput, body));
+  }
+
+  @Get('spaces/:id/cover')
+  cover(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.spacesService.getCover(context, parseInput(identifier, id));
+  }
+
+  @Post('spaces/:id/members')
+  addMember(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
+    return this.spacesService.addMember(context, parseInput(identifier, id), parseInput(memberInput, body));
+  }
+
+  @Delete('spaces/:id/members/:kind/:subjectId')
+  removeMember(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
+    @Param('kind') kind: string, @Param('subjectId') subjectId: string) {
+    return this.spacesService.removeMember(context, parseInput(identifier, id),
+      parseInput(subjectKind, kind), parseInput(identifier, subjectId));
+  }
+
+  @Post('spaces/:id/join')
+  join(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.spacesService.joinSpace(context, parseInput(identifier, id));
+  }
+
+  @Post('spaces/:id/leave')
+  leave(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.spacesService.leaveSpace(context, parseInput(identifier, id));
+  }
+
+  @Post('spaces/:id/elevate')
+  elevate(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.spacesService.elevate(context, parseInput(identifier, id));
+  }
+
+  @Delete('spaces/:id/elevate')
+  revokeElevation(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.spacesService.revokeElevation(context, parseInput(identifier, id));
+  }
+
+  @Delete('spaces/:id')
+  remove(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.spacesService.deleteSpace(context, parseInput(identifier, id));
+  }
+
+  @Post('spaces/:id/restore')
+  restore(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.spacesService.restoreSpace(context, parseInput(identifier, id));
+  }
+
+  @Post('spaces/:id/purge')
+  purge(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.spacesService.purgeSpace(context, parseInput(identifier, id));
+  }
+
+  @Post('spaces/:id/topics')
+  createTopic(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
+    return this.spacesService.createTopic(context, parseInput(identifier, id), parseInput(topicInput, body));
+  }
+
+  @Delete('spaces/:id/topics/:topicId')
+  archiveTopic(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
+    @Param('topicId') topicId: string) {
+    return this.spacesService.archiveTopic(context, parseInput(identifier, id), parseInput(identifier, topicId));
+  }
+
+  @Get('spaces/:id/topics/:topicId/posts')
+  posts(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
+    @Param('topicId') topicId: string) {
+    return this.spacesService.listPosts(context, parseInput(identifier, id), parseInput(identifier, topicId));
+  }
+
+  @Post('spaces/:id/topics/:topicId/posts')
+  createPost(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
+    @Param('topicId') topicId: string, @Body() body: unknown) {
+    return this.spacesService.createPost(context, parseInput(identifier, id),
+      parseInput(identifier, topicId), parseInput(postInput, body));
+  }
+
+  @Patch('spaces/:id/topics/:topicId/posts/:postId')
+  patchPost(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
+    @Param('topicId') topicId: string, @Param('postId') postId: string, @Body() body: unknown) {
+    return this.spacesService.patchPost(context, parseInput(identifier, id),
+      parseInput(identifier, topicId), parseInput(identifier, postId), parseInput(postPatch, body));
+  }
+
+  @Delete('spaces/:id/topics/:topicId/posts/:postId')
+  deletePost(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
+    @Param('topicId') topicId: string, @Param('postId') postId: string) {
+    return this.spacesService.deletePost(context, parseInput(identifier, id),
+      parseInput(identifier, topicId), parseInput(identifier, postId));
+  }
+
+  @Post('spaces/:id/topics/:topicId/posts/:postId/reactions')
+  react(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
+    @Param('topicId') topicId: string, @Param('postId') postId: string, @Body() body: unknown) {
+    return this.spacesService.toggleReaction(context, parseInput(identifier, id),
+      parseInput(identifier, topicId), parseInput(identifier, postId), parseInput(reactionInput, body));
+  }
+
+  @Post('spaces/:id/topics/:topicId/notify')
+  notify(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
+    @Param('topicId') topicId: string, @Body() body: unknown) {
+    return this.spacesService.notifyMembers(context, parseInput(identifier, id),
+      parseInput(identifier, topicId), parseInput(notifyInput, body));
+  }
+
+  @Post('apps/:appId/move-space/precheck')
+  movePrecheck(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
+    @Body() body: unknown) {
+    const input = parseInput(movePrecheckInput, body);
+    return this.spacesService.movePrecheck(context, parseInput(identifier, appId), input.targetSpaceId);
+  }
+
+  @Post('apps/:appId/move-space')
+  move(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Body() body: unknown) {
+    return this.spacesService.moveApp(context, parseInput(identifier, appId), parseInput(moveInput, body));
+  }
+}

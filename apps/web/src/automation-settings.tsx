@@ -3,6 +3,7 @@ import { api, appPath, json, message, type App } from './api';
 import { AutomationRuleBuilder } from './automation-rule-builder';
 
 type SummaryRule = {
+  authPausedAt?: string | null;
   ruleId: string; name: string; enabled: boolean;
   succeeded: number; failed: number; skipped: number;
   lastStatus: string | null; lastRunAt: string | null; lastError: string | null;
@@ -237,7 +238,7 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
         <thead><tr><th>Rule</th><th>Enabled</th><th>Succeeded</th><th>Failed</th><th>Skipped</th>
           <th>Last status</th><th>Last run</th><th>Last error</th></tr></thead>
         <tbody>{summary.rules.map((rule) => <tr key={rule.ruleId}>
-          <td>{rule.name}</td><td>{rule.enabled ? 'Yes' : 'No'}</td><td>{rule.succeeded}</td>
+          <td>{rule.name}{rule.authPausedAt && <span className="badge" title={'Authorization paused since ' + rule.authPausedAt + '. Re-approve an execution grant to resume.'}> Authorization paused</span>}</td><td>{rule.enabled ? 'Yes' : 'No'}</td><td>{rule.succeeded}</td>
           <td>{rule.failed}</td><td>{rule.skipped}</td><td>{rule.lastStatus ?? '—'}</td>
           <td>{formatTime(rule.lastRunAt)}</td><td>{rule.lastError ?? '—'}</td>
         </tr>)}</tbody>

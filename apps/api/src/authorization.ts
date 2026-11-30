@@ -2,7 +2,7 @@ import { fieldContract } from '@suzubase/shared-types';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   and, apps, appVersions, eq, indexNumericPattern, groupMembers, isNull, memberGroups, or, organizations,
-  permissionAudit, records, sql, tenantMembers, tenants, TenantContext, TenantTransaction,
+  permissionAudit, records, spaceMembers, spaces, sql, tenantMembers, tenants, TenantContext, TenantTransaction,
 } from '@suzubase/db';
 import {
   AclConfiguration, AppAction, appActions, DirectorySubject, fieldActions, FieldAction,
@@ -44,9 +44,59 @@ export class AuthorizationService {
     )`;
   }
 
+  /**
+   * Contract II space boundary, evaluated against the apps row in scope:
+   * no space -> open; deleted space -> closed for everyone; public space ->
+   * open (AppACL still decides); members-only space -> the caller must match
+   * a space_members subject (user / group / organization, with optional
+   * descendant expansion for organizations). Tenant admins do NOT bypass
+   * this: data access requires the controlled elevation (joining the space).
+   */
+  private spaceBoundary(context: TenantContext) {
+    return sql`(
+      ${apps.spaceId} IS NULL OR EXISTS (
+        SELECT 1 FROM ${spaces}
+        WHERE ${spaces.tenantId} = ${apps.tenantId} AND ${spaces.id} = ${apps.spaceId}
+          AND ${spaces.status} = 'active'
+          AND (
+            ${spaces.visibility} = 'public'
+            OR EXISTS (
+              SELECT 1 FROM ${spaceMembers}
+              WHERE ${spaceMembers.tenantId} = ${spaces.tenantId} AND ${spaceMembers.spaceId} = ${spaces.id}
+              AND (
+                (${spaceMembers.subjectKind} = 'user' AND ${spaceMembers.subjectId} = ${context.userId})
+                OR (${spaceMembers.subjectKind} = 'group' AND EXISTS (
+                  SELECT 1 FROM ${groupMembers}
+                  WHERE ${groupMembers.tenantId} = ${apps.tenantId} AND ${groupMembers.userId} = ${context.userId}
+                    AND ${groupMembers.groupId} = ${spaceMembers.subjectId}
+                ))
+                OR (${spaceMembers.subjectKind} = 'organization' AND EXISTS (
+                  SELECT 1 FROM ${tenantMembers} WHERE ${this.membership(context)}
+                    AND ${tenantMembers.organizationId} IS NOT NULL
+                    AND EXISTS (
+                      WITH RECURSIVE org_chain AS (
+                        SELECT o.id AS oid, o.parent_id AS parent, 0 AS depth FROM organizations o
+                        WHERE o.tenant_id = ${apps.tenantId} AND o.id = ${tenantMembers.organizationId}
+                        UNION ALL
+                        SELECT o.id, o.parent_id, c.depth + 1 FROM organizations o
+                        JOIN org_chain c ON o.tenant_id = ${apps.tenantId} AND o.id = c.parent
+                        WHERE c.depth < 32
+                      )
+                      SELECT 1 FROM org_chain WHERE oid = ${spaceMembers.subjectId}
+                        AND (${spaceMembers.includeDescendants} OR depth = 0)
+                    )
+                ))
+              )
+            )
+          )
+      )
+    )`;
+  }
+
   appScope(context: TenantContext, appId: string | undefined, action: AppAction = 'view') {
     return and(eq(apps.tenantId, context.tenantId), appId ? eq(apps.id, appId) : undefined, isNull(apps.deletedAt),
       eq(apps.activationState, 'active'),
+      this.spaceBoundary(context),
       this.appAction(context, action));
   }
 
@@ -62,7 +112,8 @@ export class AuthorizationService {
   }
 
   appManagementScope(context: TenantContext) {
-    return and(eq(apps.tenantId, context.tenantId), eq(apps.activationState, 'active'), this.appAction(context, 'manage'));
+    return and(eq(apps.tenantId, context.tenantId), eq(apps.activationState, 'active'),
+      this.spaceBoundary(context), this.appAction(context, 'manage'));
   }
 
   async requireRecycleAccess(tx: TenantTransaction, context: TenantContext) {
@@ -92,6 +143,66 @@ export class AuthorizationService {
       eq(groupMembers.tenantId, context.tenantId), eq(groupMembers.userId, context.userId),
     ));
     return { ...context, organizationId: member.organizationId, groups: groups.map(({ id }) => id) };
+  }
+
+  /** Organization ids on the path from `organizationId` up to the root (inclusive). */
+  async organizationAncestors(tx: TenantTransaction, tenantId: string, organizationId: string | null) {
+    if (!organizationId) return new Set<string>();
+    const rows = await tx.select({ id: organizations.id, parentId: organizations.parentId })
+      .from(organizations).where(eq(organizations.tenantId, tenantId));
+    const parent = new Map(rows.map(({ id, parentId }) => [id, parentId]));
+    const chain = new Set<string>();
+    let current: string | null = organizationId;
+    while (current && !chain.has(current) && chain.size <= 64) {
+      chain.add(current);
+      current = parent.get(current) ?? null;
+    }
+    return chain;
+  }
+
+  /** space_members rows a principal matches (same semantics as spaceBoundary). */
+  matchedSpaceSubjects(
+    principal: { userId: string; organizationId: string | null; groups: string[] },
+    members: (typeof spaceMembers.$inferSelect)[],
+    ancestors: Set<string>,
+  ) {
+    return members.filter((member) => {
+      if (member.subjectKind === 'user') return member.subjectId === principal.userId;
+      if (member.subjectKind === 'group') return principal.groups.includes(member.subjectId);
+      if (!principal.organizationId) return false;
+      return member.includeDescendants ? ancestors.has(member.subjectId)
+        : member.subjectId === principal.organizationId;
+    });
+  }
+
+  /**
+   * Point-in-time space access for one caller, mirroring spaceBoundary plus
+   * the metadata-management side of the contract II matrix: tenant admins
+   * may manage space metadata without entering, but data access always
+   * requires canEnter (elevation = joining as a member first).
+   */
+  async spaceAccess(tx: TenantTransaction, context: TenantContext, spaceId: string) {
+    const [space] = await tx.select().from(spaces).where(and(
+      eq(spaces.tenantId, context.tenantId), eq(spaces.id, spaceId),
+    ));
+    if (!space) throw new NotFoundException('无权限');
+    const principal = await this.principal(tx, context);
+    const [memberRow] = await tx.select({ isAdmin: tenantMembers.isAdmin }).from(tenantMembers)
+      .where(this.membership(context));
+    const members = await tx.select().from(spaceMembers).where(and(
+      eq(spaceMembers.tenantId, context.tenantId), eq(spaceMembers.spaceId, spaceId),
+    ));
+    const ancestors = await this.organizationAncestors(tx, context.tenantId, principal.organizationId);
+    const matched = this.matchedSpaceSubjects(principal, members, ancestors);
+    const isTenantAdmin = Boolean(memberRow?.isAdmin);
+    const canEnter = space.status === 'active' && (space.visibility === 'public' || matched.length > 0);
+    return {
+      space, members, matched,
+      isSpaceAdmin: matched.some(({ role }) => role === 'admin'),
+      isTenantAdmin,
+      canEnter,
+      canManageMetadata: matched.some(({ role }) => role === 'admin') || isTenantAdmin,
+    };
   }
 
   private matches(principal: Principal, subject: RecordSubject) {
@@ -245,10 +356,36 @@ export class AuthorizationService {
         return [action, enabled ? decision : { allowed: false, matched: [] }];
       }),
     )]));
+    let spaceSection: Record<string, unknown> | null = null;
+    if (app.spaceId) {
+      const [space] = await tx.select().from(spaces).where(and(
+        eq(spaces.tenantId, actor.tenantId), eq(spaces.id, app.spaceId),
+      ));
+      if (space) {
+        const members = await tx.select().from(spaceMembers).where(and(
+          eq(spaceMembers.tenantId, actor.tenantId), eq(spaceMembers.spaceId, space.id),
+        ));
+        const ancestors = await this.organizationAncestors(tx, actor.tenantId, principal.organizationId);
+        const matched = this.matchedSpaceSubjects(principal, members, ancestors);
+        const boundaryAllowed = space.status === 'active'
+          && (space.visibility === 'public' || matched.length > 0);
+        spaceSection = {
+          spaceId: space.id, name: space.name, visibility: space.visibility, status: space.status,
+          boundaryAllowed,
+          matchedSubjects: matched.map(({ subjectKind, subjectId, role }) => ({ subjectKind, subjectId, role })),
+          note: space.status !== 'active' ? 'space-deleted'
+            : space.visibility === 'public' ? 'public-space-boundary-open'
+              : matched.length ? 'space-member' : 'not-a-space-member',
+        };
+      }
+    }
     await tx.insert(permissionAudit).values({
       tenantId: actor.tenantId, appId, actorId: actor.userId, targetUserId: targetId, recordId, recordConditions: conditions,
     });
-    return { app: appDecisions, record: recordDecisions, fields: fieldDecisions, ...(conditions && { matchedRecords }) };
+    return {
+      app: appDecisions, record: recordDecisions, fields: fieldDecisions,
+      space: spaceSection, ...(conditions && { matchedRecords }),
+    };
   }
 }
 

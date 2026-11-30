@@ -1,9 +1,11 @@
 import { fieldTypes, type AclConfiguration, type ApiTokenAction, type AutoNumberConfiguration, type CategoryConfiguration, type FieldChange, type FieldOption, type RecordData, type RecordResponse, type ViewConfiguration, type AppRecordAction, type TextSearchMode, type Formula, type LayoutElement, type FieldDefinition, type FormLayout, type IndexPurpose, type FieldType, type LookupConfiguration, type RelatedConfiguration, type TableConfiguration, type FieldAttributes, type NotificationRule, type NotificationDelivery, type WorkflowCondition, type AssigneeSource, type ViewCondition, type ChartConfiguration } from '@suzubase/shared-types';
 import { sql } from 'drizzle-orm';
 import {
-  bigint, boolean, check, foreignKey, index, integer, jsonb, pgEnum, pgSchema, pgTable, primaryKey, uniqueIndex,
+  bigint, boolean, check, customType, foreignKey, index, integer, jsonb, pgEnum, pgSchema, pgTable, primaryKey, uniqueIndex,
   text, timestamp, unique, uuid,
 } from 'drizzle-orm/pg-core';
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
 
 const tenantId = () => uuid('tenant_id').notNull().references(() => tenants.id);
 const time = (name: string) => timestamp(name, { withTimezone: true, mode: 'string' });
@@ -91,6 +93,57 @@ export const sampleSite = authentication.table('sample_site', {
 
 export const draftStatus = pgEnum('draft_status', ['editing', 'validation-failed', 'publishable']);
 
+export const spaces = pgTable('spaces', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  name: text().notNull(),
+  visibility: text().$type<'public' | 'members-only'>().notNull().default('public'),
+  coverRef: text('cover_ref'),
+  portalMultiTopic: boolean('portal_multi_topic').notNull().default(false),
+  lockMembership: boolean('lock_membership').notNull().default(false),
+  onlyAdminsCreateApps: boolean('only_admins_create_apps').notNull().default(false),
+  status: text().$type<'active' | 'deleted'>().notNull().default('active'),
+  deletedAt: time('deleted_at'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  index('spaces_list_idx').on(t.tenantId, t.status, t.createdAt, t.id),
+  check('spaces_visibility_check', sql`${t.visibility} IN ('public','members-only')`),
+  check('spaces_status_check', sql`${t.status} IN ('active','deleted')`),
+  check('spaces_deleted_consistency', sql`(${t.status} = 'deleted') = (${t.deletedAt} IS NOT NULL)`),
+]);
+
+export const spaceCovers = pgTable('space_covers', {
+  tenantId: tenantId(),
+  spaceId: uuid('space_id').notNull(),
+  contentType: text('content_type').notNull(),
+  data: bytea('data').notNull(),
+  sha256: text().notNull(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.spaceId] }),
+  foreignKey({ columns: [t.tenantId, t.spaceId], foreignColumns: [spaces.tenantId, spaces.id] }),
+]);
+
+export const spaceMembers = pgTable('space_members', {
+  tenantId: tenantId(),
+  spaceId: uuid('space_id').notNull(),
+  subjectKind: text('subject_kind').$type<'user' | 'organization' | 'group'>().notNull(),
+  subjectId: uuid('subject_id').notNull(),
+  role: text().$type<'admin' | 'member'>().notNull().default('member'),
+  includeDescendants: boolean('include_descendants').notNull().default(false),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.spaceId, t.subjectKind, t.subjectId] }),
+  foreignKey({ columns: [t.tenantId, t.spaceId], foreignColumns: [spaces.tenantId, spaces.id] }),
+  index('space_members_subject_idx').on(t.tenantId, t.subjectKind, t.subjectId),
+  check('space_members_subject_kind_check', sql`${t.subjectKind} IN ('user','organization','group')`),
+  check('space_members_role_check', sql`${t.role} IN ('admin','member')`),
+]);
+
 export const apps = pgTable('apps', {
   tenantId: tenantId(),
   id: uuid().notNull().defaultRandom(),
@@ -109,6 +162,7 @@ export const apps = pgTable('apps', {
   commentsEnabled: boolean('comments_enabled').notNull().default(true),
   inlineEditEnabled: boolean('inline_edit_enabled').notNull().default(false),
   workflowEnabled: boolean('workflow_enabled').notNull().default(false),
+  spaceId: uuid('space_id'),
   adminMemo: text('admin_memo').notNull().default(''),
   archivedAt: time('archived_at'),
   deletedAt: time('deleted_at'),
@@ -121,6 +175,8 @@ export const apps = pgTable('apps', {
   primaryKey({ columns: [t.tenantId, t.id] }),
   unique().on(t.tenantId, t.code),
   foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  foreignKey({ name: 'apps_space_fk', columns: [t.tenantId, t.spaceId], foreignColumns: [spaces.tenantId, spaces.id] }),
+  index('apps_space_idx').on(t.tenantId, t.spaceId),
   check('apps_draft_pair', sql`(${t.draftSchemaVersion} is null) = (${t.draftStatus} is null)`),
 ]);
 
@@ -603,6 +659,8 @@ export const automationRules = pgTable('automation_rules', {
   name: text().notNull(),
   currentVersion: integer('current_version'),
   enabled: boolean().notNull().default(false),
+  authPausedAt: time('auth_paused_at'),
+  authPauseReason: text('auth_pause_reason'),
   archivedAt: time('archived_at'),
   createdBy: uuid('created_by').notNull(),
   createdAt: time('created_at').notNull().defaultNow(),
@@ -947,10 +1005,77 @@ export const tenantAnnouncements = pgTable('tenant_announcements', {
   }),
 ]);
 
+export const spaceTopics = pgTable('space_topics', {
+  tenantId: tenantId(),
+  spaceId: uuid('space_id').notNull(),
+  id: uuid().notNull().defaultRandom(),
+  title: text().notNull(),
+  isDefault: boolean('is_default').notNull().default(false),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  archivedAt: time('archived_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.spaceId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.spaceId], foreignColumns: [spaces.tenantId, spaces.id] }),
+  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  uniqueIndex('space_topics_one_default_idx').on(t.tenantId, t.spaceId).where(sql`${t.isDefault} AND ${t.archivedAt} IS NULL`),
+]);
+
+export const spaceTopicPosts = pgTable('space_topic_posts', {
+  tenantId: tenantId(),
+  spaceId: uuid('space_id').notNull(),
+  topicId: uuid('topic_id').notNull(),
+  id: uuid().notNull().defaultRandom(),
+  authorId: uuid('author_id').notNull(),
+  body: text().notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+  deletedAt: time('deleted_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.spaceId, t.topicId, t.id] }),
+  foreignKey({
+    columns: [t.tenantId, t.spaceId, t.topicId],
+    foreignColumns: [spaceTopics.tenantId, spaceTopics.spaceId, spaceTopics.id],
+  }),
+  foreignKey({ columns: [t.tenantId, t.authorId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  index('space_topic_posts_list_idx').on(t.tenantId, t.spaceId, t.topicId, t.createdAt.desc(), t.id.desc()),
+]);
+
+export const spaceTopicReactions = pgTable('space_topic_reactions', {
+  tenantId: tenantId(),
+  spaceId: uuid('space_id').notNull(),
+  topicId: uuid('topic_id').notNull(),
+  postId: uuid('post_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  emoji: text().notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.postId, t.userId, t.emoji] }),
+  foreignKey({
+    columns: [t.tenantId, t.spaceId, t.topicId, t.postId],
+    foreignColumns: [spaceTopicPosts.tenantId, spaceTopicPosts.spaceId, spaceTopicPosts.topicId, spaceTopicPosts.id],
+  }),
+  foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+export const spaceAuditEvents = pgTable('space_audit_events', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  spaceId: uuid('space_id'),
+  appId: uuid('app_id'),
+  actorId: uuid('actor_id').notNull(),
+  action: text().notNull(),
+  details: jsonb().$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  occurredAt: time('occurred_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  index('space_audit_events_space_idx').on(t.tenantId, t.spaceId, t.occurredAt.desc()),
+]);
+
 export const notifications = pgTable('notifications', {
   tenantId: tenantId(),
   id: uuid().notNull().defaultRandom(),
-  sourceType: text('source_type').$type<'RECORD' | 'SYSTEM'>().notNull().default('RECORD'),
+  sourceType: text('source_type').$type<'RECORD' | 'SYSTEM' | 'SPACE'>().notNull().default('RECORD'),
   appId: uuid('app_id'),
   recordId: uuid('record_id'),
   eventId: uuid('event_id'),

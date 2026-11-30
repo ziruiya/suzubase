@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, apps, appCounters, appVersions, eq, records, fields, isNull, lte, memberGroups, organizations, recordReferences, recordUniqueValues, sql, tenantMembers, users, TenantContext, TenantTransaction, withTenantTransaction,
+  and, apps, appCounters, appVersions, eq, records, fields, isNull, lte, memberGroups, organizations, recordReferences, recordUniqueValues, spaceAuditEvents, sql, tenantMembers, users, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
 import { AclConfiguration, AppAction, autoNumberHelp, calculationDisplayFormats, defaultNowSentinel, fieldContract, fieldTypes, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, optionFieldTypes, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, SavedView, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
 import { z } from 'zod';
@@ -34,7 +34,10 @@ const metadata = {
   name: z.string().trim().min(1).max(120).refine((value) => !/[\x00\p{Surrogate}]/u.test(value)),
 };
 const appInput = z.strictObject(metadata);
-const createAppInput = appInput.extend({ template: z.enum(['customers', 'crm', 'daily-report', 'expenses']).optional() });
+const createAppInput = appInput.extend({
+  template: z.enum(['customers', 'crm', 'daily-report', 'expenses']).optional(),
+  spaceId: identifier.optional(),
+});
 const settingsInput = z.strictObject({
   name: metadata.name.optional(),
   description: z.string().max(4000).optional(),
@@ -201,13 +204,26 @@ export const appHttp = {
 export class AppSchemaService {
   constructor(private readonly authorization: AuthorizationService) {}
 
-  async createApp(context: TenantContext, { template, ...input }: z.infer<typeof createAppInput>) {
+  async createApp(context: TenantContext, { template, spaceId, ...input }: z.infer<typeof createAppInput>) {
     try {
       return await withTenantTransaction(context, async (tx) => {
         if (!await this.authorization.canCreateApp(tx, context)) throw new ForbiddenException('Permission denied');
+        if (spaceId) {
+          const access = await this.authorization.spaceAccess(tx, context, spaceId);
+          if (!access.canEnter || access.space.status !== 'active') throw new NotFoundException('无权限');
+          if (access.space.onlyAdminsCreateApps && !access.isSpaceAdmin && !access.isTenantAdmin) {
+            throw new ForbiddenException('Only space administrators can create apps in this space');
+          }
+        }
         const [app] = await tx.insert(apps).values({
-          ...input, tenantId: context.tenantId, createdBy: context.userId,
+          ...input, tenantId: context.tenantId, createdBy: context.userId, spaceId: spaceId ?? null,
         }).returning();
+        if (spaceId) {
+          await tx.insert(spaceAuditEvents).values({
+            tenantId: context.tenantId, spaceId, appId: app.id, actorId: context.userId,
+            action: 'app.create-in-space', details: { code: app.code },
+          });
+        }
         const identity = { tenantId: context.tenantId, appId: app.id };
         await tx.insert(appVersions).values({ ...identity, version: app.publishedSchemaVersion });
         await tx.insert(appCounters).values(identity);
@@ -240,7 +256,7 @@ export class AppSchemaService {
       if (bin && !await this.authorization.requireRecycleAccess(tx, context)) throw new ForbiddenException('无权限');
       return tx.select({
         id: apps.id, code: apps.code, name: apps.name, description: apps.description, archivedAt: apps.archivedAt,
-        deletedAt: apps.deletedAt,
+        deletedAt: apps.deletedAt, spaceId: apps.spaceId,
       }).from(apps).where(and(
         bin ? this.authorization.appManagementScope(context) : this.authorization.appScope(context, undefined),
         bin ? sql`${apps.deletedAt} IS NOT NULL` : isNull(apps.deletedAt),
@@ -436,6 +452,7 @@ export class AppSchemaService {
       const can = await this.formActions(tx, context, appId);
       const views = this.visibleViews(await this.getViews(tx, context, appId, app.publishedSchemaVersion), access);
       return { id: app.id, name: app.name, code: app.code, description: app.description, icon: app.icon,
+        spaceId: app.spaceId,
         themeColor: app.themeColor,
         titleFieldId: app.titleFieldId && this.authorization.fieldDecision(access, app.titleFieldId, 'view').allowed
           ? app.titleFieldId : null,
