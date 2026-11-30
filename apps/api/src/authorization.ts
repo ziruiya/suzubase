@@ -63,6 +63,7 @@ export class AuthorizationService {
             OR EXISTS (
               SELECT 1 FROM ${spaceMembers}
               WHERE ${spaceMembers.tenantId} = ${spaces.tenantId} AND ${spaceMembers.spaceId} = ${spaces.id}
+              AND (NOT ${spaceMembers.viaElevation} OR ${spaceMembers.elevationExpiresAt} > clock_timestamp())
               AND (
                 (${spaceMembers.subjectKind} = 'user' AND ${spaceMembers.subjectId} = ${context.userId})
                 OR (${spaceMembers.subjectKind} = 'group' AND EXISTS (
@@ -153,7 +154,7 @@ export class AuthorizationService {
     const parent = new Map(rows.map(({ id, parentId }) => [id, parentId]));
     const chain = new Set<string>();
     let current: string | null = organizationId;
-    while (current && !chain.has(current) && chain.size <= 64) {
+    while (current && !chain.has(current) && chain.size <= 32) {
       chain.add(current);
       current = parent.get(current) ?? null;
     }
@@ -167,6 +168,9 @@ export class AuthorizationService {
     ancestors: Set<string>,
   ) {
     return members.filter((member) => {
+      // R6-6A: an elevation membership at or past its expiry never matches.
+      if (member.viaElevation && (!member.elevationExpiresAt
+        || new Date(member.elevationExpiresAt).getTime() <= Date.now())) return false;
       if (member.subjectKind === 'user') return member.subjectId === principal.userId;
       if (member.subjectKind === 'group') return principal.groups.includes(member.subjectId);
       if (!principal.organizationId) return false;

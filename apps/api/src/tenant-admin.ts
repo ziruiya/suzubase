@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, apiTokens, apps, appVersions, eq, groupMembers, isNull, loginCredentials, loginEvents, memberGroups, organizations, records,
+  and, apiTokens, apps, appVersions, eq, groupMembers, isNull, loginCredentials, loginEvents, workerHealth, memberGroups, organizations, records,
   sql, tenantAuditEvents, tenantMembers, tenants, users, workflowAssignments, type TenantContext, type TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
 import { z } from 'zod';
@@ -135,6 +135,18 @@ export class TenantAdminService {
         .where(and(eq(apiTokens.tenantId, context.tenantId), isNull(apiTokens.revokedAt))).returning({ id: apiTokens.id });
       await writeTenantAudit(tx, context, 'tenant.tokens.revoke_all', 'tenant', context.tenantId, { count: revoked.length });
       return { revoked: revoked.length };
+    });
+  }
+
+  /** R6-6C: worker failure classification, latest first. */
+  workerHealth(context: TenantContext) {
+    return this.run(context, async (tx) => {
+      return tx.select({
+        id: workerHealth.id, component: workerHealth.component, category: workerHealth.category,
+        failures: workerHealth.failures, sample: workerHealth.sample,
+        windowStart: workerHealth.windowStart, windowEnd: workerHealth.windowEnd,
+      }).from(workerHealth).where(eq(workerHealth.tenantId, context.tenantId))
+        .orderBy(sql`${workerHealth.windowEnd} DESC, ${workerHealth.id} DESC`).limit(100);
     });
   }
 
@@ -542,6 +554,11 @@ export class TenantAdminController {
   @Get('login-events')
   loginEvents(@AuthenticatedTenant() context: TenantContext, @Query() query: unknown) {
     return this.admin.loginHistory(context, parseInput(loginQuery, query ?? {}));
+  }
+
+  @Get('worker-health')
+  workerHealth(@AuthenticatedTenant() context: TenantContext) {
+    return this.admin.workerHealth(context);
   }
 
   @Get('audit-events')

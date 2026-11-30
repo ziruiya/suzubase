@@ -139,6 +139,8 @@ export const spaceMembers = pgTable('space_members', {
   subjectId: uuid('subject_id').notNull(),
   role: text().$type<'admin' | 'member'>().notNull().default('member'),
   includeDescendants: boolean('include_descendants').notNull().default(false),
+  viaElevation: boolean('via_elevation').notNull().default(false),
+  elevationExpiresAt: time('elevation_expires_at'),
   createdAt: time('created_at').notNull().defaultNow(),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.spaceId, t.subjectKind, t.subjectId] }),
@@ -1745,6 +1747,21 @@ export const loginEvents = pgTable('login_events', {
   createdAt: time('created_at').notNull().defaultNow(),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.id] }),
+]);
+
+// R6-6C: worker failure classification monitoring (flushed per cycle).
+export const workerHealth = pgTable('worker_health', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  component: text().notNull(),
+  category: text().notNull(),
+  failures: integer().notNull(),
+  sample: text(),
+  windowStart: time('window_start').notNull(),
+  windowEnd: time('window_end').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  index('worker_health_tenant_time_idx').on(t.tenantId, t.windowEnd.desc(), t.id.desc()),
 ]);
 
 export const tenantAuditEvents = pgTable('tenant_audit_events', {

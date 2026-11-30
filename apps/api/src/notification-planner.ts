@@ -89,8 +89,19 @@ export class NotificationPlanner {
       }
     }
 
+    // R6-6C: one event expands to at most 5000 distinct recipients.
+    // Larger audiences are batched across events; a truncation is logged
+    // with the full expansion size so the loss is observable, never silent.
+    const FAN_OUT_CAP = 5000;
+    let recipientsSeen = 0;
+    if (enriched.size > FAN_OUT_CAP) {
+      console.warn('notification fan-out truncated', {
+        tenantId: scope.tenantId, appId, expanded: enriched.size, cap: FAN_OUT_CAP,
+      });
+    }
     const deliveries: NotificationDelivery[] = [];
     for (const [userId, content] of enriched) {
+      if (++recipientsSeen > FAN_OUT_CAP) break;
       const recipient = { tenantId: scope.tenantId, userId };
       const permitted = await this.schema.access(tx, recipient, appId, 'view').catch((error: unknown) => {
         if (error instanceof NotFoundException) return undefined;

@@ -491,6 +491,20 @@
       "when": 1796100008000,
       "tag": "0069_r6b_rework2",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1796100009000,
+      "tag": "0070_r6c_elevate",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1796100010000,
+      "tag": "0071_r6c_worker_health",
+      "breakpoints": true
     }
   ]
 }

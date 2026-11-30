@@ -15,7 +15,7 @@ export {
   portals, portalVersions, portalAuditEvents, type PortalPage, type PortalWidgetInstance, type TopicEmbed,
   searchDocuments, searchIndexOutbox, searchIndexState, fileExtractions,
   workflowDefinitions, workflowStates, workflowActions, recordWorkflowState, workflowAssignments, workflowEvents,
-  workflowCountersignInstances, workflowCountersignDecisions, appGroups, bulkDeleteTasks, loginEvents, tenantAuditEvents, appWebhookConfigs,
+  workflowCountersignInstances, workflowCountersignDecisions, appGroups, bulkDeleteTasks, loginEvents, tenantAuditEvents, appWebhookConfigs, workerHealth,
   groupMembers, loginCredentials, memberGroups, organizations, sampleSite, tenantMembers, tenants, users,
 } from './schema';
 

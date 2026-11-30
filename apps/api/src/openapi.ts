@@ -529,6 +529,12 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [records + '/calendar']: { get: { query: recordHttp.calendarQuery, reply: z.object({ items: z.array(record), truncated: flag }),
     description: 'S-02: the whole visible month of a calendar view in one scoped range query, capped at 1000 rows with an explicit truncation flag.' } },
   [applications + '/charts']: { get: { reply: chartList } },
+  [applications + '/charts/orphans']: { get: { reply: z.array(z.object({
+    chartId: id, name: z.string(), createdBy: id, creatorState: z.enum(['disabled', 'missing']), scheduleEnabled: flag,
+  })), description: 'R6-6B: charts whose creator is disabled or gone; their scheduled snapshots stop until takeover or schedule disable.' } },
+  [applications + '/charts/{chartId}/takeover']: { post: { body: appHttp.takeoverInput, reply: z.object({
+    chartId: id, createdBy: id.nullable(), scheduleEnabled: flag, versionsUpdated: z.number().int(),
+  }), description: 'R6-6B: transfer chart ownership (createdBy) to an active member in the published and draft configurations, or disable its schedule. Exactly one mode per call.' } },
   [applications + '/charts/{chartId}/snapshots']: { get: { reply: chartSnapshots } },
   [applications + '/draft/charts']: {
     get: { reply: versionedCharts },
@@ -585,6 +591,10 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     items: z.array(z.object({ id, userId: nullableId, loginName: text, userName: text.nullable(), success: flag, ip: text.nullable(), userAgent: text.nullable(), createdAt: timestamp })),
     next: text.nullable(),
   }) } },
+  [tenant + '/worker-health']: { get: { reply: z.array(z.object({
+    id, component: z.string(), category: z.string(), failures: z.number().int(), sample: z.string().nullable(),
+    windowStart: timestamp, windowEnd: timestamp,
+  })), description: 'R6-6C: worker failure classification for this tenant, latest first (admin only).' } },
   [tenant + '/audit-events']: { get: { query: tenantHttp.auditQuery, reply: z.object({
     items: z.array(z.object({ id, actorId: id, actorName: text.optional(), action: text, targetType: text.nullable(), targetId: text.nullable(), detail: z.record(z.string(), z.unknown()), createdAt: timestamp })),
     next: text.nullable(),

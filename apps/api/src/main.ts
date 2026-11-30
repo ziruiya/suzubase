@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { JwtModule } from '@nestjs/jwt';
 import { SessionController, SessionProfileController, SessionGuard } from './identity';
 import { TenantAdminController, TenantAdminService } from './tenant-admin';
@@ -35,7 +35,7 @@ import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 import { completeOpenApi } from './openapi';
-import { checkDatabase } from '@suzubase/db';
+import { checkDatabase, tenantAuditEvents, withTenantTransaction } from '@suzubase/db';
 
 @Controller()
 class HealthController {
@@ -64,12 +64,36 @@ class HealthController {
 class AppModule {}
 
 /**
- * R1-11 basic inbound rate limiting (full governance lands in R6): sliding
- * 60-second windows per client IP and per credential principal (the bearer
- * value is hashed, never stored). Health and docs are exempt. Defaults are
- * sized so dense legitimate use behind one NAT address (many users, unread
- * polling) is never throttled; thresholds are env-overridable, 0 disables.
+ * R6-6A strict inbound rate limiting (governance over the R1-11 baseline):
+ * sliding 60-second windows in three dimensions -- client IP (total gate),
+ * normalized principal, and endpoint tier (read / write / export). Session
+ * principals are normalized by verified JWT claims (tenant + user), so
+ * re-login cannot multiply a budget; API tokens (sb1_) key on the token
+ * hash, stable per token. 429s carry a unified body + Retry-After. Hits
+ * with a resolvable tenant are written to the tenant audit trail
+ * (security.rate_limited, self-throttled to one row per tenant per
+ * minute); unresolvable hits go to the structured system throttle log.
+ * Health and docs are exempt. Every tier is env-overridable; 0 disables.
  */
+function verifySessionJwt(token: string, secret: string | undefined): { tenantId: string; userId: string } | undefined {
+  if (!secret) return undefined;
+  const parts = token.split('.');
+  if (parts.length !== 3) return undefined;
+  try {
+    const [head, body, signature] = parts;
+    const expected = createHmac('sha256', secret).update(`${head}.${body}`).digest();
+    const actual = Buffer.from(signature, 'base64url');
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return undefined;
+    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as Record<string, unknown>;
+    if (payload.iss !== 'suzubase' || payload.aud !== 'suzubase-session') return undefined;
+    if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) return undefined;
+    if (typeof payload.tenantId !== 'string' || typeof payload.sub !== 'string') return undefined;
+    return { tenantId: payload.tenantId, userId: payload.sub };
+  } catch {
+    return undefined;
+  }
+}
+
 function installRateLimit(adapter: FastifyAdapter) {
   // GPT P1-04: invalid configuration (NaN, negative, non-numeric) falls back
   // to the safe default instead of silently disabling or breaking the layer.
@@ -79,8 +103,10 @@ function installRateLimit(adapter: FastifyAdapter) {
     return Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
   };
   const ipLimit = parseLimit(process.env.RATE_LIMIT_IP_PER_MINUTE, 10000);
-  const principalLimit = parseLimit(process.env.RATE_LIMIT_PRINCIPAL_PER_MINUTE, 3000);
-  if (!(ipLimit > 0) && !(principalLimit > 0)) return;
+  const readLimit = parseLimit(process.env.RATE_LIMIT_READ_PER_MINUTE ?? process.env.RATE_LIMIT_PRINCIPAL_PER_MINUTE, 3000);
+  const writeLimit = parseLimit(process.env.RATE_LIMIT_WRITE_PER_MINUTE, 1000);
+  const exportLimit = parseLimit(process.env.RATE_LIMIT_EXPORT_PER_MINUTE, 60);
+  if (!(ipLimit > 0) && !(readLimit > 0) && !(writeLimit > 0) && !(exportLimit > 0)) return;
   // Hard bound on tracked identities: beyond the cap the oldest windows are
   // evicted (their counters restart), so memory stays bounded no matter how
   // many distinct IPs or credentials a flood presents.
@@ -106,16 +132,65 @@ function installRateLimit(adapter: FastifyAdapter) {
     windows.set(key, fresh);
     return undefined;
   };
+  const sessionSecret = process.env.SESSION_SECRET;
+  const principalOf = (request: { headers: Record<string, unknown> }):
+    { key: string; tenantId?: string; userId?: string } | undefined => {
+    const header = String(request.headers.authorization ?? '');
+    if (!header.startsWith('Bearer ')) return undefined;
+    const credential = header.slice('Bearer '.length).trim();
+    if (credential.startsWith('sb1_')) {
+      return { key: `token:${createHash('sha256').update(credential).digest('hex')}` };
+    }
+    const claims = verifySessionJwt(credential, sessionSecret);
+    if (claims) return { key: `user:${claims.tenantId}:${claims.userId}`, tenantId: claims.tenantId, userId: claims.userId };
+    return { key: `bearer:${createHash('sha256').update(credential).digest('hex')}` };
+  };
+  const tierOf = (method: string, url: string): { tier: 'read' | 'write' | 'export' | 'ip'; limit: number } => {
+    if (url.includes('/export')) return { tier: 'export', limit: exportLimit };
+    return method === 'GET' || method === 'HEAD'
+      ? { tier: 'read', limit: readLimit }
+      : { tier: 'write', limit: writeLimit };
+  };
+  const auditThrottle = new Map<string, number>();
+  const recordHit = (principal: { tenantId?: string; userId?: string } | undefined,
+    tier: string, limit: number, url: string, method: string) => {
+    if (principal?.tenantId && principal?.userId) {
+      const tenantId = principal.tenantId;
+      const userId = principal.userId;
+      const last = auditThrottle.get(tenantId) ?? 0;
+      const now = Date.now();
+      if (now - last < 60_000) return;
+      auditThrottle.set(tenantId, now);
+      void withTenantTransaction({ tenantId, userId }, async (tx) => {
+        await tx.insert(tenantAuditEvents).values({
+          tenantId, actorId: userId, action: 'security.rate_limited',
+          targetType: 'rate_limit', targetId: null,
+          detail: { tier, method, path: url, limit },
+        });
+      }).catch(() => console.warn('rate-limit audit write failed', { tenantId }));
+    } else {
+      console.warn('rate_limited', { tier, method, path: url, limit });
+    }
+  };
   adapter.getInstance().addHook('onRequest', (request, reply, done) => {
     const url = request.url.split('?')[0];
     if (url === '/health' || url.startsWith('/docs')) return done();
     const now = Date.now();
-    const retryAfter = hit(`ip:${clientIp(request)}`, ipLimit, now) ??
-      hit(`principal:${createHash('sha256').update(String(request.headers.authorization ?? '')).digest('hex')}`,
-        request.headers.authorization ? principalLimit : 0, now);
-    if (retryAfter !== undefined) {
-      reply.header('Retry-After', String(retryAfter));
+    const ipRetry = hit(`ip:${clientIp(request)}`, ipLimit, now);
+    if (ipRetry !== undefined) {
+      recordHit(undefined, 'ip', ipLimit, url, request.method);
+      reply.header('Retry-After', String(ipRetry));
       return reply.status(429).send({ statusCode: 429, message: 'Too many requests' });
+    }
+    const principal = principalOf(request);
+    if (principal) {
+      const { tier, limit } = tierOf(request.method, url);
+      const retryAfter = hit(`principal:${principal.key}:${tier}`, limit, now);
+      if (retryAfter !== undefined) {
+        recordHit(principal, tier, limit, url, request.method);
+        reply.header('Retry-After', String(retryAfter));
+        return reply.status(429).send({ statusCode: 429, message: 'Too many requests' });
+      }
     }
     if (windows.size > 10000) { // opportunistic cleanup of idle keys
       for (const [key, entries] of windows) if (!entries.length || now - entries[entries.length - 1] >= 60_000) windows.delete(key);

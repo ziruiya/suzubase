@@ -1,11 +1,12 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { loginEvents, lt, maintenanceTenants, tenantAuditEvents, withIndexDdl, withTenantTransaction } from '@suzubase/db';
+import { loginEvents, lt, maintenanceTenants, tenantAuditEvents, withIndexDdl, withTenantTransaction, workerHealth } from '@suzubase/db';
 import { runIndexJob } from './runtime-index-worker';
 import { deliverNotificationEmail, deliverNotifications, smtpSender } from './notification-worker';
 import { cleanupFiles } from './file-maintenance';
 import { ExportService } from './export';
 import { ImportExecutionService, ImportFinalizer, ImportOrchestrator, ImportService } from './import';
 import { AppSchemaService } from './app-schema';
+import { SpacesService } from './spaces';
 import { AuthorizationService } from './authorization';
 import { AutomationService } from './automation';
 import { NotificationPlanner } from './notification-planner';
@@ -22,6 +23,59 @@ function configuredInteger(name: string, fallback: number) {
   const value = Number(process.env[name] ?? fallback);
   if (!Number.isSafeInteger(value) || value < 1 || value > 87600) throw new Error('Invalid ' + name);
   return value;
+}
+
+
+// R6-6C: worker failure classification. Failures are counted per tenant /
+// component / category during the cycle and flushed to worker_health at
+// the end of each maintenance cycle (and at the end of the search loop),
+// where the tenant admin surface presents them.
+const failureWindowStart = new Date();
+const failureCounts = new Map<string, {
+  tenantId: string; component: string; category: string; count: number; sample: string;
+}>();
+function classifyFailure(error: unknown): string {
+  const code = (error as { code?: string } | null)?.code ?? '';
+  const message = error instanceof Error ? error.message : String(error);
+  if (code === '55P03' || /lock timeout/i.test(message)) return 'lock_timeout';
+  if (code === '57014' || /statement timeout|canceling statement/i.test(message)) return 'query_timeout';
+  if (code === '40001') return 'serialization';
+  if (['ECONNREFUSED', 'ENOTFOUND', '08006', '08001', '08003'].includes(code)) return 'connection';
+  if (/smtp|nodemailer|mail/i.test(message)) return 'smtp';
+  return 'error';
+}
+function noteFailure(tenantId: string, component: string, error: unknown) {
+  const category = classifyFailure(error);
+  const key = tenantId + '|' + component + '|' + category;
+  const entry = failureCounts.get(key) ?? { tenantId, component, category, count: 0, sample: '' };
+  entry.count++;
+  entry.sample = (error instanceof Error ? error.message : String(error)).slice(0, 300);
+  failureCounts.set(key, entry);
+}
+async function flushWorkerHealth() {
+  if (!failureCounts.size) return;
+  const entries = [...failureCounts.values()];
+  failureCounts.clear();
+  const byTenant = new Map<string, typeof entries>();
+  for (const entry of entries) {
+    const list = byTenant.get(entry.tenantId) ?? [];
+    list.push(entry);
+    byTenant.set(entry.tenantId, list);
+  }
+  for (const [tenantId, list] of byTenant) {
+    try {
+      await withTenantTransaction({ tenantId, userId: '00000000-0000-0000-0000-000000000000' }, async (tx) => {
+        for (const entry of list) {
+          await tx.insert(workerHealth).values({
+            tenantId, component: entry.component, category: entry.category,
+            failures: entry.count, sample: entry.sample, windowStart: failureWindowStart.toISOString(),
+          });
+        }
+      });
+    } catch (error) {
+      console.error('Worker health flush failed', { tenantId, error });
+    }
+  }
 }
 
 async function main() {
@@ -64,6 +118,7 @@ async function main() {
               }
             } catch (error) {
               console.error('Attachment extraction failed', { tenantId: context.tenantId, error });
+              noteFailure(context.tenantId, 'attachment-extraction', error);
               if (once) process.exitCode = 1;
             }
             const result = await searchIndexer.process(context);
@@ -75,6 +130,7 @@ async function main() {
             }
           } catch (error) {
             console.error('Search index failed', { tenantId: context.tenantId, error });
+              noteFailure(context.tenantId, 'search-index', error);
             if (once) process.exitCode = 1;
           }
         }
@@ -82,7 +138,7 @@ async function main() {
         console.error('Search index tenant enumeration failed', error);
         if (once) process.exitCode = 1;
       }
-      if (once) break;
+      if (once) { await flushWorkerHealth(); break; }
       await delay(2000, undefined, { signal: stop.signal }).catch(() => undefined);
     }
   })();
@@ -102,6 +158,7 @@ async function main() {
           }
         } catch (error) {
           console.error('Notification worker failed', { tenantId: context.tenantId, error });
+              noteFailure(context.tenantId, 'notifications', error);
           if (once) process.exitCode = 1;
         }
         try {
@@ -130,6 +187,7 @@ async function main() {
           if (pruned.pruned) console.info('Automation run history pruned', { tenantId: context.tenantId, ...pruned });
         } catch (error) {
           console.error('Automation worker failed', { tenantId: context.tenantId, error });
+              noteFailure(context.tenantId, 'automation', error);
           if (once) process.exitCode = 1;
         }
         try {
@@ -143,6 +201,7 @@ async function main() {
           }
         } catch (error) {
           console.error('Chart snapshot worker failed', { tenantId: context.tenantId, error });
+              noteFailure(context.tenantId, 'chart-snapshots', error);
           if (once) process.exitCode = 1;
         }
         try {
@@ -154,6 +213,7 @@ async function main() {
           }
         } catch (error) {
           console.error('Export worker failed', { tenantId: context.tenantId, error });
+              noteFailure(context.tenantId, 'export', error);
           if (once) process.exitCode = 1;
         }
         try {
@@ -170,6 +230,17 @@ async function main() {
           }
         } catch (error) {
           console.error('Import worker failed', { tenantId: context.tenantId, error });
+              noteFailure(context.tenantId, 'import', error);
+          if (once) process.exitCode = 1;
+        }
+        try {
+          // R6-6A: elevation expiry sweep.
+          const spacesService = new SpacesService(new AuthorizationService());
+          const { expired } = await spacesService.expireElevations(context);
+          if (expired) console.info('Elevation sweep', { tenantId: context.tenantId, expired });
+        } catch (error) {
+          console.error('Elevation sweep failed', { tenantId: context.tenantId, error });
+              noteFailure(context.tenantId, 'elevation-sweep', error);
           if (once) process.exitCode = 1;
         }
         try {
@@ -184,6 +255,7 @@ async function main() {
           if (pruned.login || pruned.audit) console.info('Audit retention', { tenantId: context.tenantId, ...pruned });
         } catch (error) {
           console.error('Audit retention failed', { tenantId: context.tenantId, error });
+              noteFailure(context.tenantId, 'audit-retention', error);
           if (once) process.exitCode = 1;
         }
         try {
@@ -194,6 +266,7 @@ async function main() {
           if (once && result.failed) process.exitCode = 1;
         } catch (error) {
           console.error('Attachment maintenance failed', { tenantId: context.tenantId, error });
+              noteFailure(context.tenantId, 'attachment-maintenance', error);
           if (once) process.exitCode = 1;
         }
       }
@@ -214,6 +287,7 @@ async function main() {
       console.error('Could not enumerate maintenance tenants', error);
       if (once) process.exitCode = 1;
     }
+    await flushWorkerHealth();
     if (!once && !stopping) await delay(interval * 1000, undefined, { signal: stop.signal }).catch(() => undefined);
   } while (!once && !stopping);
 }

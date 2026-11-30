@@ -200,9 +200,15 @@ const previewInput = z.strictObject({
 const publishInput = z.strictObject({ migration: migrationInput.optional() });
 const binQuery = z.enum(['true', 'false']).optional();
 
+const takeoverInput = z.strictObject({
+  toUserId: identifier.optional(),
+  disableSchedule: z.boolean().optional(),
+});
+
 export const appHttp = {
   createAppInput, appInput, settingsInput, lifecycleInput, fieldInput, fieldPatch, layoutInput, option, numbering, lookupInput, relatedInput, tableInput,
   formLayoutInput, viewInput, defaultViewInput, aclInput, previewInput, publishInput, binQuery, fieldAttributes, actionsInput,
+  takeoverInput,
 };
 
 
@@ -919,6 +925,94 @@ export class AppSchemaService {
     });
   }
 
+  /** Chart configurations across the published and draft versions, deduped. */
+  private async chartVersions(tx: TenantTransaction, context: TenantContext,
+    app: { draftSchemaVersion: number | null; publishedSchemaVersion: number | null }, appId: string) {
+    const versions = [...new Set([app.publishedSchemaVersion, app.draftSchemaVersion]
+      .filter((version): version is number => version !== null))];
+    const found = new Map<string, { chart: ChartDefinition; versions: number[] }>();
+    for (const version of versions) {
+      const configuration = await this.getCharts(tx, context, appId, version);
+      for (const chart of configuration.charts) {
+        const entry = found.get(chart.id) ?? { chart, versions: [] };
+        entry.versions.push(version);
+        found.set(chart.id, entry);
+      }
+    }
+    return { versions, found };
+  }
+
+  /** R6-6B: charts whose creator can no longer run them (member disabled or
+   * gone). Scheduled snapshots execute as the creator, so an orphaned chart
+   * silently stops until an app admin takes it over or disables its schedule. */
+  async listOrphanedCharts(context: TenantContext, appId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const app = await this.managedApp(tx, context, appId);
+      const { found } = await this.chartVersions(tx, context, app, appId);
+      const creators = [...new Set([...found.values()]
+        .map(({ chart }) => chart.createdBy).filter((id): id is string => Boolean(id)))];
+      if (!creators.length) return [];
+      const members = await tx.select({ userId: tenantMembers.userId, disabledAt: tenantMembers.disabledAt })
+        .from(tenantMembers).where(and(eq(tenantMembers.tenantId, context.tenantId),
+          sql`${tenantMembers.userId} IN (${sql.join(creators.map((id) => sql`${id}`), sql`, `)})`));
+      const state = new Map(members.map((member) => [member.userId, member.disabledAt ? 'disabled' : 'active'] as const));
+      return [...found.values()]
+        .filter(({ chart }) => chart.createdBy && state.get(chart.createdBy) !== 'active')
+        .map(({ chart }) => ({
+          chartId: chart.id, name: chart.name, createdBy: chart.createdBy!,
+          creatorState: (state.get(chart.createdBy!) ?? 'missing') as 'disabled' | 'missing',
+          scheduleEnabled: Boolean(chart.schedule?.enabled),
+        }));
+    });
+  }
+
+  /** R6-6B takeover: transfer a chart's createdBy to an active member (the
+   * caller by default) in BOTH the published and draft configurations, or
+   * disable its schedule. Every change is written to the space audit trail. */
+  async takeoverChart(context: TenantContext, appId: string, chartId: string,
+    input: z.infer<typeof takeoverInput>) {
+    return withTenantTransaction(context, async (tx) => {
+      const app = await this.managedApp(tx, context, appId);
+      const { versions, found } = await this.chartVersions(tx, context, app, appId);
+      const entry = found.get(chartId);
+      if (!entry) throw new NotFoundException();
+      if (input.toUserId && input.disableSchedule) {
+        throw new BadRequestException('Choose either toUserId or disableSchedule, not both');
+      }
+      const target = input.disableSchedule ? null : (input.toUserId ?? context.userId);
+      if (target) {
+        const [member] = await tx.select({ disabledAt: tenantMembers.disabledAt }).from(tenantMembers)
+          .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, target)));
+        if (!member || member.disabledAt) {
+          throw new BadRequestException('Takeover target must be an active tenant member');
+        }
+      }
+      let updated = 0;
+      for (const version of versions) {
+        const configuration = await this.getCharts(tx, context, appId, version);
+        const chart = configuration.charts.find(({ id }) => id === chartId);
+        if (!chart) continue;
+        if (target) chart.createdBy = target;
+        if (input.disableSchedule && chart.schedule) chart.schedule = { ...chart.schedule, enabled: false };
+        await tx.update(appVersions).set({ chartConfiguration: configuration })
+          .where(this.versionScope(context, appId, version));
+        updated++;
+      }
+      const action = input.disableSchedule ? 'chart.schedule.disable' : 'chart.takeover';
+      await tx.insert(spaceAuditEvents).values({
+        tenantId: context.tenantId, spaceId: app.spaceId ?? null, appId, actorId: context.userId,
+        action, details: { chartId, from: entry.chart.createdBy ?? null, to: target },
+      });
+      const after = await this.getCharts(tx, context, appId,
+        app.publishedSchemaVersion ?? app.draftSchemaVersion ?? versions[0]);
+      const chart = after.charts.find(({ id }) => id === chartId);
+      return {
+        chartId, createdBy: chart?.createdBy ?? null,
+        scheduleEnabled: Boolean(chart?.schedule?.enabled), versionsUpdated: updated,
+      };
+    });
+  }
+
   async getCategories(tx: TenantTransaction, context: TenantContext, appId: string, version: number) {
     const [snapshot] = await tx.select({ configuration: appVersions.categoryConfiguration }).from(appVersions)
       .where(this.versionScope(context, appId, version));
@@ -1387,6 +1481,20 @@ export class AppSchemaController {
   @AllowApiToken('manage')
   deleteChart(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Param('chartId') chartId: string) {
     return this.schemas.editChart(context, parseInput(identifier, id), { action: 'delete', id: parseInput(identifier, chartId) });
+  }
+
+  @Get(':appId/charts/orphans')
+  @AllowApiToken('manage')
+  orphanedCharts(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string) {
+    return this.schemas.listOrphanedCharts(context, parseInput(identifier, id));
+  }
+
+  @Post(':appId/charts/:chartId/takeover')
+  @AllowApiToken('manage')
+  takeoverChart(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string,
+    @Param('chartId') chartId: string, @Body() body: unknown) {
+    return this.schemas.takeoverChart(context, parseInput(identifier, id),
+      parseInput(identifier, chartId), parseInput(takeoverInput, body));
   }
 
   @Get(':appId/draft/acl')

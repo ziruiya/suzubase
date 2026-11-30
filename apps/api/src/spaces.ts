@@ -69,6 +69,12 @@ const restoreWindowMs = 14 * 24 * 60 * 60 * 1000;
 type SpaceRow = typeof spaces.$inferSelect;
 type MemberRow = typeof spaceMembers.$inferSelect;
 
+/** R6-6A: controlled-elevation lifetime in hours (env-overridable). */
+function elevationTtlHours(): number {
+  const value = Number(process.env.ELEVATION_TTL_HOURS);
+  return Number.isFinite(value) && value > 0 ? value : 24;
+}
+
 @Injectable()
 export class SpacesService {
   constructor(private readonly authorization: AuthorizationService) {}
@@ -416,10 +422,12 @@ export class SpacesService {
       if (space.status !== 'active') throw new NotFoundException('无权限');
       if (space.visibility === 'public') return { elevated: false, reason: 'public-space' };
       if (access.matched.length) return { elevated: false, reason: 'already-member' };
+      const expiresAt = new Date(Date.now() + elevationTtlHours() * 3600_000).toISOString();
       await tx.insert(spaceMembers).values({
         tenantId: context.tenantId, spaceId, subjectKind: 'user', subjectId: context.userId, role: 'member',
+        viaElevation: true, elevationExpiresAt: expiresAt,
       });
-      await this.audit(tx, context, 'space.elevate', { spaceId }, {});
+      await this.audit(tx, context, 'space.elevate', { spaceId }, { expiresAt });
       const adminUsers = await this.expandSpaceUsers(tx, context.tenantId,
         access.members.filter(({ role }) => role === 'admin'));
       const eventId = randomUUID();
@@ -434,7 +442,7 @@ export class SpacesService {
           occurredAt: new Date().toISOString(), emailState: 'skipped',
         }).onConflictDoNothing();
       }
-      return { elevated: true };
+      return { elevated: true, expiresAt };
     });
   }
 
@@ -444,10 +452,32 @@ export class SpacesService {
       const rows = await tx.delete(spaceMembers).where(and(
         eq(spaceMembers.tenantId, context.tenantId), eq(spaceMembers.spaceId, spaceId),
         eq(spaceMembers.subjectKind, 'user'), eq(spaceMembers.subjectId, context.userId),
-        eq(spaceMembers.role, 'member'),
+        eq(spaceMembers.role, 'member'), eq(spaceMembers.viaElevation, true),
       )).returning({ subjectId: spaceMembers.subjectId });
       if (rows.length) await this.audit(tx, context, 'space.elevate.revoke', { spaceId }, {});
       return { revoked: rows.length > 0 };
+    });
+  }
+
+  /** R6-6A worker sweep: drop elevation memberships whose expiry has
+   * passed, recording each expiry in the space audit trail. */
+  async expireElevations(context: TenantContext) {
+    return withTenantTransaction(context, async (tx) => {
+      const rows = await tx.delete(spaceMembers).where(and(
+        eq(spaceMembers.tenantId, context.tenantId), eq(spaceMembers.viaElevation, true),
+        sql`${spaceMembers.elevationExpiresAt} <= clock_timestamp()`,
+      )).returning({
+        spaceId: spaceMembers.spaceId, subjectId: spaceMembers.subjectId,
+        elevationExpiresAt: spaceMembers.elevationExpiresAt,
+      });
+      for (const row of rows) {
+        await tx.insert(spaceAuditEvents).values({
+          tenantId: context.tenantId, spaceId: row.spaceId, appId: null, actorId: row.subjectId,
+          action: 'space.elevate.expire',
+          details: { expiredAt: row.elevationExpiresAt, sweep: 'worker' },
+        });
+      }
+      return { expired: rows.length };
     });
   }
 
@@ -867,8 +897,19 @@ export class SpacesService {
       await tx.update(apps).set({ spaceId: input.targetSpaceId }).where(and(
         eq(apps.tenantId, context.tenantId), eq(apps.id, appId),
       ));
+      const spaceFacts = async (spaceId: string | null) => {
+        if (!spaceId) return { name: null, status: null };
+        const [row] = await tx.select({ name: spaces.name, status: spaces.status }).from(spaces)
+          .where(and(eq(spaces.tenantId, context.tenantId), eq(spaces.id, spaceId)));
+        return { name: row?.name ?? null, status: row?.status ?? null };
+      };
+      const fromFacts = await spaceFacts(app.spaceId ?? null);
+      const toFacts = await spaceFacts(input.targetSpaceId);
       const result = {
         appId, fromSpaceId: app.spaceId, toSpaceId: input.targetSpaceId, moveId: input.moveId,
+        fromSpaceName: fromFacts.name, fromSpaceStatus: fromFacts.status,
+        toSpaceName: toFacts.name, toSpaceStatus: toFacts.status,
+        appStatus: app.activationState,
         boundaryGaining: precheck.boundaryGaining, boundaryLosing: precheck.boundaryLosing,
       };
       await this.audit(tx, context, 'app.move', { spaceId: input.targetSpaceId, appId },
