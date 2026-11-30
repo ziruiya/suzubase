@@ -148,7 +148,7 @@ test('P4-fix C4: pre-0050 database with business data upgrades to 61 migrations 
     try {
       const [{ n: migrationCount }] = (await check.query(
         'SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations')).rows;
-      assert.equal(migrationCount, 60);
+      assert.equal(migrationCount, 61);
       const records = (await check.query(
         'SELECT id, data FROM records WHERE tenant_id = $1 ORDER BY record_no', [tenantId])).rows;
       assert.equal(records.length, 2);

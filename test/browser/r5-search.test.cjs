@@ -61,7 +61,7 @@ test('R5 search UI: header search, highlight, open record, in-app full-text sear
     await page.locator('.search-form input[type="search"]').first().fill('ブラウザコメント');
     await page.locator('form .primary[type="submit"]').click();
     await page.getByText('1 record found').waitFor();
-    await page.getByText('Comment').first().waitFor();
+    await page.locator('.search-source', { hasText: 'Comment' }).first().waitFor();
   } finally {
     await browser.close();
   }
