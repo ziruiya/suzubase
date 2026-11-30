@@ -14,7 +14,7 @@ import { AllowApiToken, AuthenticatedTenant, SessionGuard } from './identity';
 import { inboundReferences, inspectWorkflowChanges, lockSchemaChanges, moveToAdministratorPool, outgoingReferences } from './collaboration-preflight';
 import { aclInput } from './acl-input';
 import { formulaInput, formulaProblems } from './formula';
-import { compareDecimals, normalizeDecimal, normalizeValue } from './field-values';
+import { codePointLength, compareDecimals, normalizeDecimal, normalizeValue } from './field-values';
 import { dataPreflight, formLayoutInput, isDestructive, migrationInput, referencesPreflight, uniqueKey,
   validLayout, withoutLayoutField, type MigrationStrategy } from './schema-preflight';
 import { retireChangedIndexes } from './runtime-index-state';
@@ -143,8 +143,8 @@ export function validFieldAttributes(
       if (value !== defaultNowSentinel && normalizeValue(type, value, []) === undefined) return false;
     } else if (['text', 'multiline', 'richText', 'url', 'phone', 'email'].includes(type)) {
       if (normalizeValue(type as never, value, []) === undefined) return false;
-      if (attributes.minLength !== undefined && value.length < attributes.minLength) return false;
-      if (attributes.maxLength !== undefined && value.length > attributes.maxLength) return false;
+      if (attributes.minLength !== undefined && codePointLength(value) < attributes.minLength) return false;
+      if (attributes.maxLength !== undefined && codePointLength(value) > attributes.maxLength) return false;
     }
   }
   return true;
@@ -667,7 +667,13 @@ export class AppSchemaService {
           lookup: patch.lookup ?? (sameType ? before.lookup ?? undefined : undefined),
           layoutElement: patch.layoutElement ?? (sameType ? before.layoutElement ?? undefined : undefined),
           searchMode: patch.searchMode ?? (sameType ? before.searchMode ?? undefined : undefined),
-          attributes: patch.attributes ?? (sameType ? before.attributes ?? undefined : undefined),
+          // R1-00 (GPT P1-01): attributes has three-state semantics — absent
+          // (undefined) keeps the old value, an object replaces it, and an
+          // explicit null clears (mapped to undefined here; the row write
+          // below stores null). A plain ?? cannot express this.
+          attributes: patch.attributes === null ? undefined
+            : patch.attributes !== undefined ? patch.attributes
+            : (sameType ? before.attributes ?? undefined : undefined),
           options: patch.options ?? (sameType ? before.options : []),
         });
         if (definitions.some((entry) => entry.fieldId !== id && entry.code === input.code)) {

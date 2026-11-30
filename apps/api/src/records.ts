@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiProduces, ApiTags } from '@nestjs/swagger';
 import {
-  and, appCounters, eq, gt, inArray, isNull, lte, memberGroups, organizations, tenantMembers, tenants, recordCategories, recordCreateKeys, recordEvents, recordReferences, recordTableRows, recordUniqueValues, records, sql, TenantContext,
+  and, appCounters, eq, files, gt, inArray, isNull, lte, memberGroups, organizations, tenantMembers, tenants, recordCategories, recordCreateKeys, recordEvents, recordReferences, recordTableRows, recordUniqueValues, records, sql, TenantContext,
   TenantTransaction, users, withTenantTransaction, workflowActions, workflowEvents, workflowStates,
 } from '@suzubase/db';
 import { categorySubtreeIds, FieldChange, FieldDefinition, isRecordInput, lookupTargets, multiOptionFieldTypes, RecordAction, RecordData, RecordResponse, TableRow } from '@suzubase/shared-types';
@@ -25,7 +25,7 @@ import { prepareTableRows, replaceTableRows, tableRowScope } from './table-rows'
 import { attachInitialWorkflow, initialWorkflow } from './workflow-data';
 import { uniqueKey } from './schema-preflight';
 import { calculateFields } from './formula';
-import { applyFieldDefaults, compareDecimals, normalizeDecimal, normalizeValue } from './field-values';
+import { applyFieldDefaults, codePointLength, compareDecimals, normalizeDecimal, normalizeValue } from './field-values';
 import { identifier, parseInput } from './validation';
 import { SamplePolicy, clientIp, isFreeTextFieldType, isSampleGuest } from './sample';
 
@@ -141,7 +141,7 @@ export class RecordService {
             problem = 'Value is above the field maximum';
           }
         } else if (['text', 'multiline', 'url', 'phone', 'email'].includes(field.type)) {
-          const length = [...accepted].length;
+          const length = codePointLength(accepted);
           if (attributes.minLength !== undefined && length < attributes.minLength) problem = 'Value is shorter than the field minimum length';
           else if (attributes.maxLength !== undefined && length > attributes.maxLength) problem = 'Value is longer than the field maximum length';
         }
@@ -475,10 +475,33 @@ export class RecordService {
       const current = await this.findRecord(tx, context, appId, recordId, 'edit', false, true);
       const scope = and(eq(recordEvents.tenantId, context.tenantId), eq(recordEvents.appId, appId),
         eq(recordEvents.recordId, recordId));
-      const [target] = await tx.select({ snapshotData: recordEvents.snapshotData }).from(recordEvents)
+      const [target] = await tx.select({ snapshotData: recordEvents.snapshotData, schemaVersion: recordEvents.schemaVersion })
+        .from(recordEvents)
         .where(and(scope, eq(recordEvents.recordRevision, input.targetRevision)));
       if (!target) throw new NotFoundException('History version not found');
-      const definitions = await this.appSchema.getFields(tx, context, appId, current.schemaVersion);
+      // GPT P0-01: restore is all-or-nothing. Field definitions are read as
+      // of the target revision; a field (or subtable child) that has since
+      // been deleted or changed type makes the version NOT fully restorable
+      // and the restore fails loudly instead of silently dropping values.
+      const definitions = await this.appSchema.getFields(tx, context, appId, target.schemaVersion);
+      const nowDefinitions = await this.appSchema.getFields(tx, context, appId, current.schemaVersion);
+      const nowById = new Map(nowDefinitions.map((field) => [field.fieldId, field]));
+      const drift: string[] = [];
+      for (const field of definitions) {
+        if (!isRecordInput(field.type)) continue;
+        const now = nowById.get(field.fieldId);
+        if (!now || now.type !== field.type) { drift.push(field.name); continue; }
+        if (field.type === 'table') {
+          const nowChildren = new Map((now.table?.fields ?? []).map((child) => [child.fieldId, child]));
+          for (const child of field.table?.fields ?? []) {
+            const nowChild = nowChildren.get(child.fieldId);
+            if (!nowChild || nowChild.type !== child.type) drift.push(field.name + '/' + child.name);
+          }
+        }
+      }
+      if (drift.length) throw new BadRequestException(
+        'This history version cannot be restored completely because these fields were deleted or changed type: ' +
+        drift.join(', '));
       const data: RecordData = {};
       for (const field of definitions) {
         if (!isRecordInput(field.type) || field.type === 'table') continue;
@@ -526,8 +549,40 @@ export class RecordService {
           })));
         }
       }
+      // GPT P0-01: every attachment the target version references — top-level
+      // and inside subtable rows — must still exist and be in a referencable
+      // state. A purged or deleted file fails the whole restore before any
+      // write; the ids double as the reconcile allowlist for re-referencing
+      // files from this record's own history.
+      const wanted = new Set<string>();
+      for (const field of definitions) {
+        if (field.type === 'attachment') {
+          for (const id of JSON.parse(data[field.fieldId] || '[]') as string[]) wanted.add(id);
+        } else if (field.type === 'table') {
+          const attachmentChildren = (field.table?.fields ?? []).filter((child) => child.type === 'attachment');
+          if (!attachmentChildren.length) continue;
+          const rows = JSON.parse(data[field.fieldId] || '[]') as { data: RecordData }[];
+          for (const row of rows) {
+            for (const child of attachmentChildren) {
+              for (const id of JSON.parse(row.data[child.fieldId] || '[]') as string[]) wanted.add(id);
+            }
+          }
+        }
+      }
+      if (wanted.size) {
+        // A released file is DELETED but its row and bytes survive until the
+        // retention purge; only a missing row means truly unrecoverable.
+        const found = await tx.select({ id: files.id, name: files.name, state: files.state }).from(files)
+          .where(and(eq(files.tenantId, context.tenantId), eq(files.appId, appId), inArray(files.id, [...wanted])));
+        const byId = new Map(found.map((file) => [file.id, file]));
+        const missing = [...wanted].filter((id) => !byId.has(id));
+        if (missing.length) throw new BadRequestException(
+          'This history version cannot be restored because these attachments are no longer available: ' +
+          missing.map((id) => byId.get(id)?.name ?? id).join(', '));
+      }
       return this.persistUpdate(tx, context, appId, recordId,
-        { revision: input.revision, data }, undefined, 'restored');
+        { revision: input.revision, data }, undefined, 'restored',
+        { targetRevision: input.targetRevision, restorableFileIds: wanted });
     });
   }
 
@@ -565,7 +620,8 @@ export class RecordService {
   // plus the causation quintuple for the emitted record event.
   async persistUpdate(tx: TenantTransaction, context: TenantContext, appId: string, recordId: string,
     input: z.infer<typeof updateInput> | SingleFieldUpdate | { revision: number; lookupFieldId: string; confirmation: string },
-    causation?: EventCausation, eventKind: 'updated' | 'restored' = 'updated') {
+    causation?: EventCausation, eventKind: 'updated' | 'restored' = 'updated',
+    restoreMeta?: { targetRevision: number; restorableFileIds: ReadonlySet<string> }) {
       const { app, access, fields } = await this.appSchema.writable(tx, context, appId, 'edit');
       const current = await this.findRecord(tx, context, appId, recordId, 'edit', false, true);
       if (current.revision !== input.revision) this.rejectRevision(this.visibleRecord(access, current));
@@ -629,10 +685,11 @@ export class RecordService {
       await this.saveLookupReferences(tx, context, updated, references);
       await tx.delete(recordUniqueValues).where(this.uniqueValuesScope(context, appId, recordId));
       await this.reserveUniqueValues(tx, context, updated);
-      await this.reconcileFiles(tx, context, updated, tables.replacements);
+      await this.reconcileFiles(tx, context, updated, tables.replacements, restoreMeta?.restorableFileIds);
       await projectSearchValues(tx, context, updated, definitions);
       const eventId = await writeRecordEvent(tx, context, updated, refresh ? 'lookup-refetched' : eventKind,
-        [...fieldChanges(current.data, data), ...tables.changes], 'api', undefined, causation);
+        [...fieldChanges(current.data, data), ...tables.changes], 'api', undefined, causation,
+        restoreMeta?.targetRevision);
       await this.notifications.recordEvent(tx, context, updated, eventId, {
         source: 'api', trigger: 'updated', schemaVersion: app.publishedSchemaVersion,
       });
@@ -770,7 +827,7 @@ export class RecordService {
   }
 
   private async reconcileFiles(tx: TenantTransaction, context: TenantContext, record: RecordResponse,
-    replacements?: Map<string, TableRow[]>) {
+    replacements?: Map<string, TableRow[]>, restorableFileIds?: ReadonlySet<string>) {
     const definitions = await this.appSchema.getFields(tx, context, record.appId, record.schemaVersion);
     const attachments = definitions.filter(({ type }) => type === 'attachment').map(({ fieldId }) => ({
       fieldId, ids: JSON.parse(record.data[fieldId] || '[]') as string[],
@@ -797,7 +854,7 @@ export class RecordService {
       table = { managedFieldIds, refs };
     }
     if (attachments.length || table?.managedFieldIds.length) {
-      await this.files.reconcile(tx, context, record.appId, record.id, attachments, table);
+      await this.files.reconcile(tx, context, record.appId, record.id, attachments, table, restorableFileIds);
     }
   }
 
@@ -1070,6 +1127,7 @@ export class RecordService {
         eventId: recordEvents.eventId, recordRevision: recordEvents.recordRevision, schemaVersion: recordEvents.schemaVersion,
         occurredAt: recordEvents.occurredAt, actorId: recordEvents.actorId, source: recordEvents.source,
         kind: recordEvents.kind, objectType: recordEvents.objectType, objectId: recordEvents.objectId, changes: visibleChanges,
+        restoredFromRevision: recordEvents.restoredFromRevision,
         importJobId: recordEvents.importJobId, sourceActorId: recordEvents.sourceActorId,
         sourceTimestamp: recordEvents.sourceTimestamp,
       }, name: users.displayName, email: users.email, disabledAt: tenantMembers.disabledAt,

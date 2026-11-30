@@ -19,11 +19,13 @@ export async function writeRecordEvent(
   source: 'api' | 'import' | 'migration' = 'api',
   object?: { type: 'comment'; id: string },
   causation?: EventCausation,
+  restoredFromRevision?: number,
 ): Promise<string> {
   const scope = { tenantId: context.tenantId, appId: record.appId };
   const [{ eventId }] = await tx.insert(recordEvents).values({
     ...scope, recordId: record.id, recordRevision: record.revision, schemaVersion: record.schemaVersion,
     actorId: context.userId, source, kind, changes, snapshotData: record.data,
+    restoredFromRevision: restoredFromRevision ?? null,
     objectType: object?.type ?? (kind.startsWith('workflow-') || kind === 'WORKFLOW_REPAIR' ? 'workflow' : 'record'),
     objectId: object?.id,
   }).returning({ eventId: recordEvents.eventId });

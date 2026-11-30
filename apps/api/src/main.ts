@@ -63,16 +63,39 @@ class AppModule {}
  * polling) is never throttled; thresholds are env-overridable, 0 disables.
  */
 function installRateLimit(adapter: FastifyAdapter) {
-  const ipLimit = Number(process.env.RATE_LIMIT_IP_PER_MINUTE ?? 10000);
-  const principalLimit = Number(process.env.RATE_LIMIT_PRINCIPAL_PER_MINUTE ?? 3000);
+  // GPT P1-04: invalid configuration (NaN, negative, non-numeric) falls back
+  // to the safe default instead of silently disabling or breaking the layer.
+  const parseLimit = (raw: string | undefined, fallback: number): number => {
+    if (raw === undefined) return fallback;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
+  };
+  const ipLimit = parseLimit(process.env.RATE_LIMIT_IP_PER_MINUTE, 10000);
+  const principalLimit = parseLimit(process.env.RATE_LIMIT_PRINCIPAL_PER_MINUTE, 3000);
   if (!(ipLimit > 0) && !(principalLimit > 0)) return;
+  // Hard bound on tracked identities: beyond the cap the oldest windows are
+  // evicted (their counters restart), so memory stays bounded no matter how
+  // many distinct IPs or credentials a flood presents.
+  const maxKeys = 20000;
   const windows = new Map<string, number[]>();
   const hit = (key: string, limit: number, now: number): number | undefined => {
     if (!(limit > 0)) return undefined;
-    const entries = (windows.get(key) ?? []).filter((at) => now - at < 60_000);
-    entries.push(now);
-    windows.set(key, entries);
-    if (entries.length > limit) return Math.max(1, Math.ceil((entries[0] + 60_000 - now) / 1000));
+    let entries = windows.get(key);
+    if (entries === undefined) {
+      if (windows.size >= maxKeys) {
+        for (const oldest of windows.keys()) { windows.delete(oldest); if (windows.size < maxKeys) break; }
+      }
+      entries = [];
+      windows.set(key, entries);
+    }
+    const fresh = entries.filter((at) => now - at < 60_000);
+    if (fresh.length >= limit) {
+      // Rejected requests do not extend the window and are not recorded.
+      windows.set(key, fresh);
+      return Math.max(1, Math.ceil((fresh[0] + 60_000 - now) / 1000));
+    }
+    fresh.push(now);
+    windows.set(key, fresh);
     return undefined;
   };
   adapter.getInstance().addHook('onRequest', (request, reply, done) => {

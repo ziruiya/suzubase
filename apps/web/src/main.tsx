@@ -23,7 +23,7 @@ type RecordForm = { record: RecordResponse; fields: Field[]; formLayout: FormLay
 type Search = { field: string; mode: string; query: string };
 type Archive = { data: Record<string, string>; definitions: Record<string, Field> };
 type History = {
-  events: { eventId: string; recordRevision?: number; actorLabel: string; kind: string; occurredAt: string; schemaVersion: number;
+  events: { eventId: string; recordRevision?: number; restoredFromRevision?: number | null; actorLabel: string; kind: string; occurredAt: string; schemaVersion: number;
     workflow?: { action: string | null; from: string | null; to: string | null; reason: string | null; assigneeIds: string[] };
     source?: string; migration?: { importJobId: string; sourceActorId: string | null; sourceTimestamp: string | null };
     changes: { fieldId: string; rowId?: string; childFieldId?: string; rowChange?: string; oldValue: string | null; newValue: string | null }[] }[];
@@ -468,7 +468,8 @@ function Records({ appId, initialRecord, session, narrow, leave, refreshUnread, 
           </select></label>
         </div>
         <ol className="history">{history.events.map((event) =>
-        <li key={event.eventId}><strong>{event.kind === 'WORKFLOW_REPAIR' ? 'Workflow repair' : event.kind}</strong> · {event.actorLabel}
+        <li key={event.eventId}><strong>{event.kind === 'WORKFLOW_REPAIR' ? 'Workflow repair' : event.kind}</strong>
+          {event.kind === 'restored' && event.restoredFromRevision != null && <span> · restored to revision {event.restoredFromRevision}</span>} · {event.actorLabel}
           {event.migration && <span > · Migrated · original actor {event.migration.sourceActorId ?? 'unknown'}</span>}
           <time>{new Date(event.occurredAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</time>
           {event.workflow && <div>{event.workflow.action ?? event.kind} · {event.workflow.from ?? '—'} → {event.workflow.to ?? '—'}
@@ -485,7 +486,7 @@ function Records({ appId, initialRecord, session, narrow, leave, refreshUnread, 
           })}
           {!app.archivedAt && app.can.edit && form.can.edit && event.recordRevision !== undefined &&
             event.recordRevision < form.record.revision && (restoreTarget === event.recordRevision
-              ? <span className="inline"><button type="button" onClick={() => {
+              ? <span className="inline"><span>Field values and subtable rows return to revision {event.recordRevision}. Attachments come back only if their files still exist — if any is gone, the restore fails and nothing changes. The workflow status does not change.</span><button type="button" onClick={() => {
                   void api(root + '/' + form.record.id + '/restore-revision', token, json('POST', {
                     revision: form.record.revision, targetRevision: event.recordRevision,
                   })).then(() => { setRestoreTarget(undefined); setFeedback('Record restored to revision ' + event.recordRevision); void open(form.record.id); })

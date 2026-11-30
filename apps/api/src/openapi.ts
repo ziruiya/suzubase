@@ -155,6 +155,7 @@ const history = z.object({
   schemas: z.record(text, z.array(field)),
   events: z.array(z.object({
     eventId: id, recordRevision: integer, schemaVersion: integer, occurredAt: timestamp, actorId: id,
+    restoredFromRevision: integer.nullable().optional(),
     actorLabel: text, source: text, kind: text, objectType: text, objectId: nullableId,
     workflow: z.object({ action: text.nullable(), from: text.nullable(), to: text.nullable(),
       reason: text.nullable(), assigneeIds: z.array(id) }).optional(),

@@ -96,6 +96,10 @@ export class FileService {
     tx: TenantTransaction, context: TenantContext, appId: string, recordId: string,
     attachments: { fieldId: string; ids: string[] }[],
     table?: { managedFieldIds: string[]; refs: { fieldId: string; rowId: string; subFieldId: string; fileId: string }[] },
+    // R1-07 (GPT P0-01): history restore may re-reference files that appear
+    // in the record's own history even when another user uploaded them; the
+    // caller pre-validates every id in this set against the record's past.
+    restorableFileIds?: ReadonlySet<string>,
   ) {
     const { tenantId } = context;
     const scope = and(eq(fileReferences.tenantId, tenantId), eq(fileReferences.appId, appId), eq(fileReferences.recordId, recordId));
@@ -130,7 +134,9 @@ export class FileService {
     const attach = async (fileId: string, fieldId: string) => {
       const fileScope = this.fileScope(tenantId, appId, fileId);
       const [file] = await tx.select().from(files).where(fileScope).for('update');
-      if (!file || file.uploadedBy !== context.userId || (file.state !== 'READY' && file.state !== 'ATTACHED')) {
+      const restorable = restorableFileIds?.has(fileId) ?? false;
+      if (!file || (file.uploadedBy !== context.userId && !restorable) ||
+        (file.state !== 'READY' && file.state !== 'ATTACHED' && !(restorable && file.state === 'DELETED'))) {
         throw new BadRequestException([{ field: fieldId, file: fileId, message: 'Attachment is unavailable' }]);
       }
       await tx.update(files).set({ state: 'ATTACHED', referenceCount: file.referenceCount + 1 }).where(fileScope);

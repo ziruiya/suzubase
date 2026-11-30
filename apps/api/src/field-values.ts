@@ -8,6 +8,11 @@ const localTime = z.iso.time({ precision: 0 });
 const offsetDateTime = z.iso.datetime({ offset: true });
 const email = z.email();
 
+/** The single length rule for field attributes (R1-00, GPT P1-03): Unicode code points, used by the publish gate, default validation and record writes alike. */
+export function codePointLength(value: string): number {
+  return [...value].length;
+}
+
 export function normalizeDecimal(value: string): string | undefined {
   if (value.length > 200) return undefined;
   const parts = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(value);

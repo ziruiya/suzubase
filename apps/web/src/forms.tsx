@@ -104,7 +104,11 @@ export function defaultRecordValues(fields: Field[], timeZone: string): RecordDa
     if (value === '$$now') {
       if (field.type === 'date') data[field.fieldId] = Temporal.Now.plainDateISO(timeZone).toString();
       else if (field.type === 'time') data[field.fieldId] = Temporal.Now.plainTimeISO(timeZone).toString({ smallestUnit: 'second' });
-      else if (field.type === 'datetime') data[field.fieldId] = Temporal.Now.zonedDateTimeISO(timeZone).toPlainDateTime().toString({ smallestUnit: 'second' });
+      // GPT P1-02: the server accepts only offset-bearing datetimes and
+      // normalizes to a UTC instant; the server's own $$now default is the
+      // UTC instant too, so the prefill must be the same instant format —
+      // a naive local datetime would be rejected on submit.
+      else if (field.type === 'datetime') data[field.fieldId] = Temporal.Now.instant().toString({ smallestUnit: 'second' });
       continue;
     }
     data[field.fieldId] = value;

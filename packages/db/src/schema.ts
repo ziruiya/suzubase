@@ -468,6 +468,7 @@ export const recordEvents = pgTable('record_events', {
   occurredAt: time('occurred_at').notNull().defaultNow(),
   changes: jsonb().$type<FieldChange[]>().notNull(),
   snapshotData: jsonb('snapshot_data').$type<RecordData>().notNull().default(sql`'{}'::jsonb`),
+  restoredFromRevision: integer('restored_from_revision'),
   importJobId: uuid('import_job_id'),
   sourceActorId: text('source_actor_id'),
   sourceTimestamp: time('source_timestamp'),
