@@ -1,0 +1,347 @@
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const { test } = require('node:test');
+const { expectRequest, login, provision, publish, request } = require('./support.cjs');
+
+async function req(status, method, path, options = {}) {
+  const result = await request(path, { ...options, method });
+  assert.equal(result.status, status, JSON.stringify(result.body));
+  return result.body;
+}
+
+async function setup() {
+  const admin = await provision({ isAdmin: true });
+  const member = await provision({ tenantId: admin.tenantId });
+  const outsider = await provision({ tenantId: admin.tenantId });
+  return {
+    admin, member, outsider,
+    adminToken: await login(admin), memberToken: await login(member),
+    outsiderToken: await login(outsider),
+  };
+}
+
+async function addSearchField(token, appId, code, searchMode) {
+  return req(201, 'POST', '/apps/' + appId + '/fields', {
+    token, body: { name: code, code, type: 'text', searchMode },
+  });
+}
+
+async function addPlainField(token, appId, code, type) {
+  return req(201, 'POST', '/apps/' + appId + '/fields', {
+    token, body: { name: code, code, type },
+  });
+}
+
+async function makeApp(token, code) {
+  return req(201, 'POST', '/apps', { token, body: { code, name: 'App ' + code } });
+}
+
+async function createRecord(token, appId, data) {
+  return req(201, 'POST', '/apps/' + appId + '/records', { token, body: { data } });
+}
+
+async function sync(token) {
+  return req(200, 'POST', '/search/admin/sync', { token, body: {} });
+}
+
+async function gsearch(token, params) {
+  const query = new URLSearchParams(params).toString();
+  return req(200, 'GET', '/search/global?' + query, { token });
+}
+
+/** App + record ACL view grants for the given users (app creator keeps full rights). */
+async function grantView(token, appId, userIds) {
+  const app = userIds.map((id) => ({ action: 'view', subject: { kind: 'user', id } }));
+  const record = userIds.map((id) => ({ action: 'view', subject: { kind: 'user', id }, conditions: [] }));
+  await req(200, 'PUT', '/apps/' + appId + '/draft/acl', { token, body: { app, record, field: [] } });
+  await publish(token, appId);
+}
+
+test('R5-01 field and comment hits, filters, app scoping and both sort orders', async () => {
+  const ctx = await setup();
+  const appA = await makeApp(ctx.adminToken, 'r5-basic-a');
+  const nameA = await addSearchField(ctx.adminToken, appA.id, 'name', 'name');
+  await publish(ctx.adminToken, appA.id);
+  const first = await createRecord(ctx.adminToken, appA.id, { [nameA.fieldId]: '鈴木商事 テスト' });
+  await req(201, 'POST', '/apps/' + appA.id + '/records/' + first.id + '/comments', {
+    token: ctx.adminToken, body: { parts: [{ kind: 'text', text: 'これは秘密の会議メモです' }] },
+  });
+  const appB = await makeApp(ctx.adminToken, 'r5-basic-b');
+  const nameB = await addSearchField(ctx.adminToken, appB.id, 'name', 'name');
+  await publish(ctx.adminToken, appB.id);
+  await createRecord(ctx.adminToken, appB.id, { [nameB.fieldId]: '鈴木商事 サンプル' });
+  await sync(ctx.adminToken);
+
+  const byField = await gsearch(ctx.adminToken, { q: '鈴木商事' });
+  assert.equal(byField.count, '2');
+  assert.equal(byField.indexReady, true);
+  const hitA = byField.items.find(({ appId }) => appId === appA.id);
+  assert.ok(hitA.sources.some(({ kind, fieldId }) => kind === 'field' && fieldId === nameA.fieldId));
+  assert.ok(hitA.sources[0].segments.some(({ hit }) => hit));
+
+  const scoped = await gsearch(ctx.adminToken, { q: '鈴木商事', appId: appA.id });
+  assert.equal(scoped.count, '1');
+  assert.equal(scoped.items[0].recordId, first.id);
+
+  const byComment = await gsearch(ctx.adminToken, { q: '会議メモ' });
+  assert.equal(byComment.count, '1');
+  assert.equal(byComment.items[0].recordId, first.id);
+  assert.ok(byComment.items[0].sources.some(({ kind }) => kind === 'comment'));
+  assert.equal((await gsearch(ctx.adminToken, { q: '会議メモ', type: 'record' })).count, '0');
+  assert.equal((await gsearch(ctx.adminToken, { q: '会議メモ', type: 'comment' })).count, '1');
+
+  // Creator and period filters. The member needs create rights for this part.
+  const memberSubject = { kind: 'user', id: ctx.member.userId };
+  await req(200, 'PUT', '/apps/' + appA.id + '/draft/acl', {
+    token: ctx.adminToken,
+    body: {
+      app: [{ action: 'view', subject: memberSubject }, { action: 'create', subject: memberSubject }],
+      record: [
+        { action: 'view', subject: memberSubject, conditions: [] },
+        { action: 'view', subject: { kind: 'user', id: ctx.admin.userId }, conditions: [] },
+      ],
+      field: [],
+    },
+  });
+  await publish(ctx.adminToken, appA.id);
+  const memberRecord = await createRecord(ctx.memberToken, appA.id, { [nameA.fieldId]: '鈴木商事 メンバー' });
+  await sync(ctx.adminToken);
+  const byCreator = await gsearch(ctx.adminToken, { q: '鈴木商事', appId: appA.id, creator: ctx.member.userId });
+  assert.deepEqual(byCreator.items.map(({ recordId }) => recordId), [memberRecord.id]);
+  const today = new Date().toISOString().slice(0, 10);
+  const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  assert.equal((await gsearch(ctx.adminToken, { q: '鈴木商事', from: today })).count, '3');
+  assert.equal((await gsearch(ctx.adminToken, { q: '鈴木商事', from: tomorrow })).count, '0');
+
+  // Relevance prefers hit density; created prefers recency.
+  const dense = await createRecord(ctx.adminToken, appA.id, { [nameA.fieldId]: '反復反復反復テスト' });
+  const sparse = await createRecord(ctx.adminToken, appA.id, { [nameA.fieldId]: '反復テスト' });
+  await sync(ctx.adminToken);
+  const relevance = await gsearch(ctx.adminToken, { q: '反復', appId: appA.id, sort: 'relevance' });
+  assert.equal(relevance.items[0].recordId, dense.id);
+  const created = await gsearch(ctx.adminToken, { q: '反復', appId: appA.id, sort: 'created' });
+  assert.equal(created.items[0].recordId, sparse.id);
+});
+
+test('R5-02 hard gates 1-2: invisible-field hits never surface; mixed hits show visible snippets only', async () => {
+  const ctx = await setup();
+  const app = await makeApp(ctx.adminToken, 'r5-blind');
+  const title = await addSearchField(ctx.adminToken, app.id, 'title', 'name');
+  const secret = await addSearchField(ctx.adminToken, app.id, 'secret', 'customer-id');
+  await publish(ctx.adminToken, app.id);
+  const record = await createRecord(ctx.adminToken, app.id, {
+    [title.fieldId]: '公開タイトル', [secret.fieldId]: 'ヒミツワード987',
+  });
+  // Extension assertion: a record whose only hits sit in the invisible field,
+  // repeated densely, must not enter the member's count, ranking or results.
+  await createRecord(ctx.adminToken, app.id, {
+    [title.fieldId]: '無関係タイトル', [secret.fieldId]: '公開タイトル公開タイトル公開タイトル',
+  });
+  const me = { kind: 'user', id: ctx.admin.userId };
+  const member = { kind: 'user', id: ctx.member.userId };
+  await req(200, 'PUT', '/apps/' + app.id + '/draft/acl', {
+    token: ctx.adminToken,
+    body: {
+      app: [{ action: 'view', subject: member }],
+      record: [
+        { action: 'view', subject: member, conditions: [] },
+        { action: 'view', subject: me, conditions: [] },
+      ],
+      field: [
+        { fieldId: secret.fieldId, action: 'view', subject: me },
+        { fieldId: secret.fieldId, action: 'edit', subject: me },
+      ],
+    },
+  });
+  await publish(ctx.adminToken, app.id);
+  await sync(ctx.adminToken);
+
+  const blind = await gsearch(ctx.memberToken, { q: 'ヒミツワード987' });
+  assert.equal(blind.count, '0');
+  assert.deepEqual(blind.items, []);
+  const mixed = await gsearch(ctx.memberToken, { q: '公開タイトル' });
+  assert.equal(mixed.count, '1');
+  assert.ok(mixed.items[0].sources.every(({ fieldId }) => fieldId !== secret.fieldId));
+  const owner = await gsearch(ctx.adminToken, { q: 'ヒミツワード987' });
+  assert.equal(owner.count, '1');
+  assert.equal(owner.items[0].recordId, record.id);
+});
+
+test('R5-03 hard gates 3-4: private space boundary applies at query time across moves, without rebuild', async () => {
+  const ctx = await setup();
+  const space = await req(201, 'POST', '/spaces', {
+    token: ctx.adminToken, body: { name: 'R5 private', visibility: 'members-only' },
+  });
+  await req(201, 'POST', '/spaces/' + space.id + '/members', {
+    token: ctx.adminToken, body: { subjectKind: 'user', subjectId: ctx.admin.userId, role: 'member' },
+  });
+  const app = await req(201, 'POST', '/apps', {
+    token: ctx.adminToken, body: { code: 'r5-space', name: 'App r5-space', spaceId: space.id },
+  });
+  const name = await addSearchField(ctx.adminToken, app.id, 'name', 'name');
+  await publish(ctx.adminToken, app.id);
+  await createRecord(ctx.adminToken, app.id, { [name.fieldId]: 'スペース秘データ' });
+  await grantView(ctx.adminToken, app.id, [ctx.member.userId]);
+  await sync(ctx.adminToken);
+
+  assert.equal((await gsearch(ctx.memberToken, { q: 'スペース秘' })).count, '0');
+  await req(201, 'POST', '/apps/' + app.id + '/move-space', {
+    token: ctx.adminToken,
+    body: { targetSpaceId: null, expectedSpaceId: space.id, moveId: randomUUID() },
+  });
+  assert.equal((await gsearch(ctx.memberToken, { q: 'スペース秘' })).count, '1');
+  await req(201, 'POST', '/apps/' + app.id + '/move-space', {
+    token: ctx.adminToken,
+    body: { targetSpaceId: space.id, expectedSpaceId: null, moveId: randomUUID() },
+  });
+  assert.equal((await gsearch(ctx.memberToken, { q: 'スペース秘' })).count, '0');
+});
+
+test('R5-04 hard gate 5: ACL revocation after indexing removes results without any index change', async () => {
+  const ctx = await setup();
+  const app = await makeApp(ctx.adminToken, 'r5-revoke');
+  const name = await addSearchField(ctx.adminToken, app.id, 'name', 'name');
+  await publish(ctx.adminToken, app.id);
+  await createRecord(ctx.adminToken, app.id, { [name.fieldId]: '取消テスト資料' });
+  await grantView(ctx.adminToken, app.id, [ctx.member.userId]);
+  await sync(ctx.adminToken);
+  assert.equal((await gsearch(ctx.memberToken, { q: '取消テスト' })).count, '1');
+
+  const member = { kind: 'user', id: ctx.member.userId };
+  const owner = { kind: 'user', id: ctx.admin.userId };
+  await req(200, 'PUT', '/apps/' + app.id + '/draft/acl', {
+    token: ctx.adminToken,
+    body: {
+      app: [{ action: 'view', subject: member }],
+      record: [{ action: 'view', subject: owner, conditions: [] }],
+      field: [],
+    },
+  });
+  await publish(ctx.adminToken, app.id);
+  // No sync: the revocation must be effective at query time.
+  assert.equal((await gsearch(ctx.memberToken, { q: '取消テスト' })).count, '0');
+});
+
+test('R5-05 hard gate 6: deleted records and comments vanish immediately (authoritative state), before index sync', async () => {
+  const ctx = await setup();
+  const app = await makeApp(ctx.adminToken, 'r5-delete');
+  const name = await addSearchField(ctx.adminToken, app.id, 'name', 'name');
+  await publish(ctx.adminToken, app.id);
+  const record = await createRecord(ctx.adminToken, app.id, { [name.fieldId]: '削除テスト対象' });
+  const host = await createRecord(ctx.adminToken, app.id, { [name.fieldId]: '削除コメント母体' });
+  const comment = await req(201, 'POST', '/apps/' + app.id + '/records/' + host.id + '/comments', {
+    token: ctx.adminToken, body: { parts: [{ kind: 'text', text: '消えるコメント本文' }] },
+  });
+  await sync(ctx.adminToken);
+  assert.equal((await gsearch(ctx.adminToken, { q: '削除テスト' })).count, '1');
+  assert.equal((await gsearch(ctx.adminToken, { q: '消えるコメント' })).count, '1');
+
+  await req(200, 'DELETE', '/apps/' + app.id + '/records/' + record.id, {
+    token: ctx.adminToken, body: { revision: record.revision },
+  });
+  await req(200, 'DELETE', '/apps/' + app.id + '/records/' + host.id + '/comments/' + comment.id, {
+    token: ctx.adminToken,
+  });
+  // No sync yet: authoritative joins must already refuse both.
+  assert.equal((await gsearch(ctx.adminToken, { q: '削除テスト' })).count, '0');
+  assert.equal((await gsearch(ctx.adminToken, { q: '消えるコメント' })).count, '0');
+  await sync(ctx.adminToken);
+  assert.equal((await gsearch(ctx.adminToken, { q: '削除テスト' })).count, '0');
+  assert.equal((await gsearch(ctx.adminToken, { q: '消えるコメント' })).count, '0');
+});
+
+test('R5-06 hard gate 7: fifty unauthorized candidates ahead do not starve visible results or the exact count', async () => {
+  const ctx = await setup();
+  const app = await makeApp(ctx.adminToken, 'r5-exhaust');
+  const assignee = await addPlainField(ctx.adminToken, app.id, 'person', 'user');
+  const name = await addSearchField(ctx.adminToken, app.id, 'name', 'name');
+  await publish(ctx.adminToken, app.id);
+  for (let i = 0; i < 55; i++) {
+    await createRecord(ctx.adminToken, app.id, {
+      [assignee.fieldId]: ctx.admin.userId, [name.fieldId]: '候補テスト ' + i,
+    });
+  }
+  const visibleIds = [];
+  for (let i = 0; i < 5; i++) {
+    const record = await createRecord(ctx.adminToken, app.id, {
+      [assignee.fieldId]: ctx.member.userId, [name.fieldId]: '候補テスト visible' + i,
+    });
+    visibleIds.push(record.id);
+  }
+  const member = { kind: 'user', id: ctx.member.userId };
+  const owns = { kind: 'user-field', id: assignee.fieldId };
+  const creator = { kind: 'user', id: ctx.admin.userId };
+  await req(200, 'PUT', '/apps/' + app.id + '/draft/acl', {
+    token: ctx.adminToken,
+    body: {
+      app: [{ action: 'view', subject: member }],
+      record: [
+        { action: 'view', subject: owns, conditions: [{ fieldId: assignee.fieldId, operator: 'current-user' }] },
+        { action: 'view', subject: creator, conditions: [] },
+      ],
+      field: [],
+    },
+  });
+  await publish(ctx.adminToken, app.id);
+  await sync(ctx.adminToken);
+  const result = await gsearch(ctx.memberToken, { q: '候補テスト' });
+  assert.equal(result.count, '5');
+  assert.deepEqual(new Set(result.items.map(({ recordId }) => recordId)), new Set(visibleIds));
+});
+
+test('R5-07 hard gates 8-9: rebuild never resurrects deletes, catches up new writes; tenants are isolated', async () => {
+  const ctx = await setup();
+  const other = await provision();
+  const otherToken = await login(other);
+  const app = await makeApp(ctx.adminToken, 'r5-rebuild');
+  const name = await addSearchField(ctx.adminToken, app.id, 'name', 'name');
+  await publish(ctx.adminToken, app.id);
+  await createRecord(ctx.adminToken, app.id, { [name.fieldId]: 'リビルド対象データ' });
+  await sync(ctx.adminToken);
+  const statusBefore = await req(200, 'GET', '/search/admin/status', { token: ctx.adminToken });
+  assert.ok(statusBefore.activeGeneration >= 1);
+  assert.ok(statusBefore.documentCount >= 1);
+
+  const doomed = await createRecord(ctx.adminToken, app.id, { [name.fieldId]: 'リビルド前削除' });
+  await req(200, 'DELETE', '/apps/' + app.id + '/records/' + doomed.id, {
+    token: ctx.adminToken, body: { revision: doomed.revision },
+  });
+  const fresh = await createRecord(ctx.adminToken, app.id, { [name.fieldId]: 'リビルド後新規' });
+  await req(200, 'POST', '/search/admin/rebuild', { token: ctx.adminToken, body: {} });
+  await sync(ctx.adminToken);
+  const statusAfter = await req(200, 'GET', '/search/admin/status', { token: ctx.adminToken });
+  assert.ok(statusAfter.activeGeneration > statusBefore.activeGeneration);
+  assert.equal(statusAfter.buildStatus, 'idle');
+  assert.equal((await gsearch(ctx.adminToken, { q: 'リビルド前削除' })).count, '0');
+  const caught = await gsearch(ctx.adminToken, { q: 'リビルド後新規' });
+  assert.equal(caught.count, '1');
+  assert.equal(caught.items[0].recordId, fresh.id);
+  // Gate 9: another tenant cannot see this tenant's indexed text at all.
+  assert.equal((await gsearch(otherToken, { q: 'リビルド対象' })).count, '0');
+  // Admin surface is admin-only.
+  const denied = await request('/search/admin/status', { token: ctx.memberToken });
+  assert.equal(denied.status, 403);
+});
+
+test('R5-08 extension: field deletion defeats stale index entries at query time; status exposes M-05 metrics', async () => {
+  const ctx = await setup();
+  const app = await makeApp(ctx.adminToken, 'r5-stale');
+  const name = await addSearchField(ctx.adminToken, app.id, 'name', 'name');
+  await publish(ctx.adminToken, app.id);
+  await createRecord(ctx.adminToken, app.id, { [name.fieldId]: '陳腐化テスト' });
+  await sync(ctx.adminToken);
+  assert.equal((await gsearch(ctx.adminToken, { q: '陳腐化' })).count, '1');
+  // Remove the field from the draft and republish. The index is NOT synced:
+  // the query-time check against the current published schema must already
+  // refuse the stale document (prefreeze M-01 extension assertion).
+  await req(200, 'DELETE', '/apps/' + app.id + '/draft/fields/' + name.fieldId, { token: ctx.adminToken });
+  await req(201, 'POST', '/apps/' + app.id + '/publish', {
+    token: ctx.adminToken, body: { migration: { incompatible: 'reject' } },
+  });
+  assert.equal((await gsearch(ctx.adminToken, { q: '陳腐化' })).count, '0');
+  const status = await req(200, 'GET', '/search/admin/status', { token: ctx.adminToken });
+  for (const key of ['outboxAgeSeconds', 'applyLagMs', 'watermarkLag', 'rebuildLag']) {
+    assert.ok(key in status.metrics, 'metrics.' + key);
+  }
+  assert.ok('queryP95Ms' in status);
+});

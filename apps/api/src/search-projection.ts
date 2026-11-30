@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { and, eq, recordSearchValues, type TenantContext, type TenantTransaction } from '@suzubase/db';
+import { and, eq, recordSearchValues, searchIndexOutbox, type TenantContext, type TenantTransaction } from '@suzubase/db';
 import type { FieldType, RecordResponse, TextSearchMode } from '@suzubase/shared-types';
 
 export type SearchKind = TextSearchMode | 'phone' | 'phone-reverse' | 'email';
@@ -40,3 +40,25 @@ export async function projectSearchValues(
     if (rows.length) await tx.insert(recordSearchValues).values(rows);
   }
 
+/**
+ * R5 full-text normalization (contract IV index side): one normalization
+ * for every indexed document and for the query itself -- NFKC, lower case,
+ * all whitespace removed, phone punctuation stripped. It is compatible
+ * with the per-kind normalizeSearch results (name/kana strip whitespace
+ * and lower-case, email lower-cases, phone keeps digits) while giving the
+ * cross-app index a single comparable text form. The per-field search in
+ * search.ts keeps its own per-kind values and is unaffected.
+ */
+export function fullTextNormalize(value: string) {
+  return value.normalize('NFKC').toLowerCase().replace(/\s/gu, '').replace(/[-()\uFF08\uFF09]/g, '');
+}
+
+/**
+ * Contract IV outbox: record/app mutations enqueue an index event in the
+ * same transaction as the write. The SearchIndexer is the only consumer.
+ */
+export async function enqueueSearchEvent(
+  tx: TenantTransaction, tenantId: string, kind: 'record' | 'app', appId: string, recordId?: string,
+) {
+  await tx.insert(searchIndexOutbox).values({ tenantId, kind, appId, recordId: recordId ?? null });
+}

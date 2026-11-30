@@ -13,6 +13,7 @@ export {
   notifications, recordComments, commentMentions, tenantAnnouncements, chartSnapshots,
   spaces, spaceMembers, spaceCovers, spaceTopics, spaceTopicPosts, spaceTopicReactions, spaceAuditEvents,
   portals, portalVersions, portalAuditEvents, type PortalPage, type PortalWidgetInstance, type TopicEmbed,
+  searchDocuments, searchIndexOutbox, searchIndexState,
   workflowDefinitions, workflowStates, workflowActions, recordWorkflowState, workflowAssignments, workflowEvents,
   groupMembers, loginCredentials, memberGroups, organizations, sampleSite, tenantMembers, tenants, users,
 } from './schema';

@@ -21,6 +21,7 @@ import { automationHttp } from './automation';
 import { categoryHttp } from './categories';
 import { portalHttp } from './portal';
 import { spacesHttp } from './spaces';
+import { searchHttp } from './global-search';
 import { aggregateQueryInput, chartInput } from './chart-input';
 
 const id = identifier;
@@ -324,6 +325,10 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     delete: { reply: result('deleted'), description: 'Tenant administrators only.' },
   },
   '/work-inbox': { get: { reply: workInbox } },
+  '/search/global': { get: { query: searchHttp.globalQuery, reply: searchHttp.globalReply } },
+  '/search/admin/status': { get: { reply: searchHttp.statusReply, description: 'Tenant administrators only.' } },
+  '/search/admin/rebuild': { post: { body: z.object({}), reply: searchHttp.rebuildReply, status: 200, conflict: errorSchema, description: 'Tenant administrators only. A build already in progress is a 409.' } },
+  '/search/admin/sync': { post: { body: z.object({}), reply: searchHttp.syncReply, status: 200, description: 'Tenant administrators only.' } },
   '/portals': {
     get: { query: portalHttp.portalListQuery, reply: z.array(portalSummary), description: 'Tenant administrators only.' },
     post: { body: portalHttp.createPortalInput, reply: portalSummary, description: 'Tenant administrators only.' },
@@ -688,7 +693,7 @@ function apply(path: string, method: Method, operation: OperationObject) {
     if (path.includes('{')) operation.responses['404'] = jsonResponse('Resource unavailable', errorSchema);
   }
   if (path === '/auth/login') operation.responses['401'] = jsonResponse('Credentials or verification code rejected', errorSchema);
-  if (path === '/health' || [records + '/search', records + '/aggregates', applications + '/aggregates/query', csv + '/export', applications + '/permissions/preview'].includes(path)) {
+  if (path === '/health' || ['/search/global', records + '/search', records + '/aggregates', applications + '/aggregates/query', csv + '/export', applications + '/permissions/preview'].includes(path)) {
     operation.responses['503'] = jsonResponse('Unavailable or query timed out', errorSchema);
   }
   if (contract.conflict) operation.responses['409'] = jsonResponse('Conflict', contract.conflict);

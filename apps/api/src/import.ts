@@ -692,7 +692,7 @@ import { cycleFindings } from './automation';
 import type { FieldDefinition } from '@suzubase/shared-types';
 import { AuthorizationService } from './authorization';
 import { assignAutoNumber, numberScope } from './auto-number';
-import { projectSearchValues } from './search-projection';
+import { enqueueSearchEvent, projectSearchValues } from './search-projection';
 import { uniqueKey } from './schema-preflight';
 import { attachmentKey, localAttachmentStorage } from './storage';
 
@@ -1190,6 +1190,7 @@ export class ImportExecutionService {
         createdBy: row.createdBy, createdAt: row.createdAt, updatedBy: row.updatedBy, updatedAt: row.updatedAt,
       };
       await projectSearchValues(tx, ctx, response as any, targetFields);
+      await enqueueSearchEvent(tx, ctx.tenantId, 'record', targetAppId, targetId);
       if (!source.deletedAt) {
         for (const field of targetFields) {
           const value = data[field.fieldId];

@@ -1559,3 +1559,60 @@ export const chartSnapshots = pgTable('chart_snapshots', {
   foreignKey({ columns: [t.tenantId, t.appId], foreignColumns: [apps.tenantId, apps.id] }),
   index('chart_snapshots_list_idx').on(t.tenantId, t.appId, t.chartId, t.takenAt.desc()),
 ]);
+
+// R5: cross-app full-text search (contract IV). search_documents stores
+// normalized text plus locator keys only -- never permission conclusions.
+// The outbox carries change events in the same transaction as the write;
+// search_index_state holds the per-tenant generation/watermark state.
+export const searchDocuments = pgTable('search_documents', {
+  tenantId: tenantId(),
+  generation: integer().notNull(),
+  appId: uuid('app_id').notNull(),
+  recordId: uuid('record_id').notNull(),
+  sourceKind: text('source_kind').$type<'record' | 'comment'>().notNull(),
+  fieldId: uuid('field_id'),
+  commentId: uuid('comment_id'),
+  docKey: text('doc_key').notNull(),
+  textNormalized: text('text_normalized').notNull(),
+  changeSeq: bigint('change_seq', { mode: 'number' }).notNull(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.generation, t.appId, t.recordId, t.sourceKind, t.docKey] }),
+  check('search_documents_source_kind_check', sql`${t.sourceKind} IN ('record','comment')`),
+  foreignKey({
+    columns: [t.tenantId, t.appId, t.recordId],
+    foreignColumns: [records.tenantId, records.appId, records.id],
+  }),
+  index('search_documents_record_idx').on(t.tenantId, t.generation, t.recordId),
+  index('search_documents_app_idx').on(t.tenantId, t.generation, t.appId, t.recordId),
+]);
+
+export const searchIndexOutbox = pgTable('search_index_outbox', {
+  seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity().primaryKey(),
+  tenantId: tenantId(),
+  kind: text().$type<'record' | 'app'>().notNull(),
+  appId: uuid('app_id').notNull(),
+  recordId: uuid('record_id'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  check('search_index_outbox_kind_check', sql`${t.kind} IN ('record','app')`),
+  index('search_index_outbox_tenant_seq_idx').on(t.tenantId, t.seq),
+]);
+
+export const searchIndexState = pgTable('search_index_state', {
+  tenantId: tenantId(),
+  activeGeneration: integer('active_generation').notNull().default(0),
+  consumedSeq: bigint('consumed_seq', { mode: 'number' }).notNull().default(0),
+  buildGeneration: integer('build_generation'),
+  buildSnapshotSeq: bigint('build_snapshot_seq', { mode: 'number' }),
+  buildStatus: text('build_status').$type<'idle' | 'requested' | 'building' | 'failed'>().notNull().default('idle'),
+  buildError: text('build_error'),
+  lastBuiltAt: time('last_built_at'),
+  lastApplyLagMs: bigint('last_apply_lag_ms', { mode: 'number' }),
+  lastRebuildBy: uuid('last_rebuild_by'),
+  lastRebuildAt: time('last_rebuild_at'),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId] }),
+  check('search_index_state_build_status_check', sql`${t.buildStatus} IN ('idle','requested','building','failed')`),
+]);

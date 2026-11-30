@@ -209,3 +209,15 @@ dd { white-space: pre-wrap; }
   .portal-grid { display: flex; flex-direction: column; }
   .portal-widget { grid-column: auto !important; grid-row: auto !important; width: 100%; }
 }
+
+/* R5: global search */
+.global-search-form { display: flex; gap: .4rem; align-items: center; }
+.global-search-form input { min-width: 180px; }
+.search-result { border: 1px solid var(--border, #d8d8d8); border-radius: 8px; padding: .8rem 1rem; }
+.search-result-open { display: flex; flex-direction: column; align-items: flex-start; gap: .15rem; background: none; border: none; padding: 0; cursor: pointer; text-align: left; }
+.search-result-app { font-size: .85rem; opacity: .75; }
+.search-result-title { font-weight: 600; font-size: 1.05rem; }
+.search-snippet { margin: .45rem 0 0; overflow-wrap: anywhere; }
+.search-snippet mark { background: #ffe58a; color: inherit; padding: 0 .1em; }
+.search-source { font-size: .8rem; font-weight: 600; border: 1px solid var(--border, #d8d8d8); border-radius: 999px; padding: .05rem .5rem; }
+.search-meta { margin: .45rem 0 0; font-size: .85rem; opacity: .75; }
