@@ -15,7 +15,7 @@ interface DirectoryMember {
 }
 
 export interface DirectoryData {
-  settings: { timeZone: string; localDrafts: boolean; allowAppCreation: boolean; passwordMinimum: number; passwordComplexity: boolean };
+  settings: { timeZone: string; localDrafts: boolean; allowAppCreation: boolean; passwordMinimum: number; passwordComplexity: boolean; notificationEmailDisabled: boolean };
   members: DirectoryMember[];
   organizations: { id: string; name: string; parentId: string | null }[];
   groups: { id: string; name: string }[];
@@ -208,12 +208,14 @@ export function Directory({ session, back }: { session: Session; back: () => voi
       {tab === 'Tenant settings' && <Form onSubmit={(data) => mutate('settings', 'PUT', {
         timeZone: data.get('timeZone'), localDrafts: data.has('localDrafts'), allowAppCreation: data.has('allowAppCreation'),
         passwordMinimum: Number(data.get('passwordMinimum')), passwordComplexity: data.has('passwordComplexity'),
+        notificationEmailDisabled: data.has('notificationEmailDisabled'),
       })}>
         <label>Time zone <input name="timeZone" defaultValue={directory.settings.timeZone} required /></label>
         <label>Minimum password length <input name="passwordMinimum" type="number" min={8} max={128} required defaultValue={directory.settings.passwordMinimum} /></label>
         <label className="option"><input name="passwordComplexity" type="checkbox" defaultChecked={directory.settings.passwordComplexity} /> Require mixed character classes</label>
         <label className="option"><input name="localDrafts" type="checkbox" defaultChecked={directory.settings.localDrafts} /> Allow local record drafts</label>
         <label className="option"><input name="allowAppCreation" type="checkbox" defaultChecked={directory.settings.allowAppCreation} /> Allow members to create applications</label>
+        <label className="option"><input name="notificationEmailDisabled" type="checkbox" defaultChecked={directory.settings.notificationEmailDisabled} /> Disable all notification email (tenant-wide)</label>
         <button>Save tenant settings</button>
       </Form>}
     </fieldset>}

@@ -7,7 +7,7 @@ import { AuthorizationService } from './authorization';
 import { AppSchemaController, AppSchemaService } from './app-schema';
 import { FileController, FileService, maxAttachmentBytes } from './files';
 import { ApiTokenController, ApiTokenService } from './api-tokens';
-import { NotificationController, NotificationService, SystemNotificationController } from './notifications';
+import { NotificationController, NotificationPreferencesController, NotificationService, SystemNotificationController } from './notifications';
 import { NotificationPlanner } from './notification-planner';
 import { CommentController, CommentService } from './comments';
 import { CsvController, CsvService } from './csv';
@@ -55,7 +55,7 @@ class HealthController {
     signOptions: { algorithm: 'HS256', expiresIn: '1h', issuer: 'suzubase', audience: 'suzubase-session' },
     verifyOptions: { algorithms: ['HS256'], issuer: 'suzubase', audience: 'suzubase-session' },
   })],
-  controllers: [HealthController, SessionController, SessionProfileController, SampleController, PortalController, SpacesController, AppSchemaController, RecordsController, ChartsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, FileController, NotificationController, SystemNotificationController, CommentController, CsvController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController, GlobalSearchController, GlobalSearchAdminController],
+  controllers: [HealthController, SessionController, SessionProfileController, SampleController, PortalController, SpacesController, AppSchemaController, RecordsController, ChartsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, FileController, NotificationController, NotificationPreferencesController, SystemNotificationController, CommentController, CsvController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController, GlobalSearchController, GlobalSearchAdminController],
   providers: [AuthorizationService, SessionGuard, SamplePolicy, PortalService, PortalsService, WidgetDataService, SpacesService, AppSchemaService, RecordService, RecordQueryService, AggregationService, ChartsService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, FileService, SearchService, GlobalSearchService, SearchIndexer, NotificationService, NotificationPlanner, CommentService, CsvService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard],
 })
 class AppModule {}

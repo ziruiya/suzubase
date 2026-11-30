@@ -402,6 +402,7 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     put: { body: notificationHttp.rulesInput, reply: notificationHttp.rulesInput },
   },
   '/notifications': { get: { query: notificationHttp.centerFilter, reply: notificationHttp.centerReply } },
+  '/notification-preferences': { get: { reply: notificationHttp.preferences }, put: { body: notificationHttp.preferences, reply: notificationHttp.preferences } },
   '/notifications/unread': { get: { query: notificationHttp.appFilter, reply: z.object({ count: recordNo }) } },
   '/notifications/read-all': { post: { query: notificationHttp.appFilter, reply: result('read') } },
   '/notifications/system/deliver': { post: {

@@ -106,12 +106,13 @@ export function attributesFromForm(input: FormData, type: FieldType): FieldAttri
 }
 const tabs = ['Form', 'Views', 'Charts', 'Categories', 'Workflow', 'Automation', 'Notifications', 'Permissions', 'General', 'Actions', 'Import / export', 'Indexes'] as const;
 
-export function Settings({ app, session, narrow, onClose, reload }: {
+export function Settings({ app, session, narrow, onClose, reload, initialTab }: {
   app: App; session: Session; narrow: boolean; onClose: () => void; reload: () => Promise<void>;
+  initialTab?: (typeof tabs)[number];
 }) {
   const { token } = session;
   const path = appPath(app.id);
-  const [tab, setTab] = useState<(typeof tabs)[number]>('Form');
+  const [tab, setTab] = useState<(typeof tabs)[number]>(initialTab ?? 'Form');
   const [draft, setDraft] = useState<Draft>();
   const [type, setType] = useState<FieldType>('text');
   const [notice, setNotice] = useState('');

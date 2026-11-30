@@ -14,6 +14,7 @@ import { Settings } from './settings';
 import { ImportWizard } from './import-export';
 import { Directory } from './directory';
 import { NotificationCenter, useUnread } from './notification-center';
+import { NotificationAdmin } from './notification-admin';
 import { Comments } from './comments';
 import { Tasks, WorkflowDetail } from './workflow-runtime';
 import { AccountSecurity } from './account-security';
@@ -129,7 +130,7 @@ function SampleLanding({ info, onLogin, onAdmin }: {
 }
 
 
-function Records({ appId, initialRecord, session, narrow, leave, refreshUnread, prefill, navigate, onFullTextSearch }: { appId: string; initialRecord?: string; refreshUnread: () => void; session: Session; narrow: boolean; leave: () => void; prefill?: RecordData; navigate?: (appId: string, prefill?: RecordData) => void; onFullTextSearch?: () => void }) {
+function Records({ appId, initialRecord, initialSettingsTab, session, narrow, leave, refreshUnread, prefill, navigate, onFullTextSearch }: { appId: string; initialRecord?: string; initialSettingsTab?: 'Notifications' | 'Automation'; refreshUnread: () => void; session: Session; narrow: boolean; leave: () => void; prefill?: RecordData; navigate?: (appId: string, prefill?: RecordData) => void; onFullTextSearch?: () => void }) {
   const [app, setApp] = useState<App>();
   const selectors = useSelectorOptions(app, session);
   const [view, setView] = useState<string>();
@@ -162,7 +163,7 @@ function Records({ appId, initialRecord, session, narrow, leave, refreshUnread, 
     const now = new Date();
     return now.getFullYear() * 12 + now.getMonth();
   });
-  const [screen, setScreen] = useState<'list' | 'detail' | 'edit' | 'new' | 'settings' | 'recycle' | 'tasks' | 'unassigned' | 'notifications'>('list');
+  const [screen, setScreen] = useState<'list' | 'detail' | 'edit' | 'new' | 'settings' | 'recycle' | 'tasks' | 'unassigned' | 'notifications'>(initialSettingsTab ? 'settings' : 'list');
   const [search, setSearch] = useState<Search>();
   const [searchField, setSearchField] = useState('');
   const [feedback, setFeedback] = useState('');
@@ -313,7 +314,7 @@ function Records({ appId, initialRecord, session, narrow, leave, refreshUnread, 
       open={(_, recordId) => void open(recordId)} />}
     {screen === 'recycle' && <RecycleBin path={root} session={session} back={back} />}
     {screen === 'settings' && app.can.manage && (!narrow || session.profile.isAdmin) &&
-      <Settings app={app} session={session} narrow={narrow} onClose={back} reload={reload} />}
+      <Settings app={app} session={session} narrow={narrow} onClose={back} reload={reload} initialTab={initialSettingsTab} />}
     {(screen === 'new' || screen === 'edit') && selectors.error && <p role="alert">Could not load directory options. {selectors.error}</p>}
     {(screen === 'new' || screen === 'edit') && <RecordEditor key={form?.record.id ?? 'new'}
       session={session} app={app} directory={selectors.options} fields={screen === 'edit' ? form!.fields : app.fields} layout={screen === 'edit' ? form!.formLayout : app.formLayout}
@@ -533,11 +534,12 @@ function Root() {
   const [sample, setSample] = useState<SampleInfo>();
   const [adminLogin, setAdminLogin] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
-  const [current, setCurrent] = useState<{ appId: string; recordId?: string; prefill?: RecordData }>();
+  const [current, setCurrent] = useState<{ appId: string; recordId?: string; prefill?: RecordData; settingsTab?: 'Notifications' | 'Automation' }>();
   const [spaceId, setSpaceId] = useState<string>();
   const [security, setSecurity] = useState(false);
   const [directory, setDirectory] = useState(false);
   const [portalAdmin, setPortalAdmin] = useState(false);
+  const [notifyAdmin, setNotifyAdmin] = useState(false);
   const [globalSearch, setGlobalSearch] = useState<{ q: string; appId?: string }>();
   const [importsOpen, setImportsOpen] = useState(false);
   const [notice, setNotice] = useState('');
@@ -550,13 +552,13 @@ function Root() {
     if (!session) return;
     session.draftAllowed.current = false;
     const { tenantId, userId } = session.profile;
-    setSession(undefined); setNotificationOpen(false); setCurrent(undefined); setSpaceId(undefined); setSecurity(false); setDirectory(false); setPortalAdmin(false); setGlobalSearch(undefined);
+    setSession(undefined); setNotificationOpen(false); setCurrent(undefined); setSpaceId(undefined); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); setGlobalSearch(undefined);
     await removeDrafts((draft) => draft.scope[0] === tenantId && draft.scope[1] === userId).catch(() => undefined);
   }
   return session ? <>
     {session.profile.sampleGuest && <SampleWatermark />}
     <header className="top"><div className="top-inner inline spread">
-      <button className="brand" onClick={() => { setCurrent(undefined); setSpaceId(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setGlobalSearch(undefined); }}><span aria-hidden="true">S</span> SuzuBase</button>
+      <button className="brand" onClick={() => { setCurrent(undefined); setSpaceId(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); setGlobalSearch(undefined); }}><span aria-hidden="true">S</span> SuzuBase</button>
       <form className="global-search-form" onSubmit={(event) => {
         event.preventDefault();
         const value = String(new FormData(event.currentTarget).get('q') ?? '').trim();
@@ -566,13 +568,14 @@ function Root() {
         <button type="submit" aria-label="Submit global search">Search</button></form>
       <div className="inline account"><span>{session.profile.displayName ?? session.profile.email}</span>
         <button type="button" aria-label={'Notifications, ' + unread.count + ' unread'} aria-expanded={notificationOpen}
-          onClick={() => { setNotificationOpen(!notificationOpen); setSecurity(false); setDirectory(false); setPortalAdmin(false); }}>
+          onClick={() => { setNotificationOpen(!notificationOpen); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>
           <span aria-hidden="true">🔔</span> {unread.count}
         </button>
         {session.profile.isAdmin && <>
-          <button onClick={() => { setDirectory(true); setSecurity(false); setNotificationOpen(false); setPortalAdmin(false); }}>Directory</button>
-          <button onClick={() => { setSecurity(true); setDirectory(false); setNotificationOpen(false); setPortalAdmin(false); }}>Account security</button>
-          <button onClick={() => { setPortalAdmin(true); setDirectory(false); setSecurity(false); setNotificationOpen(false); }}>Portals</button>
+          <button onClick={() => { setDirectory(true); setSecurity(false); setNotificationOpen(false); setPortalAdmin(false); setNotifyAdmin(false); }}>Directory</button>
+          <button onClick={() => { setSecurity(true); setDirectory(false); setNotificationOpen(false); setPortalAdmin(false); setNotifyAdmin(false); }}>Account security</button>
+          <button onClick={() => { setPortalAdmin(true); setDirectory(false); setSecurity(false); setNotificationOpen(false); setNotifyAdmin(false); }}>Portals</button>
+          <button onClick={() => { setNotifyAdmin(true); setPortalAdmin(false); setDirectory(false); setSecurity(false); setNotificationOpen(false); }}>Notification settings</button>
         </>}
         <button onClick={() => { setNotice(''); void logout(); }}>Sign out</button></div>
     </div></header>
@@ -582,6 +585,8 @@ function Root() {
       {globalSearch ? <GlobalSearchPage session={session} initial={globalSearch}
         back={() => setGlobalSearch(undefined)}
         onOpen={(appId, recordId) => { setGlobalSearch(undefined); setSpaceId(undefined); setCurrent({ appId, recordId }); }} />
+      : notifyAdmin ? <NotificationAdmin session={session} back={() => setNotifyAdmin(false)}
+        onJump={(appId, tab) => { setNotifyAdmin(false); setCurrent({ appId, settingsTab: tab }); }} />
       : portalAdmin ? <PortalManager session={session} back={() => setPortalAdmin(false)} />
         : notificationOpen ? <NotificationCenter session={session} onRead={unread.reload} onOpen={(appId, recordId) => {
         setCurrent({ appId, recordId });
@@ -592,7 +597,7 @@ function Root() {
         void logout();
       }} /> : spaceId ? <SpacePage session={session} spaceId={spaceId} back={() => setSpaceId(undefined)}
           openApp={(appId) => { setSpaceId(undefined); setCurrent({ appId }); }} />
-        : current ? <Records key={current.appId + (current.recordId ?? '')} appId={current.appId} initialRecord={current.recordId} refreshUnread={unread.reload} session={session} narrow={narrow} leave={() => setCurrent(undefined)}
+        : current ? <Records key={current.appId + (current.recordId ?? '') + (current.settingsTab ?? '')} appId={current.appId} initialRecord={current.recordId} initialSettingsTab={current.settingsTab} refreshUnread={unread.reload} session={session} narrow={narrow} leave={() => setCurrent(undefined)}
           prefill={current.prefill} navigate={(appId, prefill) => setCurrent({ appId, prefill })}
           onFullTextSearch={() => setGlobalSearch({ q: '', appId: current.appId })} />
         : <div className="stack">

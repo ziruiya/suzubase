@@ -6,6 +6,14 @@ import { AppSchemaService } from './app-schema';
 import { AuthorizationService } from './authorization';
 import { assignmentScope, resolveAssignees } from './workflow-data';
 
+function templateFieldIds(text: string | undefined) {
+  // GPT R6 6A P0-01-R1: field ids are canonical lowercase UUIDs, and the
+  // render path lowercases placeholder ids before lookup. Extraction
+  // must normalize identically, or an uppercase placeholder would render
+  // a value yet escape the evidence set (and later revocation checks).
+  return [...(text?.matchAll(/\{\{([A-Za-z0-9_-]+)\}\}/g) ?? [])].map((match) => match[1].toLowerCase());
+}
+
 type Event = {
   source: 'api' | 'import';
   trigger: 'created' | 'updated' | 'workflow-action' | 'comment-created';
@@ -42,12 +50,15 @@ export class NotificationPlanner {
         .where(and(assignmentScope(scope), eq(workflowAssignments.active, true)))).map(({ id }) => id)
       : [];
     const enriched = new Map<string, NotificationDelivery[]>();
-    function add(userId: string, ruleKey: string, title: string, body: string) {
+    function add(userId: string, ruleKey: string, title: string, body: string,
+      meta?: Pick<NotificationDelivery, 'purpose' | 'priority' | 'sourceKind'>,
+      payload?: Record<string, unknown>) {
       const entries = enriched.get(userId) ?? [];
-      entries.push({ userId, ruleKey, title, body });
+      entries.push({ userId, ruleKey, title, body, ...meta, payload });
       enriched.set(userId, entries);
     }
-    for (const id of event.mentions ?? []) add(id, 'mention', 'You were mentioned', 'Open the record to view the comment.');
+    for (const id of event.mentions ?? []) add(id, 'mention', 'You were mentioned', 'Open the record to view the comment.',
+      { purpose: 'mention', priority: 2, sourceKind: 'mention' }, { templateFieldIds: [] });
     for (const rule of rules) {
       if (rule.conditions.some(({ fieldId }) => !types.has(fieldId))) continue;
       if (rule.conditions.length) {
@@ -61,9 +72,20 @@ export class NotificationPlanner {
         return ['id' in recipient ? recipient : { kind: 'creator' }];
       });
       const ids = await resolveAssignees(tx, scope.tenantId, record, recipients, currentAssignees);
+      // R6 L8 merge classes: workflow rules outrank condition rules on the
+      // same logical event; the purpose is the event kind so a workflow
+      // notice and a state notice for one action merge into one row.
+      const meta = rule.trigger === 'workflow-action' || rule.trigger === 'workflow-state'
+        ? { purpose: 'workflow-action', priority: 3, sourceKind: 'workflow' as const }
+        : { purpose: rule.trigger, priority: 2, sourceKind: 'condition' as const };
+      // GPT R6 6A P0-01: persist the exact template field dependencies of
+      // the rendered content, so read-time and send-time checks can mask
+      // or skip the notice if any of those fields is later revoked.
+      const templateFields = [...new Set([
+        ...templateFieldIds(rule.title), ...templateFieldIds(rule.body)])];
       for (const id of ids) {
         if (rule.trigger === 'mention' && !event.mentions?.includes(id)) continue;
-        add(id, rule.id, rule.title, rule.body);
+        add(id, rule.id, rule.title, rule.body, meta, { templateFieldIds: templateFields });
       }
     }
 
@@ -82,9 +104,22 @@ export class NotificationPlanner {
         const characters = Array.from(template.replace(notificationPlaceholders, (_, fieldId: string) => visible.data[fieldId.toLowerCase()] ?? ''));
         return characters.slice(0, max).join('');
       };
-      for (const notice of content) deliveries.push({
-        ...notice, title: render(notice.title, 200).trim() || 'Record notification', body: render(notice.body, 4000),
-      });
+      for (const notice of content) {
+        // P0-01 precision: the evidence set is exactly the template
+        // fields whose values were rendered for THIS recipient. A field
+        // the recipient cannot view renders as empty text and
+        // contributes nothing to the stored content, so it must not
+        // later mask the whole notice (G2-09 semantics); a field that
+        // WAS rendered stays in the set, so revoking it afterwards
+        // masks the notice (R6A-5 semantics).
+        const renderedFields = ((notice.payload?.templateFieldIds ?? []) as string[])
+          .filter((fieldId) => permitted.access.types.has(fieldId)
+            && this.auth.fieldDecision(permitted.access, fieldId, 'view').allowed);
+        deliveries.push({
+          ...notice, payload: { ...notice.payload, templateFieldIds: renderedFields },
+          title: render(notice.title, 200).trim() || 'Record notification', body: render(notice.body, 4000),
+        });
+      }
     }
     if (deliveries.length) await tx.update(outbox).set({ notifications: deliveries })
       .where(and(eq(outbox.tenantId, scope.tenantId), eq(outbox.appId, appId), eq(outbox.eventId, eventId)));

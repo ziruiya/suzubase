@@ -7,6 +7,7 @@ import { directoryType, type SelectorOptions } from './selector-options';
 const triggers: [NotificationTrigger, string][] = [
   ['created', 'Record created'], ['updated', 'Record edited'], ['workflow-action', 'Workflow action'],
   ['workflow-state', 'Workflow reached a state'], ['comment-created', 'Comment posted'], ['mention', 'Mentioned in a comment'],
+  ['import', 'CSV import completed'],
 ];
 type Settings = {
   published: NotificationRule[]; draft: NotificationRule[] | null; directory: SelectorOptions;
@@ -67,7 +68,13 @@ export function NotificationSettings({ appId, token, fields, onSaved }: {
           update({ ...rule, enabled: event.target.checked })} /> Enabled</label>
         <label>Trigger <select value={rule.trigger} onChange={(event) => update({
           ...rule, trigger: event.target.value as NotificationTrigger, actionId: undefined, stateCode: undefined,
+          conditions: event.target.value === 'import' ? [] : rule.conditions,
+          recipients: event.target.value === 'import'
+            ? rule.recipients.filter(({ kind }) => !['user-field', 'assignees', 'comment-author'].includes(kind))
+            : rule.recipients,
         })}>{triggers.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+        {rule.trigger === 'import' && <p>Fires once when a CSV import job finishes. Conditions do not apply,
+          and recipients must be people, organizations, groups or the record creator.</p>}
         {rule.trigger === 'workflow-action' && <label>Action <select value={rule.actionId ?? ''} onChange={(event) =>
           update({ ...rule, actionId: event.target.value || undefined })}>
           <option value="">Any action</option>
@@ -78,7 +85,7 @@ export function NotificationSettings({ appId, token, fields, onSaved }: {
           <option value="">Select a state</option>
           {settings.states.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
         </select></label>}
-        <Conditions fields={fields} conditions={rule.conditions} onChange={(conditions) => update({ ...rule, conditions })} />
+        {rule.trigger !== 'import' && <Conditions fields={fields} conditions={rule.conditions} onChange={(conditions) => update({ ...rule, conditions })} />}
         <fieldset className="stack">
           <legend>Recipients</legend>
           {rule.recipients.map((entry, index) => {
@@ -90,7 +97,9 @@ export function NotificationSettings({ appId, token, fields, onSaved }: {
               <label>Recipient source <select value={entry.kind} onChange={(event) => {
                 const kind = event.target.value as NotificationRecipient['kind'];
                 replace(kind === 'creator' || kind === 'assignees' || kind === 'comment-author' ? { kind } : { kind, id: '' });
-              }}>{recipientKinds.map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}</select></label>
+              }}>{(rule.trigger === 'import'
+                ? recipientKinds.filter(([kind]) => !['user-field', 'assignees', 'comment-author'].includes(kind))
+                : recipientKinds).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}</select></label>
               {'id' in entry && <label>Recipient <select value={entry.id} required onChange={(event) =>
                 replace({ ...entry, id: event.target.value })}>
                 <option value="">Select a recipient</option>

@@ -26,16 +26,22 @@ const ruleInput = z.strictObject({
   stateCode: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).optional(),
   conditions, recipients: z.array(recipient).min(1).max(30), title: template(200).min(1), body: template(4000),
 }).refine((rule) => (!rule.actionId || rule.trigger === 'workflow-action') &&
-  (rule.trigger === 'workflow-state') === Boolean(rule.stateCode), { message: 'Select an action or state compatible with the trigger' });
+  (rule.trigger === 'workflow-state') === Boolean(rule.stateCode), { message: 'Select an action or state compatible with the trigger' })
+  .refine((rule) => rule.trigger !== 'import' || rule.conditions.length === 0,
+    { message: 'Import notifications do not take field conditions' });
 const rulesInput = z.strictObject({ rules: z.array(ruleInput).max(50).refine((rules) => new Set(rules.map(({ id }) => id)).size === rules.length) });
 const appFilter = z.strictObject({ appId: identifier.optional() });
 const centerFilter = appFilter.extend({ after: identifier.optional(), read: z.enum(['read', 'unread']).optional() });
 const noticeItem = z.object({
   id: identifier, appId: identifier.nullable(), createdAt: z.string(), readAt: z.string().nullable(),
   appName: z.string(), title: z.string(), body: z.string(),
+  sources: z.array(z.object({ ruleKey: z.string(), kind: z.string() })),
 });
 const centerReply = z.object({ items: z.array(noticeItem), next: identifier.nullable() });
-export const notificationHttp = { ruleInput, rulesInput, appFilter, centerFilter, centerReply };
+const preferencesInput = z.strictObject({
+  emailEnabled: z.boolean(), emailScope: z.enum(['all', 'direct']), emailFormat: z.enum(['text', 'html']),
+});
+export const notificationHttp = { ruleInput, rulesInput, appFilter, centerFilter, centerReply, preferences: preferencesInput };
 
 function own(context: TenantContext) {
   return and(eq(notifications.tenantId, context.tenantId), eq(notifications.userId, context.userId));
@@ -80,6 +86,9 @@ export class NotificationService {
         }
         for (const text of [rule.title, rule.body]) {
           if (text.replace(notificationPlaceholders, '').includes('{{')) throw new BadRequestException('Use {{field_id}} template placeholders');
+          // Import events have no single record: their templates render
+          // literally, so field placeholders are not validated for them.
+          if (rule.trigger === 'import') continue;
           for (const [, fieldId] of text.matchAll(notificationPlaceholders)) {
             if (!byId.has(fieldId.toLowerCase())) throw new BadRequestException('Template references an unknown field');
           }
@@ -98,6 +107,10 @@ export class NotificationService {
           }
         }
         for (const recipient of rule.recipients) {
+          if (rule.trigger === 'import' && (recipient.kind === 'user-field' || recipient.kind === 'assignees' ||
+            recipient.kind === 'comment-author')) {
+            throw new BadRequestException('Import notifications take user, organization, group or creator recipients');
+          }
           if (recipient.kind === 'user-field' && byId.get(recipient.id)?.type !== 'user') throw new BadRequestException('Choose a user field');
           if (recipient.kind === 'user' || recipient.kind === 'organization' || recipient.kind === 'group') {
             await this.auth.validateDirectorySubject(tx, context, { kind: recipient.kind, id: recipient.id });
@@ -130,7 +143,7 @@ export class NotificationService {
       const limit = 30;
       const rows = await tx.select({
         id: notifications.id, appId: notifications.appId, recordId: notifications.recordId, appName: apps.name,
-        sourceType: notifications.sourceType, payload: notifications.payload,
+        sourceType: notifications.sourceType, payload: notifications.payload, sources: notifications.sources,
         title: notifications.title, body: notifications.body, readAt: notifications.readAt, createdAt: notifications.createdAt,
       }).from(notifications).leftJoin(apps, and(eq(apps.tenantId, notifications.tenantId), eq(apps.id, notifications.appId)))
         .where(and(scope, anchor ? sql`(${notifications.createdAt}, ${notifications.id}) < (${anchor.createdAt}::timestamptz, ${anchor.id}::uuid)` : undefined))
@@ -139,7 +152,9 @@ export class NotificationService {
       const items = [];
       const cache = new Map<string, Awaited<ReturnType<NotificationService['recordAccess']>>>();
       const spaceCache = new Map<string, boolean>();
-      for (const { recordId, sourceType, payload, ...item } of page) {
+      const appCache = new Map<string, boolean>();
+      for (const { recordId, sourceType, payload, sources, ...rest } of page) {
+        const item = { ...rest, sources: (sources ?? []).map(({ ruleKey, kind }) => ({ ruleKey, kind })) };
         if (sourceType === 'SYSTEM') {
           items.push({ ...item, appId: null, appName: 'System', recordId: null });
           continue;
@@ -153,7 +168,15 @@ export class NotificationService {
             : { ...item, appId: null, appName: '', title: 'Notification', body: '', recordId: null });
           continue;
         }
-        if (!item.appId || !recordId) continue;
+        if (!item.appId) continue;
+        if (!recordId) {
+          // App-level notification (R6 L1 import completion): visible
+          // while the reader can still view the app; there is no record
+          // to scope against (GPT R6 6A review P1-01).
+          if (!appCache.has(item.appId)) appCache.set(item.appId, await this.appVisible(tx, context, item.appId));
+          items.push(appCache.get(item.appId) ? item : { ...item, appName: '', title: 'Notification', body: '' });
+          continue;
+        }
         const templateFieldIds = (payload as { templateFieldIds?: string[] } | null)?.templateFieldIds;
         const key = item.appId + recordId + ':' + (templateFieldIds ?? []).join(',');
         if (!cache.has(key)) cache.set(key, await this.recordAccess(tx, context, item.appId, recordId, templateFieldIds));
@@ -181,8 +204,15 @@ export class NotificationService {
         .where(and(own(context), eq(notifications.id, id)));
       if (!link) throw new NotFoundException('无权限');
       if (link.sourceType === 'RECORD') {
-        const templateFieldIds = (link.payload as { templateFieldIds?: string[] } | null)?.templateFieldIds;
-        if (!link.appId || !link.recordId || !await this.recordAccess(tx, context, link.appId, link.recordId, templateFieldIds)) throw new NotFoundException('无权限');
+        if (!link.appId) throw new NotFoundException('无权限');
+        if (!link.recordId) {
+          // App-level landing (import completion): the app itself is the
+          // target; current app view permission is the gate (P1-01).
+          if (!await this.appVisible(tx, context, link.appId)) throw new NotFoundException('无权限');
+        } else {
+          const templateFieldIds = (link.payload as { templateFieldIds?: string[] } | null)?.templateFieldIds;
+          if (!await this.recordAccess(tx, context, link.appId, link.recordId, templateFieldIds)) throw new NotFoundException('无权限');
+        }
       }
       if (link.sourceType === 'SPACE') {
         const spaceId = (link.payload as { spaceId?: string } | null)?.spaceId;
@@ -192,6 +222,16 @@ export class NotificationService {
         .where(and(own(context), eq(notifications.id, id)));
       return link;
     });
+  }
+
+  /** App-level visibility for record-less notifications (import
+   * completion): the reader must currently hold app view access. */
+  private async appVisible(tx: TenantTransaction, context: TenantContext, appId: string) {
+    const grant = await this.schema.access(tx, context, appId, 'view').catch((error: unknown) => {
+      if (error instanceof NotFoundException) return undefined;
+      throw error;
+    });
+    return Boolean(grant);
   }
 
   /** Current space-boundary check for SPACE notifications (GPT R3 P0-02:
@@ -262,6 +302,43 @@ export class NotificationController {
   @Post('notifications/:id/open')
   open(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
     return this.notifications.open(context, parseInput(identifier, id));
+  }
+}
+
+export const notificationPreferencesHttp = { preferencesInput };
+
+@ApiTags('notifications')
+@ApiBearerAuth()
+@UseGuards(SessionGuard)
+@Controller()
+export class NotificationPreferencesController {
+  @Get('notification-preferences')
+  preferences(@AuthenticatedTenant() context: TenantContext) {
+    return withTenantTransaction(context, async (tx) => {
+      const [member] = await tx.select({
+        emailEnabled: tenantMembers.notificationEmailEnabled, emailScope: tenantMembers.notificationEmailScope,
+        emailFormat: tenantMembers.notificationEmailFormat,
+      }).from(tenantMembers).where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId)));
+      if (!member) throw new NotFoundException('无权限');
+      return member;
+    });
+  }
+
+  @Put('notification-preferences')
+  savePreferences(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
+    const input = parseInput(preferencesInput, body);
+    return withTenantTransaction(context, async (tx) => {
+      const [member] = await tx.update(tenantMembers).set({
+        notificationEmailEnabled: input.emailEnabled, notificationEmailScope: input.emailScope,
+        notificationEmailFormat: input.emailFormat,
+      }).where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId)))
+        .returning({
+          emailEnabled: tenantMembers.notificationEmailEnabled, emailScope: tenantMembers.notificationEmailScope,
+          emailFormat: tenantMembers.notificationEmailFormat,
+        });
+      if (!member) throw new NotFoundException('无权限');
+      return member;
+    });
   }
 }
 

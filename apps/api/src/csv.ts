@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiProduces, ApiTags } from '@nestjs/swagger';
 import { and, csvJobs, eq, inArray, records, recordTableRows, sql, TenantContext, TenantTransaction, withTenantTransaction } from '@suzubase/db';
-import { lookupTargets, relatedCountHelp, RecordData, RelatedConfiguration } from '@suzubase/shared-types';
+import { lookupTargets, relatedCountHelp, RecordData, RelatedConfiguration, type AssigneeSource } from '@suzubase/shared-types';
 import { parse } from 'csv-parse/sync';
 import { stringify } from 'csv-stringify/sync';
 import { zipSync } from 'fflate';
@@ -16,7 +16,9 @@ import { FileService } from './files';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { RecordQueryService } from './record-query';
 import { RecordService } from './records';
+import { mergeNotification } from './notification-merge';
 import { SearchService, searchInput } from './search';
+import { resolveAssignees } from './workflow-data';
 import { identifier, parseInput, postgresErrorCode } from './validation';
 
 const preflightInput = z.strictObject({
@@ -153,8 +155,55 @@ export class CsvService {
       }
       const [updated] = await tx.update(csvJobs).set({ imported: offset + batch.length })
         .where(this.scope(context, appId, id)).returning();
+      // R6 L1: the file-import trigger fires exactly once, when the final
+      // batch lands (apply is offset-idempotent, so this edge is unique).
+      if (job.imported < job.rows.length && updated.imported >= job.rows.length && updated.rows.length) {
+        await this.notifyImportComplete(tx, context, appId, updated);
+      }
       return jobSummary(updated);
     });
+  }
+
+  /** L1 import trigger: notify the app's published 'import' notification
+   * rules once per completed CSV import job. Recipients resolve like other
+   * rules (creator = the importing user); field conditions and template
+   * placeholders do not apply to a bulk event, so titles/bodies render
+   * literally. Every recipient is re-checked against current access. */
+  private async notifyImportComplete(tx: TenantTransaction, context: TenantContext, appId: string, job: Job) {
+    // GPT R6 6A P1-02: the import operator's own permissions were already
+    // established by the apply path ('import' writable check). Loading the
+    // published rules must NOT demand an extra 'view' grant from the
+    // operator, or an import-only operator's final batch would roll back.
+    // The job's schema version was verified against the published version
+    // by apply() above. Recipients are still re-checked individually.
+    const version = await this.schema.getVersion(tx, context, appId, job.schemaVersion);
+    const rules = version.notificationRules.filter((rule) => rule.enabled && rule.trigger === 'import');
+    if (!rules.length) return;
+    const synthetic = { createdBy: job.userId, data: {} as RecordData };
+    for (const rule of rules) {
+      const recipients: AssigneeSource[] = rule.recipients.flatMap((recipient) =>
+        recipient.kind === 'comment-author' || recipient.kind === 'assignees' ? [] : [recipient as AssigneeSource]);
+      const ids = await resolveAssignees(tx, context.tenantId, synthetic, recipients);
+      for (const userId of ids) {
+        const grant = await this.schema.access(tx, { tenantId: context.tenantId, userId }, appId, 'view')
+          .catch((error: unknown) => {
+            if (error instanceof NotFoundException) return undefined;
+            throw error;
+          });
+        if (!grant) continue;
+        await mergeNotification(tx, {
+          tenantId: context.tenantId, userId, appId, recordId: null, eventId: null,
+          ruleKey: rule.id, title: rule.title, body: rule.body,
+          payload: { importJobId: job.id, importedRows: job.rows.length },
+          logicalEvent: 'import:' + job.id, purpose: 'import', priority: 2, sourceKind: 'import',
+          // GPT R6 6A ruling: import notices are emailable like any other
+          // notice; the L4 preferences (tenant switch, personal switch,
+          // direct-only scope) and a send-time app-access re-check govern
+          // delivery instead of a hard-coded in-app-only default.
+          emailState: 'pending',
+        });
+      }
+    }
   }
 
   async errorReport(context: TenantContext, appId: string, id: string) {

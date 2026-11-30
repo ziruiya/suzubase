@@ -59,7 +59,10 @@ test('G2-09 notification outbox captures authorized recipients and field project
   try {
     const { rows } = await sql.query(
       'SELECT email_state AS "emailState", title, body FROM notifications WHERE tenant_id = $1', [owner.tenantId]);
-    assert.ok(rows.every(({ emailState }) => emailState === 'skipped'));
+    // R6 L4 contract migration: delivery no longer pre-disposes email
+    // state from the pass flag; rows stay 'pending' until the email
+    // worker makes a send-time disposition (preferences/access).
+    assert.ok(rows.every(({ emailState }) => emailState === 'pending'));
     assert.ok(!JSON.stringify(rows).includes(data[secret.fieldId]));
   } finally { await sql.end(); }
 

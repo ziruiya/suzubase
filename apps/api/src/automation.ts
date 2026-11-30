@@ -4,7 +4,7 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   and, apps, automationAuditEvents, automationCadencePlans, automationCadenceSlots, automationDateBackfills, automationGrants, automationRuleVersions, automationRunActions, automationRuns,
-  automationRules, automationProblemChains, automationSchedules, automationWebhookAttempts, automationWebhookDeliveries, automationWebhookEndpoints, eq, groupMembers, inArray, isNull, notifications, outbox, records, sql, tenantMembers, TenantContext, TenantTransaction, withTenantTransaction, workflowAssignments,
+  automationRules, automationProblemChains, automationSchedules, automationWebhookAttempts, automationWebhookDeliveries, automationWebhookEndpoints, eq, groupMembers, inArray, isNull, notifications, outbox, recordEvents, records, sql, tenantMembers, TenantContext, TenantTransaction, withTenantTransaction, workflowAssignments,
   type AutomationRuleConfig,
 } from '@suzubase/db';
 import {
@@ -18,6 +18,7 @@ import { AppSchemaService } from './app-schema';
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { normalizeValue } from './field-values';
+import { mergeNotification } from './notification-merge';
 import { serializeRecord } from './record-events';
 import { RecordService } from './records';
 import { WorkflowRuntimeService } from './workflow-runtime';
@@ -470,7 +471,7 @@ function fieldsFor(configValue: AutomationRuleConfig) {
   for (const action of configValue.actions) {
     if (action.notify?.recipientFieldId) ids.add(action.notify.recipientFieldId);
     for (const text of [action.notify?.title, action.notify?.body]) {
-      for (const match of text?.matchAll(/\{\{([A-Za-z0-9_-]+)\}\}/g) ?? []) ids.add(match[1]);
+      for (const match of text?.matchAll(/\{\{([A-Za-z0-9_-]+)\}\}/g) ?? []) ids.add(match[1].toLowerCase());
     }
     for (const update of action.updates ?? []) if (update.sourceFieldId) ids.add(update.sourceFieldId);
     for (const mapping of action.mappings ?? []) if (mapping.sourceFieldId) ids.add(mapping.sourceFieldId);
@@ -479,7 +480,8 @@ function fieldsFor(configValue: AutomationRuleConfig) {
 }
 
 function renderTemplate(template: string, data: Record<string, unknown>, readable: ReadonlySet<string>) {
-  return template.replace(/\{\{([A-Za-z0-9_-]+)\}\}/g, (_match, fieldId: string) => {
+  return template.replace(/\{\{([A-Za-z0-9_-]+)\}\}/g, (_match, rawFieldId: string) => {
+    const fieldId = rawFieldId.toLowerCase();
     if (!readable.has(fieldId)) return '';
     const value = data[fieldId];
     if (value === undefined || value === null) return '';
@@ -490,7 +492,7 @@ function renderTemplate(template: string, data: Record<string, unknown>, readabl
 }
 
 function templateFieldIds(text: string | undefined) {
-  return [...(text?.matchAll(/\{\{([A-Za-z0-9_-]+)\}\}/g) ?? [])].map((match) => match[1]);
+  return [...(text?.matchAll(/\{\{([A-Za-z0-9_-]+)\}\}/g) ?? [])].map((match) => match[1].toLowerCase());
 }
 
 function codedError(code: string, message: string) {
@@ -2509,26 +2511,48 @@ export class AutomationService {
     const recipients = await this.authorizedNotifyRecipients(tx, delegated.tenantId, args.appId,
       args.record, candidates, templateFields);
     if (recipients.length) {
-      await tx.insert(notifications).values(recipients.map(({ userId, readable }) => ({
-        tenantId: delegated.tenantId, userId, sourceType: 'RECORD' as const, appId: args.appId,
-        recordId: args.record.id, eventId: args.eventId,
-        ruleKey: `automation:${args.ruleId}:${args.action.actionId}`,
-        // P3-C C-1: every automation notification carries its run and
-        // action idempotency key in the payload, so event-less (manual)
-        // notifications -- whose (tenant, app, event, user, rule_key)
-        // unique key cannot fire with a NULL event -- can still be
-        // reconciled back to exactly one run action by the audit tool.
-        payload: {
-          runId: args.runId, actionId: args.action.actionId, actionIdempotencyKey: args.idempotencyKey,
-          // GPT R3 P0-02-R1: the read path re-checks exactly these fields
-          // against the reader's current field ACL before unmasking the
-          // stored body.
-          templateFieldIds: templateFields,
-        },
-        title: renderTemplate(notify.title ?? 'Automation notification', args.record.data, readable),
-        body: renderTemplate(notify.body ?? '', args.record.data, readable),
-        emailState: 'skipped' as const,
-      }))).onConflictDoNothing();
+      // R6 L8: automation notifications land through the same merge point
+      // as planner notifications. The merge identity binds the triggering
+      // record event when there is one; event-less (manual/scheduled) runs
+      // use the stable run-action operation identity, never a bare NULL,
+      // so distinct manual runs never merge into each other.
+      let purpose = 'automation-op';
+      if (args.eventId) {
+        const [event] = await tx.select({ kind: recordEvents.kind }).from(recordEvents).where(and(
+          eq(recordEvents.tenantId, delegated.tenantId), eq(recordEvents.appId, args.appId),
+          eq(recordEvents.eventId, args.eventId)));
+        purpose = event?.kind === 'workflow-action' ? 'workflow-action'
+          : event?.kind === 'created' || event?.kind === 'updated' || event?.kind === 'comment-created'
+            ? event.kind : 'automation-op';
+      }
+      const logicalEvent = args.eventId ? `event:${args.eventId}` : `op:run:${args.runId}:${args.action.actionId}`;
+      for (const { userId, readable } of recipients) {
+        await mergeNotification(tx, {
+          tenantId: delegated.tenantId, userId, appId: args.appId,
+          recordId: args.record.id, eventId: args.eventId,
+          ruleKey: `automation:${args.ruleId}:${args.action.actionId}`,
+          // P3-C C-1: every automation notification carries its run and
+          // action idempotency key in the payload, so event-less (manual)
+          // notifications can still be reconciled back to exactly one run
+          // action by the audit tool.
+          payload: {
+            runId: args.runId, actionId: args.action.actionId, actionIdempotencyKey: args.idempotencyKey,
+            // GPT R3 P0-02-R1: the read path re-checks exactly these fields
+            // against the reader's current field ACL before unmasking the
+            // stored body. R6 6A precision: only fields actually rendered
+            // for this recipient (readable) are evidence; fields that
+            // rendered empty contribute nothing to the stored content.
+            templateFieldIds: templateFields.filter((fieldId) => readable.has(fieldId)),
+          },
+          title: renderTemplate(notify.title ?? 'Automation notification', args.record.data, readable),
+          body: renderTemplate(notify.body ?? '', args.record.data, readable),
+          logicalEvent, purpose, priority: 1, sourceKind: 'automation',
+          // R6 6A P1-03-R1: insert-time state is 'pending' for every
+          // source; 'skipped' is produced only by a send-time disposition
+          // in the email worker, so terminal states stay unambiguous.
+          emailState: 'pending',
+        });
+      }
     }
     return { resultRef: `notified:${recipients.length}` };
   }

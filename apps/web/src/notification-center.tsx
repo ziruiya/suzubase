@@ -41,6 +41,52 @@ export function useUnread(token: string | undefined) {
   return { count, reload };
 }
 
+
+type EmailPrefs = { emailEnabled: boolean; emailScope: 'all' | 'direct'; emailFormat: 'text' | 'html' };
+
+export function EmailPreferences({ token }: { token: string }) {
+  const [prefs, setPrefs] = useState<EmailPrefs>();
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    const abort = new AbortController();
+    void api<EmailPrefs>('/notification-preferences', token, { signal: abort.signal })
+      .then((value) => { if (!abort.signal.aborted) setPrefs(value); })
+      .catch((error) => { if (!abort.signal.aborted) setError(message(error)); });
+    return () => abort.abort();
+  }, [token]);
+  async function save(next: EmailPrefs) {
+    setPrefs(next);
+    setError('');
+    setNotice('');
+    try {
+      const saved = await api<EmailPrefs>('/notification-preferences', token, json('PUT', next));
+      setPrefs(saved);
+      setNotice('Email preferences saved.');
+    } catch (error) { setError(message(error)); }
+  }
+  return <fieldset className="stack">
+    <legend>Email delivery</legend>
+    {error && <p role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {prefs && <>
+      <label className="option"><input type="checkbox" checked={prefs.emailEnabled}
+        onChange={(event) => void save({ ...prefs, emailEnabled: event.target.checked })} />
+        Send my notifications by email as well</label>
+      <label>Which notifications <select value={prefs.emailScope} disabled={!prefs.emailEnabled}
+        onChange={(event) => void save({ ...prefs, emailScope: event.target.value as EmailPrefs['emailScope'] })}>
+        <option value="all">All notifications</option>
+        <option value="direct">Only ones addressed to me (mentions, workflow tasks)</option>
+      </select></label>
+      <label>Format <select value={prefs.emailFormat} disabled={!prefs.emailEnabled}
+        onChange={(event) => void save({ ...prefs, emailFormat: event.target.value as EmailPrefs['emailFormat'] })}>
+        <option value="text">Plain text</option>
+        <option value="html">HTML</option>
+      </select></label>
+    </>}
+  </fieldset>;
+}
+
 export function NotificationCenter({ session, appId, onOpen, onRead }: {
   session: Session; appId?: string; onOpen: (appId: string, recordId: string) => void; onRead: () => void;
 }) {
@@ -125,5 +171,6 @@ export function NotificationCenter({ session, appId, onOpen, onRead }: {
       {after && <button type="button" onClick={() => setAfter(undefined)}>First page</button>}
       {page.next && <button type="button" onClick={() => setAfter(page.next!)}>Next page</button>}
     </>}
+    <EmailPreferences token={token} />
   </section>;
 }

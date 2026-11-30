@@ -32,6 +32,7 @@ const policy = z.strictObject({
     }
   }).optional(),
   allowAppCreation: z.boolean(), passwordMinimum: z.number().int().min(8).max(128), passwordComplexity: z.boolean(),
+  notificationEmailDisabled: z.boolean().optional(),
 });
 
 const userPatch = z.strictObject({

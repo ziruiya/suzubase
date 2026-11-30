@@ -18,6 +18,7 @@ export const tenants = pgTable('tenants', {
   timeZone: text('time_zone').notNull().default('Asia/Tokyo'),
   passwordMinimum: integer('password_minimum').notNull().default(12),
   passwordComplexity: boolean('password_complexity').notNull().default(true),
+  notificationEmailDisabled: boolean('notification_email_disabled').notNull().default(false),
 });
 
 export const organizations = pgTable('organizations', {
@@ -52,6 +53,9 @@ export const tenantMembers = pgTable('tenant_members', {
   sessionVersion: integer('session_version').notNull().default(0),
   organizationId: uuid('organization_id'),
   canCreateApps: boolean('can_create_apps').notNull().default(false),
+  notificationEmailEnabled: boolean('notification_email_enabled').notNull().default(true),
+  notificationEmailScope: text('notification_email_scope').$type<'all' | 'direct'>().notNull().default('all'),
+  notificationEmailFormat: text('notification_email_format').$type<'text' | 'html'>().notNull().default('text'),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.userId] }),
   foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [users.tenantId, users.id] }),
@@ -1185,6 +1189,10 @@ export const notifications = pgTable('notifications', {
   targetRole: text('target_role'),
   payload: jsonb('payload').$type<Record<string, unknown>>(),
   emailState: text('email_state').$type<'pending' | 'sent' | 'skipped' | 'failed'>().notNull(),
+  mergeKey: text('merge_key'),
+  sources: jsonb('sources').$type<{ ruleKey: string; kind: string; at: string }[]>().notNull().default(sql`'[]'::jsonb`),
+  purpose: text('purpose'),
+  priority: integer('priority').notNull().default(2),
   emailAttempts: integer('email_attempts').notNull().default(0),
   emailNextAt: time('email_next_at').notNull().defaultNow(),
 }, (t) => [
