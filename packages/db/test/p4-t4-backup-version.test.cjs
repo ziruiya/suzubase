@@ -63,11 +63,20 @@ async function createAndReadManifest(env) {
   return JSON.parse(readFileSync(join(backupDir, sets[0], 'manifest.json'), 'utf8'));
 }
 
-test('P4-T4 root package.json version stays in sync with PROGRAM_VERSION', () => {
+test('P4-T4 root package.json version stays compatible with PROGRAM_VERSION', () => {
+  // PROGRAM_VERSION is the import-package format generation (pinned at
+  // 1.2.0 by p4-merge-version, error text included); the product version
+  // in package.json moves with releases (1.3.x, 1.4.x, ...). The restore
+  // gate hazard is a backup stamped by a newer major than the deployment
+  // understands, so the invariant is: same major, product not behind.
   const importTs = readFileSync(join(repoRoot, 'apps/api/src/import.ts'), 'utf8');
   const match = importTs.match(/PROGRAM_VERSION = '([0-9]+\.[0-9]+\.[0-9]+)'/);
   assert.ok(match, 'PROGRAM_VERSION not found in import.ts');
-  assert.equal(pkgVersion, match[1]);
+  const program = match[1].split('.').map(Number);
+  const product = pkgVersion.split('.').map(Number);
+  assert.equal(product[0], program[0]);
+  assert.ok(product[1] > program[1] || (product[1] === program[1] && product[2] >= program[2]),
+    'product ' + pkgVersion + ' must not be behind program ' + match[1]);
 });
 
 test('P4-T4 create stamps the semantic package version by default', async () => {

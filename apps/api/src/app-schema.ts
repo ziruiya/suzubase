@@ -7,7 +7,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   and, apps, appCounters, appVersions, eq, records, fields, isNull, lte, memberGroups, organizations, recordReferences, recordUniqueValues, sql, tenantMembers, users, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
-import { AclConfiguration, AppAction, autoNumberHelp, calculationDisplayFormats, defaultNowSentinel, fieldContract, fieldTypes, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, optionFieldTypes, type AppRecordAction, type CategoryConfiguration, type FieldAttributes, type FieldDefinition, type FormLayout, SavedView, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
+import { AclConfiguration, AppAction, autoNumberHelp, calculationDisplayFormats, defaultNowSentinel, fieldContract, fieldTypes, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, optionFieldTypes, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, SavedView, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { AuthorizationService, formulaReferences, RecordAccess } from './authorization';
 import { AllowApiToken, AuthenticatedTenant, SessionGuard } from './identity';
@@ -23,6 +23,7 @@ import { projectSearchValues } from './search-projection';
 import { normalizeReferencePresentation, referencePresentation } from './reference-config';
 import { copyWorkflow, publishedWorkflowStates } from './workflow-graph';
 import { conditions, viewInput } from './view-input';
+import { chartInput } from './chart-input';
 import { categoryConfigurationInput, categoryRemovalProblems, validateCategoryTree } from './categories';
 import { identifier, parseInput, postgresErrorCode } from './validation';
 import { buildCrmTemplate, buildDailyReportTemplate, buildExpensesTemplate, templateCatalog } from './templates';
@@ -795,8 +796,8 @@ export class AppSchemaService {
       };
       const disclosedIssues = await disclose(issues);
       const disclosedRepairs = await disclose(repaired);
-      const changes = JSON.stringify([draftFields, draft.formLayout, draft.viewConfiguration, draft.aclConfiguration, draft.notificationRules, draft.categoryConfiguration, draft.actions]) !==
-        JSON.stringify([currentFields, previous.formLayout, previous.viewConfiguration, previous.aclConfiguration, previous.notificationRules, previous.categoryConfiguration, previous.actions]);
+      const changes = JSON.stringify([draftFields, draft.formLayout, draft.viewConfiguration, draft.aclConfiguration, draft.notificationRules, draft.categoryConfiguration, draft.actions, draft.chartConfiguration]) !==
+        JSON.stringify([currentFields, previous.formLayout, previous.viewConfiguration, previous.aclConfiguration, previous.notificationRules, previous.categoryConfiguration, previous.actions, previous.chartConfiguration]);
       const scope = and(eq(apps.tenantId, context.tenantId), eq(apps.id, appId));
       const needsMigration = destructive && plan.length > 0 && !migration;
       if (version !== app.publishedSchemaVersion + 1 || !changes || issues.length || dependencyProblems.length || needsMigration) {
@@ -877,6 +878,20 @@ export class AppSchemaService {
       .where(this.versionScope(context, appId, version));
     if (!snapshot) throw new NotFoundException();
     return snapshot.configuration;
+  }
+
+  async getCharts(tx: TenantTransaction, context: TenantContext, appId: string, version: number) {
+    const [snapshot] = await tx.select({ configuration: appVersions.chartConfiguration }).from(appVersions)
+      .where(this.versionScope(context, appId, version));
+    if (!snapshot) throw new NotFoundException();
+    return snapshot.configuration;
+  }
+
+  async draftCharts(context: TenantContext, appId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const app = await this.managedApp(tx, context, appId);
+      return this.getCharts(tx, context, appId, app.draftSchemaVersion ?? app.publishedSchemaVersion);
+    });
   }
 
   async getCategories(tx: TenantTransaction, context: TenantContext, appId: string, version: number) {
@@ -1016,6 +1031,93 @@ export class AppSchemaService {
       }
       const version = await this.beginDraft(tx, context, app);
       await tx.update(appVersions).set({ viewConfiguration: configuration }).where(this.versionScope(context, appId, version));
+      return { version, ...configuration };
+    });
+  }
+
+  async editChart(
+    context: TenantContext, appId: string,
+    change: { action: 'save'; id?: string; value: z.infer<typeof chartInput> }
+      | { action: 'delete'; id: string },
+  ) {
+    return withTenantTransaction(context, async (tx) => {
+      const app = await this.managedApp(tx, context, appId);
+      const current = app.draftSchemaVersion ?? app.publishedSchemaVersion;
+      const configuration = await this.getCharts(tx, context, appId, current);
+      const chart = configuration.charts.find(({ id }) => id === change.id);
+      if (change.id && !chart) throw new NotFoundException();
+      if (change.action === 'save') {
+        const fields = await this.getFields(tx, context, appId, current);
+        const definitions = new Map(fields.map((field) => [field.fieldId, field]));
+        const input = change.value;
+        const seen = new Set<string>();
+        for (const key of input.groupBy) {
+          const field = definitions.get(key.fieldId);
+          if (!field || !(fieldContract[field.type].filter || field.type === 'calculation')) {
+            throw new BadRequestException('Unsupported chart group field');
+          }
+          if (key.bucket && field.type !== 'date' && field.type !== 'datetime') {
+            throw new BadRequestException('Date buckets apply only to date/datetime fields');
+          }
+          const signature = key.fieldId + ':' + (key.bucket ?? '');
+          if (seen.has(signature)) throw new BadRequestException('Duplicate chart group dimension');
+          seen.add(signature);
+        }
+        for (const measure of input.measures) {
+          if (measure.kind === 'count') continue;
+          const field = definitions.get(measure.fieldId);
+          if (!field) throw new BadRequestException('Unknown chart measure field');
+          const ok = measure.kind === 'sum' || measure.kind === 'avg'
+            ? fieldContract[field.type].aggregate
+            : ['number', 'calculation', 'date', 'datetime'].includes(field.type);
+          if (!ok) throw new BadRequestException('Unsupported chart measure for that field type');
+        }
+        if (input.type === 'crosstab') {
+          if (input.groupBy.length < 2) {
+            throw new BadRequestException('Crosstab requires a large and a medium grouping item');
+          }
+          if (input.measures.some(({ kind }) => kind === 'min' || kind === 'max')) {
+            throw new BadRequestException('Crosstab does not support min/max measures');
+          }
+        }
+        if (input.type === 'pie' && input.groupBy.length < 1) {
+          throw new BadRequestException('Pie charts require a grouping field');
+        }
+        if (input.style && !['bar', 'column', 'area', 'surface'].includes(input.type)) {
+          throw new BadRequestException('Chart styles apply to bar/column/area/surface charts');
+        }
+        if (input.viewId) {
+          const views = await this.getViews(tx, context, appId, current);
+          if (!views.views.some(({ id }) => id === input.viewId)) {
+            throw new BadRequestException('Unknown chart view');
+          }
+        }
+        const conditions = [];
+        for (const condition of input.conditions ?? []) {
+          const field = definitions.get(condition.fieldId);
+          if (!field || !fieldContract[field.type].filter) {
+            throw new BadRequestException('Unsupported chart condition');
+          }
+          if ('value' in condition) {
+            const value = normalizeValue(field.type, condition.value, field.options);
+            if (value === undefined) throw new BadRequestException('Invalid chart condition value');
+            if (field.type === 'organization' || field.type === 'group') {
+              await this.authorization.validateDirectorySubject(tx, context, { kind: field.type, id: value });
+            }
+            conditions.push({ ...condition, value });
+          } else conditions.push(condition);
+        }
+        const saved: ChartDefinition = {
+          ...input, conditions, id: change.id ?? randomUUID(),
+          createdBy: chart?.createdBy ?? context.userId,
+        };
+        if (chart) Object.assign(chart, saved);
+        else configuration.charts.push(saved);
+      } else {
+        configuration.charts = configuration.charts.filter(({ id }) => id !== change.id);
+      }
+      const version = await this.beginDraft(tx, context, app);
+      await tx.update(appVersions).set({ chartConfiguration: configuration }).where(this.versionScope(context, appId, version));
       return { version, ...configuration };
     });
   }
@@ -1233,6 +1335,33 @@ export class AppSchemaController {
   @AllowApiToken('manage')
   deleteView(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Param('viewId') viewId: string) {
     return this.schemas.editView(context, parseInput(identifier, id), { action: 'delete', id: parseInput(identifier, viewId) });
+  }
+
+  @Get(':appId/draft/charts')
+  @AllowApiToken('manage')
+  draftCharts(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string) {
+    return this.schemas.draftCharts(context, parseInput(identifier, id));
+  }
+
+  @Post(':appId/draft/charts')
+  @AllowApiToken('manage')
+  createChart(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown) {
+    return this.schemas.editChart(context, parseInput(identifier, id), { action: 'save', value: parseInput(chartInput, body) });
+  }
+
+  @Put(':appId/draft/charts/:chartId')
+  @AllowApiToken('manage')
+  updateChart(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string,
+    @Param('chartId') chartId: string, @Body() body: unknown) {
+    return this.schemas.editChart(context, parseInput(identifier, id), {
+      action: 'save', id: parseInput(identifier, chartId), value: parseInput(chartInput, body),
+    });
+  }
+
+  @Delete(':appId/draft/charts/:chartId')
+  @AllowApiToken('manage')
+  deleteChart(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Param('chartId') chartId: string) {
+    return this.schemas.editChart(context, parseInput(identifier, id), { action: 'delete', id: parseInput(identifier, chartId) });
   }
 
   @Get(':appId/draft/acl')

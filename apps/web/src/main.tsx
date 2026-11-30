@@ -7,6 +7,7 @@ import { displayValue, normalizeInForm, RecordEditor, RecordValues, RuntimeField
 import { BulkEdit } from './bulk-edit';
 import { useSelectorOptions } from './selector-options';
 import { RecycleBin } from './recycle-bin';
+import { ChartsPanel } from './charts';
 import { Settings } from './settings';
 import { ImportWizard } from './import-export';
 import { Directory } from './directory';
@@ -278,8 +279,27 @@ function Records({ appId, initialRecord, session, narrow, leave, refreshUnread, 
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
+  // S-02 (R2): calendar views fetch their whole visible month via the
+  // dedicated range endpoint instead of bucketing the loaded list page.
+  // (State and effect live with the other hooks, above the early return.)
+  const [calendarItems, setCalendarItems] = useState<Item[] | undefined>();
+  const [calendarTruncated, setCalendarTruncated] = useState(false);
+  useEffect(() => {
+    const currentView = app?.views.find(({ id }) => id === (view ?? app?.defaultId));
+    if (!app || !currentView || currentView.type !== 'calendar' || screen !== 'list') {
+      setCalendarItems(undefined);
+      return;
+    }
+    const month = Math.floor(calendarMonth / 12) + '-' + String((calendarMonth % 12) + 1).padStart(2, '0');
+    let cancelled = false;
+    void api<{ items: Item[]; truncated: boolean }>(root + '/calendar?view=' + currentView.id + '&month=' + month, token)
+      .then((output) => { if (!cancelled) { setCalendarItems(output.items); setCalendarTruncated(output.truncated); } })
+      .catch((error) => { if (!cancelled) setError(message(error)); });
+    return () => { cancelled = true; };
+  }, [app, view, calendarMonth, screen]);
   const [confirm, setConfirm] = useState(false);
   const [bulkEdit, setBulkEdit] = useState(false);
+  const [chartsOpen, setChartsOpen] = useState(false);
   const token = session.token;
   const base = appPath(appId);
   const root = base + '/records';
@@ -372,7 +392,7 @@ function Records({ appId, initialRecord, session, narrow, leave, refreshUnread, 
   const calendarOffset = (new Date(Date.UTC(calendarYear, calendarMonthIndex, 1)).getUTCDay() + 6) % 7;
   const calendarByDay = new Map<number, Item[]>();
   if (calendar) {
-    for (const item of items) {
+    for (const item of calendarItems ?? []) {
       const raw = item.data[calendar.dateFieldId];
       if (!raw) continue;
       const datePart = calendarDateField?.type === 'datetime'
@@ -513,12 +533,15 @@ function Records({ appId, initialRecord, session, narrow, leave, refreshUnread, 
         <div className="inline">
           {app.can.manage && (!narrow || session.profile.isAdmin) && <button onClick={() => setScreen('settings')}>Settings</button>}
           {app.can.edit && !app.archivedAt && items.length > 0 && <button onClick={() => setBulkEdit(!bulkEdit)}>Batch edit</button>}
+          <button onClick={() => setChartsOpen(!chartsOpen)}>Charts</button>
           {session.profile.canManageRecycleBin && app.can.delete && <button onClick={() => setScreen('recycle')}>Record recycle bin</button>}
           {canCreate && <button className="primary" onClick={() => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); setFeedback(''); }}>New record</button>}
         </div>
       </div>
       {bulkEdit && app.can.edit && <BulkEdit app={app} directory={selectors.options} path={root} rows={items} session={session} done={() => load()}
         close={() => setBulkEdit(false)} />}
+      {chartsOpen && <ChartsPanel app={app} token={token} viewId={view ?? app.defaultId ?? undefined}
+        timeZone={session.profile.timeZone} directory={selectors.options} close={() => setChartsOpen(false)} />}
       {app.archivedAt && <p className="notice">This application is archived.</p>}
       <div className="toolbar">
         {app.views.length > 0 && <label>View <select value={view ?? app.defaultId ?? ''}
@@ -579,7 +602,7 @@ function Records({ appId, initialRecord, session, narrow, leave, refreshUnread, 
             </button>)}
           </div>)}
         </div>
-        {cursor && <p className="muted">Showing the loaded records only — load more from the list to fill the calendar.</p>}
+        {calendarTruncated && <p className="muted">Showing the first 1,000 records of this month.</p>}
       </section> : items.length > 0 ? <section aria-label="Records" className="record-grid">{items.map((record) =>
         <article className="record-card" key={record.id}>
           <button className="record-link" onClick={() => { setFeedback(''); void open(record.id); }}>Record {record.recordNo}</button>

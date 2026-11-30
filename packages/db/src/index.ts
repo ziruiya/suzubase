@@ -10,7 +10,7 @@ export {
   automationRules, automationRuleVersions, automationGrants, automationRuns, automationRunActions, automationSchedules,
   automationCadencePlans, automationCadenceSlots, automationDateBackfills,
   automationWebhookDeliveries, automationWebhookEndpoints, automationWebhookAttempts, automationAuditEvents, automationProblemChains, type AutomationRuleConfig, type AutomationConditionOperator,
-  notifications, recordComments, commentMentions, tenantAnnouncements,
+  notifications, recordComments, commentMentions, tenantAnnouncements, chartSnapshots,
   workflowDefinitions, workflowStates, workflowActions, recordWorkflowState, workflowAssignments, workflowEvents,
   groupMembers, loginCredentials, memberGroups, organizations, sampleSite, tenantMembers, tenants, users,
 } from './schema';

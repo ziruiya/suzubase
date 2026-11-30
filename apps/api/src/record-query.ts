@@ -129,33 +129,4 @@ export class RecordQueryService {
     };
   }
 
-  async aggregate(context: TenantContext, appId: string, viewId: string | undefined, fieldIds: string[]) {
-    try {
-      return await withTenantTransaction(context, async (tx) => {
-        const { where, fields } = await this.scope(tx, context, appId, viewId);
-        const numeric = new Set(fields.filter(({ type }) => fieldContract[type].aggregate).map(({ fieldId }) => fieldId));
-        if (fieldIds.some((fieldId) => !numeric.has(fieldId))) {
-          throw new BadRequestException('Only visible numeric fields support aggregation');
-        }
-        await tx.execute(sql`SET LOCAL statement_timeout = '1500ms'`);
-        const selections: Record<string, ReturnType<typeof sql<string | null>>> = { count: sql<string>`count(*)::text` };
-        for (const [i, fieldId] of fieldIds.entries()) {
-          const value = sql`NULLIF(${records.data} ->> ${fieldId}::text, '')::numeric`;
-          selections['sum' + i] = sql<string | null>`sum(${value})::text`;
-          selections['average' + i] = sql<string | null>`avg(${value})::text`;
-        }
-        const [row] = await tx.select(selections).from(records).where(where);
-        return {
-          count: row.count!,
-          fields: fieldIds.map((fieldId, i) => ({ fieldId, sum: row['sum' + i], average: row['average' + i] })),
-        };
-      });
-    } catch (error) {
-      if (postgresErrorCode(error) === '57014') {
-        throw new ServiceUnavailableException('Aggregation timed out. Narrow the view filters and retry.');
-      }
-      throw error;
-    }
-  }
-
 }

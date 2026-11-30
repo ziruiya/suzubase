@@ -14,6 +14,7 @@ import { LayoutDesigner } from './form-layout';
 import { CategorySettings } from './category-settings';
 import { api, ApiError, appPath, download, json, message, type App, type AppSummary, type Field, type Session } from './api';
 import { ActionsSettings } from './actions-settings';
+import { ChartSettings } from './charts';
 
 type Draft = ViewConfiguration & { version: number | null; status: string | null; fields: Field[]; publishedFields: Field[]; formLayout: FormLayout };
 
@@ -102,7 +103,7 @@ export function attributesFromForm(input: FormData, type: FieldType): FieldAttri
   }
   return Object.keys(attributes).length ? attributes : undefined;
 }
-const tabs = ['Form', 'Views', 'Categories', 'Workflow', 'Automation', 'Notifications', 'Permissions', 'General', 'Actions', 'Import / export', 'Indexes'] as const;
+const tabs = ['Form', 'Views', 'Charts', 'Categories', 'Workflow', 'Automation', 'Notifications', 'Permissions', 'General', 'Actions', 'Import / export', 'Indexes'] as const;
 
 export function Settings({ app, session, narrow, onClose, reload }: {
   app: App; session: Session; narrow: boolean; onClose: () => void; reload: () => Promise<void>;
@@ -237,6 +238,7 @@ export function Settings({ app, session, narrow, onClose, reload }: {
     </>}
     {active === 'Views' && <ViewSettings workflowStates={app.workflowStates} configuration={draft ?? app} fields={definitions} path={path}
       session={session} refresh={refreshDraft} />}
+    {active === 'Charts' && <ChartSettings app={app} token={token} fields={definitions} path={path} refresh={refreshDraft} />}
     {active === 'Categories' && <CategorySettings app={app} token={token} />}
     {active === 'Workflow' && <WorkflowSettings app={app} token={token} fields={definitions} />}
     {active === 'Automation' && <AutomationSettings app={app} token={token} />}

@@ -10,6 +10,8 @@ import { AuthorizationService } from './authorization';
 import { AutomationService } from './automation';
 import { NotificationPlanner } from './notification-planner';
 import { RecordQueryService } from './record-query';
+import { AggregationService } from './aggregation';
+import { ChartsService } from './charts';
 import { FileService } from './files';
 import { RecordService } from './records';
 import { WorkflowRuntimeService } from './workflow-runtime';
@@ -80,6 +82,19 @@ async function main() {
           if (pruned.pruned) console.info('Automation run history pruned', { tenantId: context.tenantId, ...pruned });
         } catch (error) {
           console.error('Automation worker failed', { tenantId: context.tenantId, error });
+          if (once) process.exitCode = 1;
+        }
+        try {
+          const authorization = new AuthorizationService();
+          const schema = new AppSchemaService(authorization);
+          const query = new RecordQueryService(schema, authorization);
+          const charts = new ChartsService(schema, new AggregationService(schema, authorization, query));
+          const snapshots = await charts.processScheduledSnapshots(context);
+          if (snapshots.created || snapshots.skipped) {
+            console.info('Chart snapshots', { tenantId: context.tenantId, ...snapshots });
+          }
+        } catch (error) {
+          console.error('Chart snapshot worker failed', { tenantId: context.tenantId, error });
           if (once) process.exitCode = 1;
         }
         try {

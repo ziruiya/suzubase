@@ -1,4 +1,5 @@
 export * from './fields';
+export * from './charts';
 
 export type RecordData = Record<string, string>;
 

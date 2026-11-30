@@ -16,6 +16,7 @@ import { AuthorizationService, formulaReferences, RecordAccess } from './authori
 import { AllowApiToken, AuthenticatedTenant, SessionGuard } from './identity';
 import { NotificationPlanner } from './notification-planner';
 import { RecordQueryService } from './record-query';
+import { AggregationService } from './aggregation';
 import { fieldChanges, serializeRecord, writeRecordEvent, type EventCausation } from './record-events';
 import { FileService, fileIds } from './files';
 import { assertCategoryAssignments, categoryIdsInput, recordCategoryIds, replaceRecordCategories } from './categories';
@@ -63,6 +64,10 @@ const pageInput = z.strictObject({
   limit: z.string().regex(/^[1-9][0-9]{0,2}$/).transform(Number).pipe(z.number().max(100)).optional(),
 });
 const relatedQuery = pageInput.pick({ after: true });
+const calendarQuery = z.strictObject({
+  view: identifier,
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+});
 const aggregateQuery = z.strictObject({
   view: identifier.optional(),
   fields: z.string().max(369).transform((value) => value.split(','))
@@ -72,7 +77,7 @@ const recycleQuery = pageInput.omit({ view: true });
 const batchCreateInput = z.strictObject({ items: z.array(createInput).min(1).max(100) });
 const historyExportQuery = z.strictObject({ includeArchived: z.enum(['true', 'false']).optional() });
 const historyQuery = z.strictObject({ kind: z.string().min(1).max(64).optional(), fieldId: identifier.optional() });
-export const recordHttp = { createInput, updateInput, revisionInput, batchUpdateInput, batchCreateInput, restoreInput,
+export const recordHttp = { createInput, updateInput, revisionInput, batchUpdateInput, batchCreateInput, restoreInput, calendarQuery,
   pageInput, searchInput, aggregateQuery, recycleQuery, historyExportQuery, historyQuery, lookupPreviewInput, lookupRefreshInput, lookupSearchInput, relatedQuery };
 
 const keyPattern = /^[!-~]{1,128}$/;
@@ -963,6 +968,49 @@ export class RecordService {
     });
   }
 
+  /**
+   * S-02 (R2): month-range query dedicated to calendar views. The visible
+   * month is fetched as one scoped range (date fields compare on their
+   * literal ISO text; datetime fields compare as instants against the
+   * tenant-local month bounds), capped at 1000 rows with an honest
+   * truncation flag instead of silently showing only the loaded page.
+   */
+  async calendarMonth(context: TenantContext, appId: string, { view, month }: z.infer<typeof calendarQuery>) {
+    return withTenantTransaction(context, async (tx) => {
+      const { where, data, view: savedView } = await this.query.scope(tx, context, appId, view);
+      if (!savedView?.calendar) throw new BadRequestException('View is not a calendar view');
+      const fieldId = savedView.calendar.dateFieldId;
+      const { fields } = await this.appSchema.access(tx, context, appId, 'view');
+      const field = fields.find(({ fieldId: id }) => id === fieldId);
+      if (!field || (field.type !== 'date' && field.type !== 'datetime')) {
+        throw new BadRequestException('Calendar view has no date field');
+      }
+      const raw = sql<string | null>`NULLIF(${records.data} ->> ${fieldId}::text, '')`;
+      const [year, mon] = month.split('-').map(Number);
+      const start = month + '-01';
+      const endDate = new Date(Date.UTC(year, mon, 1));
+      const end = endDate.getUTCFullYear() + '-' + String(endDate.getUTCMonth() + 1).padStart(2, '0') + '-01';
+      let range;
+      if (field.type === 'date') {
+        range = and(sql`${raw} >= ${start}`, sql`${raw} < ${end}`);
+      } else {
+        const [tenant] = await tx.select({ timeZone: tenants.timeZone }).from(tenants)
+          .where(eq(tenants.id, context.tenantId));
+        range = and(
+          sql`(${raw})::timestamptz >= (${start}::date)::timestamp AT TIME ZONE ${tenant.timeZone}`,
+          sql`(${raw})::timestamptz < (${end}::date)::timestamp AT TIME ZONE ${tenant.timeZone}`);
+      }
+      const limit = 1000;
+      const rows = await tx.select({
+        id: records.id, tenantId: records.tenantId, appId: records.appId, recordNo: records.recordNo,
+        schemaVersion: records.schemaVersion, revision: records.revision, status: records.status,
+        createdAt: records.createdAt, createdBy: records.createdBy, updatedAt: records.updatedAt,
+        updatedBy: records.updatedBy, deletedAt: records.deletedAt, deletedBy: records.deletedBy, data,
+      }).from(records).where(and(where, range)).orderBy(records.recordNo).limit(limit + 1);
+      return { items: rows.slice(0, limit).map(serializeRecord), truncated: rows.length > limit };
+    });
+  }
+
   async batchCreate(context: TenantContext, appId: string, inputs: z.infer<typeof createInput>[]) {
     const results = [];
     for (const [index, input] of inputs.entries()) {
@@ -1186,7 +1234,7 @@ export class RecordService {
 export class RecordsController {
   constructor(
     private readonly service: RecordService, private readonly queries: RecordQueryService, private readonly search: SearchService,
-    private readonly sample: SamplePolicy,
+    private readonly sample: SamplePolicy, private readonly aggregation: AggregationService,
   ) {}
 
   private async guestGate(
@@ -1264,7 +1312,13 @@ export class RecordsController {
   @AllowApiToken('view')
   aggregate(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
     const { view, fields } = parseInput(aggregateQuery, query);
-    return this.queries.aggregate(context, parseInput(identifier, appId), view, fields ?? []);
+    return this.aggregation.legacyTotals(context, parseInput(identifier, appId), view, fields ?? []);
+  }
+
+  @Get('calendar')
+  @AllowApiToken('view')
+  calendar(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
+    return this.service.calendarMonth(context, parseInput(identifier, appId), parseInput(calendarQuery, query));
   }
 
   @Get('recycle')

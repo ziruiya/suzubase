@@ -20,6 +20,7 @@ import { identifier } from './validation';
 import { automationHttp } from './automation';
 import { categoryHttp } from './categories';
 import { portalHttp } from './portal';
+import { aggregateQueryInput, chartInput } from './chart-input';
 
 const id = identifier;
 const text = z.string();
@@ -147,6 +148,19 @@ const search = z.object({
   count: recordNo, items: z.array(record.pick({ id: true, recordNo: true, data: true, revision: true, schemaVersion: true })),
   databaseRoundTripMs: z.number().optional(),
 });
+const chartReply = chartInput.extend({
+  id, createdBy: id, schedule: chartInput.shape.schedule.unwrap().nullable(),
+});
+const chartList = z.array(chartReply);
+const versionedCharts = z.object({ version: integer, charts: z.array(chartReply) });
+const aggregateReply = z.object({
+  kind: z.enum(['aggregate', 'crosstab']),
+  chart: z.object({ id, name: text }).nullable(),
+  result: z.looseObject({}),
+});
+const chartSnapshots = z.array(z.object({
+  id, slotKey: text, status: text, payload: z.looseObject({}).nullable(), takenAt: timestamp,
+}));
 const aggregates = z.object({
   count: recordNo, fields: z.array(z.object({ fieldId: id, sum: text.nullable(), average: text.nullable() })),
 });
@@ -420,6 +434,20 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   },
   [records + '/search']: { get: { query: recordHttp.searchInput, reply: search } },
   [records + '/aggregates']: { get: { query: recordHttp.aggregateQuery, reply: aggregates } },
+  [applications + '/aggregates/query']: { post: { status: 200, body: aggregateQueryInput, reply: aggregateReply,
+    description: 'Runs one Aggregation Planner query (Contract I): a saved chart by id or an ad-hoc spec. Grouping, measures and sort fields the caller cannot see reject the whole query as not found. Timeout answers 503 with no partial rows.' } },
+  [records + '/calendar']: { get: { query: recordHttp.calendarQuery, reply: z.object({ items: z.array(record), truncated: flag }),
+    description: 'S-02: the whole visible month of a calendar view in one scoped range query, capped at 1000 rows with an explicit truncation flag.' } },
+  [applications + '/charts']: { get: { reply: chartList } },
+  [applications + '/charts/{chartId}/snapshots']: { get: { reply: chartSnapshots } },
+  [applications + '/draft/charts']: {
+    get: { reply: versionedCharts },
+    post: { body: chartInput, reply: versionedCharts },
+  },
+  [applications + '/draft/charts/{chartId}']: {
+    put: { body: chartInput, reply: versionedCharts },
+    delete: { reply: versionedCharts },
+  },
   [records + '/recycle']: { get: { query: recordHttp.recycleQuery, reply: page(recycle) } },
   [records + '/batch']: {
     post: { body: recordHttp.batchCreateInput, reply: batch },
@@ -580,7 +608,7 @@ function apply(path: string, method: Method, operation: OperationObject) {
     if (path.includes('{')) operation.responses['404'] = jsonResponse('Resource unavailable', errorSchema);
   }
   if (path === '/auth/login') operation.responses['401'] = jsonResponse('Credentials or verification code rejected', errorSchema);
-  if (path === '/health' || [records + '/search', records + '/aggregates', csv + '/export', applications + '/permissions/preview'].includes(path)) {
+  if (path === '/health' || [records + '/search', records + '/aggregates', applications + '/aggregates/query', csv + '/export', applications + '/permissions/preview'].includes(path)) {
     operation.responses['503'] = jsonResponse('Unavailable or query timed out', errorSchema);
   }
   if (contract.conflict) operation.responses['409'] = jsonResponse('Conflict', contract.conflict);

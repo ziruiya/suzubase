@@ -400,6 +400,13 @@
       "when": 1795396521000,
       "tag": "0056_r1_restored_from_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1795396522000,
+      "tag": "0057_r2_charts",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,4 @@
-import { fieldTypes, type AclConfiguration, type ApiTokenAction, type AutoNumberConfiguration, type CategoryConfiguration, type FieldChange, type FieldOption, type RecordData, type RecordResponse, type ViewConfiguration, type AppRecordAction, type TextSearchMode, type Formula, type LayoutElement, type FieldDefinition, type FormLayout, type IndexPurpose, type FieldType, type LookupConfiguration, type RelatedConfiguration, type TableConfiguration, type FieldAttributes, type NotificationRule, type NotificationDelivery, type WorkflowCondition, type AssigneeSource, type ViewCondition } from '@suzubase/shared-types';
+import { fieldTypes, type AclConfiguration, type ApiTokenAction, type AutoNumberConfiguration, type CategoryConfiguration, type FieldChange, type FieldOption, type RecordData, type RecordResponse, type ViewConfiguration, type AppRecordAction, type TextSearchMode, type Formula, type LayoutElement, type FieldDefinition, type FormLayout, type IndexPurpose, type FieldType, type LookupConfiguration, type RelatedConfiguration, type TableConfiguration, type FieldAttributes, type NotificationRule, type NotificationDelivery, type WorkflowCondition, type AssigneeSource, type ViewCondition, type ChartConfiguration } from '@suzubase/shared-types';
 import { sql } from 'drizzle-orm';
 import {
   bigint, boolean, check, foreignKey, index, integer, jsonb, pgEnum, pgSchema, pgTable, primaryKey, uniqueIndex,
@@ -135,6 +135,7 @@ export const appVersions = pgTable('app_versions', {
   actions: jsonb('actions').$type<AppRecordAction[]>().notNull().default(sql`'[]'::jsonb`),
   migrationReport: jsonb('migration_report').$type<unknown>(),
   viewConfiguration: jsonb('view_configuration').$type<ViewConfiguration>().notNull().default(sql`'{"views":[],"defaultId":null}'::jsonb`),
+  chartConfiguration: jsonb('chart_configuration').$type<ChartConfiguration>().notNull().default(sql`'{"charts":[]}'::jsonb`),
   categoryConfiguration: jsonb('category_configuration').$type<CategoryConfiguration>().notNull().default(sql`'{"enabled":false,"nodes":[]}'::jsonb`),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.appId, t.version] }),
@@ -1321,4 +1322,22 @@ export const migrationTokens = authentication.table('migration_tokens', {
   unique().on(t.secretHash),
   foreignKey({ columns: [t.tenantId, t.importJobId], foreignColumns: [importJobs.tenantId, importJobs.id] }),
   foreignKey({ columns: [t.tenantId, t.issuedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+// R2: scheduled chart snapshots (periodic reports, H11). One row per
+// (app, chart, schedule slot); payload is the planner result at run time.
+export const chartSnapshots = pgTable('chart_snapshots', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  appId: uuid('app_id').notNull(),
+  chartId: uuid('chart_id').notNull(),
+  slotKey: text('slot_key').notNull(),
+  status: text().notNull().default('ok'),
+  payload: jsonb().$type<unknown>(),
+  takenAt: time('taken_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique().on(t.tenantId, t.appId, t.chartId, t.slotKey),
+  foreignKey({ columns: [t.tenantId, t.appId], foreignColumns: [apps.tenantId, apps.id] }),
+  index('chart_snapshots_list_idx').on(t.tenantId, t.appId, t.chartId, t.takenAt.desc()),
 ]);
