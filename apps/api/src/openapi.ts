@@ -11,6 +11,7 @@ import { fileHttp } from './files';
 import { recordHttp } from './records';
 import { indexHttp } from './runtime-indexes';
 import { tenantHttp } from './tenant-admin';
+import { appWebhookHttp, bulkDeleteHttp } from './admin-collab';
 import { workflowRuntimeHttp } from './workflow-runtime';
 import { workflowHttp } from './workflow-definitions';
 import { tokenHttp } from './api-tokens';
@@ -503,6 +504,9 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [entry + '/workflow/handoff']: { post: { body: workflowRuntimeHttp.handoffInput, reply: workflowRuntimeHttp.mutation, conflict: errorSchema } },
   [entry + '/workflow/repair']: { post: { body: workflowRuntimeHttp.repairInput, reply: workflowRuntimeHttp.mutation, conflict: errorSchema } },
   [entry + '/workflow/history']: { get: { reply: workflowRuntimeHttp.history } },
+  [applications + '/workflow/batch-actions']: { post: { body: workflowRuntimeHttp.batchInput, reply: workflowRuntimeHttp.batchResult, conflict: errorSchema } },
+  [entry + '/workflow/countersign/{instanceId}/reassign']: { post: { body: workflowRuntimeHttp.countersignReassignInput, reply: z.object({ instanceId: id, executorIds: z.array(id), decided: z.array(id) }), conflict: errorSchema } },
+  [entry + '/workflow/countersign/{instanceId}/on-behalf']: { post: { body: workflowRuntimeHttp.countersignOnBehalfInput, reply: workflowRuntimeHttp.mutation, conflict: errorSchema } },
   '/workflow/tasks': { get: { query: workflowRuntimeHttp.taskQuery, reply: workflowRuntimeHttp.taskPage } },
   '/workflow/unassigned': { get: { query: workflowRuntimeHttp.taskQuery, reply: workflowRuntimeHttp.taskPage } },
   [entry + '/related/{fieldId}']: { get: { query: recordHttp.relatedQuery, reply: z.object({
@@ -572,6 +576,41 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [tenant + '/groups']: { post: { body: tenantHttp.groupInput, reply: group } },
   [tenant + '/groups/{id}']: { patch: { body: tenantHttp.groupInput, reply: group }, delete: { reply: result('deleted'), conflict: errorSchema } },
   [tenant + '/groups/{id}/members/{userId}']: { put: { body: tenantHttp.membershipInput, reply: z.object({ included: flag }) } },
+  [tenant + '/tokens']: { get: { reply: z.object({ tokens: z.array(z.object({
+    id, appId: id, appName: text, issuedBy: id, issuerName: text, label: text, actions: z.array(text),
+    createdAt: timestamp, revokedAt: timestamp.nullable(),
+  })) }) } },
+  [tenant + '/tokens/revoke-all']: { post: { reply: z.object({ revoked: integer }) } },
+  [tenant + '/login-events']: { get: { query: tenantHttp.loginQuery, reply: z.object({
+    items: z.array(z.object({ id, userId: nullableId, loginName: text, userName: text.nullable(), success: flag, ip: text.nullable(), userAgent: text.nullable(), createdAt: timestamp })),
+    next: text.nullable(),
+  }) } },
+  [tenant + '/audit-events']: { get: { query: tenantHttp.auditQuery, reply: z.object({
+    items: z.array(z.object({ id, actorId: id, actorName: text.optional(), action: text, targetType: text.nullable(), targetId: text.nullable(), detail: z.record(z.string(), z.unknown()), createdAt: timestamp })),
+    next: text.nullable(),
+  }) } },
+  [tenant + '/audit-events/export']: { get: { query: tenantHttp.auditQuery, download: ['text/csv'] } },
+  [tenant + '/permission-overview']: { get: { query: tenantHttp.permissionQuery, reply: z.object({ subjects: z.array(z.object({
+    userId: id, userName: text, disabled: flag,
+    apps: z.array(z.object({ appId: id, appName: text, groupId: nullableId, effective: z.record(z.string(), z.unknown()).nullable(), configured: z.object({ app: z.array(z.unknown()), record: z.array(z.unknown()), field: z.array(z.unknown()) }) })),
+  })) }) } },
+  [tenant + '/app-groups']: {
+    get: { reply: z.object({ groups: z.array(tenantId.extend({ id, name: text, createdBy: id, createdAt: timestamp })), apps: z.array(z.object({ id, name: text, groupId: nullableId })) }) },
+    post: { body: z.object({ name: text }), reply: tenantId.extend({ id, name: text, createdBy: id, createdAt: timestamp }), conflict: errorSchema },
+  },
+  [tenant + '/app-groups/{id}']: { patch: { body: z.object({ name: text }), reply: tenantId.extend({ id, name: text, createdBy: id, createdAt: timestamp }) }, delete: { reply: result('deleted'), conflict: errorSchema } },
+  [tenant + '/app-groups/apps/{appId}']: { put: { body: z.object({ groupId: nullableId }), reply: z.object({ appId: id, groupId: nullableId }) } },
+  [applications + '/bulk-delete/settings']: { put: { body: bulkDeleteHttp.bulkSettingsInput, reply: z.object({ appId: id, bulkDeleteEnabled: flag }) } },
+  [applications + '/bulk-delete/tasks']: {
+    post: { body: bulkDeleteHttp.bulkCreateInput, reply: z.object({ id, total: integer, done: integer, status: text, conditionSummary: text, createdAt: timestamp }), conflict: errorSchema },
+    get: { reply: z.array(z.object({ id, total: integer, done: integer, status: text, conditionSummary: text, failed: z.array(z.object({ recordId: id, error: text })), createdAt: timestamp, completedAt: timestamp.nullable() })) },
+  },
+  [applications + '/bulk-delete/tasks/{taskId}/execute']: { post: { reply: z.object({ id, total: integer, done: integer, status: text, failed: z.array(z.object({ recordId: id, error: text })) }), conflict: errorSchema } },
+  [applications + '/bulk-delete/tasks/{taskId}/retry']: { post: { reply: z.object({ id, total: integer, done: integer, status: text, failed: z.array(z.object({ recordId: id, error: text })) }), conflict: errorSchema } },
+  [applications + '/webhook-config']: {
+    get: { reply: z.object({ endpointId: nullableId, events: z.array(text), enabled: flag, ruleIds: z.record(z.string(), id) }) },
+    put: { body: appWebhookHttp.webhookConfigInput, reply: z.object({ endpointId: id, events: z.array(text), enabled: flag, ruleIds: z.record(z.string(), id) }), conflict: errorSchema },
+  },
   [applications + '/files']: { post: { query: fileHttp.uploadInput, binaryBody: true, reply: file } },
   [applications + '/files/{id}']: { get: { download: ['application/octet-stream'] } },
   [applications + '/files/{id}/extraction']: { get: { reply: fileHttp.extractionStatus } },

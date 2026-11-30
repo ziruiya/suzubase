@@ -12,6 +12,7 @@ import {
 } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
+import { AppWebhookService } from './admin-collab';
 import { currentWorkflow, readWorkflowGraph, replaceGraph, workflowScope } from './workflow-graph';
 import { normalizeValue } from './field-values';
 import { AuthenticatedTenant, SessionGuard } from './identity';
@@ -34,6 +35,7 @@ const stateInput = z.strictObject({
 const actionInput = z.strictObject({
   id: identifier, name, eventType: z.enum(['transitioned', 'rejected']).default('transitioned'),
   automationAllowed: z.boolean().default(false),
+  executorMode: z.enum(['any', 'all']).default('any'),
   fromStateId: identifier, toStateId: identifier, conditions: z.array(workflowCondition).max(20), assignees,
 });
 const graphInput = z.strictObject({ states: z.array(stateInput).max(50), actions: z.array(actionInput).max(150) });
@@ -193,7 +195,8 @@ export class WorkflowDefinitionService {
 @UseGuards(SessionGuard)
 @Controller('apps/:appId/workflow')
 export class WorkflowDefinitionController {
-  constructor(private readonly workflows: WorkflowDefinitionService) {}
+  constructor(private readonly workflows: WorkflowDefinitionService,
+    private readonly webhooks: AppWebhookService) {}
 
   @Get()
   settings(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string) {
@@ -216,8 +219,12 @@ export class WorkflowDefinitionController {
   }
 
   @Post('publish')
-  publish(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string) {
-    return this.workflows.publish(context, parseInput(identifier, appId));
+  async publish(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string) {
+    const result = await this.workflows.publish(context, parseInput(identifier, appId));
+    // T8: workflow-event webhook rules fan out over the published states;
+    // republication re-materializes them against the new graph.
+    await this.webhooks.rematerializeForWorkflow(context, parseInput(identifier, appId));
+    return result;
   }
 
   @Patch('enabled')

@@ -4,7 +4,7 @@ import { Pool } from 'pg';
 import { createHash } from 'node:crypto';
 import type { ApiTokenAction } from '@suzubase/shared-types';
 
-export { and, eq, inArray, or, isNull, lte, gt, sql } from 'drizzle-orm';
+export { and, eq, inArray, or, isNull, lt, lte, gt, sql } from 'drizzle-orm';
 export {
   apiTokens, apps, appCounters, autoNumberCounters, issuedAutoNumbers, appVersions, csvJobs, deploymentInstance, exportJobs, importJobs, migrationAuditLog, migrationTokens, permissionAudit, fields, fileReferences, tableFileReferences, files, outbox, recordCategories, recordCreateKeys, recordEvents, recordSearchValues, recordUniqueValues, records, recordReferences, recordTableRows, runtimeIndexes, type SourceIdMapRow,
   automationRules, automationRuleVersions, automationGrants, automationRuns, automationRunActions, automationSchedules,
@@ -15,12 +15,15 @@ export {
   portals, portalVersions, portalAuditEvents, type PortalPage, type PortalWidgetInstance, type TopicEmbed,
   searchDocuments, searchIndexOutbox, searchIndexState, fileExtractions,
   workflowDefinitions, workflowStates, workflowActions, recordWorkflowState, workflowAssignments, workflowEvents,
+  workflowCountersignInstances, workflowCountersignDecisions, appGroups, bulkDeleteTasks, loginEvents, tenantAuditEvents, appWebhookConfigs,
   groupMembers, loginCredentials, memberGroups, organizations, sampleSite, tenantMembers, tenants, users,
 } from './schema';
 
 export interface TenantContext {
   readonly tenantId: string;
   readonly userId: string;
+  // Set only for API-token requests (T6): the concrete token executing.
+  readonly tokenId?: string;
 }
 
 export type TenantTransaction = Parameters<Parameters<NodePgDatabase['transaction']>[0]>[0];
@@ -39,6 +42,16 @@ export async function checkDatabase(): Promise<void> {
 }
 
 // This credential verifier returns an identity only after the password matches.
+// T5: attribute a failed login attempt to its account's tenant (if the
+// account exists) so the login history can show failures next to successes.
+export async function findLoginAccount(email: string): Promise<TenantContext | undefined> {
+  const result = await pool.query<{ tenantId: string; userId: string }>(
+    'SELECT tenant_id AS "tenantId", user_id AS "userId" FROM authentication.find_login_account($1)',
+    [email],
+  );
+  return result.rows[0];
+}
+
 export async function verifyLogin(email: string, password: string): Promise<(TenantContext & { sessionVersion: number }) | undefined> {
   const result = await pool.query<{ tenantId: string; userId: string; sessionVersion: number }>(
     'SELECT tenant_id AS "tenantId", user_id AS "userId", session_version AS "sessionVersion" FROM authentication.verify_login($1, $2)',
@@ -74,8 +87,8 @@ export async function verifyMigrationToken(token: string) {
 }
 
 export async function verifyApiToken(token: string) {
-  const result = await pool.query<TenantContext & { appId: string; actions: ApiTokenAction[] }>(
-    'SELECT tenant_id AS "tenantId", user_id AS "userId", app_id AS "appId", actions FROM authentication.verify_api_token($1)',
+  const result = await pool.query<TenantContext & { appId: string; actions: ApiTokenAction[]; tokenId: string }>(
+    'SELECT tenant_id AS "tenantId", user_id AS "userId", app_id AS "appId", actions, id AS "tokenId" FROM authentication.verify_api_token($1)',
     [apiTokenHash(token)],
   );
   return result.rows[0];

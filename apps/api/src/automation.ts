@@ -815,8 +815,14 @@ export class AutomationService {
     });
   }
 
-  enable(context: TenantContext, appId: string, ruleId: string, input: z.infer<typeof enableInput>) {
+  enable(context: TenantContext, appId: string, ruleId: string, input: z.infer<typeof enableInput>,
+    guard?: (tx: TenantTransaction) => Promise<void>) {
     return withTenantTransaction(context, async (tx) => {
+      // Optional caller guard inside this transaction, before any state
+      // change: the app-webhook switch binds its ownership check here so
+      // check-and-mutate are atomic (P1-03-R3) -- the guard's row lock is
+      // held until the rule state change commits.
+      if (guard) await guard(tx);
       await this.schema.managedApp(tx, context, appId);
       const [rule] = await tx.select().from(automationRules).where(and(
         eq(automationRules.tenantId, context.tenantId), eq(automationRules.appId, appId), eq(automationRules.id, ruleId),

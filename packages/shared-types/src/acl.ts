@@ -20,5 +20,5 @@ export interface AclConfiguration {
   field: { id: string; action: FieldAction; subject: DirectorySubject; fieldId: string }[];
 }
 
-export const apiTokenActions = ['view', 'create', 'edit', 'delete', 'manage'] as const;
+export const apiTokenActions = ['view', 'create', 'edit', 'delete', 'manage', 'workflow:execute'] as const;
 export type ApiTokenAction = (typeof apiTokenActions)[number];

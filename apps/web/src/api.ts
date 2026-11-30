@@ -46,6 +46,8 @@ export interface Field {
 export interface App extends AppSummary, ViewConfiguration {
   schemaVersion: number;
   commentsEnabled: boolean;
+  adminMemo?: string;
+  bulkDeleteEnabled?: boolean;
   inlineEditEnabled?: boolean;
   actions?: AppRecordAction[];
   workflowStates: { code: string; name: string }[];

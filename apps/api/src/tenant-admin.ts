@@ -1,17 +1,18 @@
 import {
   BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException,
-  Get, Injectable, NotFoundException, Param, Patch, Post, Put, UseGuards,
+  Get, Header, Injectable, NotFoundException, Param, Patch, Post, Put, Query, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, apps, appVersions, eq, groupMembers, isNull, loginCredentials, memberGroups, organizations, records,
-  sql, tenantMembers, tenants, users, workflowAssignments, type TenantContext, type TenantTransaction, withTenantTransaction,
+  and, apiTokens, apps, appVersions, eq, groupMembers, isNull, loginCredentials, loginEvents, memberGroups, organizations, records,
+  sql, tenantAuditEvents, tenantMembers, tenants, users, workflowAssignments, type TenantContext, type TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { identifier, parseInput, postgresErrorCode } from './validation';
+import { writeTenantAudit } from './tenant-audit';
 
 const name = z.string().trim().min(1).max(120).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
 const password = z.string().min(1).max(1024).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
@@ -42,7 +43,26 @@ const userPatch = z.strictObject({
 const resetInput = z.strictObject({ password });
 const groupInput = z.strictObject({ name });
 const membershipInput = z.strictObject({ included: z.boolean() });
-export const tenantHttp = { policy, newUser, userPatch, resetInput, organization, groupInput, membershipInput };
+// Keyset cursor over (created_at, id): "<iso>|<uuid>" of the last row seen.
+const pageCursor = z.string().regex(/^[^|]{10,}\|[0-9a-f-]{36}$/i).optional();
+function cursorParts(after?: string) {
+  if (!after) return undefined;
+  const [at, id] = after.split('|');
+  return { at: at!, id: id! };
+}
+const auditQuery = z.strictObject({
+  action: z.string().max(120).optional(), actorId: identifier.optional(),
+  from: z.iso.datetime().optional(), to: z.iso.datetime().optional(),
+  after: pageCursor,
+});
+const loginQuery = z.strictObject({
+  success: z.enum(['true', 'false']).optional(),
+  from: z.iso.datetime().optional(), to: z.iso.datetime().optional(),
+  after: pageCursor,
+});
+const permissionQuery = z.strictObject({ userId: identifier.optional(), organizationId: identifier.optional() })
+  .refine((value) => Boolean(value.userId) !== Boolean(value.organizationId), 'Choose exactly one subject');
+export const tenantHttp = { policy, newUser, userPatch, resetInput, organization, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery };
 
 @Injectable()
 export class TenantAdminService {
@@ -87,7 +107,162 @@ export class TenantAdminService {
   settings(context: TenantContext, input: z.infer<typeof policy>) {
     return this.run(context, async (tx) => {
       const [settings] = await tx.update(tenants).set(input).where(eq(tenants.id, context.tenantId)).returning();
+      await writeTenantAudit(tx, context, 'tenant.settings.update', 'tenant', context.tenantId,
+        { keys: Object.keys(input) });
       return settings;
+    });
+  }
+
+  // T6: tenant-wide API token overview + emergency revoke-all. Token rows
+  // live in the authentication schema under the tenant RLS policy, so this
+  // runs inside the ordinary admin transaction.
+  tokenOverview(context: TenantContext) {
+    return this.run(context, async (tx) => {
+      const rows = await tx.select({
+        id: apiTokens.id, appId: apiTokens.appId, appName: apps.name, issuedBy: apiTokens.issuedBy,
+        issuerName: sql<string>`COALESCE(${users.displayName}, ${users.loginName}, ${users.email})`,
+        label: apiTokens.label, actions: apiTokens.actions, createdAt: apiTokens.createdAt, revokedAt: apiTokens.revokedAt,
+      }).from(apiTokens).innerJoin(apps, and(eq(apps.tenantId, apiTokens.tenantId), eq(apps.id, apiTokens.appId)))
+        .innerJoin(users, and(eq(users.tenantId, apiTokens.tenantId), eq(users.id, apiTokens.issuedBy)))
+        .where(eq(apiTokens.tenantId, context.tenantId)).orderBy(sql`${apiTokens.createdAt} DESC`);
+      return { tokens: rows };
+    });
+  }
+
+  async revokeAllTokens(context: TenantContext) {
+    return this.run(context, async (tx) => {
+      const revoked = await tx.update(apiTokens).set({ revokedAt: sql`clock_timestamp()` })
+        .where(and(eq(apiTokens.tenantId, context.tenantId), isNull(apiTokens.revokedAt))).returning({ id: apiTokens.id });
+      await writeTenantAudit(tx, context, 'tenant.tokens.revoke_all', 'tenant', context.tenantId, { count: revoked.length });
+      return { revoked: revoked.length };
+    });
+  }
+
+  // T5: login history (success + attributed failures), newest first.
+  loginHistory(context: TenantContext, input: z.infer<typeof loginQuery>) {
+    return this.run(context, async (tx) => {
+      const rows = await tx.select({
+        id: loginEvents.id, userId: loginEvents.userId, loginName: loginEvents.loginName,
+        userName: sql<string | null>`COALESCE(${users.displayName}, ${users.loginName}, ${users.email})`,
+        success: loginEvents.success, ip: loginEvents.ip, userAgent: loginEvents.userAgent, createdAt: loginEvents.createdAt,
+      }).from(loginEvents).leftJoin(users, and(eq(users.tenantId, loginEvents.tenantId), eq(users.id, loginEvents.userId)))
+        .where(and(eq(loginEvents.tenantId, context.tenantId),
+          input.success === undefined ? undefined : eq(loginEvents.success, input.success === 'true'),
+          input.from ? sql`${loginEvents.createdAt} >= ${input.from}::timestamptz` : undefined,
+          input.to ? sql`${loginEvents.createdAt} < ${input.to}::timestamptz` : undefined,
+          cursorParts(input.after) ? sql`(${loginEvents.createdAt}, ${loginEvents.id}) < (${cursorParts(input.after)!.at}::timestamptz, ${cursorParts(input.after)!.id}::uuid)` : undefined,
+        )).orderBy(sql`${loginEvents.createdAt} DESC, ${loginEvents.id} DESC`).limit(101);
+      const last = rows[100];
+      return { items: rows.slice(0, 100), next: rows.length > 100 && last ? `${last.createdAt}|${last.id}` : null };
+    });
+  }
+
+  // T5: the unified management audit trail. Reading the audit tab is itself
+  // audited (audit.list / audit.export) per the frozen T5 definition.
+  auditTrail(context: TenantContext, input: z.infer<typeof auditQuery>, recordAccess = true) {
+    return this.run(context, async (tx) => {
+      const rows = await tx.select().from(tenantAuditEvents).where(and(
+        eq(tenantAuditEvents.tenantId, context.tenantId),
+        input.action ? eq(tenantAuditEvents.action, input.action) : undefined,
+        input.actorId ? eq(tenantAuditEvents.actorId, input.actorId) : undefined,
+        input.from ? sql`${tenantAuditEvents.createdAt} >= ${input.from}::timestamptz` : undefined,
+        input.to ? sql`${tenantAuditEvents.createdAt} < ${input.to}::timestamptz` : undefined,
+        cursorParts(input.after) ? sql`(${tenantAuditEvents.createdAt}, ${tenantAuditEvents.id}) < (${cursorParts(input.after)!.at}::timestamptz, ${cursorParts(input.after)!.id}::uuid)` : undefined,
+      )).orderBy(sql`${tenantAuditEvents.createdAt} DESC, ${tenantAuditEvents.id} DESC`).limit(101);
+      if (recordAccess) await writeTenantAudit(tx, context, 'audit.list', 'tenant', context.tenantId, {});
+      const actors = new Map<string, string>();
+      for (const row of rows) {
+        if (!actors.has(row.actorId)) {
+          const [user] = await tx.select({ name: sql<string>`COALESCE(${users.displayName}, ${users.loginName}, ${users.email})` })
+            .from(users).where(and(eq(users.tenantId, context.tenantId), eq(users.id, row.actorId)));
+          actors.set(row.actorId, user?.name ?? row.actorId);
+        }
+      }
+      const last = rows[100];
+      return {
+        items: rows.slice(0, 100).map((row) => ({ ...row, actorName: actors.get(row.actorId) })),
+        next: rows.length > 100 && last ? `${last.createdAt}|${last.id}` : null,
+      };
+    });
+  }
+
+  async auditCsv(context: TenantContext, input: z.infer<typeof auditQuery>) {
+    const { items } = await this.auditTrail(context, input, false);
+    await this.run(context, async (tx) => {
+      await writeTenantAudit(tx, context, 'audit.export', 'tenant', context.tenantId, { rows: items.length });
+    });
+    const esc = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+    const lines = [['created_at', 'actor', 'action', 'target_type', 'target_id', 'detail'].join(',')];
+    for (const row of items) {
+      lines.push([row.createdAt, row.actorName, row.action, row.targetType ?? '', row.targetId ?? '',
+        JSON.stringify(row.detail)].map(esc).join(','));
+    }
+    return lines.join('\n');
+  }
+
+  // M7: permission overview. Effective access is the five-layer evaluation
+  // for the concrete user; configured access lists the raw ACL rules that
+  // mention the user's subjects. The two are reported side by side, never
+  // merged, and no field values are exposed.
+  permissionOverview(context: TenantContext, input: z.infer<typeof permissionQuery>) {
+    return this.run(context, async (tx) => {
+      const subjects = input.userId
+        ? await tx.select({ userId: tenantMembers.userId, organizationId: tenantMembers.organizationId, disabledAt: tenantMembers.disabledAt })
+          .from(tenantMembers).where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, input.userId)))
+        : await tx.select({ userId: tenantMembers.userId, organizationId: tenantMembers.organizationId, disabledAt: tenantMembers.disabledAt })
+          .from(tenantMembers).where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.organizationId, input.organizationId!))).limit(50);
+      if (!subjects.length) throw new NotFoundException('Subject not found');
+      const tenantApps = await tx.select().from(apps).where(and(eq(apps.tenantId, context.tenantId), isNull(apps.deletedAt)));
+      const result = [];
+      for (const subject of subjects) {
+        const [user] = await tx.select({ name: sql<string>`COALESCE(${users.displayName}, ${users.loginName}, ${users.email})` })
+          .from(users).where(and(eq(users.tenantId, context.tenantId), eq(users.id, subject.userId)));
+        const memberships = await tx.select({ groupId: groupMembers.groupId }).from(groupMembers)
+          .where(and(eq(groupMembers.tenantId, context.tenantId), eq(groupMembers.userId, subject.userId)));
+        const subjectKeys = new Set([
+          `user:${subject.userId}`,
+          ...(subject.organizationId ? [`organization:${subject.organizationId}`] : []),
+          ...memberships.map(({ groupId }) => `group:${groupId}`),
+        ]);
+        const appResults = [];
+        for (const app of tenantApps) {
+          const [snapshot] = await tx.select().from(appVersions).where(and(
+            eq(appVersions.tenantId, context.tenantId), eq(appVersions.appId, app.id),
+            eq(appVersions.version, app.publishedSchemaVersion)));
+          const acl = snapshot?.aclConfiguration;
+          const matches = (rules: { subject: { kind: string; id?: string } }[] | undefined) =>
+            (rules ?? []).filter((rule) => rule.subject.id && subjectKeys.has(`${rule.subject.kind}:${rule.subject.id}`));
+          const configured = acl ? {
+            app: matches(acl.app), record: matches(acl.record), field: matches(acl.field),
+          } : { app: [], record: [], field: [] };
+          let effective: Record<string, unknown> | null = null;
+          if (!subject.disabledAt && !app.archivedAt) {
+            try {
+              const userContext: TenantContext = { tenantId: context.tenantId, userId: subject.userId };
+              const { access } = await this.schema.access(tx, userContext, app.id, 'view');
+              const [flags] = await tx.select({
+                create: sql<boolean>`COALESCE(${this.authorization.appScope(userContext, app.id, 'create')}, false)`,
+                edit: sql<boolean>`COALESCE(${this.authorization.appScope(userContext, app.id, 'edit')}, false)`,
+                del: sql<boolean>`COALESCE(${this.authorization.appScope(userContext, app.id, 'delete')}, false)`,
+                manage: sql<boolean>`COALESCE(${this.authorization.appManagementScope(userContext)}, false)`,
+              }).from(apps).where(eq(apps.id, app.id));
+              const fields = await this.schema.getFields(tx, context, app.id, app.publishedSchemaVersion);
+              const visible = fields.filter((field) => this.authorization.fieldDecision(access, field.fieldId, 'view').allowed).length;
+              effective = {
+                canView: true, canCreate: flags.create, canEdit: flags.edit, canDelete: flags.del, canManage: flags.manage,
+                recordViewScope: this.authorization.recordScope(access, 'view') ? 'conditional' : 'all',
+                fieldsVisible: visible, fieldsTotal: fields.length,
+                spaceId: app.spaceId,
+              };
+            } catch (error) {
+              if (!(error instanceof NotFoundException)) throw error;
+            }
+          }
+          appResults.push({ appId: app.id, appName: app.name, groupId: app.groupId, effective, configured });
+        }
+        result.push({ userId: subject.userId, userName: user?.name ?? subject.userId, disabled: Boolean(subject.disabledAt), apps: appResults });
+      }
+      return { subjects: result };
     });
   }
 
@@ -352,6 +527,37 @@ export class TenantAdminController {
   @Get('directory')
   directory(@AuthenticatedTenant() context: TenantContext) {
     return this.admin.directory(context);
+  }
+
+  @Get('tokens')
+  tokens(@AuthenticatedTenant() context: TenantContext) {
+    return this.admin.tokenOverview(context);
+  }
+
+  @Post('tokens/revoke-all')
+  revokeAllTokens(@AuthenticatedTenant() context: TenantContext) {
+    return this.admin.revokeAllTokens(context);
+  }
+
+  @Get('login-events')
+  loginEvents(@AuthenticatedTenant() context: TenantContext, @Query() query: unknown) {
+    return this.admin.loginHistory(context, parseInput(loginQuery, query ?? {}));
+  }
+
+  @Get('audit-events')
+  auditEvents(@AuthenticatedTenant() context: TenantContext, @Query() query: unknown) {
+    return this.admin.auditTrail(context, parseInput(auditQuery, query ?? {}));
+  }
+
+  @Get('audit-events/export')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  async auditExport(@AuthenticatedTenant() context: TenantContext, @Query() query: unknown) {
+    return this.admin.auditCsv(context, parseInput(auditQuery, query ?? {}));
+  }
+
+  @Get('permission-overview')
+  permissionOverview(@AuthenticatedTenant() context: TenantContext, @Query() query: unknown) {
+    return this.admin.permissionOverview(context, parseInput(permissionQuery, query ?? {}));
   }
 
   @Put('settings')

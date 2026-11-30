@@ -5,9 +5,11 @@ import type { SelectorOptions } from './selector-options';
 
 type State = { id: string; code: string; name: string; terminal: boolean };
 type Choice = { id: string; name: string; target: State; reason: string | null };
+type Member = { id: string; name: string; disabled: boolean };
 type Runtime = {
   version: number; state: State; actions: Choice[]; canReassign: boolean; repairStates: State[]; attentionReason: string | null;
-  assignees: { id: string; name: string; disabled: boolean }[];
+  assignees: Member[];
+  countersign?: { instanceId: string; actionId: string; actionName: string; agreed: Member[]; pending: Member[] }[];
 };
 type WorkflowEvent = {
   eventId: string; kind: string; occurredAt: string; actor: string; action: string | null; from: string | null;
@@ -25,6 +27,8 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
   const [assignees, setAssignees] = useState<string[]>();
   const [repairing, setRepairing] = useState(false);
   const [history, setHistory] = useState<WorkflowEvent[]>();
+  const [notice, setNotice] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const { token } = session;
   const path = appPath(record.appId) + '/records/' + record.id + '/workflow';
@@ -35,18 +39,28 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
       if (!abort.signal.aborted) setWorkflow(workflow ?? undefined);
     }).catch((error) => { if (!abort.signal.aborted) setError(message(error)); });
     return () => abort.abort();
-  }, [path, token, record.revision]);
+  }, [path, token, record.revision, reloadTick]);
   useEffect(() => { if (choice) dialog.current?.showModal(); }, [choice]);
 
   async function submit(suffix: string, data: Record<string, unknown>) {
     setError('');
+    setNotice('');
     setBusy(true);
     try {
-      await api(path + suffix, token, json('POST', { revision: record.revision, ...data }));
+      const result = await api<{ countersign?: { status: string; agreed: string[]; pending: string[] } }>(
+        path + suffix, token, json('POST', { revision: record.revision, ...data }));
       setChoice(undefined);
       setAssignees(undefined);
       setRepairing(false);
-      refresh();
+      if (result.countersign?.status === 'open') {
+        // K6: this vote was recorded; the record advances only when every
+        // frozen executor has agreed.
+        setNotice(`Countersign vote recorded (${result.countersign.agreed.length} agreed, ` +
+          `${result.countersign.pending.length} still pending). The record has not advanced yet.`);
+        setReloadTick((value) => value + 1);
+      } else {
+        refresh();
+      }
     } catch (error) {
       setError(message(error));
     } finally {
@@ -59,6 +73,12 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
     <h2>{workflow.state.name}</h2>
     {workflow.attentionReason && <p role="status" className="notice">{workflow.attentionReason}</p>}
     <p>Assignees · {workflow.assignees.map(({ name, disabled }) => name + (disabled ? ' (disabled)' : '')).join(', ') || 'None'}</p>
+    {notice && <p role="status" className="notice">{notice}</p>}
+    {workflow.countersign?.map((instance) => <div className="notice stack" key={instance.instanceId}>
+      <p><strong>Countersign in progress · {instance.actionName}</strong></p>
+      <p>Agreed · {instance.agreed.map(({ name }) => name).join(', ') || 'None yet'}</p>
+      <p>Waiting for · {instance.pending.map(({ name }) => name).join(', ') || '—'}</p>
+    </div>)}
     {error && !choice && <p role="alert">{error}</p>}
     {workflow.actions.length > 0 && <div className="workflow-actions inline">
       {workflow.actions.map((action) => <div key={action.id} className="stack">

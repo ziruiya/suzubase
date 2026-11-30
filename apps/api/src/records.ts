@@ -1059,9 +1059,15 @@ export class RecordService {
     });
   }
 
-  async changeLifecycle(context: TenantContext, appId: string, id: string, revision: number, restore: boolean) {
+  async changeLifecycle(context: TenantContext, appId: string, id: string, revision: number, restore: boolean,
+    guard?: (tx: TenantTransaction) => Promise<void>) {
     if (await isSampleGuest(context)) throw new ForbiddenException('サンプル環境のゲストはレコードの削除・復元はできません');
     return withTenantTransaction(context, async (tx) => {
+      // Optional caller guard, executed inside this transaction before any
+      // mutation: bulk delete uses it to bind lease ownership to the delete
+      // itself (P1-01-R2), making check-and-delete one atomic unit whose
+      // guard row lock is held until the delete commits.
+      if (guard) await guard(tx);
       if (restore && !await this.authorization.requireRecycleAccess(tx, context)) throw new ForbiddenException('无权限');
       const { access } = await this.appSchema.writable(tx, context, appId, 'delete');
       const current = await this.findRecord(tx, context, appId, id, 'delete', restore);

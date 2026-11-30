@@ -5,6 +5,7 @@ import { api, appPath, download, json, message, type App, type AppSummary, type 
 import { removeDrafts } from './drafts';
 import { displayValue, normalizeInForm, RecordEditor, RecordValues, RuntimeField } from './forms';
 import { BulkEdit } from './bulk-edit';
+import { WorkflowBatch } from './workflow-batch';
 import { useSelectorOptions } from './selector-options';
 import { RecycleBin } from './recycle-bin';
 import { DeletedSpaces, SpacePage } from './spaces';
@@ -189,6 +190,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   }, [app, view, calendarMonth, screen]);
   const [confirm, setConfirm] = useState(false);
   const [bulkEdit, setBulkEdit] = useState(false);
+  const [workflowBatch, setWorkflowBatch] = useState(false);
   const [chartsOpen, setChartsOpen] = useState(false);
   const token = session.token;
   const base = appPath(appId);
@@ -423,6 +425,8 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
         <div className="inline">
           {app.can.manage && (!narrow || session.profile.isAdmin) && <button onClick={() => setScreen('settings')}>Settings</button>}
           {app.can.edit && !app.archivedAt && items.length > 0 && <button onClick={() => setBulkEdit(!bulkEdit)}>Batch edit</button>}
+          {app.can.edit && !app.archivedAt && items.length > 0 && app.workflowStates.length > 0 &&
+            <button onClick={() => setWorkflowBatch(!workflowBatch)}>Batch workflow</button>}
           <button onClick={() => setChartsOpen(!chartsOpen)}>Charts</button>
           {onFullTextSearch && <button type="button" onClick={onFullTextSearch}>Full-text search in this app</button>}
           {session.profile.canManageRecycleBin && app.can.delete && <button onClick={() => setScreen('recycle')}>Record recycle bin</button>}
@@ -431,6 +435,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       </div>
       {bulkEdit && app.can.edit && <BulkEdit app={app} directory={selectors.options} path={root} rows={items} session={session} done={() => load()}
         close={() => setBulkEdit(false)} />}
+      {workflowBatch && app.can.edit && <WorkflowBatch app={app} rows={items} session={session} close={() => setWorkflowBatch(false)} />}
       {chartsOpen && <ChartsPanel app={app} token={token} viewId={view ?? app.defaultId ?? undefined}
         timeZone={session.profile.timeZone} directory={selectors.options} close={() => setChartsOpen(false)} />}
       {app.archivedAt && <p className="notice">This application is archived.</p>}

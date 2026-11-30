@@ -449,6 +449,48 @@
       "when": 1796100002000,
       "tag": "0063_r5b_claim_token",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796100003000,
+      "tag": "0064_r6b",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796100004000,
+      "tag": "0065_r6b_token_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1796100005000,
+      "tag": "0066_r6b_app_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796100006000,
+      "tag": "0067_r6b_actor_type",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1796100007000,
+      "tag": "0068_r6b_rework",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1796100008000,
+      "tag": "0069_r6b_rework2",
+      "breakpoints": true
     }
   ]
 }

@@ -3,14 +3,14 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, apps, eq, gt, indexNumericPattern, isNull, records, recordEvents, recordWorkflowState, sql, tenantMembers, users, workflowActions, workflowAssignments,
-  workflowEvents, workflowStates, withTenantTransaction, type TenantContext, type TenantTransaction,
+  and, apps, eq, gt, inArray, indexNumericPattern, isNull, records, recordEvents, recordWorkflowState, sql, tenantMembers, users, workflowActions, workflowAssignments,
+  workflowCountersignDecisions, workflowCountersignInstances, workflowEvents, workflowStates, withTenantTransaction, type TenantContext, type TenantTransaction,
 } from '@suzubase/db';
 import type { ViewCondition, WorkflowCondition } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { AuthorizationService, type RecordAccess } from './authorization';
-import { AuthenticatedTenant, SessionGuard } from './identity';
+import { AllowApiToken, AuthenticatedTenant, SessionGuard } from './identity';
 import { NotificationPlanner } from './notification-planner';
 import { serializeRecord, writeRecordEvent, type EventCausation } from './record-events';
 import { assignmentScope, resolveAssignees, setAssignees, workStateScope } from './workflow-data';
@@ -32,9 +32,35 @@ const taskQuery = z.strictObject({
 });
 const stateSummary = z.object({ id: identifier, code: z.string(), name: z.string(), terminal: z.boolean() });
 const memberSummary = z.object({ id: identifier, name: z.string(), disabled: z.boolean() });
+const countersignProgress = z.object({
+  instanceId: identifier, actionId: identifier, actionName: z.string(),
+  agreed: z.array(memberSummary), pending: z.array(memberSummary),
+});
+const countersignOutcome = z.object({
+  instanceId: identifier, status: z.enum(['open', 'completed', 'rejected']),
+  agreed: z.array(identifier), pending: z.array(identifier),
+});
+const batchInput = z.strictObject({
+  actionId: identifier,
+  items: z.array(z.strictObject({ recordId: identifier, revision })).min(1).max(100),
+});
+const batchResult = z.object({
+  results: z.array(z.object({
+    recordId: identifier, status: z.enum(['done', 'already_done', 'countersign_pending', 'failed']),
+    revision: revision.optional(), error: z.string().optional(), countersign: countersignOutcome.optional(),
+  })),
+  summary: z.object({ done: z.int(), alreadyDone: z.int(), countersignPending: z.int(), failed: z.int() }),
+});
+const countersignReassignInput = z.strictObject({
+  userIds: assigneeIds, reason: z.string().trim().max(2000).optional(),
+});
+const countersignOnBehalfInput = z.strictObject({
+  userId: identifier, reason: z.string().trim().min(1).max(2000),
+});
 const runtimeSummary = z.object({
   version: z.int(), state: stateSummary, assignees: z.array(memberSummary), canReassign: z.boolean(), attentionReason: z.string().nullable(), repairStates: z.array(stateSummary),
   actions: z.array(z.object({ id: identifier, name: z.string(), target: stateSummary, reason: z.string().nullable() })),
+  countersign: z.array(countersignProgress),
 });
 const taskPage = z.object({
   items: z.array(z.object({
@@ -46,8 +72,8 @@ const history = z.array(z.object({
   action: z.string().nullable(), from: z.string().nullable(), to: z.string(), reason: z.string().nullable(),
   assigneeIds: z.array(identifier),
 }));
-const mutation = z.object({ eventId: identifier, revision, version: z.int(), state: stateSummary, assigneeIds: z.array(identifier) });
-export const workflowRuntimeHttp = { executeInput, reassignInput, handoffInput, repairInput, taskQuery, runtimeSummary, taskPage, mutation, history };
+const mutation = z.object({ eventId: identifier.optional(), revision, version: z.int(), state: stateSummary, assigneeIds: z.array(identifier), countersign: countersignOutcome.optional() });
+export const workflowRuntimeHttp = { executeInput, reassignInput, handoffInput, repairInput, taskQuery, runtimeSummary, taskPage, mutation, history, batchInput, batchResult, countersignReassignInput, countersignOnBehalfInput };
 type Task = z.infer<typeof taskPage>['items'][number];
 
 const stateColumns = {
@@ -129,10 +155,59 @@ export class WorkflowRuntimeService {
     }
     const repairStates = loaded.canRepair && canEdit ? await tx.select(stateColumns).from(workflowStates).where(stateScope)
       .orderBy(workflowStates.name, workflowStates.id) : [];
+    const countersign = await this.countersignProgress(tx, context, appId, recordId);
     return {
       loaded, graph: new Map(graphRows.map((row) => [row.action.id, row])),
-      runtime: { version: workflowVersion, state, assignees, actions, repairStates, attentionReason: loaded.workflow.attentionReason, canReassign: canEdit && canManage && !state.terminal },
+      runtime: { version: workflowVersion, state, assignees, actions, repairStates, attentionReason: loaded.workflow.attentionReason, canReassign: canEdit && canManage && !state.terminal, countersign },
     };
+  }
+
+  // K6: open countersign instances for this record with per-executor vote state.
+  private async countersignProgress(tx: TenantTransaction, context: TenantContext, appId: string, recordId: string) {
+    const instances = await tx.select().from(workflowCountersignInstances).where(and(
+      eq(workflowCountersignInstances.tenantId, context.tenantId), eq(workflowCountersignInstances.appId, appId),
+      eq(workflowCountersignInstances.recordId, recordId), eq(workflowCountersignInstances.status, 'open'),
+    )).orderBy(workflowCountersignInstances.createdAt);
+    const progress = [];
+    for (const instance of instances) {
+      const [action] = await tx.select({ name: workflowActions.name }).from(workflowActions).where(and(
+        eq(workflowActions.tenantId, context.tenantId), eq(workflowActions.appId, appId),
+        eq(workflowActions.workflowId, instance.workflowId), eq(workflowActions.id, instance.actionId)));
+      const decisions = await tx.select({ userId: workflowCountersignDecisions.userId }).from(workflowCountersignDecisions)
+        .where(and(eq(workflowCountersignDecisions.tenantId, context.tenantId), eq(workflowCountersignDecisions.appId, appId),
+          eq(workflowCountersignDecisions.instanceId, instance.id)));
+      const voted = new Set(decisions.map(({ userId }) => userId));
+      const members = instance.executorIds.length ? await tx.select({
+        id: users.id, name: sql<string>`COALESCE(${users.displayName}, ${users.loginName}, ${users.email})`,
+        disabled: sql<boolean>`${tenantMembers.disabledAt} IS NOT NULL`,
+      }).from(tenantMembers).innerJoin(users, and(eq(users.tenantId, tenantMembers.tenantId), eq(users.id, tenantMembers.userId)))
+        .where(and(eq(tenantMembers.tenantId, context.tenantId), inArray(tenantMembers.userId, instance.executorIds))) : [];
+      const byId = new Map(members.map((member) => [member.id, member]));
+      const summarize = (id: string) => byId.get(id) ?? { id, name: id, disabled: true };
+      progress.push({
+        instanceId: instance.id, actionId: instance.actionId, actionName: action?.name ?? instance.actionId,
+        agreed: instance.executorIds.filter((id) => voted.has(id)).map(summarize),
+        pending: instance.executorIds.filter((id) => !voted.has(id)).map(summarize),
+      });
+    }
+    return progress;
+  }
+
+  // K6: the frozen executor set = current non-disabled assignees plus every
+  // member holding application management scope for this app.
+  private async eligibleExecutors(tx: TenantTransaction, context: TenantContext, appId: string,
+    runtime: { assignees: { id: string; disabled: boolean }[] }) {
+    const ids = new Set(runtime.assignees.filter(({ disabled }) => !disabled).map(({ id }) => id));
+    const members = await tx.select({ userId: tenantMembers.userId }).from(tenantMembers)
+      .where(and(eq(tenantMembers.tenantId, context.tenantId), isNull(tenantMembers.disabledAt)));
+    for (const { userId } of members) {
+      if (ids.has(userId)) continue;
+      const [row] = await tx.select({
+        manage: sql<boolean>`COALESCE(${this.authorization.appManagementScope({ tenantId: context.tenantId, userId })}, false)`,
+      }).from(apps).where(eq(apps.id, appId));
+      if (row?.manage) ids.add(userId);
+    }
+    return [...ids];
   }
 
   detail(context: TenantContext, appId: string, recordId: string) {
@@ -140,19 +215,247 @@ export class WorkflowRuntimeService {
   }
 
   execute(context: TenantContext, appId: string, recordId: string, input: z.infer<typeof executeInput>) {
-    return withTenantTransaction(context, async (tx) => {
-      const { loaded, runtime, graph } = await this.available(tx, context, appId, recordId, true);
-      if (loaded.record.revision !== input.revision) throw new ConflictException('Workflow state or record version changed. Refresh the record.');
-      const choice = runtime?.actions.find(({ id }) => id === input.action_id);
-      const transition = graph.get(input.action_id);
-      if (!choice || !transition || !loaded.workflow) throw new BadRequestException('Action is unavailable in the current state');
-      if (choice.reason) throw new ForbiddenException(choice.reason);
-      const { action, target } = transition;
+    return withTenantTransaction(context, async (tx) => this.executeInTx(tx, context, appId, recordId, input));
+  }
+
+  // Single-record execution shared by the interactive endpoint and K10
+  // batch execution. Countersign ('all') actions never transition on a
+  // partial vote: they return the vote outcome instead of a mutation.
+  async executeInTx(tx: TenantTransaction, context: TenantContext, appId: string, recordId: string,
+    input: z.infer<typeof executeInput>) {
+    const { loaded, runtime, graph } = await this.available(tx, context, appId, recordId, true);
+    if (loaded.record.revision !== input.revision) throw new ConflictException('Workflow state or record version changed. Refresh the record.');
+    const choice = runtime?.actions.find(({ id }) => id === input.action_id);
+    const transition = graph.get(input.action_id);
+    if (!choice || !transition || !loaded.workflow) throw new BadRequestException('Action is unavailable in the current state');
+    if (choice.reason) throw new ForbiddenException(choice.reason);
+    const { action, target } = transition;
+    const tokenId = (context as TenantContext & { tokenId?: string }).tokenId;
+    if (action.executorMode === 'all') {
+      // K6/T6: countersign actions are human multi-approval; API tokens are
+      // forbidden even with workflow:execute (frozen T6 rule).
+      if (tokenId) throw new ForbiddenException('WORKFLOW_COUNTERSIGN_TOKEN_FORBIDDEN: API tokens cannot execute countersign actions');
+      return this.countersignVote(tx, context, loaded, runtime!, action, target, input.revision);
+    }
+    const record = serializeRecord(loaded.record);
+    const assignees = await resolveAssignees(tx, context.tenantId, record, action.assignees,
+      runtime!.assignees.filter(({ disabled }) => !disabled).map(({ id }) => id));
+    const result = await this.persist(tx, context, loaded, input.revision, target, target.terminal ? [] : assignees,
+      'workflow-action', action.id, undefined, action.eventType, undefined,
+      tokenId ? { actorType: 'API_TOKEN', tokenId } : undefined);
+    await this.cancelOpenCountersigns(tx, context, appId, recordId);
+    return result;
+  }
+
+  private async cancelOpenCountersigns(tx: TenantTransaction, context: TenantContext, appId: string, recordId: string,
+    exceptInstanceId?: string) {
+    await tx.update(workflowCountersignInstances).set({ status: 'cancelled', updatedAt: sql`clock_timestamp()` }).where(and(
+      eq(workflowCountersignInstances.tenantId, context.tenantId), eq(workflowCountersignInstances.appId, appId),
+      eq(workflowCountersignInstances.recordId, recordId), eq(workflowCountersignInstances.status, 'open'),
+      exceptInstanceId ? sql`${workflowCountersignInstances.id} <> ${exceptInstanceId}::uuid` : undefined,
+    ));
+  }
+
+  // K6 vote path. The first voter freezes the eligible executor set; the
+  // transition persists exactly once when the frozen set has fully agreed.
+  // A rejected 'all' action closes its instance on the first frozen-set
+  // member's execution and follows the ordinary rejection path at once.
+  private async countersignVote(tx: TenantTransaction, context: TenantContext,
+    loaded: Awaited<ReturnType<WorkflowRuntimeService['load']>>,
+    runtime: NonNullable<Awaited<ReturnType<WorkflowRuntimeService['available']>>['runtime']>,
+    action: typeof workflowActions.$inferSelect, target: z.infer<typeof stateSummary>, revision: number) {
+    const { scope } = loaded;
+    const [existing] = await tx.select().from(workflowCountersignInstances).where(and(
+      eq(workflowCountersignInstances.tenantId, scope.tenantId), eq(workflowCountersignInstances.appId, scope.appId),
+      eq(workflowCountersignInstances.recordId, scope.recordId), eq(workflowCountersignInstances.actionId, action.id),
+      eq(workflowCountersignInstances.status, 'open'),
+    )).for('update');
+    let instance = existing;
+    if (!instance) {
+      const executorIds = await this.eligibleExecutors(tx, context, scope.appId, runtime);
+      if (!executorIds.includes(context.userId)) throw new ForbiddenException('A current assignee or application administrator must act');
+      const [created] = await tx.insert(workflowCountersignInstances).values({
+        tenantId: scope.tenantId, appId: scope.appId, recordId: scope.recordId,
+        workflowId: loaded.workflow!.workflowId, actionId: action.id, fromStateId: loaded.workflow!.stateId,
+        executorIds, createdBy: context.userId,
+      }).returning();
+      instance = created!;
+    }
+    if (!instance.executorIds.includes(context.userId)) {
+      throw new ForbiddenException('Not a countersign executor for this action');
+    }
+    if (action.eventType === 'rejected') {
+      await tx.update(workflowCountersignInstances).set({
+        status: 'rejected', completedAt: sql`clock_timestamp()`, updatedAt: sql`clock_timestamp()`,
+        version: sql`${workflowCountersignInstances.version} + 1`,
+      }).where(and(eq(workflowCountersignInstances.tenantId, scope.tenantId), eq(workflowCountersignInstances.appId, scope.appId),
+        eq(workflowCountersignInstances.id, instance.id)));
       const record = serializeRecord(loaded.record);
       const assignees = await resolveAssignees(tx, context.tenantId, record, action.assignees,
-        runtime!.assignees.filter(({ disabled }) => !disabled).map(({ id }) => id));
-      return this.persist(tx, context, loaded, input.revision, target, target.terminal ? [] : assignees,
-        'workflow-action', action.id, undefined, action.eventType);
+        runtime.assignees.filter(({ disabled }) => !disabled).map(({ id }) => id));
+      const result = await this.persist(tx, context, loaded, revision, target, target.terminal ? [] : assignees,
+        'workflow-action', action.id, undefined, 'rejected');
+      await this.cancelOpenCountersigns(tx, context, scope.appId, scope.recordId, instance.id);
+      return { ...result, countersign: { instanceId: instance.id, status: 'rejected' as const, agreed: [], pending: [] } };
+    }
+    await tx.insert(workflowCountersignDecisions).values({
+      tenantId: scope.tenantId, appId: scope.appId, instanceId: instance.id,
+      userId: context.userId, actorId: context.userId,
+    }).onConflictDoNothing();
+    const decisions = await tx.select({ userId: workflowCountersignDecisions.userId }).from(workflowCountersignDecisions)
+      .where(and(eq(workflowCountersignDecisions.tenantId, scope.tenantId), eq(workflowCountersignDecisions.appId, scope.appId),
+        eq(workflowCountersignDecisions.instanceId, instance.id)));
+    const agreed = instance.executorIds.filter((id) => decisions.some(({ userId }) => userId === id));
+    const pending = instance.executorIds.filter((id) => !agreed.includes(id));
+    if (pending.length) {
+      return {
+        revision: loaded.record.revision, version: loaded.workflow!.workflowVersion,
+        state: runtime.state, assigneeIds: runtime.assignees.map(({ id }) => id),
+        countersign: { instanceId: instance.id, status: 'open' as const, agreed, pending },
+      };
+    }
+    await tx.update(workflowCountersignInstances).set({
+      status: 'completed', completedAt: sql`clock_timestamp()`, updatedAt: sql`clock_timestamp()`,
+      version: sql`${workflowCountersignInstances.version} + 1`,
+    }).where(and(eq(workflowCountersignInstances.tenantId, scope.tenantId), eq(workflowCountersignInstances.appId, scope.appId),
+      eq(workflowCountersignInstances.id, instance.id)));
+    const record = serializeRecord(loaded.record);
+    const assignees = await resolveAssignees(tx, context.tenantId, record, action.assignees,
+      runtime.assignees.filter(({ disabled }) => !disabled).map(({ id }) => id));
+    const result = await this.persist(tx, context, loaded, revision, target, target.terminal ? [] : assignees,
+      'workflow-action', action.id, undefined, 'transitioned');
+    await this.cancelOpenCountersigns(tx, context, scope.appId, scope.recordId, instance.id);
+    return { ...result, countersign: { instanceId: instance.id, status: 'completed' as const, agreed, pending } };
+  }
+
+  // K10: batch execution. The submitted list is frozen; every item runs in
+  // its own transaction through the exact single-record path (K6 included),
+  // so one bad item never blocks or double-applies the others.
+  async batch(context: TenantContext, appId: string, input: z.infer<typeof batchInput>) {
+    const results: z.infer<typeof batchResult>['results'] = [];
+    for (const item of input.items) {
+      try {
+        const outcome = await withTenantTransaction(context, async (tx) =>
+          this.executeInTx(tx, context, appId, item.recordId, { action_id: input.actionId, revision: item.revision })) as {
+            revision: number; countersign?: { instanceId: string; status: 'open' | 'completed' | 'rejected'; agreed: string[]; pending: string[] };
+          };
+        if (outcome.countersign && outcome.countersign.status === 'open') {
+          results.push({ recordId: item.recordId, status: 'countersign_pending', countersign: outcome.countersign });
+        } else {
+          results.push({ recordId: item.recordId, status: 'done', revision: outcome.revision, countersign: outcome.countersign });
+        }
+      } catch (error) {
+        const already = await this.batchAlreadyDone(context, appId, item.recordId, input.actionId);
+        if (already) results.push({ recordId: item.recordId, status: 'already_done' });
+        else results.push({ recordId: item.recordId, status: 'failed', error: error instanceof Error ? error.message : 'Execution failed' });
+      }
+    }
+    return {
+      results,
+      summary: {
+        done: results.filter(({ status }) => status === 'done').length,
+        alreadyDone: results.filter(({ status }) => status === 'already_done').length,
+        countersignPending: results.filter(({ status }) => status === 'countersign_pending').length,
+        failed: results.filter(({ status }) => status === 'failed').length,
+      },
+    };
+  }
+
+  // A batch item counts as already done only when the record verifiably sits
+  // in the action's target state (single-record truth, K10 frozen rule).
+  private async batchAlreadyDone(context: TenantContext, appId: string, recordId: string, actionId: string) {
+    try {
+      return await withTenantTransaction(context, async (tx) => {
+        const { loaded, graph } = await this.available(tx, context, appId, recordId);
+        if (!loaded.workflow) return false;
+        const [action] = await tx.select({ toStateId: workflowActions.toStateId }).from(workflowActions).where(and(
+          eq(workflowActions.tenantId, context.tenantId), eq(workflowActions.appId, appId),
+          eq(workflowActions.workflowId, loaded.workflow.workflowId), eq(workflowActions.id, actionId)));
+        void graph;
+        return Boolean(action && loaded.workflow.stateId === action.toStateId);
+      });
+    } catch {
+      return false;
+    }
+  }
+
+  // K6 administration: an application manager may replace the still-pending
+  // executors of an open instance, or record a vote on behalf of a pending
+  // executor (original actor, delegate and reason are all persisted).
+  private async countersignInstance(tx: TenantTransaction, context: TenantContext, appId: string, recordId: string, instanceId: string) {
+    const loaded = await this.load(tx, context, appId, recordId, true);
+    if (!loaded.canManage) throw new ForbiddenException('无权限');
+    const [instance] = await tx.select().from(workflowCountersignInstances).where(and(
+      eq(workflowCountersignInstances.tenantId, context.tenantId), eq(workflowCountersignInstances.appId, appId),
+      eq(workflowCountersignInstances.recordId, recordId), eq(workflowCountersignInstances.id, instanceId),
+    )).for('update');
+    if (!instance) throw new NotFoundException('Countersign instance not found');
+    if (instance.status !== 'open') throw new ConflictException('Countersign instance is already closed');
+    if (!loaded.workflow || loaded.workflow.stateId !== instance.fromStateId) {
+      throw new ConflictException('The record has left the countersign state');
+    }
+    return { loaded, instance };
+  }
+
+  async countersignReassign(context: TenantContext, appId: string, recordId: string, instanceId: string,
+    input: z.infer<typeof countersignReassignInput>) {
+    return withTenantTransaction(context, async (tx) => {
+      const { instance } = await this.countersignInstance(tx, context, appId, recordId, instanceId);
+      const resolved = await resolveAssignees(tx, context.tenantId,
+        serializeRecord((await this.load(tx, context, appId, recordId)).record),
+        input.userIds.map((id) => ({ kind: 'user' as const, id })));
+      if (resolved.length !== input.userIds.length) throw new BadRequestException('Choose active users in this tenant');
+      const decisions = await tx.select({ userId: workflowCountersignDecisions.userId }).from(workflowCountersignDecisions)
+        .where(and(eq(workflowCountersignDecisions.tenantId, context.tenantId), eq(workflowCountersignDecisions.appId, appId),
+          eq(workflowCountersignDecisions.instanceId, instance.id)));
+      const decided = decisions.map(({ userId }) => userId);
+      const executorIds = [...new Set([...decided, ...resolved])];
+      await tx.update(workflowCountersignInstances).set({
+        executorIds, updatedAt: sql`clock_timestamp()`, version: sql`${workflowCountersignInstances.version} + 1`,
+      }).where(and(eq(workflowCountersignInstances.tenantId, context.tenantId), eq(workflowCountersignInstances.appId, appId),
+        eq(workflowCountersignInstances.id, instance.id)));
+      return { instanceId: instance.id, executorIds, decided };
+    });
+  }
+
+  async countersignOnBehalf(context: TenantContext, appId: string, recordId: string, instanceId: string,
+    input: z.infer<typeof countersignOnBehalfInput>) {
+    return withTenantTransaction(context, async (tx) => {
+      const { loaded, instance } = await this.countersignInstance(tx, context, appId, recordId, instanceId);
+      if (!instance.executorIds.includes(input.userId)) throw new BadRequestException('User is not a pending executor of this instance');
+      const [action] = await tx.select().from(workflowActions).where(and(
+        eq(workflowActions.tenantId, context.tenantId), eq(workflowActions.appId, appId),
+        eq(workflowActions.workflowId, instance.workflowId), eq(workflowActions.id, instance.actionId)));
+      if (!action) throw new BadRequestException('Countersign action is unavailable');
+      if (action.eventType !== 'transitioned') throw new BadRequestException('On-behalf voting applies to approval actions only');
+      await tx.insert(workflowCountersignDecisions).values({
+        tenantId: context.tenantId, appId, instanceId: instance.id,
+        userId: input.userId, actorId: context.userId, onBehalfOf: input.userId, reason: input.reason,
+      }).onConflictDoNothing();
+      const decisions = await tx.select({ userId: workflowCountersignDecisions.userId }).from(workflowCountersignDecisions)
+        .where(and(eq(workflowCountersignDecisions.tenantId, context.tenantId), eq(workflowCountersignDecisions.appId, appId),
+          eq(workflowCountersignDecisions.instanceId, instance.id)));
+      const agreed = instance.executorIds.filter((id) => decisions.some(({ userId }) => userId === id));
+      const pending = instance.executorIds.filter((id) => !agreed.includes(id));
+      if (pending.length) return { instanceId: instance.id, status: 'open' as const, agreed, pending };
+      const [target] = await tx.select(stateColumns).from(workflowStates).where(and(
+        eq(workflowStates.tenantId, context.tenantId), eq(workflowStates.appId, appId),
+        eq(workflowStates.workflowId, instance.workflowId), eq(workflowStates.id, action.toStateId)));
+      if (!target) throw new BadRequestException('Countersign target state is unavailable');
+      await tx.update(workflowCountersignInstances).set({
+        status: 'completed', completedAt: sql`clock_timestamp()`, updatedAt: sql`clock_timestamp()`,
+        version: sql`${workflowCountersignInstances.version} + 1`,
+      }).where(and(eq(workflowCountersignInstances.tenantId, context.tenantId), eq(workflowCountersignInstances.appId, appId),
+        eq(workflowCountersignInstances.id, instance.id)));
+      const record = serializeRecord(loaded.record);
+      const currentAssignees = await tx.select({ userId: workflowAssignments.userId }).from(workflowAssignments)
+        .where(and(assignmentScope(loaded.scope), eq(workflowAssignments.active, true)));
+      const assignees = await resolveAssignees(tx, context.tenantId, record, action.assignees,
+        currentAssignees.map(({ userId }) => userId));
+      const result = await this.persist(tx, context, loaded, loaded.record.revision, target,
+        target.terminal ? [] : assignees, 'workflow-action', action.id, input.reason, action.eventType);
+      await this.cancelOpenCountersigns(tx, context, appId, recordId, instance.id);
+      return { ...result, countersign: { instanceId: instance.id, status: 'completed' as const, agreed, pending } };
     });
   }
 
@@ -180,6 +483,7 @@ export class WorkflowRuntimeService {
     if (!transition) fail('WORKFLOW_ACTION_NOT_FOUND', 'Workflow action is not part of the record workflow');
     const { action, target } = transition!;
     if (!action.automationAllowed) fail('WORKFLOW_ACTION_NOT_AUTOMATION_ALLOWED', 'Workflow action is not enabled for automation');
+    if (action.executorMode === 'all') fail('WORKFLOW_COUNTERSIGN_AUTOMATION_FORBIDDEN', 'Countersign actions require human votes and cannot run from automation');
     if (action.fromStateId !== stateId) fail('WORKFLOW_STATE_MISMATCH', 'Record is not in the action source state');
     const { access } = loaded;
     if (action.conditions.some(({ fieldId }) => !access.types.has(fieldId) ||
@@ -264,7 +568,7 @@ export class WorkflowRuntimeService {
   private async persist(tx: TenantTransaction, context: TenantContext, loaded: Awaited<ReturnType<WorkflowRuntimeService['load']>>,
     revision: number, target: z.infer<typeof stateSummary>, ids: string[], kind: 'workflow-action' | 'workflow-reassigned' | 'WORKFLOW_REPAIR', actionId?: string, reason?: string,
     eventType: 'transitioned' | 'rejected' = 'transitioned', causation?: EventCausation,
-    attribution?: { actorType: 'AUTOMATION'; ruleId: string; runId: string },
+    attribution?: { actorType: 'AUTOMATION' | 'API_TOKEN'; ruleId?: string; runId?: string; tokenId?: string },
   ) {
     const { scope, workflow } = loaded;
     const [updated] = await tx.update(records).set({
@@ -280,6 +584,7 @@ export class WorkflowRuntimeService {
       tenantId: scope.tenantId, appId: scope.appId, eventId, workflowId: workflow!.workflowId,
       actionId, reason, eventType, fromStateId: workflow!.stateId, toStateId: target.id, assigneeIds: ids,
       actorType: attribution?.actorType ?? 'USER', ruleId: attribution?.ruleId, runId: attribution?.runId,
+      tokenId: attribution?.tokenId,
     });
     if (kind === 'workflow-action') await this.notifications.recordEvent(tx, context, record, eventId, {
       source: 'api', trigger: 'workflow-action', schemaVersion: loaded.app.publishedSchemaVersion,
@@ -366,10 +671,32 @@ export class WorkflowRuntimeController {
   }
 
   @Post('apps/:appId/records/:recordId/workflow/actions')
+  @AllowApiToken('workflow:execute')
   execute(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Param('recordId') recordId: string, @Body() body: unknown,
   ) {
     return this.workflows.execute(context, parseInput(identifier, appId), parseInput(identifier, recordId), parseInput(executeInput, body));
+  }
+
+  @Post('apps/:appId/workflow/batch-actions')
+  batch(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Body() body: unknown) {
+    return this.workflows.batch(context, parseInput(identifier, appId), parseInput(batchInput, body));
+  }
+
+  @Post('apps/:appId/records/:recordId/workflow/countersign/:instanceId/reassign')
+  countersignReassign(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
+    @Param('recordId') recordId: string, @Param('instanceId') instanceId: string, @Body() body: unknown,
+  ) {
+    return this.workflows.countersignReassign(context, parseInput(identifier, appId), parseInput(identifier, recordId),
+      parseInput(identifier, instanceId), parseInput(countersignReassignInput, body));
+  }
+
+  @Post('apps/:appId/records/:recordId/workflow/countersign/:instanceId/on-behalf')
+  countersignOnBehalf(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
+    @Param('recordId') recordId: string, @Param('instanceId') instanceId: string, @Body() body: unknown,
+  ) {
+    return this.workflows.countersignOnBehalf(context, parseInput(identifier, appId), parseInput(identifier, recordId),
+      parseInput(identifier, instanceId), parseInput(countersignOnBehalfInput, body));
   }
 
   @Post('apps/:appId/records/:recordId/workflow/reassign')

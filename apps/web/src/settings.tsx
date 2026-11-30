@@ -15,6 +15,7 @@ import { LayoutDesigner } from './form-layout';
 import { CategorySettings } from './category-settings';
 import { api, ApiError, appPath, download, json, message, type App, type AppSummary, type Field, type Session } from './api';
 import { ActionsSettings } from './actions-settings';
+import { IntegrationsPanel } from './integrations';
 import { ChartSettings } from './charts';
 
 type Draft = ViewConfiguration & { version: number | null; status: string | null; fields: Field[]; publishedFields: Field[]; formLayout: FormLayout };
@@ -104,7 +105,7 @@ export function attributesFromForm(input: FormData, type: FieldType): FieldAttri
   }
   return Object.keys(attributes).length ? attributes : undefined;
 }
-const tabs = ['Form', 'Views', 'Charts', 'Categories', 'Workflow', 'Automation', 'Notifications', 'Permissions', 'General', 'Actions', 'Import / export', 'Indexes'] as const;
+const tabs = ['Form', 'Views', 'Charts', 'Categories', 'Workflow', 'Automation', 'Notifications', 'Permissions', 'General', 'Actions', 'Integrations', 'Import / export', 'Indexes'] as const;
 
 export function Settings({ app, session, narrow, onClose, reload, initialTab }: {
   app: App; session: Session; narrow: boolean; onClose: () => void; reload: () => Promise<void>;
@@ -251,7 +252,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
       void run(async () => {
         await api(path + '/settings', token, json('PATCH', {
           name: data.get('name'), description: data.get('description'), localDrafts: data.has('drafts'), commentsEnabled: data.has('commentsEnabled'),
-          inlineEditEnabled: data.has('inlineEdit'),
+          inlineEditEnabled: data.has('inlineEdit'), adminMemo: data.get('adminMemo'),
         }));
         await reload(); setNotice('Settings saved.');
       });
@@ -259,6 +260,8 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
       <p>App code · <code>{app.code}</code></p>
       <label>Name <input name="name" defaultValue={app.name} required /></label>
       <label>Description <textarea name="description" defaultValue={app.description} /></label>
+      <label>Administrator memo <textarea name="adminMemo" defaultValue={app.adminMemo ?? ''} maxLength={4000}
+        placeholder="Internal notes for administrators — never shown to ordinary members" /></label>
       <label className="option"><input type="checkbox" name="drafts" defaultChecked={app.localDrafts} /> Enable local record drafts</label>
       <label className="option"><input type="checkbox" name="commentsEnabled" defaultChecked={app.commentsEnabled} /> Enable comments</label>
       <label className="option"><input type="checkbox" name="inlineEdit" defaultChecked={app.inlineEditEnabled} /> Enable inline editing in the record list (double-click a value)</label>
@@ -281,6 +284,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
     </form>}
     {active === 'General' && <AppSpaceSettings appId={app.id} token={token} />}
     {active === 'Actions' && <ActionsSettings app={app} session={session} fields={definitions} />}
+    {active === 'Integrations' && <IntegrationsPanel app={app} session={session} openTab={(tab) => setTab(tab as (typeof tabs)[number])} />}
     {active === 'Indexes' && <IndexSettings app={app} session={session} />}
     {active === 'Import / export' && <div className="stack"><CsvSettings app={app} session={session} /><ExportPanel app={app} session={session} /></div>}
     {(active === 'Form' || active === 'Views' || active === 'Categories' || active === 'Permissions' || active === 'Notifications') && draft?.version && <div className="inline">

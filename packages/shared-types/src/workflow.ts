@@ -25,6 +25,8 @@ export interface WorkflowAction {
   name: string;
   eventType?: 'transitioned' | 'rejected';
   automationAllowed?: boolean;
+  // K6: 'all' routes transitioned actions through countersign voting.
+  executorMode?: 'any' | 'all';
   fromStateId: string;
   toStateId: string;
   conditions: WorkflowCondition[];

@@ -1,16 +1,16 @@
 import {
   Body, ConflictException, ForbiddenException, Header, CanActivate, Controller, createParamDecorator, ExecutionContext, HttpCode,
-  Get, Injectable, Post, SetMetadata, UnauthorizedException, UseGuards,
+  Get, Injectable, Post, Req, SetMetadata, UnauthorizedException, UseGuards,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { and, eq, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyLogin, withTenantTransaction } from '@suzubase/db';
+import { and, eq, findLoginAccount, loginEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyLogin, withTenantTransaction } from '@suzubase/db';
 import { z } from 'zod';
 import { ApiTokenAction } from '@suzubase/shared-types';
 import { identifier, parseInput } from './validation';
 
 import { createSecret, lockTotp, memberScope } from './totp';
-import { isSampleGuest } from './sample';
+import { clientIp, isSampleGuest } from './sample';
 
 const passwordInput = z.string().min(1).max(1024).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
 const factorInput = z.string().trim().regex(/^(?:[0-9]{6}|[a-f0-9]{32})$/i);
@@ -46,10 +46,14 @@ export class SessionController {
   @Post('login')
   @Header('Cache-Control', 'no-store')
   @HttpCode(200)
-  async login(@Body() body: unknown) {
+  async login(@Body() body: unknown, @Req() request: { ip?: string; headers: Record<string, string | string[] | undefined> }) {
     const { email, loginName, password, factor } = parseInput(loginInput, body);
-    const identity = await verifyLogin((email ?? loginName!).toLowerCase(), password);
-    if (!identity) throw new UnauthorizedException('Invalid credentials');
+    const loginId = (email ?? loginName!).toLowerCase();
+    const identity = await verifyLogin(loginId, password);
+    if (!identity) {
+      await this.recordLogin(request, loginId, false).catch(() => undefined);
+      throw new UnauthorizedException('Invalid credentials');
+    }
     const result = await withTenantTransaction(identity, async (tx) => {
       const [member] = await tx.select().from(tenantMembers).where(memberScope(identity)).for('update');
       if (!member || member.disabledAt || member.sessionVersion !== identity.sessionVersion) return 'invalid';
@@ -59,12 +63,32 @@ export class SessionController {
       if (!factor) return 'challenge';
       return await totp.verify(factor) ? 'ok' : 'invalid';
     });
-    if (result === 'invalid') throw new UnauthorizedException('Invalid credentials or verification code');
+    if (result === 'invalid') {
+      await this.recordLogin(request, loginId, false, identity).catch(() => undefined);
+      throw new UnauthorizedException('Invalid credentials or verification code');
+    }
     if (result === 'challenge') return { secondFactorRequired: true };
+    await this.recordLogin(request, loginId, true, identity).catch(() => undefined);
     return {
       accessToken: await this.sessions.signAsync({ tenantId: identity.tenantId, sessionVersion: identity.sessionVersion }, { subject: identity.userId }),
       expiresIn: 3600,
     };
+  }
+
+  // T5 login history. Best-effort by design: a logging failure must never
+  // break authentication itself. Unknown accounts record nothing (no
+  // tenant to attribute the event to, and no enumeration oracle).
+  private async recordLogin(request: { ip?: string; headers: Record<string, string | string[] | undefined> },
+    loginId: string, success: boolean, known?: TenantContext) {
+    const account = known ?? await findLoginAccount(loginId);
+    if (!account) return;
+    const userAgent = request.headers['user-agent'];
+    await withTenantTransaction(account, async (tx) => {
+      await tx.insert(loginEvents).values({
+        tenantId: account.tenantId, userId: account.userId, loginName: loginId, success,
+        ip: clientIp(request), userAgent: typeof userAgent === 'string' ? userAgent.slice(0, 500) : null,
+      });
+    });
   }
 }
 
@@ -84,7 +108,11 @@ export class SessionGuard implements CanActivate {
       if (!token || token.appId !== appId.toLowerCase() || !token.actions.includes(action)) {
         throw new UnauthorizedException('无权限');
       }
-      request.tenantContext = Object.freeze({ tenantId: token.tenantId, userId: token.userId });
+      // T6: token executions stay attributable to the concrete token (its
+      // issuer remains the acting user for the full authorization chain).
+      const tokenContext: TenantContext = { tenantId: token.tenantId, userId: token.userId };
+      Object.defineProperty(tokenContext, 'tokenId', { value: token.tokenId });
+      request.tenantContext = Object.freeze(tokenContext);
       return true;
     }
     try {

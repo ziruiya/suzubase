@@ -9,7 +9,7 @@ import {
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { AuthorizationService } from './authorization';
-import { AuthenticatedTenant, SessionGuard } from './identity';
+import { AllowApiToken, AuthenticatedTenant, SessionGuard } from './identity';
 import { NotificationPlanner } from './notification-planner';
 import { serializeRecord, writeRecordEvent } from './record-events';
 import { enqueueSearchEvent } from './search-projection';
@@ -182,6 +182,7 @@ export class CommentController {
   constructor(private readonly comments: CommentService, private readonly sample: SamplePolicy) {}
 
   @Get()
+  @AllowApiToken('view')
   list(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') recordId: string, @Query() query: unknown) {
     return this.comments.list(context, parseInput(identifier, appId), parseInput(identifier, recordId), parseInput(listQuery, query).after);
   }

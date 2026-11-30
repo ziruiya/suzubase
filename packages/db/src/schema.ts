@@ -175,6 +175,8 @@ export const apps = pgTable('apps', {
   publishedSchemaVersion: integer('published_schema_version').notNull().default(1),
   draftSchemaVersion: integer('draft_schema_version'),
   draftStatus: draftStatus('draft_status'),
+  groupId: uuid('group_id'),
+  bulkDeleteEnabled: boolean('bulk_delete_enabled').notNull().default(false),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.id] }),
   unique().on(t.tenantId, t.code),
@@ -321,6 +323,7 @@ export const workflowActions = pgTable('workflow_actions', {
   fromStateId: uuid('from_state_id').notNull(),
   toStateId: uuid('to_state_id').notNull(),
   automationAllowed: boolean('automation_allowed').notNull().default(false),
+  executorMode: text('executor_mode').$type<'any' | 'all'>().notNull().default('any'),
   conditions: jsonb('condition_expr').$type<WorkflowCondition[]>().notNull(),
   assignees: jsonb('assignee_rule').$type<AssigneeSource[]>().notNull(),
 }, (t) => [
@@ -557,9 +560,10 @@ export const workflowEvents = pgTable('workflow_events', {
   fromStateId: uuid('from_state_id'),
   toStateId: uuid('to_state_id').notNull(),
   reason: text(),
-  actorType: text('actor_type').$type<'USER' | 'AUTOMATION'>().notNull().default('USER'),
+  actorType: text('actor_type').$type<'USER' | 'AUTOMATION' | 'API_TOKEN'>().notNull().default('USER'),
   ruleId: uuid('rule_id'),
   runId: uuid('run_id'),
+  tokenId: uuid('token_id'),
   assigneeIds: jsonb('assignee_ids').$type<string[]>().notNull(),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.appId, t.eventId] }),
@@ -1651,4 +1655,126 @@ export const searchIndexState = pgTable('search_index_state', {
 }, (t) => [
   primaryKey({ columns: [t.tenantId] }),
   check('search_index_state_build_status_check', sql`${t.buildStatus} IN ('idle','requested','building','failed')`),
+]);
+
+// R6B: countersign instances/decisions (K6). The executor set is frozen
+// at the first agreeing vote; decisions are one-per-user per instance.
+export const workflowCountersignInstances = pgTable('workflow_countersign_instances', {
+  tenantId: tenantId(),
+  appId: uuid('app_id').notNull(),
+  id: uuid().notNull().defaultRandom(),
+  recordId: uuid('record_id').notNull(),
+  workflowId: uuid('workflow_id').notNull(),
+  actionId: uuid('action_id').notNull(),
+  fromStateId: uuid('from_state_id').notNull(),
+  executorIds: jsonb('executor_ids').$type<string[]>().notNull(),
+  status: text().$type<'open' | 'completed' | 'rejected' | 'cancelled'>().notNull().default('open'),
+  version: integer().notNull().default(1),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+  completedAt: time('completed_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.appId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.appId, t.recordId], foreignColumns: [records.tenantId, records.appId, records.id] }),
+  check('workflow_countersign_instances_status_check', sql`${t.status} IN ('open','completed','rejected','cancelled')`),
+]);
+
+export const workflowCountersignDecisions = pgTable('workflow_countersign_decisions', {
+  tenantId: tenantId(),
+  appId: uuid('app_id').notNull(),
+  id: uuid().notNull().defaultRandom(),
+  instanceId: uuid('instance_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  actorId: uuid('actor_id').notNull(),
+  onBehalfOf: uuid('on_behalf_of'),
+  reason: text(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.appId, t.id] }),
+  unique().on(t.tenantId, t.appId, t.instanceId, t.userId),
+  foreignKey({ columns: [t.tenantId, t.appId, t.instanceId], foreignColumns: [workflowCountersignInstances.tenantId, workflowCountersignInstances.appId, workflowCountersignInstances.id] }),
+]);
+
+// R6B: tenant-level app groups (M6) -- organization only, never an ACL source.
+export const appGroups = pgTable('app_groups', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  name: text().notNull(),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique().on(t.tenantId, t.name),
+  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+// R6B: bulk delete tasks (F4) -- the record set is frozen at creation.
+export const bulkDeleteTasks = pgTable('bulk_delete_tasks', {
+  tenantId: tenantId(),
+  appId: uuid('app_id').notNull(),
+  id: uuid().notNull().defaultRandom(),
+  recordIds: jsonb('record_ids').$type<string[]>().notNull(),
+  total: integer().notNull(),
+  done: integer().notNull().default(0),
+  failed: jsonb().$type<{ recordId: string; error: string }[]>().notNull().default(sql`'[]'::jsonb`),
+  status: text().$type<'pending' | 'running' | 'completed' | 'partial' | 'failed'>().notNull().default('pending'),
+  conditionSummary: text('condition_summary').notNull(),
+  leaseToken: uuid('lease_token'),
+  leaseExpiresAt: time('lease_expires_at'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+  completedAt: time('completed_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.appId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.appId], foreignColumns: [apps.tenantId, apps.id] }),
+  check('bulk_delete_tasks_status_check', sql`${t.status} IN ('pending','running','completed','partial','failed')`),
+]);
+
+// R6B: login history (T5, 180-day retention) and the unified tenant
+// management audit trail (T5, 365-day retention).
+export const loginEvents = pgTable('login_events', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  userId: uuid('user_id'),
+  loginName: text('login_name').notNull(),
+  success: boolean().notNull(),
+  ip: text(),
+  userAgent: text('user_agent'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+]);
+
+export const tenantAuditEvents = pgTable('tenant_audit_events', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  actorId: uuid('actor_id').notNull(),
+  action: text().notNull(),
+  targetType: text('target_type'),
+  targetId: text('target_id'),
+  detail: jsonb().$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+]);
+
+// R6B: app-level webhook configuration (T8) over the automation engine.
+export const appWebhookConfigs = pgTable('app_webhook_configs', {
+  tenantId: tenantId(),
+  appId: uuid('app_id').notNull(),
+  endpointId: uuid('endpoint_id').notNull(),
+  events: jsonb().$type<string[]>().notNull(),
+  enabled: boolean().notNull().default(false),
+  ruleIds: jsonb('rule_ids').$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
+  generation: integer().notNull().default(0),
+  retiredRuleIds: jsonb('retired_rule_ids').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  switchToken: uuid('switch_token'),
+  switchExpiresAt: time('switch_expires_at'),
+  updatedBy: uuid('updated_by').notNull(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.appId] }),
+  foreignKey({ columns: [t.tenantId, t.appId], foreignColumns: [apps.tenantId, apps.id] }),
 ]);

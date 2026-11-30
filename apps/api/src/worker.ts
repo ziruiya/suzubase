@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { maintenanceTenants, withIndexDdl } from '@suzubase/db';
+import { loginEvents, lt, maintenanceTenants, tenantAuditEvents, withIndexDdl, withTenantTransaction } from '@suzubase/db';
 import { runIndexJob } from './runtime-index-worker';
 import { deliverNotificationEmail, deliverNotifications, smtpSender } from './notification-worker';
 import { cleanupFiles } from './file-maintenance';
@@ -170,6 +170,20 @@ async function main() {
           }
         } catch (error) {
           console.error('Import worker failed', { tenantId: context.tenantId, error });
+          if (once) process.exitCode = 1;
+        }
+        try {
+          // R6B T5 retention: login events 180 days, tenant audit 365 days.
+          const pruned = await withTenantTransaction(context, async (tx) => {
+            const login = await tx.delete(loginEvents).where(lt(loginEvents.createdAt,
+              new Date(Date.now() - 180 * 86400_000).toISOString())).returning({ id: loginEvents.id });
+            const audit = await tx.delete(tenantAuditEvents).where(lt(tenantAuditEvents.createdAt,
+              new Date(Date.now() - 365 * 86400_000).toISOString())).returning({ id: tenantAuditEvents.id });
+            return { login: login.length, audit: audit.length };
+          });
+          if (pruned.login || pruned.audit) console.info('Audit retention', { tenantId: context.tenantId, ...pruned });
+        } catch (error) {
+          console.error('Audit retention failed', { tenantId: context.tenantId, error });
           if (once) process.exitCode = 1;
         }
         try {

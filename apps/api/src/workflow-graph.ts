@@ -10,6 +10,7 @@ const selectState = {
 const selectAction = {
   id: workflowActions.id, name: workflowActions.name, eventType: workflowActions.eventType,
   automationAllowed: workflowActions.automationAllowed,
+  executorMode: workflowActions.executorMode,
   fromStateId: workflowActions.fromStateId,
   toStateId: workflowActions.toStateId, conditions: workflowActions.conditions, assignees: workflowActions.assignees,
 };

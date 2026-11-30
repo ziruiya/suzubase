@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { JwtModule } from '@nestjs/jwt';
 import { SessionController, SessionProfileController, SessionGuard } from './identity';
 import { TenantAdminController, TenantAdminService } from './tenant-admin';
+import { AppGroupController, AppGroupService, AppWebhookController, AppWebhookService, BulkDeleteController, BulkDeleteService } from './admin-collab';
 import { AuthorizationService } from './authorization';
 import { AppSchemaController, AppSchemaService } from './app-schema';
 import { FileController, FileService, maxAttachmentBytes } from './files';
@@ -56,8 +57,8 @@ class HealthController {
     signOptions: { algorithm: 'HS256', expiresIn: '1h', issuer: 'suzubase', audience: 'suzubase-session' },
     verifyOptions: { algorithms: ['HS256'], issuer: 'suzubase', audience: 'suzubase-session' },
   })],
-  controllers: [HealthController, SessionController, SessionProfileController, SampleController, PortalController, SpacesController, AppSchemaController, RecordsController, ChartsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, FileController, NotificationController, NotificationPreferencesController, SystemNotificationController, CommentController, CsvController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController, GlobalSearchController, GlobalSearchAdminController],
-  providers: [AuthorizationService, SessionGuard, SamplePolicy, PortalService, PortalsService, WidgetDataService, SpacesService, AppSchemaService, RecordService, RecordQueryService, AggregationService, ChartsService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, FileService, SearchService, GlobalSearchService, SearchIndexer, AttachmentExtractionService, NotificationService, NotificationPlanner, CommentService, CsvService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard],
+  controllers: [HealthController, SessionController, SessionProfileController, SampleController, PortalController, SpacesController, AppSchemaController, RecordsController, ChartsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, FileController, NotificationController, NotificationPreferencesController, SystemNotificationController, CommentController, CsvController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController, GlobalSearchController, GlobalSearchAdminController, AppGroupController, BulkDeleteController, AppWebhookController],
+  providers: [AuthorizationService, SessionGuard, SamplePolicy, PortalService, PortalsService, WidgetDataService, SpacesService, AppSchemaService, RecordService, RecordQueryService, AggregationService, ChartsService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, FileService, SearchService, GlobalSearchService, SearchIndexer, AttachmentExtractionService, NotificationService, NotificationPlanner, CommentService, CsvService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard, AppGroupService, BulkDeleteService, AppWebhookService],
 
 })
 class AppModule {}

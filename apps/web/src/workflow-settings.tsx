@@ -187,12 +187,24 @@ export function WorkflowSettings({ app, token, fields }: { app: App; token: stri
                 <option key={id} value={id}>{name}</option>)}
             </select>
           </label>)}
+          <label>Event type <select value={action.eventType ?? 'transitioned'} onChange={(event) =>
+            updateAction({ ...action, eventType: event.target.value as WorkflowAction['eventType'] })}>
+            <option value="transitioned">Transitioned (approval)</option><option value="rejected">Rejected</option>
+          </select></label>
+          <label>Executor mode <select value={action.executorMode ?? 'any'} onChange={(event) =>
+            updateAction({ ...action, executorMode: event.target.value as WorkflowAction['executorMode'] })}>
+            <option value="any">Any one executor (first to act)</option>
+            <option value="all">All executors must agree (countersign / 会签)</option>
+          </select></label>
+          <label className="option"><input type="checkbox" checked={action.automationAllowed ?? false} onChange={(event) =>
+            updateAction({ ...action, automationAllowed: event.target.checked })} /> Automation may run this action</label>
           <ActionConditions conditions={action.conditions} fields={fields} change={(conditions) => updateAction({ ...action, conditions })} />
           <Rules rules={action.assignees} fields={fields} directory={directory} change={(assignees) => updateAction({ ...action, assignees })} />
           <button type="button" onClick={() => change({ ...graph, actions: graph.actions.filter(({ id }) => id !== action.id) })}>Remove action</button>
         </fieldset>)}
         <button type="button" disabled={!graph.states.length} onClick={() => change({ ...graph, actions: [...graph.actions, {
           id: crypto.randomUUID(), name: '', fromStateId: '', toStateId: '', conditions: [], assignees: [],
+          eventType: 'transitioned', executorMode: 'any', automationAllowed: false,
         }] })}>Add action</button>
         <div className="inline">
           <button type="submit" disabled={busy || !dirty}>Save workflow draft</button>
