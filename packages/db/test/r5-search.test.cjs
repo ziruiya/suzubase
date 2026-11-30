@@ -468,6 +468,49 @@ test('R5-10 P1-01: exact count on every cursor page including past-the-end; keys
   assert.equal(pastEnd.items.length, 0);
   assert.equal(pastEnd.count, '60', 'empty page must still report the exact authorized total');
   assert.equal(pastEnd.nextCursor, null);
+
+  // P2-01 regression (GPT fix review): relevance scores crossing a digit
+  // boundary (10010 vs 9009) must sort NUMERICALLY -- a text sort puts
+  // '9009' ahead of '10010' -- and the boundary records straddle the
+  // 50/51 page edge, so any order/keyset mismatch shows up as a wrong
+  // first page, a duplicate, or a miss in the walk.
+  const app2 = await makeApp(ctx.adminToken, 'r5-score');
+  const fields = [];
+  for (let i = 0; i < 10; i++) {
+    fields.push(await addSearchField(ctx.adminToken, app2.id, 'f' + i, 'name'));
+  }
+  await publish(ctx.adminToken, app2.id);
+  const fill = (count) => Object.fromEntries(fields.map((field, index) => [
+    field.fieldId, index < count ? '境界キーワード' : '無関係',
+  ]));
+  const highIds = [];
+  for (let i = 0; i < 11; i++) {
+    highIds.push((await createRecord(ctx.adminToken, app2.id, fill(10))).id);
+  }
+  for (let i = 0; i < 49; i++) {
+    await createRecord(ctx.adminToken, app2.id, fill(9));
+  }
+  await sync(ctx.adminToken);
+  const walked = [];
+  let cursor;
+  do {
+    const page = await gsearch(ctx.adminToken, {
+      q: '境界キーワード', sort: 'relevance', appId: app2.id, ...(cursor ? { cursor } : {}),
+    });
+    assert.equal(page.count, '60');
+    walked.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  assert.equal(walked.length, 60);
+  assert.equal(new Set(walked.map(({ recordId }) => recordId)).size, 60,
+    'relevance walk: no duplicates or misses across the digit boundary');
+  const scores = walked.map(({ score }) => Number(score));
+  for (let i = 1; i < scores.length; i++) {
+    assert.ok(scores[i - 1] >= scores[i], 'relevance order is numeric descending at ' + i);
+  }
+  assert.equal(walked[0].score, '10010');
+  assert.ok(highIds.every((id) => walked.slice(0, 50).some(({ recordId }) => recordId === id)),
+    'all 10010-score records land on the first page');
 });
 
 test('R5-11 P1-02: one search reads one snapshot -- a mid-search revocation cannot mix authorization views', async () => {

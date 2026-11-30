@@ -220,13 +220,19 @@ export class GlobalSearchService {
           : input.sort === 'created'
             ? sql`WHERE (records.created_at, pr.record_id)
                 < (${cursor.createdAt}::timestamptz, ${cursor.recordId}::uuid)`
-            : sql`WHERE (pr.score::numeric, records.created_at, pr.record_id)
-                < (${cursor.score ?? '0'}::numeric, ${cursor.createdAt}::timestamptz, ${cursor.recordId}::uuid)`;
+            : sql`WHERE (pr.score, records.created_at, pr.record_id)
+                < (${cursor.score ?? '0'}::bigint, ${cursor.createdAt}::timestamptz, ${cursor.recordId}::uuid)`;
+        // The final SELECT repeats the sort tuple at the outermost level:
+        // a CTE's internal ORDER BY is not guaranteed to survive the LEFT
+        // JOIN, and nextCursor is taken from the last returned row.
+        const outerOrder = input.sort === 'created'
+          ? sql`page_rows.created_at DESC, page_rows.record_id DESC`
+          : sql`page_rows.score DESC, page_rows.created_at DESC, page_rows.record_id DESC`;
         const { rows } = await tx.execute(sql`
           WITH matched AS (${matched}),
           per_record AS (
             SELECT record_id, app_id, count(*)::int AS doc_count,
-              (count(*) * 1000 + COALESCE(sum(hits), 0))::text AS score
+              (count(*) * 1000 + COALESCE(sum(hits), 0)) AS score
             FROM matched GROUP BY record_id, app_id
           ),
           tot AS (SELECT count(*)::text AS total FROM per_record),
@@ -247,6 +253,7 @@ export class GlobalSearchService {
             page_rows.doc_count, page_rows.record_no, page_rows.data, page_rows.created_at,
             page_rows.updated_at, page_rows.created_by, page_rows.app_name, page_rows.space_id
           FROM tot LEFT JOIN page_rows ON true
+          ORDER BY ${outerOrder}
         `) as unknown as { rows: {
           total: string; record_id: string | null; app_id: string; score: string; doc_count: number;
           record_no: string; data: Record<string, string>; created_at: string; updated_at: string;
