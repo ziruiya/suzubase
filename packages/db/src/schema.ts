@@ -1593,6 +1593,7 @@ export const searchIndexOutbox = pgTable('search_index_outbox', {
   kind: text().$type<'record' | 'app'>().notNull(),
   appId: uuid('app_id').notNull(),
   recordId: uuid('record_id'),
+  txid: bigint('txid', { mode: 'number' }).notNull(),
   createdAt: time('created_at').notNull().defaultNow(),
 }, (t) => [
   check('search_index_outbox_kind_check', sql`${t.kind} IN ('record','app')`),

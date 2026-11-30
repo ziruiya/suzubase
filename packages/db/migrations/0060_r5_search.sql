@@ -41,6 +41,7 @@ CREATE TABLE "search_index_outbox" (
 	"kind" text NOT NULL,
 	"app_id" uuid NOT NULL,
 	"record_id" uuid,
+	"txid" xid8 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "search_index_outbox_kind_check" CHECK ("kind" IN ('record','app'))
 );

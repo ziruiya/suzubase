@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
+const { Client } = require('pg');
 const { test } = require('node:test');
 const { expectRequest, login, provision, publish, request } = require('./support.cjs');
 
@@ -344,4 +345,75 @@ test('R5-08 extension: field deletion defeats stale index entries at query time;
     assert.ok(key in status.metrics, 'metrics.' + key);
   }
   assert.ok('queryP95Ms' in status);
+});
+
+/**
+ * P0-01 (GPT foundation review): the outbox IDENTITY seq is allocated before
+ * commit, so a consumer keyed on a seq watermark can permanently skip an
+ * event whose writer commits late. This holds a writer transaction open
+ * (record update + outbox event, exactly as the API write path enqueues)
+ * while a later event commits and the indexer runs; the held event must
+ * still land once its writer commits -- in the incremental path, during
+ * the initial build, and during a rebuild catch-up.
+ */
+async function holdEvent(tenantId, appId, recordId, fieldId, value) {
+  const client = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
+  await client.connect();
+  await client.query('BEGIN');
+  await client.query(
+    'UPDATE records SET data = data || $1::jsonb WHERE tenant_id = $2 AND app_id = $3 AND id = $4',
+    [JSON.stringify({ [fieldId]: value }), tenantId, appId, recordId]);
+  await client.query(
+    `INSERT INTO search_index_outbox (tenant_id, kind, app_id, record_id, txid)
+     VALUES ($1, 'record', $2, $3, pg_current_xact_id())`,
+    [tenantId, appId, recordId]);
+  return client;
+}
+
+async function pendingEvents(tenantId) {
+  const client = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
+  await client.connect();
+  try {
+    const { rows } = await client.query(
+      'SELECT count(*)::int AS n FROM search_index_outbox WHERE tenant_id = $1', [tenantId]);
+    return rows[0].n;
+  } finally {
+    await client.end();
+  }
+}
+
+test('R5-09 P0-01: a late-committing outbox event is never skipped (incremental, initial build, rebuild)', async () => {
+  const ctx = await setup();
+
+  async function scenario(code, phase) {
+    const app = await makeApp(ctx.adminToken, code);
+    const name = await addSearchField(ctx.adminToken, app.id, 'name', 'name');
+    await publish(ctx.adminToken, app.id);
+    const held = await createRecord(ctx.adminToken, app.id, { [name.fieldId]: '初期値' + code });
+    const prompt = await createRecord(ctx.adminToken, app.id, { [name.fieldId]: '初期値' + code });
+    if (phase !== 'initial') await sync(ctx.adminToken);
+    if (phase === 'rebuild') {
+      await req(200, 'POST', '/search/admin/rebuild', { token: ctx.adminToken, body: {} });
+    }
+    const heldTx = await holdEvent(ctx.admin.tenantId, app.id, held.id, name.fieldId, '遅延コミット' + code);
+    const promptTx = await holdEvent(ctx.admin.tenantId, app.id, prompt.id, name.fieldId, '即時コミット' + code);
+    await promptTx.query('COMMIT');
+    await promptTx.end();
+    await sync(ctx.adminToken);
+    // While the earlier transaction is still open, the snapshot-xmin horizon
+    // cannot prove ANY later event safe either, so the held change must be
+    // invisible and nothing may be consumed past it; once it commits, both
+    // events must land (a seq watermark would have lost the held one).
+    assert.equal((await gsearch(ctx.adminToken, { q: '遅延コミット' + code })).count, '0', phase + ': held event not yet visible');
+    await heldTx.query('COMMIT');
+    await heldTx.end();
+    await sync(ctx.adminToken);
+    assert.equal((await gsearch(ctx.adminToken, { q: '遅延コミット' + code })).count, '1', phase + ': late event applied after commit');
+    assert.equal((await gsearch(ctx.adminToken, { q: '即時コミット' + code })).count, '1', phase + ': prompt event applied after horizon passed');
+    assert.equal(await pendingEvents(ctx.admin.tenantId), 0, phase + ': outbox drained');
+  }
+
+  await scenario('r5p0inc', 'incremental');
+  await scenario('r5p0init', 'initial');
+  await scenario('r5p0reb', 'rebuild');
 });

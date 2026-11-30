@@ -35,13 +35,19 @@ interface DocRow {
 /**
  * Contract IV indexer. Write paths only enqueue outbox events in their own
  * transaction; this indexer is the single consumer. It maintains one active
- * generation per tenant: normal events are applied in seq order, and a
- * rebuild projects a snapshot into a new generation, catches up the events
- * past the snapshot watermark, then flips the active generation atomically.
- * Deletes are tombstones by construction: applying an event for a record
- * whose authoritative row is deleted (or missing) removes its documents,
- * and events are never applied out of order, so a late update cannot
- * resurrect a deleted record.
+ * generation per tenant: a rebuild projects a snapshot into a new
+ * generation, catches up the pending events, then flips the active
+ * generation atomically.
+ *
+ * Consumption safety (P0-01): the outbox IDENTITY seq is allocated before
+ * commit, so a seq watermark could permanently skip an event whose writer
+ * commits late. Events therefore carry the writer's pg_current_xact_id()
+ * and are consumed only once that id is below the current snapshot xmin --
+ * proof the writer has finished. Applied events are deleted individually;
+ * events from still-running writers stay pending and are picked up after
+ * they commit. Deletes are tombstones by construction: applying an event
+ * recomputes from the authoritative rows, so a deleted (or not yet
+ * committed) record yields no documents and can never be resurrected.
  */
 @Injectable()
 export class SearchIndexer {
@@ -139,6 +145,20 @@ export class SearchIndexer {
     await this.applyRecord(tx, context, generation, event.appId, event.recordId, event.seq, app);
   }
 
+  /** Events whose writer transaction is provably finished (see class doc). */
+  private async safeEvents(tx: TenantTransaction, tenantId: string, limit: number) {
+    return tx.select().from(searchIndexOutbox).where(and(
+      eq(searchIndexOutbox.tenantId, tenantId),
+      sql`${searchIndexOutbox.txid} < pg_snapshot_xmin(pg_current_snapshot())`,
+    )).orderBy(searchIndexOutbox.seq).limit(limit);
+  }
+
+  private async deleteEvents(tx: TenantTransaction, tenantId: string, seqs: number[]) {
+    if (!seqs.length) return;
+    await tx.delete(searchIndexOutbox).where(and(eq(searchIndexOutbox.tenantId, tenantId),
+      sql`${searchIndexOutbox.seq} IN (${sql.join(seqs.map((seq) => sql`${seq}`), sql`, `)})`));
+  }
+
   /** Full (re)build of one generation: snapshot projection + catch-up + flip. */
   private async build(tx: TenantTransaction, context: TenantContext, state: IndexState) {
     const tenantId = context.tenantId;
@@ -172,17 +192,20 @@ export class SearchIndexer {
         if (page.length < RECORD_PAGE) break;
       }
     }
-    // Catch up everything past the snapshot watermark before the flip.
-    let consumed = snapshotSeq;
+    // Catch up every commit-safe pending event before the flip. Events from
+    // still-running writers stay in the outbox and are applied to the new
+    // active generation by the regular path once their writers commit.
+    let consumed = state.consumedSeq;
+    let applied = 0;
     for (;;) {
-      const events = await tx.select().from(searchIndexOutbox).where(and(
-        eq(searchIndexOutbox.tenantId, tenantId), gt(searchIndexOutbox.seq, consumed),
-      )).orderBy(searchIndexOutbox.seq).limit(EVENT_BATCH);
+      const events = await this.safeEvents(tx, tenantId, EVENT_BATCH);
       if (!events.length) break;
       for (const event of events) {
         await this.applyEvent(tx, context, target, event);
-        consumed = event.seq;
+        consumed = Math.max(consumed, event.seq);
+        applied++;
       }
+      await this.deleteEvents(tx, tenantId, events.map(({ seq }) => seq));
       if (events.length < EVENT_BATCH) break;
     }
     await tx.update(searchIndexState).set({
@@ -193,9 +216,7 @@ export class SearchIndexer {
       await tx.delete(searchDocuments).where(and(eq(searchDocuments.tenantId, tenantId),
         eq(searchDocuments.generation, state.activeGeneration)));
     }
-    await tx.delete(searchIndexOutbox).where(and(eq(searchIndexOutbox.tenantId, tenantId),
-      sql`${searchIndexOutbox.seq} <= ${consumed}`));
-    return { built: target, applied: 0, consumed };
+    return { built: target, applied, consumed };
   }
 
   async process(context: TenantContext): Promise<{ built: number; applied: number; backlog: number; lagSeconds: number }> {
@@ -209,17 +230,15 @@ export class SearchIndexer {
         if (needsBuild) {
           wasBuilding = true;
           const { consumed, ...result } = await this.build(tx, context, state);
-          return { ...result, ...(await this.backlog(tx, context.tenantId, consumed)) };
+          return { ...result, ...(await this.backlog(tx, context.tenantId)) };
         }
         let applied = 0;
         let consumed = state.consumedSeq;
         let applyLagMs = 0;
-        const events = await tx.select().from(searchIndexOutbox).where(and(
-          eq(searchIndexOutbox.tenantId, context.tenantId), gt(searchIndexOutbox.seq, consumed),
-        )).orderBy(searchIndexOutbox.seq).limit(EVENT_BATCH);
+        const events = await this.safeEvents(tx, context.tenantId, EVENT_BATCH);
         for (const event of events) {
           await this.applyEvent(tx, context, state.activeGeneration, event);
-          consumed = event.seq;
+          consumed = Math.max(consumed, event.seq);
           applied++;
           applyLagMs = Math.max(applyLagMs, Date.now() - new Date(event.createdAt).getTime());
         }
@@ -227,10 +246,9 @@ export class SearchIndexer {
           await tx.update(searchIndexState).set({
             consumedSeq: consumed, lastApplyLagMs: applyLagMs, updatedAt: sql`now()`,
           }).where(eq(searchIndexState.tenantId, context.tenantId));
-          await tx.delete(searchIndexOutbox).where(and(eq(searchIndexOutbox.tenantId, context.tenantId),
-            sql`${searchIndexOutbox.seq} <= ${consumed}`));
+          await this.deleteEvents(tx, context.tenantId, events.map(({ seq }) => seq));
         }
-        return { built: 0, applied, ...(await this.backlog(tx, context.tenantId, consumed)) };
+        return { built: 0, applied, ...(await this.backlog(tx, context.tenantId)) };
       });
     } catch (error) {
       if (wasBuilding) {
@@ -246,12 +264,12 @@ export class SearchIndexer {
     }
   }
 
-  private async backlog(tx: TenantTransaction, tenantId: string, consumedSeq: number) {
+  /** Pending = events still in the outbox (unapplied or writer in flight). */
+  private async backlog(tx: TenantTransaction, tenantId: string) {
     const [row] = await tx.select({
       backlog: sql<number>`count(*)::int`,
       lagSeconds: sql<number>`COALESCE(EXTRACT(EPOCH FROM (now() - min(${searchIndexOutbox.createdAt}))), 0)::int`,
-    }).from(searchIndexOutbox).where(and(eq(searchIndexOutbox.tenantId, tenantId),
-      gt(searchIndexOutbox.seq, consumedSeq)));
+    }).from(searchIndexOutbox).where(eq(searchIndexOutbox.tenantId, tenantId));
     return { backlog: Number(row?.backlog ?? 0), lagSeconds: Number(row?.lagSeconds ?? 0) };
   }
 
@@ -261,13 +279,10 @@ export class SearchIndexer {
       const [docs] = await tx.select({ count: sql<number>`count(*)::int` }).from(searchDocuments)
         .where(and(eq(searchDocuments.tenantId, context.tenantId),
           eq(searchDocuments.generation, state.activeGeneration)));
-      const pending = await this.backlog(tx, context.tenantId, state.consumedSeq);
+      const pending = await this.backlog(tx, context.tenantId);
       const [stateRow] = await tx.select().from(searchIndexState)
         .where(eq(searchIndexState.tenantId, context.tenantId));
       const building = stateRow.buildStatus === 'requested' || stateRow.buildStatus === 'building';
-      const [rebuild] = building ? await tx.select({ count: sql<number>`count(*)::int` })
-        .from(searchIndexOutbox).where(and(eq(searchIndexOutbox.tenantId, context.tenantId),
-          gt(searchIndexOutbox.seq, stateRow.buildSnapshotSeq ?? state.consumedSeq))) : [{ count: 0 }];
       return {
         activeGeneration: state.activeGeneration,
         consumedSeq: state.consumedSeq,
@@ -280,13 +295,13 @@ export class SearchIndexer {
         lastRebuildBy: stateRow.lastRebuildBy,
         lastRebuildAt: stateRow.lastRebuildAt,
         // Contract IV / prefreeze M-05 latency indicators. Watermark lag is
-        // the count of consumable events past the applied watermark (the
+        // the count of events not yet safely consumable or applied (the
         // outbox sequence is global, so a raw seq gap would overstate it).
         metrics: {
           outboxAgeSeconds: pending.lagSeconds,
           applyLagMs: stateRow.lastApplyLagMs,
           watermarkLag: pending.backlog,
-          rebuildLag: Number(rebuild?.count ?? 0),
+          rebuildLag: building ? pending.backlog : 0,
         },
       };
     });

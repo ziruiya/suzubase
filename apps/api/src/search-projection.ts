@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { and, eq, recordSearchValues, searchIndexOutbox, type TenantContext, type TenantTransaction } from '@suzubase/db';
+import { and, eq, recordSearchValues, searchIndexOutbox, sql, type TenantContext, type TenantTransaction } from '@suzubase/db';
 import type { FieldType, RecordResponse, TextSearchMode } from '@suzubase/shared-types';
 
 export type SearchKind = TextSearchMode | 'phone' | 'phone-reverse' | 'email';
@@ -60,5 +60,11 @@ export function fullTextNormalize(value: string) {
 export async function enqueueSearchEvent(
   tx: TenantTransaction, tenantId: string, kind: 'record' | 'app', appId: string, recordId?: string,
 ) {
-  await tx.insert(searchIndexOutbox).values({ tenantId, kind, appId, recordId: recordId ?? null });
+  // txid stamps the writing transaction: the indexer only consumes events
+  // whose writer is provably finished (txid below the current snapshot
+  // xmin), because the IDENTITY seq is allocated before commit and a plain
+  // seq watermark could permanently skip a late-committing event (P0-01).
+  await tx.insert(searchIndexOutbox).values({
+    tenantId, kind, appId, recordId: recordId ?? null, txid: sql`pg_current_xact_id()`,
+  });
 }
