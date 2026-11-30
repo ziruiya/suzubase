@@ -10,5 +10,8 @@ const proxy = {
 export default defineConfig({
   resolve: { alias: { '@suzubase/shared-types': fileURLToPath(new URL('../../packages/shared-types/src/index.ts', import.meta.url)) } },
   server: { proxy },
-  preview: { proxy },
+  // The production site is served by vite preview behind the Cloudflare
+  // Tunnel under its public hostname; vite 7 blocks unknown Host headers
+  // unless they are allowlisted here (hotfix 1.3.1).
+  preview: { proxy, allowedHosts: ['suzubase.suzu.life'] },
 });
