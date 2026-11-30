@@ -134,7 +134,8 @@ export class SpacesService {
 
   /** Users who pass the space boundary (boundary only; AppACL still applies per app). */
   private async boundaryUsers(tx: TenantTransaction, tenantId: string,
-    space: Pick<SpaceRow, 'visibility'> | null, members: MemberRow[]) {
+    space: Pick<SpaceRow, 'visibility' | 'status'> | null, members: MemberRow[]) {
+    if (space && space.status === 'deleted') return new Set<string>();
     if (!space || space.visibility === 'public') return this.allTenantUsers(tx, tenantId);
     return this.expandSpaceUsers(tx, tenantId, members);
   }
@@ -729,7 +730,7 @@ export class SpacesService {
       return {
         appId, fromSpaceId: app.spaceId, toSpaceId: targetSpaceId,
         aclImpact: {
-          gaining, losing,
+          boundaryGaining: gaining, boundaryLosing: losing,
           basis: 'space-boundary membership only; per-user AppACL/record/field ACLs still apply unchanged',
         },
         apiTokenIssuers: tokenRows.map(({ issuedBy, email, count }) => ({ userId: issuedBy, email, activeTokens: Number(count) })),
@@ -772,6 +773,15 @@ export class SpacesService {
       disposition = Boolean(member?.isAdmin && source && source.status === 'deleted');
       if (!disposition) throw new NotFoundException('无权限');
     }
+    if (!disposition && app.spaceId) {
+      // GPT R3 P0-01: holding app manage rights is not enough to move an app
+      // across a space boundary -- widening or narrowing who can reach the
+      // app is a space-administration act on BOTH sides of the move.
+      const sourceAccess = await this.authorization.spaceAccess(tx, context, app.spaceId);
+      if (!sourceAccess.isSpaceAdmin && !sourceAccess.isTenantAdmin) {
+        throw new NotFoundException('无权限');
+      }
+    }
     if (targetSpaceId) {
       const [target] = await tx.select().from(spaces).where(and(
         eq(spaces.tenantId, context.tenantId), eq(spaces.id, targetSpaceId),
@@ -780,8 +790,9 @@ export class SpacesService {
       if (target.status !== 'active') throw new BadRequestException('Target space is not active');
       if (!disposition) {
         const access = await this.authorization.spaceAccess(tx, context, targetSpaceId);
-        if (!access.canEnter && !access.isTenantAdmin) {
-          throw new ForbiddenException('You cannot move an app into a space you cannot enter');
+        if (!access.isSpaceAdmin && !access.isTenantAdmin) {
+          if (!access.canEnter) throw new NotFoundException('无权限');
+          throw new ForbiddenException('Space admin rights are required to move an app into this space');
         }
       }
     }
@@ -809,6 +820,7 @@ export class SpacesService {
       ));
       const result = {
         appId, fromSpaceId: app.spaceId, toSpaceId: input.targetSpaceId, moveId: input.moveId,
+        boundaryGaining: precheck.boundaryGaining, boundaryLosing: precheck.boundaryLosing,
       };
       await this.audit(tx, context, 'app.move', { spaceId: input.targetSpaceId, appId },
         { ...result, precheckHash });
@@ -830,8 +842,8 @@ export class SpacesService {
     const sourceUsers = await this.boundaryUsers(tx, context.tenantId, sourceSpace ?? null, sourceMembers);
     const targetUsers = await this.boundaryUsers(tx, context.tenantId, targetSpace ?? null, targetMembers);
     return {
-      gaining: [...targetUsers].filter((id) => !sourceUsers.has(id)).length,
-      losing: [...sourceUsers].filter((id) => !targetUsers.has(id)).length,
+      boundaryGaining: [...targetUsers].filter((id) => !sourceUsers.has(id)).length,
+      boundaryLosing: [...sourceUsers].filter((id) => !targetUsers.has(id)).length,
     };
   }
 }

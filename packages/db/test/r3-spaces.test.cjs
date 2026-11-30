@@ -247,7 +247,7 @@ test('R3-7 move precheck, optimistic lock, idempotent replay, audit', async () =
   });
   assert.equal(precheck.appId, app.id);
   assert.equal(precheck.fromSpaceId, source.id);
-  assert.ok(precheck.aclImpact.losing >= 1, 'precheck counts users losing entry (the outsider)');
+  assert.ok(precheck.aclImpact.boundaryLosing >= 1, 'precheck counts users losing entry (the outsider)');
   assert.ok(Array.isArray(precheck.apiTokenIssuers) && Array.isArray(precheck.inboundReferences));
   const stale = await request('/apps/' + app.id + '/move-space', {
     method: 'POST', token: ctx.ownerToken,
@@ -451,4 +451,239 @@ test('R3-10 public space entry and membership rules', async () => {
   assert.equal(joinDenied.status, 403, 'members-only spaces cannot be self-joined');
   const leaveLastAdmin = await request('/spaces/' + priv.id + '/leave', { method: 'POST', token: ctx.ownerToken, body: {} });
   assert.equal(leaveLastAdmin.status, 409, 'the last space admin cannot leave');
+});
+
+function buildEngine() {
+  const { AppSchemaService } = require('../../../apps/api/dist/app-schema.js');
+  const { AuthorizationService } = require('../../../apps/api/dist/authorization.js');
+  const { AutomationService } = require('../../../apps/api/dist/automation.js');
+  const { NotificationPlanner } = require('../../../apps/api/dist/notification-planner.js');
+  const { RecordQueryService } = require('../../../apps/api/dist/record-query.js');
+  const { FileService } = require('../../../apps/api/dist/files.js');
+  const { RecordService } = require('../../../apps/api/dist/records.js');
+  const { WorkflowRuntimeService } = require('../../../apps/api/dist/workflow-runtime.js');
+  const authorization = new AuthorizationService();
+  const schema = new AppSchemaService(authorization);
+  const planner = new NotificationPlanner(schema, authorization);
+  const records = new RecordService(schema, authorization,
+    new RecordQueryService(schema, authorization), new FileService(schema, authorization), planner);
+  const workflows = new WorkflowRuntimeService(schema, authorization, planner);
+  return new AutomationService(schema, authorization, records, workflows);
+}
+
+const emptyConditions = { eventSnapshot: { operator: 'and', groups: [] }, currentState: { operator: 'and', groups: [] } };
+
+test('R3-12 move gate: app manage alone cannot move across a space boundary (GPT P0-01)', async () => {
+  configureRuntime();
+  const ctx = await setup();
+  const source = await createSpace(ctx.ownerToken, 'R3 Move Source');
+  const target = await createSpace(ctx.ownerToken, 'R3 Move Target');
+  await addMember(ctx.ownerToken, source.id, 'user', ctx.member.userId);
+  await addMember(ctx.ownerToken, source.id, 'user', ctx.outsider.userId);
+  await addMember(ctx.ownerToken, target.id, 'user', ctx.member.userId, 'admin');
+  // The member creates the app inside the source space: app manage via
+  // creator, but only a plain space member.
+  const { app } = await spaceWithApp(ctx.memberToken, 'r3-move-gate', source.id);
+  const deniedPrecheck = await request('/apps/' + app.id + '/move-space/precheck', {
+    method: 'POST', token: ctx.memberToken, body: { targetSpaceId: target.id },
+  });
+  assert.equal(deniedPrecheck.status, 404, 'plain member cannot even precheck a move out');
+  const deniedMove = await request('/apps/' + app.id + '/move-space', {
+    method: 'POST', token: ctx.memberToken,
+    body: { targetSpaceId: null, expectedSpaceId: source.id, moveId: randomUUID() },
+  });
+  assert.equal(deniedMove.status, 404, 'plain member cannot move the app to tenant level');
+  // Promote to source-space admin: the same move now succeeds.
+  await expectRequest(200, '/spaces/' + source.id + '/members/user/' + ctx.member.userId, {
+    method: 'DELETE', token: ctx.ownerToken,
+  });
+  await addMember(ctx.ownerToken, source.id, 'user', ctx.member.userId, 'admin');
+  const moveId = randomUUID();
+  const moved = await expectRequest(201, '/apps/' + app.id + '/move-space', {
+    method: 'POST', token: ctx.memberToken,
+    body: { targetSpaceId: target.id, expectedSpaceId: source.id, moveId },
+  });
+  assert.equal(moved.replayed, false);
+  assert.equal(moved.boundaryLosing, 1, 'executed move summary counts boundary losers (the outsider)');
+  assert.equal(moved.boundaryGaining, 0);
+  // Demote in the app's CURRENT space (the target): replaying the same
+  // moveId must NOT bypass re-authorization -- the gate runs before the
+  // idempotency lookup.
+  await expectRequest(200, '/spaces/' + target.id + '/members/user/' + ctx.member.userId, {
+    method: 'DELETE', token: ctx.ownerToken,
+  });
+  await addMember(ctx.ownerToken, target.id, 'user', ctx.member.userId);
+  const replay = await request('/apps/' + app.id + '/move-space', {
+    method: 'POST', token: ctx.memberToken,
+    body: { targetSpaceId: target.id, expectedSpaceId: source.id, moveId },
+  });
+  assert.equal(replay.status, 404, 'idempotent replay still passes the authorization gate first');
+});
+
+test('R3-13 automation notifications honor the recipient boundary (GPT P0-02)', async () => {
+  configureRuntime();
+  const ctx = await setup();
+  const blind = await provision({ tenantId: ctx.admin.tenantId });
+  const blindToken = await login(blind);
+  const space = await createSpace(ctx.ownerToken, 'R3 Notify Space');
+  await addMember(ctx.ownerToken, space.id, 'user', ctx.member.userId);
+  await addMember(ctx.ownerToken, space.id, 'user', blind.userId);
+  const app = await expectRequest(201, '/apps', {
+    method: 'POST', token: ctx.ownerToken, body: { code: 'r3-notify', name: 'Notify', spaceId: space.id },
+  });
+  const name = await addField(ctx.ownerToken, app.id, 'case_name', 'text');
+  const secret = await addField(ctx.ownerToken, app.id, 'case_secret', 'text');
+  await publish(ctx.ownerToken, app.id);
+  const base = '/apps/' + app.id;
+  // App + record view for member and blind; the secret field is viewable
+  // only by member (and the owner), so blind is field-level blind to it.
+  await expectRequest(200, base + '/draft/acl', {
+    method: 'PUT', token: ctx.ownerToken,
+    body: {
+      app: [ctx.member.userId, blind.userId].map((id) => ({ action: 'view', subject: { kind: 'user', id } })),
+      record: [ctx.member.userId, blind.userId, ctx.owner.userId].map((id) => ({ action: 'view', subject: { kind: 'user', id }, conditions: [] })),
+      field: [ctx.member.userId, ctx.owner.userId].map((id) => ({
+        fieldId: secret.fieldId, action: 'view', subject: { kind: 'user', id },
+      })),
+    },
+  });
+  await publish(ctx.ownerToken, app.id);
+  const config = {
+    schemaVersion: 1,
+    trigger: { eventType: 'record.created' },
+    conditions: emptyConditions,
+    actions: [{
+      actionId: randomUUID(), type: 'NOTIFY',
+      notify: {
+        recipientUserIds: [ctx.member.userId, blind.userId, ctx.outsider.userId],
+        title: 'Case {{' + name.fieldId + '}}', body: 'secret is {{' + secret.fieldId + '}}',
+      },
+    }],
+  };
+  const saved = await expectRequest(201, base + '/automation/rules', {
+    method: 'POST', token: ctx.ownerToken, body: { name: 'Notify rule', config },
+  });
+  const version = saved.version.version;
+  const grant = {
+    version, sourceAppId: app.id, readableFieldIds: [name.fieldId, secret.fieldId],
+    targetAppIds: [], writableFieldIds: [], allowedOperations: ['NOTIFY'],
+  };
+  await expectRequest(201, base + '/automation/rules/' + saved.rule.id + '/grants', {
+    method: 'POST', token: ctx.ownerToken, body: grant,
+  });
+  await expectRequest(201, base + '/automation/rules/' + saved.rule.id + '/publish', {
+    method: 'POST', token: ctx.ownerToken, body: { version },
+  });
+  await expectRequest(201, base + '/automation/rules/' + saved.rule.id + '/enable', {
+    method: 'POST', token: ctx.ownerToken, body: { enabled: true },
+  });
+  await expectRequest(201, base + '/records', {
+    method: 'POST', token: ctx.ownerToken,
+    body: { data: { [name.fieldId]: 'Alpha', [secret.fieldId]: 'TOPSECRET' } },
+  });
+  const engine = buildEngine();
+  await engine.processOutbox({ tenantId: ctx.owner.tenantId, userId: ctx.owner.userId });
+  const delivered = await withSql(async (client) => {
+    const rows = await client.query(
+      'SELECT user_id, title, body FROM notifications WHERE tenant_id=$1 AND app_id=$2',
+      [ctx.owner.tenantId, app.id]);
+    return rows.rows;
+  });
+  assert.equal(delivered.length, 1, 'only the fully-authorized recipient is delivered');
+  assert.equal(delivered[0].user_id, ctx.member.userId);
+  assert.equal(delivered[0].title, 'Case Alpha');
+  assert.equal(delivered[0].body, 'secret is TOPSECRET');
+  // Read path: visible with content while a member...
+  const listed = await expectRequest(200, '/notifications', { token: ctx.memberToken });
+  const item = listed.items.find((entry) => entry.appId === app.id);
+  assert.ok(item, 'notification listed for the member');
+  assert.equal(item.title, 'Case Alpha');
+  // ...masked after removal from the space, and open() refuses.
+  await expectRequest(200, '/spaces/' + space.id + '/members/user/' + ctx.member.userId, {
+    method: 'DELETE', token: ctx.ownerToken,
+  });
+  const masked = await expectRequest(200, '/notifications', { token: ctx.memberToken });
+  const maskedItem = masked.items.find((entry) => entry.id === item.id);
+  assert.ok(maskedItem, 'notification row still listed after removal');
+  assert.equal(maskedItem.title, 'Notification');
+  assert.equal(maskedItem.body, '');
+  const opened = await request('/notifications/' + item.id + '/open', { method: 'POST', token: ctx.memberToken });
+  assert.equal(opened.status, 404, 'open refuses after the recipient lost space access');
+  void blindToken;
+});
+
+test('R3-14 authorization latch is consistent across cadence and date-relative triggers (GPT P1-01)', async () => {
+  configureRuntime();
+  const ctx = await setup();
+  const app = await expectRequest(201, '/apps', {
+    method: 'POST', token: ctx.ownerToken, body: { code: 'r3-latch', name: 'Latch' },
+  });
+  const name = await addField(ctx.ownerToken, app.id, 'latch_name', 'text');
+  const wish = await addField(ctx.ownerToken, app.id, 'wish_date', 'date');
+  await publish(ctx.ownerToken, app.id);
+  const base = '/apps/' + app.id;
+  const makeRule = async (ruleName, trigger, readableFieldIds) => {
+    const config = {
+      schemaVersion: 1, trigger, conditions: emptyConditions,
+      actions: [{
+        actionId: randomUUID(), type: 'NOTIFY',
+        notify: { recipientUserIds: [ctx.owner.userId], title: 'tick', body: 'tick' },
+      }],
+    };
+    const saved = await expectRequest(201, base + '/automation/rules', {
+      method: 'POST', token: ctx.ownerToken, body: { name: ruleName, config },
+    });
+    const version = saved.version.version;
+    await expectRequest(201, base + '/automation/rules/' + saved.rule.id + '/grants', {
+      method: 'POST', token: ctx.ownerToken,
+      body: {
+        version, sourceAppId: app.id, readableFieldIds,
+        targetAppIds: [], writableFieldIds: [], allowedOperations: ['NOTIFY'],
+      },
+    });
+    await expectRequest(201, base + '/automation/rules/' + saved.rule.id + '/publish', {
+      method: 'POST', token: ctx.ownerToken, body: { version },
+    });
+    await expectRequest(201, base + '/automation/rules/' + saved.rule.id + '/enable', {
+      method: 'POST', token: ctx.ownerToken, body: { enabled: true },
+    });
+    return saved.rule.id;
+  };
+  const cadenceRule = await makeRule('Cadence rule',
+    { eventType: 'schedule.fixed', schedule: { cadence: 'daily', localTime: '09:00', timezone: 'Asia/Tokyo' } },
+    [name.fieldId]);
+  const dateRule = await makeRule('Date rule',
+    { eventType: 'schedule.dateRelative', dateRelative: { source: 'field', fieldId: wish.fieldId, offsetDays: 0, localTime: '00:00', timezone: 'Asia/Tokyo' } },
+    [name.fieldId, wish.fieldId]);
+  const todayTokyo = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
+  await expectRequest(201, base + '/records', {
+    method: 'POST', token: ctx.ownerToken,
+    body: { data: { [name.fieldId]: 'x', [wish.fieldId]: todayTokyo } },
+  });
+  const engine = buildEngine();
+  const context = { tenantId: ctx.owner.tenantId, userId: ctx.owner.userId };
+  await engine.processOutbox(context);
+  await withSql(async (client) => {
+    await client.query(
+      `UPDATE automation_cadence_plans SET next_due_at = clock_timestamp() - interval '1 hour'
+       WHERE tenant_id=$1 AND rule_id=$2`, [ctx.owner.tenantId, cadenceRule]);
+    await client.query(
+      'UPDATE automation_grants SET revoked_at = clock_timestamp() WHERE tenant_id=$1 AND rule_id = ANY($2)',
+      [ctx.owner.tenantId, [cadenceRule, dateRule]]);
+  });
+  await engine.processSchedules(context, { now: new Date() });
+  await engine.processDateRelativeSchedules(context, { now: new Date() });
+  await withSql(async (client) => {
+    for (const ruleId of [cadenceRule, dateRule]) {
+      const rule = await client.query(
+        'SELECT auth_paused_at FROM automation_rules WHERE tenant_id=$1 AND id=$2',
+        [ctx.owner.tenantId, ruleId]);
+      assert.ok(rule.rows[0].auth_paused_at, 'rule ' + ruleId + ' latched after grant revocation');
+      const audits = await client.query(
+        `SELECT count(*)::int AS count FROM automation_audit_events
+         WHERE tenant_id=$1 AND rule_id=$2 AND action='AUTHORIZATION_PAUSED'`,
+        [ctx.owner.tenantId, ruleId]);
+      assert.ok(audits.rows[0].count >= 1, 'AUTHORIZATION_PAUSED audited for rule ' + ruleId);
+    }
+  });
 });

@@ -915,8 +915,11 @@ export class AutomationService {
       const actionPlans: Record<string, unknown>[] = [];
       for (const action of cfg.actions) {
         if (action.type === 'NOTIFY') {
+          const previewFields = [...new Set([...templateFieldIds(action.notify?.title), ...templateFieldIds(action.notify?.body)])];
+          const previewCandidates = await this.resolveNotifyRecipients(tx, context.tenantId, appId, record, action.notify ?? {});
+          const previewAccepted = await this.authorizedNotifyRecipients(tx, context.tenantId, appId, record, previewCandidates, previewFields);
           actionPlans.push({ actionId: action.actionId, type: action.type,
-            recipients: await this.resolveNotifyRecipients(tx, context.tenantId, appId, record, action.notify ?? {}),
+            recipients: previewAccepted.map(({ userId }) => userId),
             title: renderTemplate(action.notify?.title ?? '', record.data, readableIds),
             body: renderTemplate(action.notify?.body ?? '', record.data, readableIds) });
         } else if (action.type === 'UPDATE_FIELDS') {
@@ -1563,7 +1566,7 @@ export class AutomationService {
         ? await this.grantCoversExecution(tx, context.tenantId, plan.appId, cfg, grant) : false;
       if (!rule?.enabled || rule.archivedAt || !version || version.status !== 'published' || !grant || !cfg || !schedule ||
         !covers) {
-        if (rule?.enabled && !rule.archivedAt && version?.status === 'published' && grant && cfg && !covers) {
+        if (rule?.enabled && !rule.archivedAt && version?.status === 'published' && cfg && !covers) {
           await this.latchAuthorizationPause(tx, context, plan.appId, plan.ruleId, plan.ruleVersion);
         }
         await this.invalidateCadencePlans(tx, context.tenantId, plan.ruleId,
@@ -2465,18 +2468,48 @@ export class AutomationService {
     }
   }
 
+  /**
+   * GPT R3 P0-02: a notification that renders record field values may only
+   * reach users who can themselves view that record -- and every templated
+   * field -- under the CURRENT authorization (space boundary, then app,
+   * record and field ACLs). Returns each accepted recipient with the field
+   * set THEY may see, so rendering happens from the recipient's viewpoint,
+   * never the executor's.
+   */
+  private async authorizedNotifyRecipients(tx: TenantTransaction, tenantId: string, appId: string,
+    record: RecordResponse, userIds: string[], templateFields: string[]) {
+    const accepted: { userId: string; readable: Set<string> }[] = [];
+    for (const userId of userIds) {
+      const recipient = { tenantId, userId } as TenantContext;
+      const grant = await this.schema.access(tx, recipient, appId, 'view').catch((error: unknown) => {
+        if (error instanceof NotFoundException) return undefined;
+        throw error;
+      });
+      if (!grant) continue;
+      const [visible] = await tx.select({ id: records.id }).from(records).where(and(
+        eq(records.tenantId, tenantId), eq(records.appId, appId), eq(records.id, record.id),
+        isNull(records.deletedAt), this.authorization.recordScope(grant.access, 'view')));
+      if (!visible) continue;
+      if (templateFields.some((fieldId) => !this.authorization.fieldDecision(grant.access, fieldId, 'view').allowed)) continue;
+      const readable = new Set([...grant.access.types.keys()]
+        .filter((fieldId) => this.authorization.fieldDecision(grant.access, fieldId, 'view').allowed));
+      accepted.push({ userId, readable });
+    }
+    return accepted;
+  }
+
   private async executeNotify(tx: TenantTransaction, delegated: TenantContext, args: {
     appId: string; ruleId: string; runId: string; idempotencyKey: string;
     action: AutomationRuleConfig['actions'][number]; record: RecordResponse;
     eventId: string | null; readableFieldIds: string[];
   }) {
     const notify = args.action.notify ?? {};
-    const recipients = await this.resolveNotifyRecipients(tx, delegated.tenantId, args.appId, args.record, notify);
-    const readable = new Set(args.readableFieldIds);
-    const title = renderTemplate(notify.title ?? 'Automation notification', args.record.data, readable);
-    const body = renderTemplate(notify.body ?? '', args.record.data, readable);
+    const candidates = await this.resolveNotifyRecipients(tx, delegated.tenantId, args.appId, args.record, notify);
+    const templateFields = [...new Set([...templateFieldIds(notify.title), ...templateFieldIds(notify.body)])];
+    const recipients = await this.authorizedNotifyRecipients(tx, delegated.tenantId, args.appId,
+      args.record, candidates, templateFields);
     if (recipients.length) {
-      await tx.insert(notifications).values(recipients.map((userId) => ({
+      await tx.insert(notifications).values(recipients.map(({ userId, readable }) => ({
         tenantId: delegated.tenantId, userId, sourceType: 'RECORD' as const, appId: args.appId,
         recordId: args.record.id, eventId: args.eventId,
         ruleKey: `automation:${args.ruleId}:${args.action.actionId}`,
@@ -2486,7 +2519,9 @@ export class AutomationService {
         // unique key cannot fire with a NULL event -- can still be
         // reconciled back to exactly one run action by the audit tool.
         payload: { runId: args.runId, actionId: args.action.actionId, actionIdempotencyKey: args.idempotencyKey },
-        title, body, emailState: 'skipped' as const,
+        title: renderTemplate(notify.title ?? 'Automation notification', args.record.data, readable),
+        body: renderTemplate(notify.body ?? '', args.record.data, readable),
+        emailState: 'skipped' as const,
       }))).onConflictDoNothing();
     }
     return { resultRef: `notified:${recipients.length}` };

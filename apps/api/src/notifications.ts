@@ -130,7 +130,7 @@ export class NotificationService {
       const limit = 30;
       const rows = await tx.select({
         id: notifications.id, appId: notifications.appId, recordId: notifications.recordId, appName: apps.name,
-        sourceType: notifications.sourceType,
+        sourceType: notifications.sourceType, payload: notifications.payload,
         title: notifications.title, body: notifications.body, readAt: notifications.readAt, createdAt: notifications.createdAt,
       }).from(notifications).leftJoin(apps, and(eq(apps.tenantId, notifications.tenantId), eq(apps.id, notifications.appId)))
         .where(and(scope, anchor ? sql`(${notifications.createdAt}, ${notifications.id}) < (${anchor.createdAt}::timestamptz, ${anchor.id}::uuid)` : undefined))
@@ -138,9 +138,19 @@ export class NotificationService {
       const page = rows.slice(0, limit);
       const items = [];
       const cache = new Map<string, Awaited<ReturnType<NotificationService['recordAccess']>>>();
-      for (const { recordId, sourceType, ...item } of page) {
+      const spaceCache = new Map<string, boolean>();
+      for (const { recordId, sourceType, payload, ...item } of page) {
         if (sourceType === 'SYSTEM') {
           items.push({ ...item, appId: null, appName: 'System', recordId: null });
+          continue;
+        }
+        if (sourceType === 'SPACE') {
+          const spaceId = (payload as { spaceId?: string } | null)?.spaceId;
+          if (!spaceId) continue;
+          if (!spaceCache.has(spaceId)) spaceCache.set(spaceId, await this.spaceEnterable(tx, context, spaceId));
+          items.push(spaceCache.get(spaceId)
+            ? { ...item, appId: null, appName: 'Space', recordId: null }
+            : { ...item, appId: null, appName: '', title: 'Notification', body: '', recordId: null });
           continue;
         }
         if (!item.appId || !recordId) continue;
@@ -165,16 +175,31 @@ export class NotificationService {
     return withTenantTransaction(context, async (tx) => {
       const [link] = await tx.select({
         appId: notifications.appId, recordId: notifications.recordId, sourceType: notifications.sourceType,
+        payload: notifications.payload,
       }).from(notifications)
         .where(and(own(context), eq(notifications.id, id)));
       if (!link) throw new NotFoundException('无权限');
       if (link.sourceType === 'RECORD') {
         if (!link.appId || !link.recordId || !await this.recordAccess(tx, context, link.appId, link.recordId)) throw new NotFoundException('无权限');
       }
+      if (link.sourceType === 'SPACE') {
+        const spaceId = (link.payload as { spaceId?: string } | null)?.spaceId;
+        if (!spaceId || !await this.spaceEnterable(tx, context, spaceId)) throw new NotFoundException('无权限');
+      }
       await tx.update(notifications).set({ readAt: sql`COALESCE(${notifications.readAt}, clock_timestamp())` })
         .where(and(own(context), eq(notifications.id, id)));
       return link;
     });
+  }
+
+  /** Current space-boundary check for SPACE notifications (GPT R3 P0-02:
+   * read-time authorization follows membership as it stands NOW). */
+  private async spaceEnterable(tx: TenantTransaction, context: TenantContext, spaceId: string) {
+    const access = await this.auth.spaceAccess(tx, context, spaceId).catch((error: unknown) => {
+      if (error instanceof NotFoundException) return undefined;
+      throw error;
+    });
+    return Boolean(access?.canEnter);
   }
 
   private async recordAccess(tx: TenantTransaction, context: TenantContext, appId: string, recordId: string) {

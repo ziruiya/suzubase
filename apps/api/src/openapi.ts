@@ -341,7 +341,7 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   '/spaces/{id}/topics/{topicId}/posts/{postId}/reactions': { post: { body: spacesHttp.reactionInput, reply: z.looseObject({ reacted: flag }) } },
   '/spaces/{id}/topics/{topicId}/notify': { post: { body: spacesHttp.notifyInput, reply: z.looseObject({ notified: integer }) } },
   '/admin/deleted-spaces': { get: { reply: z.array(z.looseObject({ id, name: text, restorable: flag })) } },
-  [applications + '/move-space/precheck']: { post: { body: spacesHttp.movePrecheckInput, reply: z.looseObject({ appId: id, aclImpact: z.looseObject({ gaining: integer, losing: integer }) }), conflict: errorSchema } },
+  [applications + '/move-space/precheck']: { post: { body: spacesHttp.movePrecheckInput, reply: z.looseObject({ appId: id, aclImpact: z.looseObject({ boundaryGaining: integer, boundaryLosing: integer }) }), conflict: errorSchema } },
   [applications + '/move-space']: { post: { body: spacesHttp.moveInput, reply: z.looseObject({ appId: id, replayed: flag }), conflict: errorSchema } },
   [applications + '/draft/actions']: {
     get: { reply: z.array(recordAction) },

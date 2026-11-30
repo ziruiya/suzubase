@@ -186,7 +186,7 @@ interface MovePrecheck {
   appId: string;
   fromSpaceId: string | null;
   toSpaceId: string | null;
-  aclImpact: { gaining: number; losing: number; basis: string };
+  aclImpact: { boundaryGaining: number; boundaryLosing: number; basis: string };
   apiTokenIssuers: { userId: string; email: string; activeTokens: number }[];
   inboundReferences: { appId: string; appName: string }[];
 }
@@ -195,7 +195,7 @@ async function runMove(token: string, appId: string, targetSpaceId: string | nul
   const precheck = await api<MovePrecheck>('/apps/' + appId + '/move-space/precheck', token,
     json('POST', { targetSpaceId }));
   const lines = [
-    'Space boundary impact: ' + precheck.aclImpact.losing + ' people lose entry, ' + precheck.aclImpact.gaining + ' gain entry.',
+    'Space boundary impact: ' + precheck.aclImpact.boundaryLosing + ' people lose entry, ' + precheck.aclImpact.boundaryGaining + ' gain entry.',
     precheck.aclImpact.basis,
   ];
   if (precheck.apiTokenIssuers.length) {
