@@ -16,7 +16,7 @@ export {
   searchDocuments, searchIndexOutbox, searchIndexState, fileExtractions,
   workflowDefinitions, workflowStates, workflowActions, recordWorkflowState, workflowAssignments, workflowEvents,
   workflowCountersignInstances, workflowCountersignDecisions, appGroups, bulkDeleteTasks, loginEvents, tenantAuditEvents, appWebhookConfigs, workerHealth,
-  groupMembers, loginCredentials, memberGroups, organizations, sampleSite, tenantMembers, tenants, users,
+  groupMembers, loginCredentials, memberGroups, organizations, sampleSite, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users,
 } from './schema';
 
 export interface TenantContext {

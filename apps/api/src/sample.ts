@@ -10,6 +10,7 @@ import {
 } from '@suzubase/db';
 import { z } from 'zod';
 import { parseInput } from './validation';
+import { IpPolicyService } from './ip-policy';
 
 // Public sample site (migration 0052): one designated tenant + guest member
 // is reachable without a password. The guest member never holds login
@@ -65,27 +66,8 @@ function sessionRateLimited(ip: string): boolean {
   return window.count > SESSION_LIMIT;
 }
 
-/**
- * Client IP for rate limiting and guest checks (GPT P1-04). Forwarded
- * headers are honored only when the direct peer is a trusted proxy
- * (TRUSTED_PROXY_IPS, comma-separated; default loopback, which covers the
- * Cloudflare Tunnel / local reverse proxy topology). A directly connecting
- * client cannot spoof its identity through cf-connecting-ip or
- * x-forwarded-for.
- */
-export function clientIp(request: { ip?: string; headers: Record<string, string | string[] | undefined> }): string {
-  const peer = (request.ip ?? 'unknown').replace(/^::ffff:/, '');
-  const trusted = new Set((process.env.TRUSTED_PROXY_IPS ?? '127.0.0.1,::1')
-    .split(',').map((entry) => entry.trim().replace(/^::ffff:/, '')).filter(Boolean));
-  if (trusted.has(peer)) {
-    const cf = request.headers['cf-connecting-ip'];
-    if (typeof cf === 'string' && cf) return cf;
-    const forwarded = request.headers['x-forwarded-for'];
-    const first = Array.isArray(forwarded) ? forwarded[0] : forwarded?.split(',')[0];
-    if (first?.trim()) return first.trim();
-  }
-  return peer;
-}
+export { clientIp } from './client-ip';
+import { clientIp } from './client-ip';
 
 @Injectable()
 export class SamplePolicy {
@@ -146,6 +128,7 @@ export class SampleController {
   constructor(
     private readonly sessions: JwtService,
     private readonly policy: SamplePolicy,
+    private readonly ipPolicy: IpPolicyService,
   ) {}
 
   @Get('sample')
@@ -163,6 +146,13 @@ export class SampleController {
     const site = await this.policy.site();
     if (!site) throw new NotFoundException('Sample site is not enabled');
     const ip = clientIp(request);
+    // R7 sub-gate A: the sample tenant is decided like any other tenant
+    // once it is known, before a guest session is signed. An unconfigured
+    // (disabled) policy allows everything, so the public sample is
+    // unaffected unless its tenant explicitly enables a restriction.
+    if (!await this.ipPolicy.decide(site.tenantId, ip)) {
+      throw new ForbiddenException('Access denied');
+    }
     if (sessionRateLimited(ip)) {
       throw new HttpException('Too many sample session requests', HttpStatus.TOO_MANY_REQUESTS);
     }

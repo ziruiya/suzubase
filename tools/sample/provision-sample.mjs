@@ -51,6 +51,8 @@ const sql = `
 BEGIN;
 INSERT INTO tenants (id, name, allow_app_creation, local_drafts, time_zone)
 VALUES ('${tenantId}', '${COMPANY}', false, false, 'Asia/Tokyo');
+INSERT INTO users (tenant_id, id, email, display_name, principal_type)
+VALUES ('${tenantId}', '00000000-0000-0000-0000-0000000000a1', 'system@invalid', 'System', 'system');
 ${userRow(adminId, ADMIN_EMAIL, 'サンプル管理者')}
 ${userRow(guestId, 'guest@example.jp', 'ゲスト（サンプル閲覧）')}
 ${STAFF.map(([, name, email], i) => userRow(Object.values(staff)[i], email, name)).join('\n')}

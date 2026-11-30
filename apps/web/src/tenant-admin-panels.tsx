@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, download, json, message, type Session } from './api';
+import { api, ApiError, download, json, message, type Session } from './api';
 
 // R6B tenant-level panels for the Directory screen: app groups (M6), API
 // token overview (T6), login history + audit log (T5), permission
@@ -211,5 +211,93 @@ export function PermissionOverviewPanel({ session, members, organizations }: Pan
         <p className="muted">Configured rules · app {app.configured.app.length} · record {app.configured.record.length} · field {app.configured.field.length}</p>
       </details>)}
     </div>)}
+  </div>;
+}
+
+type IpPolicyData = {
+  enabled: boolean; version: number;
+  rules: { cidr: string; note: string | null }[]; currentIp: string;
+};
+
+// R7 sub-gate A (T4): tenant IP restriction panel. The server normalizes
+// and re-validates every CIDR; the local check only gives fast feedback.
+// Saving a list that does not cover the caller's current IP returns a
+// 409 (ip_policy_lockout_risk): the admin must explicitly confirm the
+// lockout risk, and the retry carries acknowledgeLockoutRisk.
+export function IpPolicyPanel({ session }: PanelProps) {
+  const { token } = session;
+  const { data, error, reload } = useLoad<IpPolicyData>('/tenant/ip-policy', token);
+  const [enabled, setEnabled] = useState(false);
+  const [rules, setRules] = useState<{ cidr: string; note: string }[]>([]);
+  const [notice, setNotice] = useState('');
+  const [problem, setProblem] = useState('');
+  useEffect(() => {
+    if (data) {
+      setEnabled(data.enabled);
+      setRules(data.rules.map((rule) => ({ cidr: rule.cidr, note: rule.note ?? '' })));
+    }
+  }, [data]);
+  const cidrHint = (value: string) => {
+    const [ip, prefix, extra] = value.split('/');
+    if (extra !== undefined || !ip) return 'CIDR の形式で入力してください（例: 203.0.113.0/24）';
+    const v6 = ip.includes(':');
+    if (!v6 && !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return 'IPv4 アドレスの形式が正しくありません';
+    if (v6 && !/^[0-9a-fA-F:]+$/.test(ip)) return 'IPv6 アドレスの形式が正しくありません';
+    if (prefix !== undefined && (!/^\d+$/.test(prefix) || Number(prefix) > (v6 ? 128 : 32))) {
+      return `プレフィックス長は 0〜${v6 ? 128 : 32} で入力してください`;
+    }
+    return '';
+  };
+  async function save(acknowledgeLockoutRisk = false) {
+    if (!data) return;
+    setNotice(''); setProblem('');
+    for (const rule of rules) {
+      const hint = cidrHint(rule.cidr.trim());
+      if (hint) { setProblem(`${rule.cidr}: ${hint}`); return; }
+    }
+    try {
+      const saved = await api<IpPolicyData>('/tenant/ip-policy', token, json('PUT', {
+        enabled,
+        rules: rules.map((rule) => ({ cidr: rule.cidr.trim(), note: rule.note.trim() || null })),
+        expectedVersion: data.version,
+        ...(acknowledgeLockoutRisk ? { acknowledgeLockoutRisk: true } : {}),
+      }));
+      setNotice(`保存しました（バージョン ${saved.version}）`);
+      reload();
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 409
+        && (caught.body as { code?: string }).code === 'ip_policy_lockout_risk') {
+        const detail = typeof caught.body.message === 'string' ? caught.body.message : '';
+        if (window.confirm(`${detail}\n\n現在の接続元 IP（${data.currentIp}）は許可リストに含まれていません。保存すると自分が締め出されます。本当に保存しますか？`)) {
+          await save(true);
+        }
+        return;
+      }
+      setProblem(message(caught));
+    }
+  }
+  return <div className="stack">
+    <p className="muted">このテナントへのアクセスを許可する接続元 IP（CIDR）を制限します。有効にすると、許可リストに含まれない IP からのアクセスはすべて拒否されます。変更は次のリクエストから即座に反映されます。</p>
+    {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}{problem && <p role="alert">{problem}</p>}
+    {data && <>
+      <p>現在の接続元 IP: <strong>{data.currentIp}</strong>
+        <span className="muted"> · ポリシーバージョン {data.version}</span></p>
+      <label className="option"><input type="checkbox" checked={enabled}
+        onChange={(event) => setEnabled(event.target.checked)} /> IP制限を有効にする</label>
+      <div className="stack">
+        {rules.map((rule, index) => <div className="inline" key={index}>
+          <label>CIDR <input value={rule.cidr} placeholder="203.0.113.0/24"
+            onChange={(event) => setRules(rules.map((row, i) => i === index ? { ...row, cidr: event.target.value } : row))} /></label>
+          <label>メモ <input value={rule.note}
+            onChange={(event) => setRules(rules.map((row, i) => i === index ? { ...row, note: event.target.value } : row))} /></label>
+          <button onClick={() => setRules(rules.filter((_, i) => i !== index))}>削除</button>
+        </div>)}
+        <div><button disabled={rules.length >= 200}
+          onClick={() => setRules([...rules, { cidr: '', note: '' }])}>ルールを追加</button>
+          <span className="muted"> · {rules.length} / 200 件</span></div>
+      </div>
+      {enabled && rules.length === 0 && <p role="alert">有効にするには許可する CIDR が 1 件以上必要です。</p>}
+      <div><button onClick={() => void save()}>保存する</button></div>
+    </>}
   </div>;
 }

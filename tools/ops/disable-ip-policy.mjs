@@ -1,0 +1,143 @@
+#!/usr/bin/env node
+// Emergency recovery for the R7 sub-gate A tenant IP restriction:
+// disables ONE tenant's IP policy (enabled=false, version+1) and records
+// the operation in three aligned places:
+//   1. an intent line in the ops log (before touching the database),
+//   2. a tenant_audit_events row (actor = the tenant system principal,
+//      action 'ip_policy.recovery_disable') inside the same transaction
+//      as the policy change -- if the audit insert fails, everything
+//      rolls back and the policy stays in force,
+//   3. a result line in the ops log (after commit) with the same
+//      operationId as the intent line, for runbook reconciliation.
+//
+// This tool can only DISABLE a policy. It cannot edit the allowlist.
+//
+// Usage:
+//   node tools/ops/disable-ip-policy.mjs --tenant <uuid> --reason <text>
+//
+// Environment:
+//   ADMIN_DATABASE_URL   admin connection (same convention as
+//                        tools/backup; the runtime role is itself subject
+//                        to the policy tables' RLS, so recovery uses the
+//                        admin connection on the server itself).
+//   SUZUBASE_OPS_LOG     ops audit log path
+//                        (default /var/log/suzubase-ops.log). The intent
+//                        line is written BEFORE the database is touched;
+//                        if the log is not writable the tool exits
+//                        non-zero without changing anything.
+//
+// Exit codes: 0 = policy disabled; non-zero = NOT disabled (the message
+// says so explicitly). Run as root on the server only; see README.md.
+import { randomUUID } from 'node:crypto';
+import { appendFileSync } from 'node:fs';
+import { hostname } from 'node:os';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const dbRequire = createRequire(new URL('../../packages/db/package.json', import.meta.url));
+const { Client } = dbRequire('pg');
+
+const SYSTEM_PRINCIPAL_ID = '00000000-0000-0000-0000-0000000000a1';
+const OPS_LOG = process.env.SUZUBASE_OPS_LOG ?? '/var/log/suzubase-ops.log';
+
+function arg(name) {
+  const index = process.argv.indexOf(name);
+  return index >= 0 ? process.argv[index + 1] : undefined;
+}
+
+function opsLine(record) {
+  appendFileSync(OPS_LOG, JSON.stringify(record) + '\n', { mode: 0o600 });
+}
+
+async function main() {
+  const tenantId = arg('--tenant');
+  const reason = arg('--reason');
+  if (!tenantId || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(tenantId)) {
+    console.error('usage: disable-ip-policy.mjs --tenant <uuid> --reason <non-empty text>');
+    process.exitCode = 2;
+    return;
+  }
+  if (!reason || !reason.trim()) {
+    console.error('--reason must be a non-empty text');
+    process.exitCode = 2;
+    return;
+  }
+  const connectionString = process.env.ADMIN_DATABASE_URL;
+  if (!connectionString) {
+    console.error('ADMIN_DATABASE_URL is not set; policy NOT disabled');
+    process.exitCode = 2;
+    return;
+  }
+  const operationId = randomUUID();
+  const osUser = process.env.USER ?? process.env.LOGNAME ?? 'unidentified';
+  const sudoUser = process.env.SUDO_USER ?? 'unidentified';
+  const host = hostname();
+  const base = {
+    operationId, tool: 'disable-ip-policy', tenantId,
+    osUser, sudoUser, hostname: host, reason: reason.trim(),
+  };
+  // 1. Intent line first. Unwritable log = abort before any DB change.
+  try {
+    opsLine({ ...base, phase: 'intent', at: new Date().toISOString() });
+  } catch (error) {
+    console.error(`cannot write ops log ${OPS_LOG}: ${error.message}; policy NOT disabled`);
+    process.exitCode = 1;
+    return;
+  }
+  const fail = async (message) => {
+    try {
+      opsLine({ ...base, phase: 'result', ok: false, error: message, at: new Date().toISOString() });
+    } catch { /* the DB state message below is the primary signal */ }
+    console.error(`${message}; policy NOT disabled (operationId=${operationId})`);
+    process.exitCode = 1;
+  };
+  const client = new Client({ connectionString });
+  try {
+    await client.connect();
+  } catch (error) {
+    await fail(`database unavailable: ${error.message}`);
+    return;
+  }
+  try {
+    await client.query('BEGIN');
+    const existing = await client.query(
+      'SELECT enabled, version FROM tenant_ip_policies WHERE tenant_id = $1 FOR UPDATE', [tenantId]);
+    const before = existing.rows[0] ?? null;
+    const versionBefore = before?.version ?? 0;
+    const versionAfter = versionBefore + 1;
+    if (before) {
+      await client.query(
+        'UPDATE tenant_ip_policies SET enabled = false, version = $2, updated_at = now() WHERE tenant_id = $1',
+        [tenantId, versionAfter]);
+    } else {
+      await client.query(
+        'INSERT INTO tenant_ip_policies (tenant_id, enabled, version) VALUES ($1, false, $2)',
+        [tenantId, versionAfter]);
+    }
+    // Audit insert inside the same transaction: if it fails, the whole
+    // transaction (including the policy change) rolls back.
+    await client.query(
+      `INSERT INTO tenant_audit_events (tenant_id, actor_id, action, target_type, target_id, detail)
+       VALUES ($1, $2, 'ip_policy.recovery_disable', 'tenant', $3, $4::jsonb)`,
+      [tenantId, SYSTEM_PRINCIPAL_ID, tenantId, JSON.stringify({
+        operationId, osUser, sudoUser, hostname: host, reason: reason.trim(),
+        versionBefore, versionAfter, wasEnabled: before?.enabled ?? false,
+      })]);
+    await client.query('COMMIT');
+    // 3. Result line after commit, same operationId as the intent line.
+    opsLine({
+      ...base, phase: 'result', ok: true, versionBefore, versionAfter,
+      wasEnabled: before?.enabled ?? false, at: new Date().toISOString(),
+    });
+    console.log(JSON.stringify({
+      ok: true, operationId, tenantId, enabled: false, versionBefore, versionAfter,
+    }));
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    await fail(`recovery transaction failed: ${error.message}`);
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}
+
+await main();

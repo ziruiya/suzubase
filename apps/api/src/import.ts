@@ -15,6 +15,8 @@ import {
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { AuthenticatedTenant, SessionGuard } from './identity';
+import { clientIp } from './client-ip';
+import { IpPolicyService } from './ip-policy';
 import { identifier, parseInput } from './validation';
 import {
   PACKAGE_FORMAT_VERSION, SENSITIVE_DATA_NOTICE, verifyPackage, type PackageManifest,
@@ -51,12 +53,15 @@ export interface MigrationContext extends TenantContext {
 }
 
 interface MigrationRequest {
-  headers: { authorization?: string };
+  headers: { authorization?: string } & Record<string, string | string[] | undefined>;
+  ip?: string;
   migrationContext: MigrationContext;
 }
 
 @Injectable()
 export class MigrationGuard implements CanActivate {
+  constructor(private readonly ipPolicy: IpPolicyService) {}
+
   async canActivate(executionContext: ExecutionContext) {
     const request = executionContext.switchToHttp().getRequest<MigrationRequest>();
     const match = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? '');
@@ -67,6 +72,10 @@ export class MigrationGuard implements CanActivate {
       tenantId: token.tenantId, userId: token.userId,
       importJobId: token.importJobId, targetAppId: token.targetAppId,
     });
+    // R7 sub-gate A: deny-before-business for the migration channel too.
+    if (!await this.ipPolicy.decide(token.tenantId, clientIp(request))) {
+      throw new ForbiddenException('Access denied');
+    }
     return true;
   }
 }

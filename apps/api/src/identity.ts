@@ -4,13 +4,14 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { and, eq, findLoginAccount, loginEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyLogin, withTenantTransaction } from '@suzubase/db';
+import { and, eq, findLoginAccount, loginEvents, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyLogin, withTenantTransaction } from '@suzubase/db';
 import { z } from 'zod';
 import { ApiTokenAction } from '@suzubase/shared-types';
 import { identifier, parseInput } from './validation';
 
 import { createSecret, lockTotp, memberScope } from './totp';
 import { clientIp, isSampleGuest } from './sample';
+import { IpPolicyService } from './ip-policy';
 
 const passwordInput = z.string().min(1).max(1024).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
 const factorInput = z.string().trim().regex(/^(?:[0-9]{6}|[a-f0-9]{32})$/i);
@@ -30,7 +31,8 @@ const sessionClaims = z.object({ tenantId: identifier, sub: identifier, sessionV
 type SessionContext = TenantContext & { readonly sessionVersion?: number };
 
 interface AuthenticatedRequest {
-  headers: { authorization?: string };
+  headers: { authorization?: string } & Record<string, string | string[] | undefined>;
+  ip?: string;
   params?: { appId?: string; id?: string };
   tenantContext: SessionContext;
 }
@@ -41,7 +43,10 @@ export const AllowApiToken = (action: ApiTokenAction) => SetMetadata(tokenAction
 @ApiTags('session')
 @Controller('auth')
 export class SessionController {
-  constructor(private readonly sessions: JwtService) {}
+  constructor(
+    private readonly sessions: JwtService,
+    private readonly ipPolicy: IpPolicyService,
+  ) {}
 
   @Post('login')
   @Header('Cache-Control', 'no-store')
@@ -68,6 +73,22 @@ export class SessionController {
       throw new UnauthorizedException('Invalid credentials or verification code');
     }
     if (result === 'challenge') return { secondFactorRequired: true };
+    // R7 sub-gate A: IP restriction is evaluated only after credentials,
+    // membership and TOTP have all passed, before any session is signed.
+    // The refusal is indistinguishable from a credential failure, and is
+    // recorded both in the login history (failure) and the tenant audit
+    // trail (auth.ip_restricted, with the client IP).
+    const loginIp = clientIp(request);
+    if (!await this.ipPolicy.decide(identity.tenantId, loginIp)) {
+      await this.recordLogin(request, loginId, false, identity).catch(() => undefined);
+      await withTenantTransaction(identity, async (tx) => {
+        await tx.insert(tenantAuditEvents).values({
+          tenantId: identity.tenantId, actorId: identity.userId, action: 'auth.ip_restricted',
+          targetType: 'tenant', targetId: identity.tenantId, detail: { ip: loginIp, reason: 'ip_restricted' },
+        });
+      }).catch(() => undefined);
+      throw new UnauthorizedException('Invalid credentials');
+    }
     await this.recordLogin(request, loginId, true, identity).catch(() => undefined);
     return {
       accessToken: await this.sessions.signAsync({ tenantId: identity.tenantId, sessionVersion: identity.sessionVersion }, { subject: identity.userId }),
@@ -94,7 +115,10 @@ export class SessionController {
 
 @Injectable()
 export class SessionGuard implements CanActivate {
-  constructor(private readonly sessions: JwtService) {}
+  constructor(
+    private readonly sessions: JwtService,
+    private readonly ipPolicy: IpPolicyService,
+  ) {}
 
   async canActivate(executionContext: ExecutionContext) {
     const request = executionContext.switchToHttp().getRequest<AuthenticatedRequest>();
@@ -113,6 +137,10 @@ export class SessionGuard implements CanActivate {
       const tokenContext: TenantContext = { tenantId: token.tenantId, userId: token.userId };
       Object.defineProperty(tokenContext, 'tokenId', { value: token.tokenId });
       request.tenantContext = Object.freeze(tokenContext);
+      // R7 sub-gate A: deny-before-business for API-token requests too.
+      if (!await this.ipPolicy.decide(token.tenantId, clientIp(request))) {
+        throw new ForbiddenException('Access denied');
+      }
       return true;
     }
     try {
@@ -128,6 +156,12 @@ export class SessionGuard implements CanActivate {
       request.tenantContext = Object.freeze(Object.defineProperty(identity, 'sessionVersion', { value: claims.sessionVersion }));
     } catch {
       throw new UnauthorizedException('Invalid session');
+    }
+    // R7 sub-gate A: deny-before-business, after the tenant context is
+    // fixed and before the handler runs. Generic 403: the allowlist is
+    // never echoed to the caller.
+    if (!await this.ipPolicy.decide(request.tenantContext.tenantId, clientIp(request))) {
+      throw new ForbiddenException('Access denied');
     }
     return true;
   }

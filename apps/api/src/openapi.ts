@@ -591,6 +591,17 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     items: z.array(z.object({ id, userId: nullableId, loginName: text, userName: text.nullable(), success: flag, ip: text.nullable(), userAgent: text.nullable(), createdAt: timestamp })),
     next: text.nullable(),
   }) } },
+  [tenant + '/ip-policy']: {
+    get: { reply: z.object({
+      enabled: flag, version: integer,
+      rules: z.array(z.object({ cidr: text, note: text.nullable() })), currentIp: text,
+    }), description: 'R7 sub-gate A: tenant IP restriction policy, normalized rules, and the caller IP as the server sees it (admin only).' },
+    put: { body: tenantHttp.ipPolicyInput, reply: z.object({
+      enabled: flag, version: integer,
+      rules: z.array(z.object({ cidr: text, note: text.nullable() })),
+    }), conflict: errorSchema,
+      description: 'Replaces the whole rule set under an expectedVersion check. A save that would lock out the caller requires acknowledgeLockoutRisk.' },
+  },
   [tenant + '/worker-health']: { get: { reply: z.array(z.object({
     id, component: z.string(), category: z.string(), failures: z.number().int(), sample: z.string().nullable(),
     windowStart: timestamp, windowEnd: timestamp,
