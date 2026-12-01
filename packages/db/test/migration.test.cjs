@@ -45,7 +45,7 @@ test('all Drizzle migrations run from an empty PostgreSQL database and can be re
       'automation_audit_events', 'automation_cadence_plans', 'automation_cadence_slots', 'automation_date_backfills', 'automation_grants', 'automation_problem_chains', 'automation_rule_versions', 'automation_rules',
       'automation_run_actions', 'automation_runs', 'automation_schedules', 'automation_webhook_attempts', 'automation_webhook_deliveries', 'automation_webhook_endpoints',
       'bulk_delete_tasks', 'chart_snapshots', 'comment_mentions', 'csv_jobs', 'deployment_instance', 'export_jobs',
-      'fields', 'file_extractions', 'file_references', 'files', 'group_members', 'import_jobs',
+      'fields', 'file_extractions', 'file_references', 'files', 'group_members', 'guest_file_bindings', 'guest_invitations', 'guest_memberships', 'import_jobs',
       'issued_auto_numbers', 'login_credentials', 'login_events', 'member_groups', 'migration_audit_log', 'migration_tokens',
       'notifications', 'organizations', 'outbox', 'permission_audit', 'portal_audit_events', 'portal_versions',
       'portals', 'record_categories', 'record_comments', 'record_create_keys', 'record_events', 'record_references',

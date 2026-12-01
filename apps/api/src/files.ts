@@ -26,6 +26,11 @@ export const fileIds = z.array(identifier).refine((ids) => new Set(ids).size ===
 const uploadInput = z.strictObject({
   name: z.string().min(1).max(240).refine((name) => !/[\x00-\x1f\x7f/\\\p{Surrogate}]/u.test(name)),
   type: z.enum(attachmentTypes),
+  // R7 sub-gate B plan B: guest uploads must name the attachment field
+  // they are bound to (and the existing record, when uploading onto one).
+  // Ignored for member uploads.
+  fieldId: identifier.optional(),
+  recordId: identifier.optional(),
 });
 
 const extractionStatus = z.object({
@@ -37,12 +42,6 @@ const extractionStatus = z.object({
 });
 
 export const fileHttp = { uploadInput, extractionStatus };
-
-// R7 sub-gate B plan B: guest uploads must name the attachment field they
-// are bound to (and the existing record, when uploading onto one).
-const guestBindingInput = z.strictObject({
-  fieldId: identifier, recordId: identifier.optional(),
-});
 
 function hasSignature(type: (typeof attachmentTypes)[number], data: Buffer) {
   // Plain-text types have no magic bytes: the authenticity check is that
@@ -71,11 +70,13 @@ export class FileService {
     return and(eq(files.tenantId, tenantId), eq(files.appId, appId), eq(files.id, id));
   }
 
-  async upload(context: TenantContext, appId: string, input: z.infer<typeof uploadInput>, body: Buffer,
-    binding?: z.infer<typeof guestBindingInput>) {
+  async upload(context: TenantContext, appId: string, input: z.infer<typeof uploadInput>, body: Buffer) {
     const { tenantId, userId } = context;
     if (!Buffer.isBuffer(body)) throw new BadRequestException('Expected a binary upload');
     if (context.principalKind === 'guest') {
+      const binding = input.fieldId
+        ? { fieldId: input.fieldId, recordId: input.recordId }
+        : undefined;
       return this.uploadGuest(context, appId, input, body, binding);
     }
     const pending = await withTenantTransaction(context, async (tx) => {
@@ -129,7 +130,7 @@ export class FileService {
    * Size/type/signature constraints are the app's own, unchanged.
    */
   private async uploadGuest(context: TenantContext, appId: string, input: z.infer<typeof uploadInput>,
-    body: Buffer, binding: z.infer<typeof guestBindingInput> | undefined) {
+    body: Buffer, binding: { fieldId: string; recordId?: string } | undefined) {
     const { tenantId, userId } = context;
     if (!binding) throw new BadRequestException('Guest uploads require a field binding');
     const pending = await withTenantTransaction(context, async (tx) => {
@@ -385,14 +386,7 @@ export class FileController {
   async upload(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Query() query: unknown, @Body() body: Buffer) {
     await this.sample.assertNotGuest(context, '添付ファイルのアップロード');
-    // Guest plan-B binding params ride along in the query; they are not
-    // part of uploadInput (a strict object), so they are lifted out first.
-    const rawQuery = { ...((query ?? {}) as Record<string, unknown>) };
-    const binding = context.principalKind === 'guest'
-      ? parseInput(guestBindingInput, { fieldId: rawQuery.fieldId, recordId: rawQuery.recordId })
-      : undefined;
-    if (binding) { delete rawQuery.fieldId; delete rawQuery.recordId; }
-    return this.files.upload(context, parseInput(identifier, appId), parseInput(uploadInput, rawQuery), body, binding);
+    return this.files.upload(context, parseInput(identifier, appId), parseInput(uploadInput, query), body);
   }
 
   @Get(':id')

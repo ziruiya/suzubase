@@ -22,6 +22,7 @@ import { automationHttp } from './automation';
 import { categoryHttp } from './categories';
 import { portalHttp } from './portal';
 import { spacesHttp } from './spaces';
+import { guestHttp } from './guests';
 import { searchHttp } from './global-search';
 import { aggregateQueryInput, chartInput } from './chart-input';
 
@@ -355,6 +356,23 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     post: { body: spacesHttp.createSpaceInput, reply: z.looseObject({ id, name: text, defaultTopicId: id }), conflict: errorSchema },
   },
   '/spaces/directory': { get: { reply: z.looseObject({ users: z.array(z.looseObject({})), organizations: z.array(z.looseObject({})), groups: z.array(z.looseObject({})) }) } },
+  '/spaces/{spaceId}/guests/access': { patch: { body: guestHttp.accessInput, reply: z.object({ spaceId: id, guestAccess: flag }),
+    description: 'R7 sub-gate B: enable or disable guest access for one space (space admin or tenant admin). Disabling rejects pending invitations at acceptance and blocks every guest path into the space.' } },
+  '/spaces/{spaceId}/guests/invitations': { post: { body: guestHttp.inviteInput, conflict: errorSchema,
+    reply: z.object({ invitationId: id, token: text, expiresAt: timestamp }),
+    description: 'Issues a guest invitation (single active pending invitation per space and email, 7-day expiry, token shown once). Member and system addresses are refused.' } },
+  '/spaces/{spaceId}/guests': { get: { reply: z.object({
+      guestAccess: flag,
+      memberships: z.array(z.object({ userId: id, email: text, displayName: text.nullable(), status: text, invitedBy: id, createdAt: timestamp, updatedAt: timestamp })),
+      invitations: z.array(z.object({ id, email: text, expiresAt: timestamp, createdAt: timestamp, invitedBy: id })),
+    }), description: 'Guest access state, guest memberships and pending invitations for one space (space admin or tenant admin).' } },
+  '/spaces/{spaceId}/guests/{userId}': { delete: { reply: z.object({ revoked: z.literal(true) }),
+    description: 'Revokes one guest membership; the guest sessions are invalidated tenant-wide at once.' } },
+  '/spaces/{spaceId}/guests/leave': { post: { reply: z.object({ left: z.literal(true) }),
+    description: 'The calling guest leaves the space; their sessions are invalidated at once.' } },
+  '/guest-invitations/accept': { post: { body: guestHttp.acceptInput,
+    reply: z.object({ tenantId: id, spaceId: id, userId: id, email: text }),
+    description: 'Public invitation acceptance: creates the guest account, or reuses the existing guest account after password proof. All acceptance conditions are re-checked at acceptance time.' } },
   '/spaces/{id}': {
     get: { reply: z.looseObject({ space: z.looseObject({ id, name: text }), access: z.looseObject({ canEnter: flag }) }) },
     patch: { body: spacesHttp.patchSpaceInput, reply: z.looseObject({ id, name: text }), conflict: errorSchema },
