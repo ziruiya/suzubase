@@ -1,11 +1,11 @@
 import {
-  BadRequestException, Body, Controller, Get, Header, Injectable, NotFoundException, Param, Post, Query,
+  BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Header, Injectable, NotFoundException, Param, Post, Query,
   StreamableFile, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import {
   and, eq, inArray, isNull, spaceAuditEvents, spaceFileCleanupTasks, spaceFiles, spacePostAttachments,
-  spaceTopicPosts, spaceTopics, sql, type TenantContext, type TenantTransaction, withTenantTransaction,
+  spaceTopicPosts, spaceTopics, sql, tenantMembers, type TenantContext, type TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AuthorizationService } from './authorization';
@@ -300,6 +300,63 @@ export class SpaceFilesService {
     return retained.length;
   }
 
+  private async requireTenantAdmin(tx: TenantTransaction, context: TenantContext) {
+    const [member] = await tx.select({ isAdmin: tenantMembers.isAdmin }).from(tenantMembers).where(and(
+      eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId),
+      isNull(tenantMembers.disabledAt),
+    ));
+    if (!member?.isAdmin) throw new ForbiddenException('无权限');
+  }
+
+  /**
+   * SPA-CODE-01: the ops surface for space-purge cleanup tasks. A task
+   * that exhausts its automatic retries is parked FAILED -- never
+   * silently dropped -- and a tenant admin can requeue it here. The
+   * requeue keeps the original storageKey and the worker still only
+   * completes the task after exists() proves the object is gone.
+   */
+  async listCleanupTasks(context: TenantContext, spaceId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.requireTenantAdmin(tx, context);
+      // No space-existence check: cleanup tasks exist precisely because
+      // their space was purged, so the task rows outlive the space row.
+      // Tenant scope plus the admin gate is the authorization boundary.
+      const tasks = await tx.select({
+        id: spaceFileCleanupTasks.id, fileId: spaceFileCleanupTasks.fileId,
+        state: spaceFileCleanupTasks.state, attempts: spaceFileCleanupTasks.attempts,
+        error: spaceFileCleanupTasks.error, createdAt: spaceFileCleanupTasks.createdAt,
+        completedAt: spaceFileCleanupTasks.completedAt,
+      }).from(spaceFileCleanupTasks).where(and(
+        eq(spaceFileCleanupTasks.tenantId, context.tenantId),
+        eq(spaceFileCleanupTasks.spaceId, spaceId),
+      )).orderBy(sql`${spaceFileCleanupTasks.createdAt} DESC`, spaceFileCleanupTasks.id).limit(100);
+      return { tasks };
+    });
+  }
+
+  async retryCleanupTask(context: TenantContext, spaceId: string, taskId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.requireTenantAdmin(tx, context);
+      const [task] = await tx.select().from(spaceFileCleanupTasks).where(and(
+        eq(spaceFileCleanupTasks.tenantId, context.tenantId),
+        eq(spaceFileCleanupTasks.spaceId, spaceId), eq(spaceFileCleanupTasks.id, taskId),
+      )).for('update');
+      if (!task) throw new NotFoundException('无权限');
+      if (task.state !== 'FAILED') {
+        throw new ConflictException('Only a FAILED cleanup task can be requeued');
+      }
+      await tx.update(spaceFileCleanupTasks).set({ state: 'PENDING' }).where(and(
+        eq(spaceFileCleanupTasks.tenantId, context.tenantId),
+        eq(spaceFileCleanupTasks.id, task.id),
+      ));
+      await this.audit(tx, context, 'space.file.cleanup-retry', spaceId, {
+        fileId: task.fileId, taskId: task.id, reason: 'ops-requeue', result: 'pending',
+        attempts: task.attempts,
+      });
+      return { id: task.id, state: 'PENDING' as const, attempts: task.attempts };
+    });
+  }
+
   async download(context: TenantContext, spaceId: string, topicId: string, postId: string, fileId: string) {
     const { file, data } = await withTenantTransaction(context, async (tx) => {
       const access = await this.authorization.spaceAccess(tx, context, spaceId);
@@ -359,5 +416,25 @@ export class SpaceFilesController {
     @Param('topicId') topicId: string, @Param('postId') postId: string, @Param('fileId') fileId: string) {
     return this.spaceFiles.download(context, parseInput(identifier, id), parseInput(identifier, topicId),
       parseInput(identifier, postId), parseInput(identifier, fileId));
+  }
+}
+
+@ApiTags('space-files')
+@ApiBearerAuth()
+@UseGuards(SessionGuard)
+@Controller('spaces/:id')
+export class SpaceFileCleanupController {
+  constructor(private readonly spaceFiles: SpaceFilesService) {}
+
+  @Get('file-cleanup-tasks')
+  list(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.spaceFiles.listCleanupTasks(context, parseInput(identifier, id));
+  }
+
+  @Post('file-cleanup-tasks/:taskId/retry')
+  retry(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
+    @Param('taskId') taskId: string) {
+    return this.spaceFiles.retryCleanupTask(context, parseInput(identifier, id),
+      parseInput(identifier, taskId));
   }
 }

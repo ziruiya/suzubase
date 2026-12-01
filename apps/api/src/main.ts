@@ -31,7 +31,7 @@ import { SampleController, SamplePolicy, clientIp } from './sample';
 import { IpPolicyService } from './ip-policy';
 import { PortalController, PortalService, PortalsService, WidgetDataService } from './portal';
 import { SpacesController, SpacesService } from './spaces';
-import { SpaceFilesController, SpaceFilesService } from './space-files';
+import { SpaceFileCleanupController, SpaceFilesController, SpaceFilesService } from './space-files';
 import { GuestInvitationController, GuestsService, SpaceGuestsController } from './guests';
 import { Controller, Get, Module, ServiceUnavailableException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -61,7 +61,7 @@ class HealthController {
     signOptions: { algorithm: 'HS256', expiresIn: '1h', issuer: 'suzubase', audience: 'suzubase-session' },
     verifyOptions: { algorithms: ['HS256'], issuer: 'suzubase', audience: 'suzubase-session' },
   })],
-  controllers: [HealthController, SessionController, SessionProfileController, SampleController, PortalController, SpacesController, SpaceFilesController, AppSchemaController, RecordsController, ChartsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, FileController, NotificationController, NotificationPreferencesController, SystemNotificationController, CommentController, CsvController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController, GlobalSearchController, GlobalSearchAdminController, AppGroupController, BulkDeleteController, AppWebhookController, SpaceGuestsController, GuestInvitationController, AppPurgeController],
+  controllers: [HealthController, SessionController, SessionProfileController, SampleController, PortalController, SpacesController, SpaceFilesController, SpaceFileCleanupController, AppSchemaController, RecordsController, ChartsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, FileController, NotificationController, NotificationPreferencesController, SystemNotificationController, CommentController, CsvController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController, GlobalSearchController, GlobalSearchAdminController, AppGroupController, BulkDeleteController, AppWebhookController, SpaceGuestsController, GuestInvitationController, AppPurgeController],
   providers: [AuthorizationService, SessionGuard, IpPolicyService, SamplePolicy, PortalService, PortalsService, WidgetDataService, SpacesService, SpaceFilesService, AppSchemaService, RecordService, RecordQueryService, AggregationService, ChartsService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, FileService, SearchService, GlobalSearchService, SearchIndexer, AttachmentExtractionService, NotificationService, NotificationPlanner, CommentService, CsvService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard, AppGroupService, BulkDeleteService, AppWebhookService, GuestsService, AppPurgeService],
 
 })

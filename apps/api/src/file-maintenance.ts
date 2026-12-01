@@ -1,9 +1,23 @@
-import { and, eq, files, fileReferences, guestFileBindings, isNull, spaceFileCleanupTasks, spaceFiles, spacePostAttachments, sql, tableFileReferences, type TenantContext, type TenantTransaction, withTenantTransaction } from '@suzubase/db';
+import { and, eq, files, fileReferences, guestFileBindings, isNull, spaceAuditEvents, spaceFileCleanupTasks, spaceFiles, spacePostAttachments, sql, tableFileReferences, type TenantContext, type TenantTransaction, withTenantTransaction } from '@suzubase/db';
 import { attachmentKey, localAttachmentStorage, spaceAttachmentKey, type StorageAdapter } from './storage';
 
 export interface FileRetention {
   deletedHours: number;
   temporaryHours: number;
+}
+
+/**
+ * SPA-CODE-02: cleanup outcomes are auditable in the same ledger as the
+ * user-driven space file actions (space_audit_events). The insert rides
+ * the same (sub)transaction as the state change it records, so a cleanup
+ * success is audited exactly once -- a rolled-back pass leaves no event,
+ * and a completed pass is never a candidate again.
+ */
+function auditSpaceCleanup(tx: TenantTransaction, context: TenantContext, action: string,
+  spaceId: string, details: Record<string, unknown>) {
+  return tx.insert(spaceAuditEvents).values({
+    tenantId: context.tenantId, spaceId, appId: null, actorId: context.userId, action, details,
+  });
 }
 
 export async function cleanupFiles(context: TenantContext, retention: FileRetention,
@@ -105,6 +119,9 @@ export async function cleanupSpaceFiles(context: TenantContext, retention: FileR
             eq(spacePostAttachments.tenantId, file.tenantId),
             eq(spacePostAttachments.fileId, file.id), eq(spacePostAttachments.state, 'staged'),
           ));
+          await auditSpaceCleanup(item, context, 'space.file.expired', file.spaceId, {
+            fileId: file.id, reason: 'staged-expired', result: 'purged',
+          });
         });
         result.expiredStaged++;
       } catch (error) {
@@ -119,7 +136,12 @@ export async function cleanupSpaceFiles(context: TenantContext, retention: FileR
     )).orderBy(spaceFiles.createdAt, spaceFiles.id).limit(100).for('update', { skipLocked: true });
     for (const file of deletedExpired) {
       try {
-        await tx.transaction(async (item) => { await purgeRow(item, file); });
+        await tx.transaction(async (item) => {
+          await purgeRow(item, file);
+          await auditSpaceCleanup(item, context, 'space.file.purged', file.spaceId, {
+            fileId: file.id, reason: 'deleted-retention', result: 'purged',
+          });
+        });
         result.purgedDeleted++;
       } catch (error) {
         result.failed++;
@@ -159,6 +181,9 @@ export async function processSpaceFileCleanup(context: TenantContext,
           eq(spaceFileCleanupTasks.tenantId, task.tenantId),
           eq(spaceFileCleanupTasks.id, task.id),
         ));
+        await auditSpaceCleanup(tx, context, 'space.file.cleanup-done', task.spaceId, {
+          fileId: task.fileId, taskId: task.id, reason: 'space-purge', result: 'done',
+        });
         done++;
       } catch (error) {
         failed++;

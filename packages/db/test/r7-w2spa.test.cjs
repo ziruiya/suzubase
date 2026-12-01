@@ -370,3 +370,134 @@ test('SPA-09 guest access intersects with post attachments', async () => {
   });
   assert.equal((await download(guestToken, space.id, topicId, post.id, uploaded.body.id)).status, 404);
 });
+
+test('SPA-10 FAILED cleanup task parks; an admin requeue completes it', async () => {
+  configureRuntime();
+  const { LocalStorageAdapter, spaceAttachmentKey } = require('../../../apps/api/dist/storage.js');
+  const { processSpaceFileCleanup } = require('../../../apps/api/dist/file-maintenance.js');
+  const { mkdir, rm, writeFile } = require('node:fs/promises');
+  const storage = new LocalStorageAdapter(storageRoot());
+  const w = await world();
+  const context = { tenantId: w.owner.tenantId, userId: w.owner.userId };
+  const [fileId] = await stage(w.tokens.owner, w.space.id, w.topicId, 1, 'fail');
+  await createPost(w.tokens.owner, w.space.id, w.topicId, [fileId]);
+  const key = spaceAttachmentKey(w.owner.tenantId, w.space.id, fileId);
+  await expectRequest(200, '/spaces/' + w.space.id, { method: 'DELETE', token: w.tokens.owner });
+  const purged = await expectRequest(201, '/spaces/' + w.space.id + '/purge', {
+    method: 'POST', token: w.tokens.admin,
+  });
+  assert.equal(purged.fileCleanupTasks, 1);
+  const taskRow = () => withSql(async (db) => {
+    const { rows } = await db.query(
+      'SELECT id, state, attempts FROM space_file_cleanup_tasks WHERE tenant_id = $1 AND space_id = $2',
+      [w.owner.tenantId, w.space.id]);
+    return rows[0];
+  });
+  const task = await taskRow();
+  // Sabotage: replace the stored object with a non-empty directory, so
+  // removal keeps failing while exists() still reports it as present.
+  const objectPath = join(storageRoot(), key);
+  await rm(objectPath);
+  await mkdir(objectPath, { recursive: true });
+  await writeFile(join(objectPath, 'blocker'), 'x');
+  for (let i = 0; i < 10; i++) {
+    assert.deepEqual(await processSpaceFileCleanup(context, storage), { done: 0, failed: 1, pending: 0 });
+  }
+  const parked = await taskRow();
+  assert.deepEqual([parked.state, parked.attempts], ['FAILED', 10]);
+  // A FAILED task is parked: later passes no longer scan it.
+  assert.deepEqual(await processSpaceFileCleanup(context, storage), { done: 0, failed: 0, pending: 0 });
+  // The ops path is tenant-admin only, and only for tasks that exist.
+  const memberRetry = await request('/spaces/' + w.space.id + '/file-cleanup-tasks/' + task.id + '/retry', {
+    method: 'POST', token: w.tokens.member,
+  });
+  assert.equal(memberRetry.status, 403);
+  const ghostRetry = await request('/spaces/' + w.space.id + '/file-cleanup-tasks/' + randomUUID() + '/retry', {
+    method: 'POST', token: w.tokens.admin,
+  });
+  assert.equal(ghostRetry.status, 404);
+  // Repair storage (a real object again), requeue via the ops endpoint,
+  // and let the worker finish: DONE only once the object is verifiably gone.
+  await rm(objectPath, { recursive: true });
+  await writeFile(objectPath, PDF);
+  const requeued = await expectRequest(201, '/spaces/' + w.space.id + '/file-cleanup-tasks/' + task.id + '/retry', {
+    method: 'POST', token: w.tokens.admin,
+  });
+  assert.equal(requeued.state, 'PENDING');
+  assert.deepEqual(await processSpaceFileCleanup(context, storage), { done: 1, failed: 0, pending: 0 });
+  assert.equal(await storage.exists(key), false);
+  assert.equal((await taskRow()).state, 'DONE');
+  // A completed task cannot be requeued.
+  const doneRetry = await request('/spaces/' + w.space.id + '/file-cleanup-tasks/' + task.id + '/retry', {
+    method: 'POST', token: w.tokens.admin,
+  });
+  assert.equal(doneRetry.status, 409);
+  const listed = await expectRequest(200, '/spaces/' + w.space.id + '/file-cleanup-tasks', {
+    token: w.tokens.admin,
+  });
+  assert.equal(listed.tasks.length, 1);
+  assert.equal(listed.tasks[0].state, 'DONE');
+});
+
+test('SPA-11 cleanup outcomes are audited exactly once per success', async () => {
+  configureRuntime();
+  const { LocalStorageAdapter } = require('../../../apps/api/dist/storage.js');
+  const { cleanupSpaceFiles, processSpaceFileCleanup } = require('../../../apps/api/dist/file-maintenance.js');
+  const storage = new LocalStorageAdapter(storageRoot());
+  const w = await world();
+  const context = { tenantId: w.owner.tenantId, userId: w.owner.userId };
+  const retention = { deletedHours: 720, temporaryHours: 24 };
+  const auditCount = (action, fileId) => withSql(async (db) => {
+    const { rows } = await db.query(
+      `SELECT count(*)::int AS n FROM space_audit_events
+       WHERE tenant_id = $1 AND space_id = $2 AND action = $3 AND details->>'fileId' = $4`,
+      [w.owner.tenantId, w.space.id, action, fileId]);
+    return rows[0].n;
+  });
+  // Staged-expiry success writes exactly one space.file.expired event.
+  const [stagedId] = await stage(w.tokens.owner, w.space.id, w.topicId, 1, 'aud');
+  await withSql((db) => db.query(
+    `UPDATE space_post_attachments SET created_at = now() - interval '25 hours'
+     WHERE tenant_id = $1 AND file_id = $2`, [w.owner.tenantId, stagedId]));
+  await cleanupSpaceFiles(context, retention, storage);
+  assert.equal(await auditCount('space.file.expired', stagedId), 1);
+  await cleanupSpaceFiles(context, retention, storage);
+  assert.equal(await auditCount('space.file.expired', stagedId), 1);
+  // Deleted-retention success writes exactly one space.file.purged event.
+  const [deletedId] = await stage(w.tokens.owner, w.space.id, w.topicId, 1, 'aud2');
+  const post = await createPost(w.tokens.owner, w.space.id, w.topicId, [deletedId]);
+  await expectRequest(200, '/spaces/' + w.space.id + '/topics/' + w.topicId + '/posts/' + post.id, {
+    method: 'DELETE', token: w.tokens.owner,
+  });
+  await withSql((db) => db.query(
+    `UPDATE space_files SET deleted_at = now() - interval '721 hours'
+     WHERE tenant_id = $1 AND id = $2`, [w.owner.tenantId, deletedId]));
+  await cleanupSpaceFiles(context, retention, storage);
+  assert.equal(await auditCount('space.file.purged', deletedId), 1);
+  // Purge-task completion writes exactly one space.file.cleanup-done
+  // event carrying the task id.
+  const [purgedId] = await stage(w.tokens.owner, w.space.id, w.topicId, 1, 'aud3');
+  await createPost(w.tokens.owner, w.space.id, w.topicId, [purgedId]);
+  await expectRequest(200, '/spaces/' + w.space.id, { method: 'DELETE', token: w.tokens.owner });
+  await expectRequest(201, '/spaces/' + w.space.id + '/purge', {
+    method: 'POST', token: w.tokens.admin,
+  });
+  const task = await withSql(async (db) => {
+    const { rows } = await db.query(
+      'SELECT id FROM space_file_cleanup_tasks WHERE tenant_id = $1 AND space_id = $2 AND file_id = $3',
+      [w.owner.tenantId, w.space.id, purgedId]);
+    return rows[0];
+  });
+  await processSpaceFileCleanup(context, storage);
+  const doneAudits = await withSql(async (db) => {
+    const { rows } = await db.query(
+      `SELECT details FROM space_audit_events WHERE tenant_id = $1 AND space_id = $2
+       AND action = 'space.file.cleanup-done' AND details->>'fileId' = $3`,
+      [w.owner.tenantId, w.space.id, purgedId]);
+    return rows;
+  });
+  assert.equal(doneAudits.length, 1);
+  assert.equal(doneAudits[0].details.taskId, task.id);
+  await processSpaceFileCleanup(context, storage);
+  assert.equal(await auditCount('space.file.cleanup-done', purgedId), 1);
+});
