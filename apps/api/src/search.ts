@@ -4,7 +4,7 @@ import {
 } from '@suzubase/db';
 import { categorySubtreeIds, type FieldDefinition } from '@suzubase/shared-types';
 import { z } from 'zod';
-import { normalizeSearch, searchableKinds } from './search-projection';
+import { normalizeSearch, perFieldSearchKinds } from './search-projection';
 import { AppSchemaService } from './app-schema';
 import { RecordQueryService } from './record-query';
 import { identifier, postgresErrorCode } from './validation';
@@ -43,7 +43,7 @@ export class SearchService {
     fields: Pick<FieldDefinition, 'fieldId' | 'type' | 'searchMode'>[], input: z.infer<typeof searchInput>) {
     const field = fields.find(({ fieldId }) => fieldId === input.field);
     if (!field) throw new NotFoundException('无权限');
-    const kinds = searchableKinds(field);
+    const kinds = perFieldSearchKinds(field);
     const kind = input.mode === 'tail' ? 'phone-reverse' : kinds[0];
     if (!kind || !kinds.includes(kind) || (input.mode === 'prefix' && kind !== 'customer-id')) {
       throw new BadRequestException('Search mode is unavailable for this field');

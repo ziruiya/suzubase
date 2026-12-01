@@ -330,6 +330,7 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   '/work-inbox': { get: { reply: workInbox } },
   '/search/global': { get: { query: searchHttp.globalQuery, reply: searchHttp.globalReply } },
   '/search/admin/status': { get: { reply: searchHttp.statusReply, description: 'Tenant administrators only.' } },
+  '/search/admin/reprojection-tasks': { get: { reply: searchHttp.reprojectionTasksReply, description: 'Tenant administrators only. Recent search reprojection tasks (O4): a task is DONE only after its reprojection has actually been applied by the indexer.' } },
   '/search/admin/rebuild': { post: { body: z.object({}), reply: searchHttp.rebuildReply, status: 200, conflict: errorSchema, description: 'Tenant administrators only. A build already in progress is a 409.' } },
   '/search/admin/sync': { post: { body: z.object({}), reply: searchHttp.syncReply, status: 200, description: 'Tenant administrators only.' } },
   '/portals': {

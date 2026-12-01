@@ -19,7 +19,8 @@ import { dataPreflight, formLayoutInput, isDestructive, migrationInput, referenc
   validLayout, withoutLayoutField, type MigrationStrategy } from './schema-preflight';
 import { retireChangedIndexes } from './runtime-index-state';
 import { fieldChanges, serializeRecord, writeRecordEvent } from './record-events';
-import { enqueueSearchEvent, projectSearchValues } from './search-projection';
+import { enqueueSearchEvent, projectSearchValues, searchableKinds } from './search-projection';
+import { recordReprojectionTask } from './search-reprojection';
 import { normalizeReferencePresentation, referencePresentation } from './reference-config';
 import { copyWorkflow, publishedWorkflowStates } from './workflow-graph';
 import { conditions, viewInput } from './view-input';
@@ -177,7 +178,7 @@ const fieldInput = fieldProperties.refine(({ options, type }) => optionFieldType
   .refine(({ type, table }) => (type === 'table') === Boolean(table), { path: ['table'] })
   .refine(({ type, related }) => (type === 'related') === Boolean(related), { path: ['related'] })
   .refine(({ type, lookup }) => (type === 'lookup') === Boolean(lookup), { path: ['lookup'] })
-  .refine(({ type, searchMode }) => !searchMode || type === 'text', { path: ['searchMode'] })
+  .refine(({ type, searchMode }) => !searchMode || type === 'text', { path: ['searchMode'], message: 'searchMode is only compatible with text fields' })
   .refine(({ type, attributes, options }) => validFieldAttributes(type, attributes, options), { path: ['attributes'] });
 const lifecycleInput = z.strictObject({
   action: z.enum(['archive', 'activate', 'restore']),
@@ -901,6 +902,14 @@ export class AppSchemaService {
       dependencyProblems.push(...workflow.problems);
       dependencyProblems.push(...await categoryRemovalProblems(tx, context, appId,
         previous.categoryConfiguration, draft.categoryConfiguration));
+      // O4 frozen compatibility: searchMode exists only on text fields.
+      // The input schema refuses it elsewhere; this gate freezes the
+      // same rule at publish for definitions that arrived by any path.
+      for (const field of draftFields) {
+        if (field.searchMode && field.type !== 'text') {
+          dependencyProblems.push({ fieldId: field.fieldId, dependency: 'search', reason: 'searchMode is only compatible with text fields' });
+        }
+      }
       if (!validLayout(draft.formLayout, draftFields)) {
         dependencyProblems.push({ fieldId: '', dependency: 'layout', reason: 'Update invalid layout references' });
       }
@@ -957,6 +966,18 @@ export class AppSchemaService {
       const report = plan.length ? await this.applyMigration(tx, context, appId, version, draftFields, plan, disclosedRepairs, migration!) : undefined;
       await moveToAdministratorPool(tx, context, appId, workflow.pool);
       await enqueueSearchEvent(tx, context.tenantId, 'app', appId);
+      // O4: a search-relevant definition diff (option display text or
+      // availability, formula, searchMode, field type) invalidates
+      // projected search text -- record the tracking task for the app
+      // event enqueued above so its completion is observable.
+      const searchRelevantChange = draftFields.some((draft) => {
+        const old = existing.get(draft.fieldId);
+        if (!old) return searchableKinds(draft).length > 0;
+        return old.type !== draft.type || old.searchMode !== draft.searchMode
+          || JSON.stringify(old.formula) !== JSON.stringify(draft.formula)
+          || JSON.stringify(old.options) !== JSON.stringify(draft.options);
+      });
+      if (searchRelevantChange) await recordReprojectionTask(tx, context, appId, 'schema-publish');
       return { published: { ...confirmation, ...(report && { migrationReport: report }) } };
     });
     if (result.failure) throw new ConflictException(result.failure);
