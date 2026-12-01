@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { assignAutoNumber, numberScope } from './auto-number';
 import { AppSchemaService } from './app-schema';
 import { AuthorizationService, formulaReferences, RecordAccess } from './authorization';
-import { AllowApiToken, AuthenticatedTenant, SessionGuard } from './identity';
+import { AllowApiToken, AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { NotificationPlanner } from './notification-planner';
 import { RecordQueryService } from './record-query';
 import { AggregationService } from './aggregation';
@@ -317,7 +317,7 @@ export class RecordService {
     }
     await this.saveLookupReferences(tx, context, record, references);
     await this.reserveUniqueValues(tx, context, record);
-    await this.reconcileFiles(tx, context, record, tables.replacements);
+    await this.reconcileFiles(tx, context, record, tables.replacements, undefined, 'create');
     await projectSearchValues(tx, context, record, fields);
     await enqueueSearchEvent(tx, context.tenantId, 'record', appId, record.id);
     const eventId = await writeRecordEvent(tx, context, record, 'created', [...fieldChanges({}, data), ...tables.changes], source, undefined, causation);
@@ -371,7 +371,7 @@ export class RecordService {
       eq(records.appId, scope.appId), eq(records.id, scope.recordId), eq(records.revision, current.revision))).returning();
     if (!updated) throw new ConflictException('The parent record changed. Run preflight again.');
     await replaceTableRows(tx, scope, replacements);
-    await this.reconcileFiles(tx, context, serializeRecord(updated), replacements);
+    await this.reconcileFiles(tx, context, serializeRecord(updated), replacements, undefined, 'update');
     await writeRecordEvent(tx, context, serializeRecord(updated), 'updated', changes, 'import');
     await enqueueSearchEvent(tx, context.tenantId, 'record', appId, entry.id);
   }
@@ -692,7 +692,7 @@ export class RecordService {
       await this.saveLookupReferences(tx, context, updated, references);
       await tx.delete(recordUniqueValues).where(this.uniqueValuesScope(context, appId, recordId));
       await this.reserveUniqueValues(tx, context, updated);
-      await this.reconcileFiles(tx, context, updated, tables.replacements, restoreMeta?.restorableFileIds);
+      await this.reconcileFiles(tx, context, updated, tables.replacements, restoreMeta?.restorableFileIds, 'update');
       await projectSearchValues(tx, context, updated, definitions);
       await enqueueSearchEvent(tx, context.tenantId, 'record', appId, updated.id);
       const eventId = await writeRecordEvent(tx, context, updated, refresh ? 'lookup-refetched' : eventKind,
@@ -835,7 +835,8 @@ export class RecordService {
   }
 
   private async reconcileFiles(tx: TenantTransaction, context: TenantContext, record: RecordResponse,
-    replacements?: Map<string, TableRow[]>, restorableFileIds?: ReadonlySet<string>) {
+    replacements?: Map<string, TableRow[]>, restorableFileIds?: ReadonlySet<string>,
+    bindingMode?: 'create' | 'update') {
     const definitions = await this.appSchema.getFields(tx, context, record.appId, record.schemaVersion);
     const attachments = definitions.filter(({ type }) => type === 'attachment').map(({ fieldId }) => ({
       fieldId, ids: JSON.parse(record.data[fieldId] || '[]') as string[],
@@ -862,7 +863,7 @@ export class RecordService {
       table = { managedFieldIds, refs };
     }
     if (attachments.length || table?.managedFieldIds.length) {
-      await this.files.reconcile(tx, context, record.appId, record.id, attachments, table, restorableFileIds);
+      await this.files.reconcile(tx, context, record.appId, record.id, attachments, table, restorableFileIds, bindingMode);
     }
   }
 
@@ -1263,6 +1264,7 @@ export class RecordsController {
     description: 'Scoped to tenant, user, app and record creation. Retained until physical deletion of the record. A replay returns the original 201 response.',
     schema: { type: 'string', pattern: keyPattern.source },
   })
+  @GuestAccessible()
   async create(
     @AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Body() body: unknown, @Headers('idempotency-key') key: unknown,
@@ -1275,11 +1277,13 @@ export class RecordsController {
 
   @Get()
   @AllowApiToken('view')
+  @GuestAccessible()
   list(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
     return this.service.list(context, parseInput(identifier, appId), parseInput(pageInput, query));
   }
 
   @Get(':recordId/related/:fieldId')
+  @GuestAccessible()
   relatedRecords(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Param('recordId') recordId: string, @Param('fieldId') fieldId: string, @Query() query: unknown,
   ) {
@@ -1288,23 +1292,27 @@ export class RecordsController {
   }
 
   @Get('reference-search')
+  @GuestAccessible()
   referenceSearch(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
     return this.service.referenceSearch(context, parseInput(identifier, appId), parseInput(lookupSearchInput, query));
   }
 
   @Post('lookup-preview')
+  @GuestAccessible()
   lookupPreview(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Body() body: unknown) {
     const input = parseInput(lookupPreviewInput.extend({ recordId: identifier.optional() }), body);
     return this.service.previewLookup(context, parseInput(identifier, appId), input.fieldId, input.key, input.recordId);
   }
 
   @Get(':recordId/lookups/:fieldId/refresh')
+  @GuestAccessible()
   lookupRefreshPreview(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Param('recordId') recordId: string, @Param('fieldId') fieldId: string) {
     return this.service.previewRefresh(context, parseInput(identifier, appId), parseInput(identifier, recordId), parseInput(identifier, fieldId));
   }
 
   @Post(':recordId/lookups/:fieldId/refresh')
+  @GuestAccessible()
   lookupRefresh(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Param('recordId') recordId: string, @Param('fieldId') fieldId: string, @Body() body: unknown) {
     return this.service.update(context, parseInput(identifier, appId), parseInput(identifier, recordId), {
@@ -1314,12 +1322,14 @@ export class RecordsController {
 
   @Get('search')
   @AllowApiToken('view')
+  @GuestAccessible()
   searchRecords(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
     return this.search.search(context, parseInput(identifier, appId), parseInput(searchInput, query));
   }
 
   @Get('aggregates')
   @AllowApiToken('view')
+  @GuestAccessible()
   aggregate(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
     const { view, fields } = parseInput(aggregateQuery, query);
     return this.aggregation.legacyTotals(context, parseInput(identifier, appId), view, fields ?? []);
@@ -1327,6 +1337,7 @@ export class RecordsController {
 
   @Get('calendar')
   @AllowApiToken('view')
+  @GuestAccessible()
   calendar(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
     return this.service.calendarMonth(context, parseInput(identifier, appId), parseInput(calendarQuery, query));
   }
@@ -1357,10 +1368,18 @@ export class RecordsController {
     return this.service.batchUpdate(context, parseInput(identifier, appId), parseInput(batchUpdateInput, body));
   }
 
+  // SGB-06 (sub-gate B rework SGB-CODE-01): single-record delete IS a
+  // guest capability when the ACL grants it; only batch delete, restore,
+  // recycle-bin management and purge stay member-only.
   @Delete(':recordId')
   @AllowApiToken('delete')
-  remove(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
-    @Param('recordId') id: string, @Body() body: unknown) {
+  @GuestAccessible()
+  async remove(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
+    @Param('recordId') id: string, @Body() body: unknown,
+    @Headers('x-turnstile-token') turnstile: string | undefined,
+    @Headers('cf-connecting-ip') cfIp: string | undefined, @Headers('x-forwarded-for') forwardedFor: string | undefined,
+  ) {
+    await this.guestGate(context, turnstile, cfIp, forwardedFor);
     const { revision } = parseInput(revisionInput, body);
     return this.service.changeLifecycle(context, parseInput(identifier, appId), parseInput(identifier, id), revision, false);
   }
@@ -1375,11 +1394,13 @@ export class RecordsController {
 
   @Get(':recordId/form')
   @AllowApiToken('view')
+  @GuestAccessible()
   form(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') id: string) {
     return this.service.form(context, parseInput(identifier, appId), parseInput(identifier, id));
   }
 
   @Get(':recordId/archived-fields')
+  @GuestAccessible()
   archivedFields(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') id: string) {
     return this.service.readArchive(context, parseInput(identifier, appId), parseInput(identifier, id));
   }
@@ -1394,6 +1415,7 @@ export class RecordsController {
 
   @Get(':recordId/history')
   @AllowApiToken('view')
+  @GuestAccessible()
   history(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') id: string,
     @Query() query: unknown) {
     return this.service.history(context, parseInput(identifier, appId), parseInput(identifier, id),
@@ -1402,12 +1424,14 @@ export class RecordsController {
 
   @Get(':recordId')
   @AllowApiToken('view')
+  @GuestAccessible()
   get(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') id: string) {
     return this.service.get(context, parseInput(identifier, appId), parseInput(identifier, id));
   }
 
   @Put(':recordId')
   @AllowApiToken('edit')
+  @GuestAccessible()
   async update(
     @AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Param('recordId') id: string, @Body() body: unknown,

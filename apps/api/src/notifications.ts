@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { AuthorizationService } from './authorization';
 import { normalizeValue } from './field-values';
-import { AuthenticatedTenant, SessionGuard } from './identity';
+import { AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { identifier, parseInput } from './validation';
 import { conditions } from './view-input';
 import { publishedWorkflowStates } from './workflow-graph';
@@ -284,22 +284,27 @@ export class NotificationController {
     return this.notifications.save(context, parseInput(identifier, appId), parseInput(rulesInput, body).rules);
   }
   @Get('notifications')
+  @GuestAccessible()
   list(@AuthenticatedTenant() context: TenantContext, @Query() query: unknown) {
     return this.notifications.list(context, parseInput(centerFilter, query));
   }
   @Get('notifications/unread')
+  @GuestAccessible()
   unread(@AuthenticatedTenant() context: TenantContext, @Query() query: unknown) {
     return this.notifications.unread(context, parseInput(appFilter, query).appId);
   }
   @Post('notifications/read-all')
+  @GuestAccessible()
   readAll(@AuthenticatedTenant() context: TenantContext, @Query() query: unknown) {
     return this.notifications.read(context, undefined, parseInput(appFilter, query).appId);
   }
   @Post('notifications/:id/read')
+  @GuestAccessible()
   read(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
     return this.notifications.read(context, parseInput(identifier, id));
   }
   @Post('notifications/:id/open')
+  @GuestAccessible()
   open(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
     return this.notifications.open(context, parseInput(identifier, id));
   }
@@ -313,6 +318,7 @@ export const notificationPreferencesHttp = { preferencesInput };
 @Controller()
 export class NotificationPreferencesController {
   @Get('notification-preferences')
+  @GuestAccessible()
   preferences(@AuthenticatedTenant() context: TenantContext) {
     return withTenantTransaction(context, async (tx) => {
       const [member] = await tx.select({
@@ -325,6 +331,7 @@ export class NotificationPreferencesController {
   }
 
   @Put('notification-preferences')
+  @GuestAccessible()
   savePreferences(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
     const input = parseInput(preferencesInput, body);
     return withTenantTransaction(context, async (tx) => {

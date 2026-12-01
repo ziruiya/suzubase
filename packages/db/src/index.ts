@@ -16,7 +16,7 @@ export {
   searchDocuments, searchIndexOutbox, searchIndexState, fileExtractions,
   workflowDefinitions, workflowStates, workflowActions, recordWorkflowState, workflowAssignments, workflowEvents,
   workflowCountersignInstances, workflowCountersignDecisions, appGroups, bulkDeleteTasks, loginEvents, tenantAuditEvents, appWebhookConfigs, workerHealth,
-  groupMembers, loginCredentials, memberGroups, organizations, sampleSite, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users,
+  groupMembers, guestFileBindings, guestInvitations, guestMemberships, loginCredentials, memberGroups, organizations, sampleSite, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users,
 } from './schema';
 
 export interface TenantContext {
@@ -24,6 +24,10 @@ export interface TenantContext {
   readonly userId: string;
   // Set only for API-token requests (T6): the concrete token executing.
   readonly tokenId?: string;
+  // R7 sub-gate B: identity kind resolved from the DB membership row on
+  // every request (SessionGuard); JWT claims never set this. Absent means
+  // an ordinary member (all pre-gate code paths).
+  readonly principalKind?: 'member' | 'guest' | 'sample-guest';
 }
 
 export type TenantTransaction = Parameters<Parameters<NodePgDatabase['transaction']>[0]>[0];
@@ -90,6 +94,31 @@ export interface SampleSiteConfiguration {
 export async function getSampleSite(): Promise<SampleSiteConfiguration | undefined> {
   const result = await pool.query<SampleSiteConfiguration>(
     'SELECT tenant_id AS "tenantId", guest_user_id AS "guestUserId", site_key AS "siteKey" FROM authentication.sample_site()',
+  );
+  return result.rows[0];
+}
+
+// R7 sub-gate B: DB-authoritative identity kind for pre-context paths.
+export async function getMemberKind(tenantId: string, userId: string): Promise<'member' | 'guest' | undefined> {
+  const result = await pool.query<{ member_kind: string }>(
+    'SELECT authentication.member_kind($1, $2) AS member_kind',
+    [tenantId, userId],
+  );
+  const kind = result.rows[0]?.member_kind;
+  return kind === 'guest' || kind === 'member' ? kind : undefined;
+}
+
+export interface GuestInvitationLookup {
+  tenantId: string; id: string; spaceId: string; email: string;
+  status: string; expiresAt: string; invitedBy: string;
+}
+
+// R7 sub-gate B: resolve an invitation token hash to its tenant before any
+// session exists (SECURITY DEFINER helper, migration 0074).
+export async function findGuestInvitation(tokenHash: string): Promise<GuestInvitationLookup | undefined> {
+  const result = await pool.query<GuestInvitationLookup>(
+    'SELECT tenant_id AS "tenantId", id, space_id AS "spaceId", email, status, expires_at AS "expiresAt", invited_by AS "invitedBy" FROM authentication.guest_invitation_by_hash($1)',
+    [tokenHash],
   );
   return result.rows[0];
 }

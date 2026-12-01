@@ -4,12 +4,12 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import {
-  and, apps, eq, inArray, fileExtractions, fileReferences, files, isNull, records, sql, tableFileReferences, TenantContext, TenantTransaction, withTenantTransaction,
+  and, apps, eq, guestFileBindings, inArray, fileExtractions, fileReferences, files, isNull, records, sql, tableFileReferences, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { AuthorizationService } from './authorization';
-import { AllowApiToken, AuthenticatedTenant, SessionGuard } from './identity';
+import { AllowApiToken, AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { attachmentKey, localAttachmentStorage } from './storage';
 import { SamplePolicy } from './sample';
 import { identifier, parseInput } from './validation';
@@ -26,6 +26,11 @@ export const fileIds = z.array(identifier).refine((ids) => new Set(ids).size ===
 const uploadInput = z.strictObject({
   name: z.string().min(1).max(240).refine((name) => !/[\x00-\x1f\x7f/\\\p{Surrogate}]/u.test(name)),
   type: z.enum(attachmentTypes),
+  // R7 sub-gate B plan B: guest uploads must name the attachment field
+  // they are bound to (and the existing record, when uploading onto one).
+  // Ignored for member uploads.
+  fieldId: identifier.optional(),
+  recordId: identifier.optional(),
 });
 
 const extractionStatus = z.object({
@@ -68,6 +73,12 @@ export class FileService {
   async upload(context: TenantContext, appId: string, input: z.infer<typeof uploadInput>, body: Buffer) {
     const { tenantId, userId } = context;
     if (!Buffer.isBuffer(body)) throw new BadRequestException('Expected a binary upload');
+    if (context.principalKind === 'guest') {
+      const binding = input.fieldId
+        ? { fieldId: input.fieldId, recordId: input.recordId }
+        : undefined;
+      return this.uploadGuest(context, appId, input, body, binding);
+    }
     const pending = await withTenantTransaction(context, async (tx) => {
       const { app } = await this.schema.writable(tx, context, appId, 'edit').catch((error) => {
         if (!(error instanceof NotFoundException)) throw error;
@@ -110,6 +121,78 @@ export class FileService {
   }
 
   /**
+   * R7 sub-gate B, upload plan B (guests only): the upload is bound at
+   * creation to (user, app, attachment field, optional existing record).
+   * Existing-record mode requires edit access to that record and edit
+   * permission on the field; staging mode (no record yet) requires the
+   * app-level create grant, and the binding is consumed atomically when
+   * the file is attached through exactly that field (see reconcile()).
+   * Size/type/signature constraints are the app's own, unchanged.
+   */
+  private async uploadGuest(context: TenantContext, appId: string, input: z.infer<typeof uploadInput>,
+    body: Buffer, binding: { fieldId: string; recordId?: string } | undefined) {
+    const { tenantId, userId } = context;
+    if (!binding) throw new BadRequestException('Guest uploads require a field binding');
+    const pending = await withTenantTransaction(context, async (tx) => {
+      // 'create' for staging (app-level grant decides), 'view' + record
+      // scope for the existing-record mode.
+      // SGB-CODE-01R (sub-gate B rework SGB-CODE-02): the existing-record
+      // mode requires the app-level EDIT grant, not view; record scope and
+      // field edit are checked separately below.
+      const { app, fields, access } = await this.schema.access(tx, context, appId,
+        binding.recordId ? 'edit' : 'create');
+      const field = fields.find(({ fieldId }) => fieldId === binding.fieldId);
+      if (!field || field.type !== 'attachment'
+        || !this.authorization.fieldDecision(access, binding.fieldId, 'edit').allowed) {
+        throw new NotFoundException('无权限');
+      }
+      if (binding.recordId) {
+        const [record] = await tx.select({ id: records.id }).from(records).where(and(
+          eq(records.tenantId, tenantId), eq(records.appId, appId), eq(records.id, binding.recordId),
+          isNull(records.deletedAt), this.authorization.recordScope(access, 'edit'),
+        ));
+        if (!record) throw new NotFoundException('无权限');
+      }
+      if (body.length > app.attachmentMaxBytes) {
+        throw new BadRequestException({ file: input.name, message: 'File exceeds the application size limit' });
+      }
+      if (!app.attachmentTypes.includes(input.type) || !hasSignature(input.type, body)) {
+        throw new BadRequestException({ file: input.name, message: 'File type is not allowed or failed its signature check' });
+      }
+      const [file] = await tx.insert(files).values({
+        tenantId, appId, uploadedBy: userId, name: input.name, contentType: input.type, bytes: body.length,
+      }).returning();
+      return file;
+    });
+    const key = attachmentKey(tenantId, appId, pending.id);
+    try {
+      return await withTenantTransaction(context, async (tx) => {
+        const [temporary] = await tx.select({ id: files.id }).from(files)
+          .where(and(this.fileScope(tenantId, appId, pending.id), eq(files.state, 'TEMPORARY'))).for('update');
+        if (!temporary) throw new Error('Pending file expired during upload');
+        const result = await this.storage.put(key, body);
+        const [ready] = await tx.update(files).set({ state: 'READY', sha256: result.sha256 })
+          .where(and(this.fileScope(tenantId, appId, pending.id), eq(files.state, 'TEMPORARY')))
+          .returning({ id: files.id, state: files.state, name: files.name, bytes: files.bytes, sha256: files.sha256 });
+        if (!ready) throw new Error('Pending file changed during upload');
+        await tx.insert(guestFileBindings).values({
+          tenantId, fileId: pending.id, userId, appId, fieldId: binding.fieldId,
+          recordId: binding.recordId ?? null,
+          expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+        });
+        return ready;
+      });
+    } catch (error) {
+      await withTenantTransaction(context, async (tx) => {
+        const [failed] = await tx.update(files).set({ state: 'DELETED', deletedAt: sql`clock_timestamp()` })
+          .where(and(this.fileScope(tenantId, appId, pending.id), eq(files.state, 'TEMPORARY'))).returning();
+        if (failed) await this.storage.removeIncomplete(key);
+      });
+      throw error;
+    }
+  }
+
+  /**
    * P4-T2: `table` carries the subtable attachment references of the table
    * fields being replaced in this write (managedFieldIds) together with
    * the full requested reference set for them. The per-record attachment
@@ -124,6 +207,11 @@ export class FileService {
     // in the record's own history even when another user uploaded them; the
     // caller pre-validates every id in this set against the record's past.
     restorableFileIds?: ReadonlySet<string>,
+    // Sub-gate B rework SGB-CODE-02: guest bindings are mode-bound. A
+    // staging binding (recordId null) may only be consumed by a record
+    // CREATE; a binding naming a record may only be consumed by an UPDATE
+    // of exactly that record. Undefined mode fails closed for guests.
+    bindingMode?: 'create' | 'update',
   ) {
     const { tenantId } = context;
     const scope = and(eq(fileReferences.tenantId, tenantId), eq(fileReferences.appId, appId), eq(fileReferences.recordId, recordId));
@@ -162,6 +250,26 @@ export class FileService {
       if (!file || (file.uploadedBy !== context.userId && !restorable) ||
         (file.state !== 'READY' && file.state !== 'ATTACHED' && !(restorable && file.state === 'DELETED'))) {
         throw new BadRequestException([{ field: fieldId, file: fileId, message: 'Attachment is unavailable' }]);
+      }
+      if (context.principalKind === 'guest') {
+        // R7 sub-gate B plan B: a guest may attach only a file carrying a
+        // live binding for exactly this (user, app, field) and, when the
+        // binding names a record, exactly this record. The binding is
+        // consumed by the attach. Subtable (table-field) attaches never
+        // have bindings and therefore always fail for guests.
+        const [binding] = await tx.select().from(guestFileBindings).where(and(
+          eq(guestFileBindings.tenantId, tenantId), eq(guestFileBindings.fileId, fileId),
+        )).for('update');
+        if (!binding || binding.userId !== context.userId || binding.appId !== appId
+          || binding.fieldId !== fieldId
+          || (binding.recordId === null && bindingMode !== 'create')
+          || (binding.recordId !== null && (bindingMode !== 'update' || binding.recordId !== recordId))
+          || new Date(binding.expiresAt).getTime() <= Date.now()) {
+          throw new BadRequestException([{ field: fieldId, file: fileId, message: 'Attachment is unavailable' }]);
+        }
+        await tx.delete(guestFileBindings).where(and(
+          eq(guestFileBindings.tenantId, tenantId), eq(guestFileBindings.fileId, fileId),
+        ));
       }
       await tx.update(files).set({ state: 'ATTACHED', referenceCount: file.referenceCount + 1 }).where(fileScope);
     };
@@ -283,6 +391,7 @@ export class FileController {
 
   @Post()
   @ApiConsumes('application/octet-stream')
+  @GuestAccessible()
   async upload(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Query() query: unknown, @Body() body: Buffer) {
     await this.sample.assertNotGuest(context, '添付ファイルのアップロード');
@@ -291,11 +400,13 @@ export class FileController {
 
   @Get(':id')
   @AllowApiToken('view')
+  @GuestAccessible()
   download(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('id') id: string) {
     return this.files.download(context, parseInput(identifier, appId), parseInput(identifier, id));
   }
 
   @Get(':id/extraction')
+  @GuestAccessible()
   extraction(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('id') id: string) {
     return this.files.extractionStatus(context, parseInput(identifier, appId), parseInput(identifier, id));
   }

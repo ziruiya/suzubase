@@ -1,7 +1,7 @@
 import { fieldContract } from '@suzubase/shared-types';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
-  and, apps, appVersions, eq, indexNumericPattern, groupMembers, isNull, memberGroups, or, organizations,
+  and, apps, appVersions, eq, indexNumericPattern, groupMembers, guestMemberships, isNull, memberGroups, or, organizations,
   permissionAudit, records, spaceMembers, spaces, sql, tenantMembers, tenants, TenantContext, TenantTransaction,
 } from '@suzubase/db';
 import {
@@ -52,8 +52,40 @@ export class AuthorizationService {
    * descendant expansion for organizations). Tenant admins do NOT bypass
    * this: data access requires the controlled elevation (joining the space).
    */
+  /** R7 sub-gate B: the caller is a guest iff the DB membership row says so. */
+  private isGuestCaller(context: TenantContext) {
+    return sql`EXISTS (
+      SELECT 1 FROM ${tenantMembers}
+      WHERE ${and(this.membership(context), eq(tenantMembers.memberKind, 'guest'))}
+    )`;
+  }
+
+  /**
+   * Guest branch of Contract II: a guest sees an app only inside a space
+   * that has guest access enabled AND where the guest holds an active
+   * guest_memberships row. Visibility, space_members and tenant admin
+   * status are all irrelevant for guests; spaceless apps are invisible.
+   */
+  private guestBoundary(context: TenantContext) {
+    return sql`(
+      ${apps.spaceId} IS NOT NULL AND EXISTS (
+        SELECT 1 FROM ${spaces}
+        WHERE ${spaces.tenantId} = ${apps.tenantId} AND ${spaces.id} = ${apps.spaceId}
+          AND ${spaces.status} = 'active' AND ${spaces.guestAccess}
+          AND EXISTS (
+            SELECT 1 FROM ${guestMemberships}
+            WHERE ${guestMemberships.tenantId} = ${spaces.tenantId}
+              AND ${guestMemberships.spaceId} = ${spaces.id}
+              AND ${guestMemberships.userId} = ${context.userId}
+              AND ${guestMemberships.status} = 'active'
+          )
+      )
+    )`;
+  }
+
   private spaceBoundary(context: TenantContext) {
     return sql`(
+      CASE WHEN ${this.isGuestCaller(context)} THEN ${this.guestBoundary(context)} ELSE (
       ${apps.spaceId} IS NULL OR EXISTS (
         SELECT 1 FROM ${spaces}
         WHERE ${spaces.tenantId} = ${apps.tenantId} AND ${spaces.id} = ${apps.spaceId}
@@ -91,6 +123,7 @@ export class AuthorizationService {
             )
           )
       )
+      ) END
     )`;
   }
 
@@ -140,6 +173,11 @@ export class AuthorizationService {
   async principal(tx: TenantTransaction, context: TenantContext) {
     const [member] = await tx.select().from(tenantMembers).where(this.membership(context));
     if (!member) throw new NotFoundException('无权限');
+    if (member.memberKind === 'guest') {
+      // R7 sub-gate B: forced regardless of stored columns (the row CHECK
+      // already forbids them; this is the evaluation-time guarantee).
+      return { ...context, organizationId: null, groups: [] as string[] };
+    }
     const groups = await tx.select({ id: groupMembers.groupId }).from(groupMembers).where(and(
       eq(groupMembers.tenantId, context.tenantId), eq(groupMembers.userId, context.userId),
     ));
@@ -191,11 +229,24 @@ export class AuthorizationService {
     ));
     if (!space) throw new NotFoundException('无权限');
     const principal = await this.principal(tx, context);
-    const [memberRow] = await tx.select({ isAdmin: tenantMembers.isAdmin }).from(tenantMembers)
+    const [memberRow] = await tx.select({ isAdmin: tenantMembers.isAdmin, memberKind: tenantMembers.memberKind }).from(tenantMembers)
       .where(this.membership(context));
     const members = await tx.select().from(spaceMembers).where(and(
       eq(spaceMembers.tenantId, context.tenantId), eq(spaceMembers.spaceId, spaceId),
     ));
+    if (memberRow?.memberKind === 'guest') {
+      // R7 sub-gate B: guests enter only via an active guest membership in
+      // a guest-enabled space; they never manage metadata or administer.
+      const [guestMembership] = await tx.select({ status: guestMemberships.status }).from(guestMemberships)
+        .where(and(eq(guestMemberships.tenantId, context.tenantId),
+          eq(guestMemberships.spaceId, spaceId), eq(guestMemberships.userId, context.userId)));
+      return {
+        space, members, matched: [] as typeof members,
+        isSpaceAdmin: false, isTenantAdmin: false,
+        canEnter: space.status === 'active' && space.guestAccess && guestMembership?.status === 'active',
+        canManageMetadata: false,
+      };
+    }
     const ancestors = await this.organizationAncestors(tx, context.tenantId, principal.organizationId);
     const matched = this.matchedSpaceSubjects(principal, members, ancestors);
     const isTenantAdmin = Boolean(memberRow?.isAdmin);

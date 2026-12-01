@@ -267,7 +267,7 @@ test('P4-T2 cleanup never purges a file still referenced from a subtable cell', 
       [owner.tenantId, app.id, controlId, owner.userId]);
       await storage.put([owner.tenantId, app.id, controlId, 1].join('/'), Buffer.from('x'));
       const result = await cleanupFiles(owner, { deletedHours: 48, temporaryHours: 24 }, storage);
-      assert.deepEqual(result, { expiredTemporary: 0, purgedDeleted: 1, failed: 0 });
+      assert.deepEqual(result, { expiredTemporary: 0, purgedDeleted: 1, expiredGuestStaged: 0, failed: 0 });
       const rows = (await db.query('SELECT id, purged_at IS NOT NULL AS purged FROM files WHERE tenant_id = $1 AND app_id = $2',
         [owner.tenantId, app.id])).rows;
       assert.equal(rows.find(({ id }) => id === protectedFile.id).purged, false);

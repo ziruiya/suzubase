@@ -115,7 +115,7 @@ test('GF-04 retention removes expired deleted bytes and crash-left temporary art
     await mkdir(dirname(stage), { recursive: true });
     await writeFile(stage, 'partially written');
     const result = await cleanupFiles(owner, { deletedHours: 48, temporaryHours: 24 }, storage);
-    assert.deepEqual(result, { expiredTemporary: 1, purgedDeleted: 1, failed: 0 });
+    assert.deepEqual(result, { expiredTemporary: 1, purgedDeleted: 1, expiredGuestStaged: 0, failed: 0 });
     await assert.rejects(stat(stage), { code: 'ENOENT' });
     for (const id of [ids.expired, ids.temporary]) await assert.rejects(stat(join(directory, key(id))), { code: 'ENOENT' });
     for (const id of [ids.fresh, ids.ready]) assert.equal((await stat(join(directory, key(id)))).size, 1);
@@ -126,7 +126,7 @@ test('GF-04 retention removes expired deleted bytes and crash-left temporary art
       { name: 'ready', state: 'READY', purged: false }, { name: 'temporary', state: 'DELETED', purged: true },
     ]);
     assert.deepEqual(await cleanupFiles(owner, { deletedHours: 48, temporaryHours: 24 }, storage),
-      { expiredTemporary: 0, purgedDeleted: 0, failed: 0 });
+      { expiredTemporary: 0, purgedDeleted: 0, expiredGuestStaged: 0, failed: 0 });
     t.diagnostic(JSON.stringify({ result, rows }));
   } finally {
     await db.end();

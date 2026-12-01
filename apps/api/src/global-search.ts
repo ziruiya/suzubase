@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { AuthorizationService } from './authorization';
-import { AuthenticatedTenant, SessionGuard } from './identity';
+import { AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { SearchIndexer } from './search-indexer';
 import { AttachmentExtractionService } from './attachment-extraction';
 import { fullTextNormalize, searchableKinds } from './search-projection';
@@ -443,6 +443,7 @@ export class GlobalSearchController {
   constructor(private readonly search: GlobalSearchService) {}
 
   @Get('global')
+  @GuestAccessible()
   global(@AuthenticatedTenant() context: TenantContext, @Query() query: unknown) {
     return this.search.search(context, parseInput(globalSearchInput, query));
   }
