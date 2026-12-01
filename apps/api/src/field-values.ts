@@ -1,4 +1,5 @@
-import { defaultNowSentinel, FieldDefinition, FieldOption, FieldType, isRecordInput, multiOptionFieldTypes, optionFieldTypes, RecordData } from '@suzubase/shared-types';
+import { defaultNowSentinel, FieldAttributes, FieldDefinition, FieldOption, FieldType, isRecordInput, multiOptionFieldTypes, optionFieldTypes, RecordData } from '@suzubase/shared-types';
+import Decimal from 'decimal.js';
 import { z } from 'zod';
 import { sanitizeRichText } from './rich-text';
 import { identifier } from './validation';
@@ -22,6 +23,29 @@ export function normalizeDecimal(value: string): string | undefined {
   const partial = fraction.replace(/0+$/, '');
   const prefix = sign === '-' && (whole !== '0' || partial) ? '-' : '';
   return partial ? `${prefix}${whole}.${partial}` : `${prefix}${whole}`;
+}
+
+const roundingArithmetic = Decimal.clone({ precision: 220, minE: -220, maxE: 220 });
+const roundingModes = {
+  'half-up': Decimal.ROUND_HALF_UP,
+  floor: Decimal.ROUND_FLOOR,
+  ceil: Decimal.ROUND_CEIL,
+} as const;
+
+/**
+ * R7-B (Q8): rounds a canonical decimal string to `places` fractional digits
+ * with the field's rounding mode (四捨五入 half-up / 切り捨て floor toward
+ * -infinity / 切り上げ ceil toward +infinity). Applied at write time so the
+ * stored value, the display and every aggregation share one rounding.
+ */
+export function roundDecimalString(value: string, places: number, mode: FieldAttributes['roundingMode'] = 'half-up'): string | undefined {
+  const rounded = new roundingArithmetic(value).toDecimalPlaces(places, roundingModes[mode ?? 'half-up']);
+  // B-CODE-01 (GPT R1): toString() switches to scientific notation at large
+  // exponents, which the canonical form rejects -- formatting must go
+  // through toFixed(places), and a value that still cannot be represented
+  // canonically is an explicit failure (undefined), never a silent
+  // fall-back to the unrounded input.
+  return normalizeDecimal(rounded.toFixed(places));
 }
 
 /** Compares two canonical decimal strings (normalizeDecimal output). */
@@ -90,12 +114,16 @@ export function applyFieldDefaults(fields: FieldDefinition[], data: RecordData, 
   }
 }
 
-export function normalizeValue(type: FieldType, value: string, options: FieldOption[]) {
+export function normalizeValue(type: FieldType, value: string, options: FieldOption[], attributes?: FieldAttributes) {
   if (/[\x00\p{Surrogate}]/u.test(value)) return undefined;
   if (type === 'richText') return sanitizeRichText(value);
   if (type !== 'multiline' && /[\r\n\u2028\u2029]/u.test(value)) return undefined;
   if (type === 'text' || type === 'multiline') return value;
-  if (type === 'number') return normalizeDecimal(value);
+  if (type === 'number') {
+    const normalized = normalizeDecimal(value);
+    if (normalized === undefined || attributes?.decimalPlaces === undefined) return normalized;
+    return roundDecimalString(normalized, attributes.decimalPlaces, attributes.roundingMode);
+  }
   const active = new Set(options.filter(({ disabled }) => !disabled).map(({ value }) => value));
   if (multiOptionFieldTypes.has(type)) {
     try {

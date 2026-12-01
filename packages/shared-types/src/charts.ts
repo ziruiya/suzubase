@@ -18,7 +18,7 @@ export const chartTypes: ChartType[] = [
 /** Styles apply to bar/column/area/surface only (kintone S03). */
 export const chartStyleTypes: ChartType[] = ['bar', 'column', 'area', 'surface'];
 
-export type DateBucket = 'day' | 'month' | 'quarter' | 'year';
+export type DateBucket = 'day' | 'month' | 'quarter' | 'year' | 'fiscalYear';
 
 export interface AggregateGroupKey {
   fieldId: string;

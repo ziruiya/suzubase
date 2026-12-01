@@ -1,11 +1,11 @@
 import Decimal from 'decimal.js';
-import { formulaOperators, type FieldType, type Formula, type RecordData } from '@suzubase/shared-types';
+import { formulaOperators, type FieldAttributes, type FieldType, type Formula, type RecordData } from '@suzubase/shared-types';
 import { z } from 'zod';
-import { normalizeDecimal } from './field-values';
+import { normalizeDecimal, roundDecimalString } from './field-values';
 import { identifier } from './validation';
 
 const arithmetic = Decimal.clone({ precision: 220, minE: -220, maxE: 220 });
-type Definition = { fieldId: string; type: FieldType; formula: Formula | null };
+type Definition = { fieldId: string; type: FieldType; formula: Formula | null; attributes?: FieldAttributes | null };
 type Operand = { kind: 'number' | 'text'; value: string | null };
 
 export const formulaInput = z.array(z.discriminatedUnion('kind', [
@@ -75,6 +75,25 @@ export function calculateFields(definitions: Definition[], data: RecordData) {
   for (const field of definitions) {
     if (!field.formula) continue;
     const result = evaluate(field.formula, (id) => readOperand(fields, data, id));
-    if (result.value !== null) data[field.fieldId] = result.value;
+    if (result.value !== null) {
+      // R7-B (Q8): a calculation field with decimalPlaces set stores its
+      // snapshot rounded with its rounding mode -- the same rounding a
+      // number field applies at input, so displays and aggregations agree.
+      const places = field.type === 'calculation' ? field.attributes?.decimalPlaces : undefined;
+      if (places !== undefined && result.kind === 'number') {
+        // B-CODE-01-R1: a numeric result that cannot be represented
+        // canonically (e.g. a product beyond the 200-digit storage form)
+        // fails loudly here; it never falls through to a raw store. Text
+        // results and fields without decimalPlaces keep the raw store.
+        if (normalizeDecimal(result.value) === undefined) {
+          throw new Error('Calculation result exceeds the supported precision');
+        }
+        const rounded = roundDecimalString(result.value, places, field.attributes?.roundingMode);
+        if (rounded === undefined) throw new Error('Calculation result exceeds the supported precision');
+        data[field.fieldId] = rounded;
+      } else {
+        data[field.fieldId] = result.value;
+      }
+    }
   }
 }

@@ -5,7 +5,7 @@ import { conditions } from './view-input';
 
 const groupKey = z.strictObject({
   fieldId: identifier,
-  bucket: z.enum(['day', 'month', 'quarter', 'year']).optional(),
+  bucket: z.enum(['day', 'month', 'quarter', 'year', 'fiscalYear']).optional(),
 });
 
 const measure = z.union([

@@ -50,6 +50,9 @@ export interface App extends AppSummary, ViewConfiguration {
   bulkDeleteEnabled?: boolean;
   inlineEditEnabled?: boolean;
   thumbnailsEnabled?: boolean;
+  historyDisabled?: boolean;
+  maintenanceMode?: boolean;
+  fiscalYearStartMonth?: number;
   actions?: AppRecordAction[];
   workflowStates: { code: string; name: string }[];
   localDrafts: boolean;

@@ -10,7 +10,7 @@ import {
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AuthorizationService } from './authorization';
-import { AppSchemaService } from './app-schema';
+import { AppMaintenanceException, AppSchemaService } from './app-schema';
 import { ChartsService } from './charts';
 import { AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { NotificationService } from './notifications';
@@ -121,7 +121,15 @@ export class PortalService {
         state: string | null; stateName: string | null; actedAt: string;
       }[] = [];
       for (const app of list) {
-        const { access } = await this.schemas.access(tx, context, app.id, 'view');
+        // R7-B (Q10): maintenance-mode applications contribute nothing to a
+        // non-manager's work inbox (managers pass access() untouched).
+        let access: Awaited<ReturnType<AppSchemaService['access']>>['access'];
+        try {
+          ({ access } = await this.schemas.access(tx, context, app.id, 'view'));
+        } catch (error) {
+          if (error instanceof AppMaintenanceException) continue;
+          throw error;
+        }
         const rows = await tx.select({
           recordId: recordEvents.recordId, recordNo: records.recordNo, actedAt: recordEvents.occurredAt,
           state: workflowStates.code, stateName: workflowStates.name,
@@ -266,7 +274,16 @@ export class WidgetDataService {
 
   private async visibleFields(context: TenantContext, appId: string) {
     return withTenantTransaction(context, async (tx) => {
-      const { fields, access } = await this.schemas.access(tx, context, appId, 'view');
+      let resolved: Awaited<ReturnType<AppSchemaService['access']>>;
+      try {
+        resolved = await this.schemas.access(tx, context, appId, 'view');
+      } catch (error) {
+        // R7-B (Q10): widget data for a maintenance app degrades to empty
+        // for non-managers instead of failing the surrounding page.
+        if (error instanceof AppMaintenanceException) return [];
+        throw error;
+      }
+      const { fields, access } = resolved;
       return fields.filter(({ fieldId }) => this.authorization.fieldDecision(access, fieldId, 'view').allowed);
     });
   }

@@ -1,4 +1,4 @@
-import { outbox, recordEvents, recordWorkflowState, TenantContext, TenantTransaction } from '@suzubase/db';
+import { and, apps, eq, outbox, recordEvents, recordWorkflowState, TenantContext, TenantTransaction } from '@suzubase/db';
 import { workStateScope } from './workflow-data';
 import { FieldChange, RecordData, RecordResponse } from '@suzubase/shared-types';
 
@@ -22,9 +22,17 @@ export async function writeRecordEvent(
   restoredFromRevision?: number,
 ): Promise<string> {
   const scope = { tenantId: context.tenantId, appId: record.appId };
+  // R7-B (N5, ACCEPTED_DIFFERENCE): with history recording disabled for the
+  // application, no restorable version is generated -- historySnapshot stays
+  // NULL. The event row itself (actor, kind, changes) and snapshotData (the
+  // payload the automation engine evaluates) are system records and are
+  // written exactly as before; the security audit is unaffected.
+  const [appRow] = await tx.select({ historyDisabled: apps.historyDisabled }).from(apps)
+    .where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, record.appId)));
   const [{ eventId }] = await tx.insert(recordEvents).values({
     ...scope, recordId: record.id, recordRevision: record.revision, schemaVersion: record.schemaVersion,
     actorId: context.userId, source, kind, changes, snapshotData: record.data,
+    historySnapshot: appRow?.historyDisabled ? null : record.data,
     restoredFromRevision: restoredFromRevision ?? null,
     objectType: object?.type ?? (kind.startsWith('workflow-') || kind === 'WORKFLOW_REPAIR' ? 'workflow' : 'record'),
     objectId: object?.id,

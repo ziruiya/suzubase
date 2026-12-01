@@ -12,6 +12,17 @@ import { z } from 'zod';
 import { AuthorizationService, formulaReferences, RecordAccess } from './authorization';
 import { AllowApiToken, AuthenticatedTenant, SessionGuard } from './identity';
 import { inboundReferences, inspectWorkflowChanges, lockSchemaChanges, moveToAdministratorPool, outgoingReferences } from './collaboration-preflight';
+import { writeTenantAudit } from './tenant-audit';
+
+/** R7-B (Q10): raised when a non-manager touches an application whose
+ * maintenance mode is on. Managers (tenant administrators and holders of
+ * the app 'manage' action) are never gated, so the mode can always be
+ * inspected and switched off again. */
+export class AppMaintenanceException extends ServiceUnavailableException {
+  constructor(appName: string) {
+    super({ code: 'APP_UNDER_MAINTENANCE', message: `Application "${appName}" is under maintenance` });
+  }
+}
 import { aclInput } from './acl-input';
 import { formulaInput, formulaProblems } from './formula';
 import { codePointLength, compareDecimals, normalizeDecimal, normalizeValue } from './field-values';
@@ -46,6 +57,9 @@ const settingsInput = z.strictObject({
   commentsEnabled: z.boolean().optional(),
   inlineEditEnabled: z.boolean().optional(),
   thumbnailsEnabled: z.boolean().optional(),
+  historyDisabled: z.boolean().optional(),
+  maintenanceMode: z.boolean().optional(),
+  fiscalYearStartMonth: z.int().min(1).max(12).optional(),
   icon: z.string().max(64).nullable().optional(),
   themeColor: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(),
   titleFieldId: identifier.nullable().optional(),
@@ -108,6 +122,7 @@ const fieldAttributes = z.strictObject({
   minValue: z.string().max(200).optional(),
   maxValue: z.string().max(200).optional(),
   decimalPlaces: z.int().min(0).max(10).optional(),
+  roundingMode: z.enum(['half-up', 'floor', 'ceil']).optional(),
   thousandsSeparator: z.boolean().optional(),
   unit: fieldUnit.optional(),
   displayFormat: z.enum(calculationDisplayFormats).optional(),
@@ -133,6 +148,7 @@ export function validFieldAttributes(
   if (attributes.minValue !== undefined && attributes.maxValue !== undefined &&
     compareDecimals(normalizeDecimal(attributes.minValue)!, normalizeDecimal(attributes.maxValue)!) > 0) return false;
   if (has('decimalPlaces') && type !== 'number' && type !== 'calculation') return false;
+  if (has('roundingMode') && type !== 'number' && type !== 'calculation') return false;
   if ((has('thousandsSeparator') || has('unit')) && type !== 'number' && type !== 'calculation') return false;
   if ((has('displayFormat') || has('hideFormula')) && type !== 'calculation') return false;
   if (has('arrangement') && type !== 'radio' && type !== 'checkbox') return false;
@@ -330,7 +346,49 @@ export class AppSchemaService {
       const [saved] = await tx.update(apps).set(input).where(and(
         eq(apps.tenantId, context.tenantId), eq(apps.id, appId),
       )).returning();
+      // R7-B: the history-recording (N5) and maintenance-mode (Q10) toggles
+      // are governed switches -- every actual change lands in the tenant
+      // audit trail with actor and new value.
+      if (input.historyDisabled !== undefined && input.historyDisabled !== app.historyDisabled) {
+        await writeTenantAudit(tx, context, 'app.history-recording.update', 'app', appId,
+          { historyDisabled: input.historyDisabled });
+      }
+      if (input.maintenanceMode !== undefined && input.maintenanceMode !== app.maintenanceMode) {
+        await writeTenantAudit(tx, context, 'app.maintenance-mode.update', 'app', appId,
+          { maintenanceMode: input.maintenanceMode });
+      }
       return saved;
+    });
+  }
+
+  /**
+   * R7-B (Q10): the settings-facing "applications referencing this app"
+   * list -- every other live application's published Lookup / related-record
+   * field whose target is this application. Read-only; computed from the
+   * published field definitions, never from draft state.
+   */
+  async referencedBy(context: TenantContext, appId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.managedApp(tx, context, appId);
+      const rows = await tx.select({
+        id: apps.id, name: apps.name, version: apps.publishedSchemaVersion,
+      }).from(apps).where(and(eq(apps.tenantId, context.tenantId), isNull(apps.deletedAt)));
+      const references: {
+        appId: string; appName: string; fieldId: string; fieldName: string; kind: 'lookup' | 'related';
+      }[] = [];
+      for (const row of rows) {
+        if (row.id === appId) continue;
+        const definitions = await this.getFields(tx, context, row.id, row.version);
+        for (const field of definitions) {
+          if (field.lookup?.appId === appId) {
+            references.push({ appId: row.id, appName: row.name, fieldId: field.fieldId, fieldName: field.name, kind: 'lookup' });
+          } else if (field.related?.appId === appId) {
+            references.push({ appId: row.id, appName: row.name, fieldId: field.fieldId, fieldName: field.name, kind: 'related' });
+          }
+        }
+      }
+      references.sort((a, b) => a.appName.localeCompare(b.appName) || a.fieldName.localeCompare(b.fieldName));
+      return { references };
     });
   }
 
@@ -550,6 +608,21 @@ export class AppSchemaService {
     const query = tx.select().from(apps).where(this.authorization.appScope(context, appId, action));
     const [app] = await (lock ? query.for('update') : query);
     if (!app) throw new NotFoundException('无权限');
+    if (app.maintenanceMode) {
+      // R7-B (Q10): maintenance mode closes the application to everyone
+      // except its managers -- tenant administrators and holders of the
+      // app 'manage' action -- for every action, reads included.
+      const [member] = await tx.select({ isAdmin: tenantMembers.isAdmin }).from(tenantMembers).where(and(
+        eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId),
+        isNull(tenantMembers.disabledAt)));
+      let manager = member?.isAdmin === true;
+      if (!manager) {
+        const [managed] = await tx.select({ id: apps.id }).from(apps)
+          .where(this.authorization.appScope(context, appId, 'manage'));
+        manager = !!managed;
+      }
+      if (!manager) throw new AppMaintenanceException(app.name);
+    }
     const acl = await this.authorization.configuration(tx, context, appId, app.publishedSchemaVersion);
     const fields = await this.getFields(tx, context, appId, app.publishedSchemaVersion);
     const principal = await this.authorization.principal(tx, context);
@@ -577,6 +650,9 @@ export class AppSchemaService {
         commentsEnabled: app.commentsEnabled,
         inlineEditEnabled: app.inlineEditEnabled,
         thumbnailsEnabled: app.thumbnailsEnabled,
+        historyDisabled: app.historyDisabled,
+        maintenanceMode: app.maintenanceMode,
+        fiscalYearStartMonth: app.fiscalYearStartMonth,
         actions: (await this.getVersion(tx, context, appId, app.publishedSchemaVersion)).actions,
         workflowStates: await publishedWorkflowStates(tx, { tenantId: context.tenantId, appId }),
         schemaVersion: app.publishedSchemaVersion, fields: definitions, ...views };
@@ -1508,6 +1584,12 @@ export class AppSchemaController {
   @AllowApiToken('manage')
   updateSettings(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown) {
     return this.schemas.settings(context, parseInput(identifier, id), parseInput(settingsInput, body));
+  }
+
+  @Get(':appId/referenced-by')
+  @AllowApiToken('manage')
+  referencedBy(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string) {
+    return this.schemas.referencedBy(context, parseInput(identifier, id));
   }
 
   @Post(':appId/lifecycle')

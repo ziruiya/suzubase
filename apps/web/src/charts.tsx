@@ -351,7 +351,7 @@ export function ChartEditor({ fields, views, value, onChange, saved }: {
         <label>Bucket <select aria-label="Bucket" value={value.groupBy[index].bucket ?? ''}
           onChange={(event) => setGroup(index, { fieldId: value.groupBy[index].fieldId, bucket: (event.target.value || undefined) as AggregateGroupKey['bucket'] })}>
           <option value="">Exact value</option><option value="day">Day</option><option value="month">Month</option>
-          <option value="quarter">Quarter</option><option value="year">Year</option>
+          <option value="quarter">Quarter</option><option value="year">Year</option><option value="fiscalYear">Fiscal year</option>
         </select></label>}
     </div>)}
     {value.measures.map((measure, index) => <div className="inline" key={index}>

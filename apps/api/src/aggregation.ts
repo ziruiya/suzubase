@@ -113,7 +113,7 @@ export class AggregationService {
     return sql<string | null>`(${raw})::numeric`;
   }
 
-  private keyExpr(resolved: ResolvedField, bucket: AggregateGroupKey['bucket'], timeZone: string, explodedColumn?: string) {
+  private keyExpr(resolved: ResolvedField, bucket: AggregateGroupKey['bucket'], timeZone: string, explodedColumn?: string, fiscalStartMonth = 1) {
     if (explodedColumn) return sql<string | null>`${sql.raw(explodedColumn)}`;
     const field = resolved.def;
     const raw = this.valueText(resolved);
@@ -125,6 +125,9 @@ export class AggregationService {
         case 'month': return sql<string | null>`to_char(${d}, 'YYYY-MM')`;
         case 'quarter': return sql<string | null>`to_char(${d}, 'YYYY') || '-Q' || to_char(${d}, 'Q')`;
         case 'year': return sql<string | null>`to_char(${d}, 'YYYY')`;
+        // R7-B (Q8): the fiscal year begins in the application's configured
+        // start month; the label is the calendar year in which it begins.
+        case 'fiscalYear': return sql<string | null>`to_char(${d} - make_interval(months => ${fiscalStartMonth - 1}), 'YYYY')`;
       }
     }
     // datetime: stored as UTC ISO; bucket on the tenant-local calendar (Contract I §3).
@@ -134,6 +137,7 @@ export class AggregationService {
       case 'month': return sql<string | null>`to_char(${ts}, 'YYYY-MM')`;
       case 'quarter': return sql<string | null>`to_char(${ts}, 'YYYY') || '-Q' || to_char(${ts}, 'Q')`;
       case 'year': return sql<string | null>`to_char(${ts}, 'YYYY')`;
+      case 'fiscalYear': return sql<string | null>`to_char(${ts} - make_interval(months => ${fiscalStartMonth - 1}), 'YYYY')`;
     }
   }
 
@@ -459,7 +463,7 @@ export class AggregationService {
     for (const [index, key] of spec.groupBy.entries()) {
       const entry = resolve(key.fieldId);
       const field = entry.def;
-      const estimate = await this.estimateCardinality(tx, where, entry, key.bucket, timeZone);
+      const estimate = await this.estimateCardinality(tx, where, entry, key.bucket, timeZone, app.fiscalYearStartMonth);
       if (estimate > MAX_DIMENSION_GROUPS) {
         throw new BadRequestException(
           `Group dimension ${index + 1} (${field.name}) exceeds ${MAX_DIMENSION_GROUPS} groups (estimated ${estimate}); narrow the filters`);
@@ -493,7 +497,7 @@ export class AggregationService {
     }
 
     const keyExprs = spec.groupBy.map((key, index) => {
-      return this.keyExpr(resolve(key.fieldId), key.bucket, timeZone, exploded.get(index));
+      return this.keyExpr(resolve(key.fieldId), key.bucket, timeZone, exploded.get(index), app.fiscalYearStartMonth);
     });
     const canonical = spec.groupBy.length
       ? sql`jsonb_build_array(${sql.join(spec.groupBy.map((key, index) =>
@@ -600,6 +604,7 @@ export class AggregationService {
     entry: ResolvedField,
     bucket: AggregateGroupKey['bucket'],
     timeZone: string,
+    fiscalStartMonth = 1,
   ) {
     const field = entry.def;
     const from = entry.table ? sql`${records} ${this.tableJoin(entry.table)}` : sql`${records}`;
@@ -612,7 +617,7 @@ export class AggregationService {
       `) as unknown as { rows: { n: number }[] };
       return rows[0].n;
     }
-    const expr = this.keyExpr(entry, bucket, timeZone);
+    const expr = this.keyExpr(entry, bucket, timeZone, undefined, fiscalStartMonth);
     const { rows } = await tx.execute(sql`
       SELECT count(DISTINCT ${expr})::int AS n FROM ${from} WHERE ${where}
     `) as unknown as { rows: { n: number }[] };
