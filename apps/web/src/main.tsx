@@ -534,7 +534,9 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   </div>;
 }
 
-function GuestAccept({ tokenValue, onDone }: { tokenValue: string; onDone: () => void }) {
+function GuestAccept({ tokenValue, onDone, onSession }: {
+  tokenValue: string; onDone: () => void; onSession: (accessToken: string) => void;
+}) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   return <main className="login">
@@ -542,11 +544,16 @@ function GuestAccept({ tokenValue, onDone }: { tokenValue: string; onDone: () =>
       event.preventDefault();
       const data = new FormData(event.currentTarget);
       setBusy(true); setError('');
-      void api('/guest-invitations/accept', undefined, json('POST', {
+      void api<{ accessToken?: string }>('/guest-invitations/accept', undefined, json('POST', {
         token: tokenValue,
         displayName: String(data.get('displayName') ?? '').trim() || undefined,
         password: String(data.get('password') ?? ''),
-      })).then(() => onDone()).catch((reason) => {
+      })).then((result) => {
+        // SGB-CODE-03: acceptance now returns a signed session; enter the
+        // app directly instead of bouncing through the login form.
+        if (result?.accessToken) onSession(result.accessToken);
+        else onDone();
+      }).catch((reason) => {
         setError(message(reason)); setBusy(false);
       });
     }}>
@@ -593,6 +600,12 @@ function Root() {
       history.replaceState(null, '', location.pathname);
       setInviteDone(true);
       setNotice('招待を受け付けました。ゲストアカウントでログインしてください。');
+    }} onSession={(accessToken) => {
+      history.replaceState(null, '', location.pathname);
+      setInviteDone(true);
+      void api<Profile>('/auth/profile', accessToken).then((profile) => {
+        setSession({ token: accessToken, profile, draftAllowed: { current: true } });
+      }).catch(() => setNotice('招待を受け付けました。ゲストアカウントでログインしてください。'));
     }} />;
   }
   return session ? <>

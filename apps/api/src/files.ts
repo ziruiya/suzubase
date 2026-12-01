@@ -136,8 +136,11 @@ export class FileService {
     const pending = await withTenantTransaction(context, async (tx) => {
       // 'create' for staging (app-level grant decides), 'view' + record
       // scope for the existing-record mode.
+      // SGB-CODE-01R (sub-gate B rework SGB-CODE-02): the existing-record
+      // mode requires the app-level EDIT grant, not view; record scope and
+      // field edit are checked separately below.
       const { app, fields, access } = await this.schema.access(tx, context, appId,
-        binding.recordId ? 'view' : 'create');
+        binding.recordId ? 'edit' : 'create');
       const field = fields.find(({ fieldId }) => fieldId === binding.fieldId);
       if (!field || field.type !== 'attachment'
         || !this.authorization.fieldDecision(access, binding.fieldId, 'edit').allowed) {
@@ -204,6 +207,11 @@ export class FileService {
     // in the record's own history even when another user uploaded them; the
     // caller pre-validates every id in this set against the record's past.
     restorableFileIds?: ReadonlySet<string>,
+    // Sub-gate B rework SGB-CODE-02: guest bindings are mode-bound. A
+    // staging binding (recordId null) may only be consumed by a record
+    // CREATE; a binding naming a record may only be consumed by an UPDATE
+    // of exactly that record. Undefined mode fails closed for guests.
+    bindingMode?: 'create' | 'update',
   ) {
     const { tenantId } = context;
     const scope = and(eq(fileReferences.tenantId, tenantId), eq(fileReferences.appId, appId), eq(fileReferences.recordId, recordId));
@@ -254,7 +262,8 @@ export class FileService {
         )).for('update');
         if (!binding || binding.userId !== context.userId || binding.appId !== appId
           || binding.fieldId !== fieldId
-          || (binding.recordId !== null && binding.recordId !== recordId)
+          || (binding.recordId === null && bindingMode !== 'create')
+          || (binding.recordId !== null && (bindingMode !== 'update' || binding.recordId !== recordId))
           || new Date(binding.expiresAt).getTime() <= Date.now()) {
           throw new BadRequestException([{ field: fieldId, file: fileId, message: 'Attachment is unavailable' }]);
         }

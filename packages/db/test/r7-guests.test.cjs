@@ -155,7 +155,7 @@ test('SG-B-04 the App/Record/Field ACL still decides inside the boundary', async
   await expectRequest(200, '/apps/' + w.app.id + '/records', { token: w.guestToken });
 });
 
-test('SG-B-05 record single CRUD works; delete/batch/recycle are capability-denied', async () => {
+test('SG-B-05 record single CRUD works; single delete is ACL-gated, batch/recycle stay capability-denied', async () => {
   const w = await guestWorld();
   const created = await expectRequest(201, '/apps/' + w.app.id + '/records', {
     method: 'POST', token: w.guestToken, body: { data: { [w.title.fieldId]: 'guest row' } },
@@ -167,8 +167,32 @@ test('SG-B-05 record single CRUD works; delete/batch/recycle are capability-deni
     body: { data: { [w.title.fieldId]: 'guest row v2' }, revision: created.revision },
   });
   assert.equal(updated.data[w.title.fieldId], 'guest row v2');
-  await expectRequest(403, '/apps/' + w.app.id + '/records/' + created.id, {
+  // SGB-CODE-01: single delete passes the capability gate and is decided
+  // by the ACL alone -- the world grant has no delete action, so this is
+  // an authorization refusal (404, the app-scope convention)...
+  await expectRequest(404, '/apps/' + w.app.id + '/records/' + created.id, {
     method: 'DELETE', token: w.guestToken, body: { revision: updated.revision },
+  });
+  // ...and with app+record delete granted, the same call succeeds.
+  const guestSubject = { kind: 'user', id: w.guestId };
+  await expectRequest(200, '/apps/' + w.app.id + '/draft/acl', {
+    method: 'PUT', token: w.ownerToken,
+    body: {
+      app: ['view', 'create', 'edit', 'delete'].map((action) => ({ action, subject: guestSubject })),
+      record: ['view', 'edit', 'delete'].map((action) => ({ action, subject: guestSubject, conditions: [] })),
+      field: [w.title.fieldId, w.docs.fieldId].flatMap((fieldId) =>
+        ['view', 'edit'].map((action) => ({ fieldId, action, subject: guestSubject }))),
+    },
+  });
+  await publish(w.ownerToken, w.app.id);
+  const deleted = await expectRequest(200, '/apps/' + w.app.id + '/records/' + created.id, {
+    method: 'DELETE', token: w.guestToken, body: { revision: updated.revision },
+  });
+  const afterDelete = await expectRequest(200, '/apps/' + w.app.id + '/records', { token: w.guestToken });
+  assert.ok(!afterDelete.items.some(({ id }) => id === created.id));
+  // Restore stays capability-denied even with the delete grant.
+  await expectRequest(403, '/apps/' + w.app.id + '/records/' + created.id + '/restore', {
+    method: 'POST', token: w.guestToken, body: { revision: deleted.revision },
   });
   await expectRequest(403, '/apps/' + w.app.id + '/records/batch', {
     method: 'POST', token: w.guestToken, body: { items: [{ data: { [w.title.fieldId]: 'x' } }] },
@@ -511,4 +535,241 @@ test('SG-B-18 a member is never affected by the guest machinery (regression)', a
   await publish(memberToken, app.id);
   const uploaded = await uploadRaw(memberToken, app.id, { name: 'm.png', type: 'image/png' }, PNG_FILE);
   assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body));
+});
+
+test('SG-B-19 accept issues a session: usable at once, reuse accept too, revoke kills it (SGB-CODE-03)', async () => {
+  const owner = await provision({ isAdmin: true });
+  const ownerToken = await login(owner);
+  const space = await createSpace(ownerToken, 'Accept session space');
+  await setGuestAccess(ownerToken, space.id, true);
+  const email = 'guest-' + randomUUID() + '@example.test';
+  const invitation = await invite(ownerToken, space.id, email);
+  const accepted = await accept(invitation.token);
+  assert.equal(typeof accepted.accessToken, 'string');
+  assert.ok(accepted.accessToken.length > 20);
+  // The issued token works immediately, no separate login.
+  const spaces = await expectRequest(200, '/spaces', { token: accepted.accessToken });
+  const mine = spaces.find(({ id }) => id === space.id);
+  assert.ok(mine, 'accept-issued session enters the space');
+  assert.equal(mine.myRole, 'guest');
+  // Reuse path: a second space invitation accepted with the same account
+  // credentials also returns a working session.
+  const space2 = await createSpace(ownerToken, 'Accept session space 2');
+  await setGuestAccess(ownerToken, space2.id, true);
+  const invitation2 = await invite(ownerToken, space2.id, email);
+  const accepted2 = await accept(invitation2.token, { displayName: undefined });
+  assert.ok(accepted2.accessToken);
+  const spaces2 = await expectRequest(200, '/spaces', { token: accepted2.accessToken });
+  assert.ok(spaces2.some(({ id }) => id === space2.id));
+  // Revoking a membership bumps the tenant-wide session version: EVERY
+  // token issued before the revoke dies (both accept-issued ones here);
+  // a fresh login still works and sees only the surviving membership.
+  await expectRequest(200, '/spaces/' + space.id + '/guests/' + accepted.userId, {
+    method: 'DELETE', token: ownerToken,
+  });
+  await expectRequest(401, '/spaces', { token: accepted.accessToken });
+  await expectRequest(401, '/spaces', { token: accepted2.accessToken });
+  const relogin = await login({ email, password: GUEST_PASSWORD });
+  const after = await expectRequest(200, '/spaces', { token: relogin });
+  assert.ok(after.some(({ id }) => id === space2.id));
+  assert.ok(!after.some(({ id }) => id === space.id));
+});
+
+test('SG-B-20 plan B tightening: existing-record upload needs app edit; bindings are mode-bound (SGB-CODE-02)', async () => {
+  const w = await guestWorld();
+  await grantBoth(w);
+  const ownerRecord = await expectRequest(201, '/apps/' + w.app.id + '/records', {
+    method: 'POST', token: w.ownerToken, body: { data: { [w.title.fieldId]: 'owner row' } },
+  });
+  // (a) App-level edit removed (view/create remain): existing-record
+  // upload must now fail, where the old 'view' check let it through.
+  const guestSubject = { kind: 'user', id: w.guestId };
+  await expectRequest(200, '/apps/' + w.app.id + '/draft/acl', {
+    method: 'PUT', token: w.ownerToken,
+    body: {
+      app: ['view', 'create'].map((action) => ({ action, subject: guestSubject })),
+      record: ['view', 'edit'].map((action) => ({ action, subject: guestSubject, conditions: [] })),
+      field: [w.title.fieldId, w.docs.fieldId].flatMap((fieldId) =>
+        ['view', 'edit'].map((action) => ({ fieldId, action, subject: guestSubject }))),
+    },
+  });
+  await publish(w.ownerToken, w.app.id);
+  const noEdit = await uploadRaw(w.guestToken, w.app.id,
+    { name: 'a.png', type: 'image/png', fieldId: w.docs.fieldId, recordId: ownerRecord.id }, PNG_FILE);
+  assert.equal(noEdit.status, 404, JSON.stringify(noEdit.body));
+  // (b) Full grant restored: mode separation at consume time.
+  await grantGuest(w.ownerToken, w.app.id, w.guestId, [w.title.fieldId, w.docs.fieldId]);
+  const staged = await uploadRaw(w.guestToken, w.app.id,
+    { name: 'a.png', type: 'image/png', fieldId: w.docs.fieldId }, PNG_FILE);
+  assert.equal(staged.status, 201);
+  // A staging (create-mode) binding cannot be consumed by an UPDATE.
+  await expectRequest(400, '/apps/' + w.app.id + '/records/' + ownerRecord.id, {
+    method: 'PUT', token: w.guestToken,
+    body: { data: { [w.docs.fieldId]: JSON.stringify([staged.body.id]) }, revision: ownerRecord.revision },
+  });
+  const editBound = await uploadRaw(w.guestToken, w.app.id,
+    { name: 'a.png', type: 'image/png', fieldId: w.docs.fieldId, recordId: ownerRecord.id }, PNG_FILE);
+  assert.equal(editBound.status, 201);
+  // An edit-mode binding cannot be consumed by a CREATE.
+  await expectRequest(400, '/apps/' + w.app.id + '/records', {
+    method: 'POST', token: w.guestToken,
+    body: { data: { [w.title.fieldId]: 'cross', [w.docs.fieldId]: JSON.stringify([editBound.body.id]) } },
+  });
+  // Positive controls: edit binding via update, staging binding via create.
+  const updated = await expectRequest(200, '/apps/' + w.app.id + '/records/' + ownerRecord.id, {
+    method: 'PUT', token: w.guestToken,
+    body: { data: { [w.docs.fieldId]: JSON.stringify([editBound.body.id]) }, revision: ownerRecord.revision },
+  });
+  assert.ok(updated.id);
+  const created = await expectRequest(201, '/apps/' + w.app.id + '/records', {
+    method: 'POST', token: w.guestToken,
+    body: { data: { [w.title.fieldId]: 'own', [w.docs.fieldId]: JSON.stringify([staged.body.id]) } },
+  });
+  assert.ok(created.id);
+});
+
+test('SG-B-21 staged bindings expire into the cleanup loop (SGB-CODE-04)', async () => {
+  const { existsSync } = require('node:fs');
+  const { join } = require('node:path');
+  const { cleanupFiles } = require('../../../apps/api/dist/file-maintenance.js');
+  const w = await guestWorld();
+  const staged = await uploadRaw(w.guestToken, w.app.id,
+    { name: 'a.png', type: 'image/png', fieldId: w.docs.fieldId }, PNG_FILE);
+  assert.equal(staged.status, 201);
+  const objectPath = join('attachments', w.owner.tenantId, w.app.id, staged.body.id, '1');
+  assert.ok(existsSync(objectPath), 'staged object exists before cleanup');
+  // A second staged file gets attached (binding consumed): cleanup must
+  // never touch ATTACHED files.
+  const attached = await uploadRaw(w.guestToken, w.app.id,
+    { name: 'a.png', type: 'image/png', fieldId: w.docs.fieldId }, PNG_FILE);
+  await expectRequest(201, '/apps/' + w.app.id + '/records', {
+    method: 'POST', token: w.guestToken,
+    body: { data: { [w.title.fieldId]: 'keeps file', [w.docs.fieldId]: JSON.stringify([attached.body.id]) } },
+  });
+  await withSql((db) => db.query(
+    'UPDATE guest_file_bindings SET expires_at = now() - interval \'1 hour\' WHERE tenant_id=$1 AND file_id=$2',
+    [w.owner.tenantId, staged.body.id]));
+  const context = { tenantId: w.owner.tenantId, userId: w.owner.userId };
+  const result = await cleanupFiles(context, { deletedHours: 48, temporaryHours: 24 });
+  assert.equal(result.expiredGuestStaged, 1);
+  assert.equal(result.failed, 0);
+  await withSql(async (db) => {
+    const file = (await db.query('SELECT state, purged_at FROM files WHERE tenant_id=$1 AND id=$2',
+      [w.owner.tenantId, staged.body.id])).rows[0];
+    assert.equal(file.state, 'DELETED');
+    assert.ok(file.purged_at, 'staged file purged');
+    const bindings = (await db.query('SELECT count(*)::int AS n FROM guest_file_bindings WHERE tenant_id=$1 AND file_id=$2',
+      [w.owner.tenantId, staged.body.id])).rows[0];
+    assert.equal(bindings.n, 0);
+    const kept = (await db.query('SELECT state FROM files WHERE tenant_id=$1 AND id=$2',
+      [w.owner.tenantId, attached.body.id])).rows[0];
+    assert.equal(kept.state, 'ATTACHED');
+  });
+  assert.ok(!existsSync(objectPath), 'staged object removed from storage');
+  const again = await cleanupFiles(context, { deletedHours: 48, temporaryHours: 24 });
+  assert.equal(again.expiredGuestStaged, 0);
+});
+
+// guestWorld's ACL grants the guest alone; record writes by the OWNER
+// need the owner in the ACL too (tenant admins do not bypass app ACL).
+async function grantBoth(w) {
+  const subjects = [{ kind: 'user', id: w.guestId }, { kind: 'user', id: w.owner.userId }];
+  await expectRequest(200, '/apps/' + w.app.id + '/draft/acl', {
+    method: 'PUT', token: w.ownerToken,
+    body: {
+      app: subjects.flatMap((subject) =>
+        ['view', 'create', 'edit', 'delete'].map((action) => ({ action, subject }))),
+      record: subjects.flatMap((subject) =>
+        ['view', 'edit', 'delete'].map((action) => ({ action, subject, conditions: [] }))),
+      field: [w.title.fieldId, w.docs.fieldId].flatMap((fieldId) =>
+        subjects.flatMap((subject) => ['view', 'edit'].map((action) => ({ fieldId, action, subject })))),
+    },
+  });
+  await publish(w.ownerToken, w.app.id);
+}
+
+async function notificationWorld() {
+  const w = await guestWorld();
+  await grantBoth(w);
+  const rules = [{ id: randomUUID(), enabled: true, trigger: 'created',
+    recipients: [{ kind: 'user', id: w.guestId }], conditions: [],
+    title: 'News: {{' + w.title.fieldId + '}}', body: 'Body {{' + w.title.fieldId + '}}' }];
+  await expectRequest(200, '/apps/' + w.app.id + '/notification-rules', {
+    method: 'PUT', token: w.ownerToken, body: { rules },
+  });
+  await publish(w.ownerToken, w.app.id);
+  return w;
+}
+
+test('SG-B-22 notification email is re-checked at send time (SGB-CODE-05)', async () => {
+  const { configureRuntime: cfg } = require('./support.cjs');
+  cfg();
+  const { deliverNotifications, deliverNotificationEmail } =
+    require('../../../apps/api/dist/notification-worker.js');
+  const w = await notificationWorld();
+  const context = { tenantId: w.owner.tenantId, userId: w.owner.userId };
+  const calls = [];
+  const send = async (email, deliveryId, content) => { calls.push({ email, content }); };
+  const drain = async () => { for (let i = 0; i < 10 && await deliverNotificationEmail(context, send); i++); };
+  const create = (title) => expectRequest(201, '/apps/' + w.app.id + '/records', {
+    method: 'POST', token: w.ownerToken, body: { data: { [w.title.fieldId]: title } },
+  });
+  // Baseline: while the guest is active the mail goes out.
+  await create('alpha');
+  await deliverNotifications(w.owner, true);
+  await drain();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].email, w.guestEmail);
+  assert.match(calls[0].content.subject, /alpha/);
+  // Planned while active, revoked before the send: skipped, never sent.
+  await create('beta');
+  await deliverNotifications(w.owner, true);
+  await expectRequest(200, '/spaces/' + w.space.id + '/guests/' + w.guestId, {
+    method: 'DELETE', token: w.ownerToken,
+  });
+  await drain();
+  assert.equal(calls.length, 1);
+  await withSql(async (db) => {
+    const rows = (await db.query(
+      'SELECT email_state FROM notifications WHERE tenant_id=$1 AND user_id=$2 ORDER BY created_at',
+      [w.owner.tenantId, w.guestId])).rows;
+    assert.deepEqual(rows.map(({ email_state }) => email_state), ['sent', 'skipped']);
+  });
+});
+
+test('SG-B-23 historical notifications mask on access loss and stay masked under a pending re-invite (SGB-CODE-05)', async () => {
+  const { configureRuntime: cfg } = require('./support.cjs');
+  cfg();
+  const { deliverNotifications } = require('../../../apps/api/dist/notification-worker.js');
+  const w = await notificationWorld();
+  await expectRequest(201, '/apps/' + w.app.id + '/records', {
+    method: 'POST', token: w.ownerToken, body: { data: { [w.title.fieldId]: 'classified-alpha' } },
+  });
+  await deliverNotifications(w.owner, false);
+  const inboxAs = async (token) => (await expectRequest(200, '/notifications', { token })).items
+    .find(({ appId }) => appId === w.app.id);
+  const visible = await inboxAs(w.guestToken);
+  assert.ok(visible, 'guest has the notification');
+  assert.match(visible.title, /classified-alpha/);
+  // guest_access off: the stored notification is masked at read time.
+  await setGuestAccess(w.ownerToken, w.space.id, false);
+  const maskedOff = await inboxAs(w.guestToken);
+  assert.equal(maskedOff.title, 'Notification');
+  assert.equal(maskedOff.body, '');
+  // Access restored: the same row renders again (masking is dynamic).
+  await setGuestAccess(w.ownerToken, w.space.id, true);
+  const restored = await inboxAs(w.guestToken);
+  assert.match(restored.title, /classified-alpha/);
+  // Revoked: a fresh login still authenticates, but the row stays masked.
+  await expectRequest(200, '/spaces/' + w.space.id + '/guests/' + w.guestId, {
+    method: 'DELETE', token: w.ownerToken,
+  });
+  const relogin = await login({ email: w.guestEmail, password: GUEST_PASSWORD });
+  const maskedRevoked = await inboxAs(relogin);
+  assert.equal(maskedRevoked.title, 'Notification');
+  assert.equal(maskedRevoked.body, '');
+  // A pending re-invite does not restore visibility before acceptance.
+  await invite(w.ownerToken, w.space.id, w.guestEmail);
+  const maskedPending = await inboxAs(relogin);
+  assert.equal(maskedPending.title, 'Notification');
 });

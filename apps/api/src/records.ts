@@ -317,7 +317,7 @@ export class RecordService {
     }
     await this.saveLookupReferences(tx, context, record, references);
     await this.reserveUniqueValues(tx, context, record);
-    await this.reconcileFiles(tx, context, record, tables.replacements);
+    await this.reconcileFiles(tx, context, record, tables.replacements, undefined, 'create');
     await projectSearchValues(tx, context, record, fields);
     await enqueueSearchEvent(tx, context.tenantId, 'record', appId, record.id);
     const eventId = await writeRecordEvent(tx, context, record, 'created', [...fieldChanges({}, data), ...tables.changes], source, undefined, causation);
@@ -371,7 +371,7 @@ export class RecordService {
       eq(records.appId, scope.appId), eq(records.id, scope.recordId), eq(records.revision, current.revision))).returning();
     if (!updated) throw new ConflictException('The parent record changed. Run preflight again.');
     await replaceTableRows(tx, scope, replacements);
-    await this.reconcileFiles(tx, context, serializeRecord(updated), replacements);
+    await this.reconcileFiles(tx, context, serializeRecord(updated), replacements, undefined, 'update');
     await writeRecordEvent(tx, context, serializeRecord(updated), 'updated', changes, 'import');
     await enqueueSearchEvent(tx, context.tenantId, 'record', appId, entry.id);
   }
@@ -692,7 +692,7 @@ export class RecordService {
       await this.saveLookupReferences(tx, context, updated, references);
       await tx.delete(recordUniqueValues).where(this.uniqueValuesScope(context, appId, recordId));
       await this.reserveUniqueValues(tx, context, updated);
-      await this.reconcileFiles(tx, context, updated, tables.replacements, restoreMeta?.restorableFileIds);
+      await this.reconcileFiles(tx, context, updated, tables.replacements, restoreMeta?.restorableFileIds, 'update');
       await projectSearchValues(tx, context, updated, definitions);
       await enqueueSearchEvent(tx, context.tenantId, 'record', appId, updated.id);
       const eventId = await writeRecordEvent(tx, context, updated, refresh ? 'lookup-refetched' : eventKind,
@@ -835,7 +835,8 @@ export class RecordService {
   }
 
   private async reconcileFiles(tx: TenantTransaction, context: TenantContext, record: RecordResponse,
-    replacements?: Map<string, TableRow[]>, restorableFileIds?: ReadonlySet<string>) {
+    replacements?: Map<string, TableRow[]>, restorableFileIds?: ReadonlySet<string>,
+    bindingMode?: 'create' | 'update') {
     const definitions = await this.appSchema.getFields(tx, context, record.appId, record.schemaVersion);
     const attachments = definitions.filter(({ type }) => type === 'attachment').map(({ fieldId }) => ({
       fieldId, ids: JSON.parse(record.data[fieldId] || '[]') as string[],
@@ -862,7 +863,7 @@ export class RecordService {
       table = { managedFieldIds, refs };
     }
     if (attachments.length || table?.managedFieldIds.length) {
-      await this.files.reconcile(tx, context, record.appId, record.id, attachments, table, restorableFileIds);
+      await this.files.reconcile(tx, context, record.appId, record.id, attachments, table, restorableFileIds, bindingMode);
     }
   }
 
@@ -1367,10 +1368,18 @@ export class RecordsController {
     return this.service.batchUpdate(context, parseInput(identifier, appId), parseInput(batchUpdateInput, body));
   }
 
+  // SGB-06 (sub-gate B rework SGB-CODE-01): single-record delete IS a
+  // guest capability when the ACL grants it; only batch delete, restore,
+  // recycle-bin management and purge stay member-only.
   @Delete(':recordId')
   @AllowApiToken('delete')
-  remove(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
-    @Param('recordId') id: string, @Body() body: unknown) {
+  @GuestAccessible()
+  async remove(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
+    @Param('recordId') id: string, @Body() body: unknown,
+    @Headers('x-turnstile-token') turnstile: string | undefined,
+    @Headers('cf-connecting-ip') cfIp: string | undefined, @Headers('x-forwarded-for') forwardedFor: string | undefined,
+  ) {
+    await this.guestGate(context, turnstile, cfIp, forwardedFor);
     const { revision } = parseInput(revisionInput, body);
     return this.service.changeLifecycle(context, parseInput(identifier, appId), parseInput(identifier, id), revision, false);
   }

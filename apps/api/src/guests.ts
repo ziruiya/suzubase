@@ -9,6 +9,7 @@ import {
   spaceAuditEvents, spaces, sql, tenantMembers, tenants, users, verifyLogin, withTenantTransaction,
   TenantContext, TenantTransaction,
 } from '@suzubase/db';
+import { JwtService } from '@nestjs/jwt';
 import { z } from 'zod';
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
@@ -39,7 +40,10 @@ function tokenHash(token: string) {
 
 @Injectable()
 export class GuestsService {
-  constructor(private readonly authorization: AuthorizationService) {}
+  constructor(
+    private readonly authorization: AuthorizationService,
+    private readonly sessions: JwtService,
+  ) {}
 
   private audit(tx: TenantTransaction, tenantId: string, spaceId: string, actorId: string,
     action: string, details: Record<string, unknown> = {}) {
@@ -201,7 +205,7 @@ export class GuestsService {
     // Pre-flight for the reuse path: if a guest account already owns this
     // email, the supplied password must authenticate as that account.
     const reusedIdentity = await verifyLogin(lookup.email.toLowerCase(), input.password).catch(() => undefined);
-    return withTenantTransaction(tenantContext, async (tx) => {
+    const result = await withTenantTransaction(tenantContext, async (tx) => {
       const [invitation] = await tx.select().from(guestInvitations).where(and(
         eq(guestInvitations.tenantId, lookup.tenantId), eq(guestInvitations.id, lookup.id),
       )).for('update');
@@ -269,6 +273,20 @@ export class GuestsService {
         'space.guest.accept', { invitationId: invitation.id, reused: Boolean(existing) });
       return { tenantId: lookup.tenantId, spaceId: invitation.spaceId, userId: guestUserId, email: invitation.email };
     });
+    // SGB-CODE-03: acceptance signs a session, but only AFTER the
+    // acceptance transaction has committed, and with the member row's
+    // fresh sessionVersion so a later revoke/leave (which bumps it)
+    // invalidates this token like any other.
+    const sessionVersion = await withTenantTransaction(tenantContext, async (tx) => {
+      const [member] = await tx.select({ sessionVersion: tenantMembers.sessionVersion })
+        .from(tenantMembers).where(and(
+          eq(tenantMembers.tenantId, result.tenantId), eq(tenantMembers.userId, result.userId)));
+      return member?.sessionVersion;
+    });
+    if (sessionVersion === undefined) throw new NotFoundException('Invitation not found');
+    const accessToken = await this.sessions.signAsync(
+      { tenantId: result.tenantId, sessionVersion }, { subject: result.userId });
+    return { ...result, accessToken };
   }
 }
 
