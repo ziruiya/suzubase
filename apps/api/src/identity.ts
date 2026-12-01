@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { and, eq, findLoginAccount, isSystemPrincipal, loginEvents, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyLogin, withTenantTransaction } from '@suzubase/db';
+import { and, eq, findLoginAccount, getMemberKind, isSystemPrincipal, loginEvents, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyLogin, withTenantTransaction } from '@suzubase/db';
 import { z } from 'zod';
 import { ApiTokenAction } from '@suzubase/shared-types';
 import { identifier, parseInput } from './validation';
@@ -39,6 +39,12 @@ interface AuthenticatedRequest {
 
 const tokenAction = Symbol('API token action');
 export const AllowApiToken = (action: ApiTokenAction) => SetMetadata(tokenAction, action);
+
+// R7 sub-gate B: guest sessions are default-deny at the capability layer.
+// Only handlers (or controllers) carrying this marker are reachable by a
+// guest principal; everything else is refused before business logic runs.
+const guestAccess = Symbol('guest access');
+export const GuestAccessible = () => SetMetadata(guestAccess, true);
 
 @ApiTags('session')
 @Controller('auth')
@@ -142,6 +148,12 @@ export class SessionGuard implements CanActivate {
       if (await isSystemPrincipal(token.tenantId, token.userId)) {
         throw new UnauthorizedException('无权限');
       }
+      // R7 sub-gate B: a guest identity never executes through an API token
+      // (guests cannot mint tokens, and a pre-existing token must not become
+      // a guest capability channel).
+      if (await getMemberKind(token.tenantId, token.userId) === 'guest') {
+        throw new UnauthorizedException('无权限');
+      }
       // T6: token executions stay attributable to the concrete token (its
       // issuer remains the acting user for the full authorization chain).
       const tokenContext: TenantContext = { tenantId: token.tenantId, userId: token.userId };
@@ -160,16 +172,23 @@ export class SessionGuard implements CanActivate {
         const [member] = await tx.select().from(tenantMembers).where(and(
           eq(tenantMembers.tenantId, identity.tenantId), eq(tenantMembers.userId, identity.userId),
         ));
-        if (!member || member.disabledAt !== null || member.sessionVersion !== claims.sessionVersion) return false;
+        if (!member || member.disabledAt !== null || member.sessionVersion !== claims.sessionVersion) return null;
         // SGA-CODE-04: even an erroneously created membership must not
         // let a system principal use a session token.
         const [principal] = await tx.select({ principalType: users.principalType }).from(users).where(and(
           eq(users.tenantId, identity.tenantId), eq(users.id, identity.userId),
         ));
-        return principal?.principalType !== 'system';
+        return principal?.principalType !== 'system' ? member.memberKind : null;
       });
-      if (!active) throw new UnauthorizedException();
-      request.tenantContext = Object.freeze(Object.defineProperty(identity, 'sessionVersion', { value: claims.sessionVersion }));
+      if (active === null) throw new UnauthorizedException();
+      // R7 sub-gate B: identity kind is resolved from the DB on every
+      // request (priority: system rejected above -> sample guest -> guest
+      // -> member). JWT claims never carry or override it.
+      const kind = await isSampleGuest(identity) ? 'sample-guest'
+        : active === 'guest' ? 'guest' : 'member';
+      const tagged = Object.defineProperty(identity, 'sessionVersion', { value: claims.sessionVersion });
+      Object.defineProperty(tagged, 'principalKind', { value: kind });
+      request.tenantContext = Object.freeze(tagged);
     } catch {
       throw new UnauthorizedException('Invalid session');
     }
@@ -178,6 +197,14 @@ export class SessionGuard implements CanActivate {
     // never echoed to the caller.
     if (!await this.ipPolicy.decide(request.tenantContext.tenantId, clientIp(request))) {
       throw new ForbiddenException('Access denied');
+    }
+    // R7 sub-gate B: guest capability default-deny. Only handlers or
+    // controllers explicitly marked GuestAccessible may serve a guest;
+    // any new route therefore starts out denied for guests.
+    if (request.tenantContext.principalKind === 'guest') {
+      const marked = Reflect.getMetadata(guestAccess, executionContext.getHandler())
+        ?? Reflect.getMetadata(guestAccess, executionContext.getClass());
+      if (!marked) throw new ForbiddenException('无权限');
     }
     return true;
   }

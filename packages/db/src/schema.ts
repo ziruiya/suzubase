@@ -48,6 +48,7 @@ export const users = pgTable('users', {
 export const tenantMembers = pgTable('tenant_members', {
   tenantId: tenantId(),
   userId: uuid('user_id').notNull(),
+  memberKind: text('member_kind').$type<'member' | 'guest'>().notNull().default('member'),
   canReadArchivedFields: boolean('can_read_archived_fields').notNull().default(false),
   canManageRecycleBin: boolean('can_manage_recycle_bin').notNull().default(false),
   isAdmin: boolean('is_admin').notNull().default(false),
@@ -62,6 +63,10 @@ export const tenantMembers = pgTable('tenant_members', {
   primaryKey({ columns: [t.tenantId, t.userId] }),
   foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [users.tenantId, users.id] }),
   foreignKey({ columns: [t.tenantId, t.organizationId], foreignColumns: [organizations.tenantId, organizations.id] }),
+  check('tenant_members_member_kind_check', sql`${t.memberKind} IN ('member','guest')`),
+  // R7 sub-gate B: a guest row can never carry tenant privilege bits; the
+  // group-membership side is enforced by triggers (migration 0074).
+  check('tenant_members_guest_row_check', sql`${t.memberKind} <> 'guest' OR (${t.isAdmin} = false AND ${t.canCreateApps} = false AND ${t.organizationId} IS NULL)`),
 ]);
 
 export const authentication = pgSchema('authentication');
@@ -109,6 +114,7 @@ export const spaces = pgTable('spaces', {
   lockMembership: boolean('lock_membership').notNull().default(false),
   onlyAdminsCreateApps: boolean('only_admins_create_apps').notNull().default(false),
   status: text().$type<'active' | 'deleted'>().notNull().default('active'),
+  guestAccess: boolean('guest_access').notNull().default(false),
   deletedAt: time('deleted_at'),
   createdBy: uuid('created_by').notNull(),
   createdAt: time('created_at').notNull().defaultNow(),
@@ -150,6 +156,47 @@ export const spaceMembers = pgTable('space_members', {
   index('space_members_subject_idx').on(t.tenantId, t.subjectKind, t.subjectId),
   check('space_members_subject_kind_check', sql`${t.subjectKind} IN ('user','organization','group')`),
   check('space_members_role_check', sql`${t.role} IN ('admin','member')`),
+]);
+
+// R7 sub-gate B: guest access to a space lives here, never in space_members.
+// A guest's effective access = active membership AND spaces.guest_access AND
+// the ordinary App/Record/Field ACL (Contract II boundary, guest branch).
+export const guestMemberships = pgTable('guest_memberships', {
+  tenantId: tenantId(),
+  spaceId: uuid('space_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  status: text().$type<'active' | 'revoked' | 'left'>().notNull().default('active'),
+  invitedBy: uuid('invited_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.spaceId, t.userId] }),
+  foreignKey({ columns: [t.tenantId, t.spaceId], foreignColumns: [spaces.tenantId, spaces.id] }),
+  foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  foreignKey({ columns: [t.tenantId, t.invitedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  index('guest_memberships_user_idx').on(t.tenantId, t.userId, t.status),
+  check('guest_memberships_status_check', sql`${t.status} IN ('active','revoked','left')`),
+]);
+
+export const guestInvitations = pgTable('guest_invitations', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  spaceId: uuid('space_id').notNull(),
+  email: text().notNull(),
+  tokenHash: text('token_hash').notNull(),
+  status: text().$type<'pending' | 'accepted' | 'expired' | 'revoked'>().notNull().default('pending'),
+  invitedBy: uuid('invited_by').notNull(),
+  expiresAt: time('expires_at').notNull(),
+  acceptedByUserId: uuid('accepted_by_user_id'),
+  acceptedAt: time('accepted_at'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.spaceId], foreignColumns: [spaces.tenantId, spaces.id] }),
+  foreignKey({ columns: [t.tenantId, t.invitedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  foreignKey({ columns: [t.tenantId, t.acceptedByUserId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  index('guest_invitations_token_idx').on(t.tokenHash),
+  check('guest_invitations_status_check', sql`${t.status} IN ('pending','accepted','expired','revoked')`),
 ]);
 
 export const apps = pgTable('apps', {

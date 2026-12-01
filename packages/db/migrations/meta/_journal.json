@@ -519,6 +519,13 @@
       "when": 1796100012000,
       "tag": "0073_r7_system_principal_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1796100013000,
+      "tag": "0074_r7_guests",
+      "breakpoints": true
     }
   ]
 }
