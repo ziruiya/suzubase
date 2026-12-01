@@ -79,11 +79,16 @@ export function calculateFields(definitions: Definition[], data: RecordData) {
       // R7-B (Q8): a calculation field with decimalPlaces set stores its
       // snapshot rounded with its rounding mode -- the same rounding a
       // number field applies at input, so displays and aggregations agree.
-      if (field.type === 'calculation' && field.attributes?.decimalPlaces !== undefined
-        && normalizeDecimal(result.value) !== undefined) {
-        const rounded = roundDecimalString(result.value, field.attributes.decimalPlaces, field.attributes.roundingMode);
-        // B-CODE-01: an unrepresentable result fails loudly instead of
-        // silently storing the unrounded value.
+      const places = field.type === 'calculation' ? field.attributes?.decimalPlaces : undefined;
+      if (places !== undefined && result.kind === 'number') {
+        // B-CODE-01-R1: a numeric result that cannot be represented
+        // canonically (e.g. a product beyond the 200-digit storage form)
+        // fails loudly here; it never falls through to a raw store. Text
+        // results and fields without decimalPlaces keep the raw store.
+        if (normalizeDecimal(result.value) === undefined) {
+          throw new Error('Calculation result exceeds the supported precision');
+        }
+        const rounded = roundDecimalString(result.value, places, field.attributes?.roundingMode);
         if (rounded === undefined) throw new Error('Calculation result exceeds the supported precision');
         data[field.fieldId] = rounded;
       } else {

@@ -233,6 +233,43 @@ test('B-09 B-CODE-01: rounding holds at magnitude extremes, never silently unrou
   assert.equal(agg.result.rows[0].measures[0], '1000000000000000000000.13');
 });
 
+test('B-10 B-CODE-01-R1: an unrepresentable calculation result fails loudly, nothing is stored', async () => {
+  const ctx = await setup();
+  const big = '9'.repeat(110);
+  const makeOverflowApp = async (code, withPlaces) => {
+    const app = await makeApp(ctx.adminToken, code);
+    const a = await addField(ctx.adminToken, app.id, { code: 'a', name: 'A', type: 'number' });
+    const b = await addField(ctx.adminToken, app.id, { code: 'b', name: 'B', type: 'number' });
+    const calc = await addField(ctx.adminToken, app.id, {
+      code: 'calc', name: 'Calc', type: 'calculation',
+      ...(withPlaces ? { attributes: { decimalPlaces: 2 } } : {}),
+      formula: [
+        { kind: 'field', fieldId: a.fieldId }, { kind: 'field', fieldId: b.fieldId },
+        { kind: 'operator', operator: '*' },
+      ],
+    });
+    await publish(ctx.adminToken, app.id);
+    return { app, a, b, calc };
+  };
+  // With decimalPlaces set, a ~220-digit product cannot be represented in
+  // the canonical storage form: the write must fail, not store it raw.
+  const strict = await makeOverflowApp('b-overflow-strict', true);
+  const failed = await request('/apps/' + strict.app.id + '/records', {
+    method: 'POST', token: ctx.adminToken,
+    body: { data: { [strict.a.fieldId]: big, [strict.b.fieldId]: big } },
+  });
+  assert.notEqual(failed.status, 201, JSON.stringify(failed.body));
+  const after = await req(200, 'GET', '/apps/' + strict.app.id + '/records', { token: ctx.adminToken });
+  assert.equal(after.items.length, 0);
+  // Without decimalPlaces the same product keeps the pre-cluster behavior:
+  // the full-precision result is stored verbatim.
+  const raw = await makeOverflowApp('b-overflow-raw', false);
+  const stored = await req(201, 'POST', '/apps/' + raw.app.id + '/records', {
+    token: ctx.adminToken, body: { data: { [raw.a.fieldId]: big, [raw.b.fieldId]: big } },
+  });
+  assert.equal(stored.data[raw.calc.fieldId].length, 220);
+});
+
 test('B-04 Q8: roundingMode on a non-numeric field is rejected by the field schema gate', async () => {
   const ctx = await setup();
   const app = await makeApp(ctx.adminToken, 'b-round-bad');
