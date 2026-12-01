@@ -6,7 +6,8 @@ import type { FieldType } from '@suzubase/shared-types';
 import { enqueueSearchEvent } from './search-projection';
 
 export type ReprojectionReason =
-  | 'schema-publish' | 'directory-user' | 'directory-organization' | 'directory-group';
+  | 'schema-publish' | 'directory-user' | 'directory-organization' | 'directory-group'
+  | 'tenant-timezone';
 
 /**
  * Records (or raises) the live reprojection task for an app. The task's
@@ -40,16 +41,14 @@ export async function recordReprojectionTask(
 }
 
 /**
- * A directory display-name change (user / organization / group) alters
- * projected search text without touching any record, so nothing else
- * would ever refresh the index. Enqueue an app reprojection for every
- * active app that carries a field of the identity type, and record the
- * tracking task for each. Over-inclusive by design (the fields scan
- * spans schema versions); reprojection is idempotent.
+ * Enqueue an app reprojection for every active app that carries a
+ * field of the given type, and record the tracking task for each.
+ * Over-inclusive by design (the fields scan spans schema versions);
+ * reprojection is idempotent.
  */
-export async function requestDirectoryReprojection(
+export async function requestFieldTypeReprojection(
   tx: TenantTransaction, context: TenantContext,
-  fieldType: Extract<FieldType, 'user' | 'organization' | 'group'>, reason: ReprojectionReason,
+  fieldType: FieldType, reason: ReprojectionReason,
 ) {
   const rows = await tx.selectDistinct({ appId: fields.appId }).from(fields)
     .innerJoin(apps, and(eq(apps.tenantId, fields.tenantId), eq(apps.id, fields.appId)))
@@ -62,4 +61,16 @@ export async function requestDirectoryReprojection(
     await recordReprojectionTask(tx, context, appId, reason);
   }
   return rows.length;
+}
+
+/**
+ * A directory display-name change (user / organization / group) alters
+ * projected search text without touching any record, so nothing else
+ * would ever refresh the index.
+ */
+export async function requestDirectoryReprojection(
+  tx: TenantTransaction, context: TenantContext,
+  fieldType: Extract<FieldType, 'user' | 'organization' | 'group'>, reason: ReprojectionReason,
+) {
+  return requestFieldTypeReprojection(tx, context, fieldType, reason);
 }

@@ -67,16 +67,14 @@ export class SearchIndexer {
     return state;
   }
 
-  private timeZoneCache = new Map<string, { timeZone: string; at: number }>();
-
+  // O4-CODE-01: the zone is read inside the projection transaction on
+  // every call -- never from a process cache -- so a tenant settings
+  // change and the reprojection it triggers can never observe a stale
+  // zone, and one pass can never mix two zones.
   private async tenantTimeZone(tx: TenantTransaction, tenantId: string) {
-    const cached = this.timeZoneCache.get(tenantId);
-    if (cached && Date.now() - cached.at < 5 * 60 * 1000) return cached.timeZone;
     const [tenant] = await tx.select({ timeZone: tenants.timeZone }).from(tenants)
       .where(eq(tenants.id, tenantId));
-    const timeZone = tenant?.timeZone ?? 'Asia/Tokyo';
-    this.timeZoneCache.set(tenantId, { timeZone, at: Date.now() });
-    return timeZone;
+    return tenant?.timeZone ?? 'Asia/Tokyo';
   }
 
   /**

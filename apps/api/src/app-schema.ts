@@ -19,7 +19,7 @@ import { dataPreflight, formLayoutInput, isDestructive, migrationInput, referenc
   validLayout, withoutLayoutField, type MigrationStrategy } from './schema-preflight';
 import { retireChangedIndexes } from './runtime-index-state';
 import { fieldChanges, serializeRecord, writeRecordEvent } from './record-events';
-import { enqueueSearchEvent, projectSearchValues } from './search-projection';
+import { enqueueSearchEvent, projectSearchValues, searchableKinds } from './search-projection';
 import { recordReprojectionTask } from './search-reprojection';
 import { normalizeReferencePresentation, referencePresentation } from './reference-config';
 import { copyWorkflow, publishedWorkflowStates } from './workflow-graph';
@@ -972,7 +972,7 @@ export class AppSchemaService {
       // event enqueued above so its completion is observable.
       const searchRelevantChange = draftFields.some((draft) => {
         const old = existing.get(draft.fieldId);
-        if (!old) return false;
+        if (!old) return searchableKinds(draft).length > 0;
         return old.type !== draft.type || old.searchMode !== draft.searchMode
           || JSON.stringify(old.formula) !== JSON.stringify(draft.formula)
           || JSON.stringify(old.options) !== JSON.stringify(draft.options);

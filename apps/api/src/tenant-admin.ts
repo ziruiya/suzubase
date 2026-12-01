@@ -9,7 +9,7 @@ import {
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
-import { requestDirectoryReprojection } from './search-reprojection';
+import { requestDirectoryReprojection, requestFieldTypeReprojection } from './search-reprojection';
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { identifier, parseInput, postgresErrorCode } from './validation';
@@ -124,9 +124,17 @@ export class TenantAdminService {
 
   settings(context: TenantContext, input: z.infer<typeof policy>) {
     return this.run(context, async (tx) => {
+      const [before] = await tx.select({ timeZone: tenants.timeZone }).from(tenants)
+        .where(eq(tenants.id, context.tenantId));
       const [settings] = await tx.update(tenants).set(input).where(eq(tenants.id, context.tenantId)).returning();
       await writeTenantAudit(tx, context, 'tenant.settings.update', 'tenant', context.tenantId,
         { keys: Object.keys(input) });
+      // O4-CODE-01: datetime search text is projected in the tenant
+      // zone; a zone change invalidates every projected datetime, so
+      // queue the reprojection in the same transaction.
+      if (input.timeZone !== undefined && before && input.timeZone !== before.timeZone) {
+        await requestFieldTypeReprojection(tx, context, 'datetime', 'tenant-timezone');
+      }
       return settings;
     });
   }

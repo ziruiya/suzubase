@@ -364,3 +364,34 @@ test('O4-11 a deleted identity projects nothing after reprojection', async () =>
   await sync(ctx.adminToken);
   assert.equal((await gsearch(ctx.adminToken, { q: 'Ghost Person', appId: app.id })).count, '0');
 });
+
+test('O4-12 a tenant time zone change reprojects datetimes to the new zone', async () => {
+  const ctx = await setup();
+  const app = await makeApp(ctx.adminToken, 'o4-timezone');
+  const at = await addField(ctx.adminToken, app.id, { name: 'At', code: 'at', type: 'datetime' });
+  await publish(ctx.adminToken, app.id);
+  await createRecord(ctx.adminToken, app.id, { [at.fieldId]: '2026-12-02T13:00:00+09:00' });
+  await sync(ctx.adminToken);
+  // Tenant starts in Asia/Tokyo: the local form is 13:00.
+  assert.equal((await gsearch(ctx.adminToken, { q: '2026-12-02T13:00:00', appId: app.id })).count, '1');
+
+  await req(200, 'PUT', '/tenant/settings', {
+    token: ctx.adminToken,
+    body: { allowAppCreation: true, passwordMinimum: 12, passwordComplexity: true, timeZone: 'UTC' },
+  });
+  const pending = (await tasks(ctx.adminToken)).find((task) => task.appId === app.id);
+  assert.ok(pending, 'zone change records a reprojection task');
+  assert.equal(pending.reason, 'tenant-timezone');
+  assert.equal(pending.status, 'PENDING');
+
+  await sync(ctx.adminToken);
+  assert.equal((await gsearch(ctx.adminToken, { q: '2026-12-02T04:00:00', appId: app.id })).count, '1');
+  assert.equal((await gsearch(ctx.adminToken, { q: '2026-12-02T13:00:00', appId: app.id })).count, '0');
+  const done = (await tasks(ctx.adminToken)).find((task) => task.id === pending.id);
+  assert.equal(done.status, 'DONE');
+  // A full rebuild renders the same zone form: incremental == rebuild.
+  await req(200, 'POST', '/search/admin/rebuild', { token: ctx.adminToken, body: {} });
+  await sync(ctx.adminToken);
+  assert.equal((await gsearch(ctx.adminToken, { q: '2026-12-02T04:00:00', appId: app.id })).count, '1');
+  assert.equal((await gsearch(ctx.adminToken, { q: '2026-12-02T13:00:00', appId: app.id })).count, '0');
+});
