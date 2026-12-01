@@ -468,6 +468,12 @@ export class GlobalSearchAdminController {
     };
   }
 
+  @Get('reprojection-tasks')
+  async reprojectionTasks(@AuthenticatedTenant() context: TenantContext) {
+    await withTenantTransaction(context, (tx) => assertTenantAdmin(tx, context));
+    return { tasks: await this.indexer.reprojectionTasks(context) };
+  }
+
   @Post('rebuild')
   @HttpCode(200)
   async rebuild(@AuthenticatedTenant() context: TenantContext) {
@@ -520,6 +526,13 @@ export const searchHttp = {
       outboxAgeSeconds: z.number(), applyLagMs: z.number().nullable(),
       watermarkLag: z.number(), rebuildLag: z.number(),
     }),
+  }),
+  reprojectionTasksReply: z.object({
+    tasks: z.array(z.object({
+      id: identifier, appId: identifier, reason: z.string(), status: z.string(),
+      targetSeq: z.number(), createdAt: z.string(), updatedAt: z.string(),
+      completedAt: z.string().nullable(),
+    })),
   }),
   rebuildReply: z.object({ requested: z.literal(true) }),
   syncReply: z.object({

@@ -9,6 +9,7 @@ import {
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
+import { requestDirectoryReprojection } from './search-reprojection';
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { identifier, parseInput, postgresErrorCode } from './validation';
@@ -464,11 +465,19 @@ export class TenantAdminService {
     return this.run(context, async (tx) => {
       await this.assertNotSystemPrincipal(tx, context, id);
       await this.assertNotGuest(tx, context, id);
+      const [before] = await tx.select().from(users).where(and(
+        eq(users.tenantId, context.tenantId), eq(users.id, id)));
+      if (!before) throw new NotFoundException();
       const [user] = input.displayName === undefined
-        ? await tx.select().from(users).where(and(eq(users.tenantId, context.tenantId), eq(users.id, id)))
+        ? [before]
         : await tx.update(users).set({ displayName: input.displayName })
           .where(and(eq(users.tenantId, context.tenantId), eq(users.id, id))).returning();
       if (!user) throw new NotFoundException();
+      // O4: a display-name change alters projected search text for every
+      // record that references this user -- queue the reprojection.
+      if (input.displayName !== undefined && input.displayName !== before.displayName) {
+        await requestDirectoryReprojection(tx, context, 'user', 'directory-user');
+      }
       if (input.organizationId !== undefined || input.canManageRecycleBin !== undefined || input.canReadArchivedFields !== undefined) {
         await tx.update(tenantMembers).set({ organizationId: input.organizationId, canManageRecycleBin: input.canManageRecycleBin, canReadArchivedFields: input.canReadArchivedFields }).where(and(
           eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id),
@@ -561,12 +570,20 @@ export class TenantAdminService {
         visited.add(parent);
         parent = parents.get(parent)!;
       }
+      const [beforeOrg] = id && input.name !== undefined
+        ? await tx.select({ name: organizations.name }).from(organizations).where(and(
+          eq(organizations.tenantId, context.tenantId), eq(organizations.id, id),
+        ))
+        : [undefined];
       const [saved] = id
         ? await tx.update(organizations).set(input).where(and(
           eq(organizations.tenantId, context.tenantId), eq(organizations.id, id),
         )).returning()
         : await tx.insert(organizations).values({ tenantId: context.tenantId, ...input }).returning();
       if (!saved) throw new NotFoundException();
+      if (beforeOrg && input.name !== undefined && input.name !== beforeOrg.name) {
+        await requestDirectoryReprojection(tx, context, 'organization', 'directory-organization');
+      }
       return saved;
     });
   }
@@ -602,10 +619,16 @@ export class TenantAdminService {
 
   renameGroup(context: TenantContext, id: string, label: string) {
     return this.run(context, async (tx) => {
+      const [before] = await tx.select({ name: memberGroups.name }).from(memberGroups).where(and(
+        eq(memberGroups.tenantId, context.tenantId), eq(memberGroups.id, id),
+      ));
       const [group] = await tx.update(memberGroups).set({ name: label }).where(and(
         eq(memberGroups.tenantId, context.tenantId), eq(memberGroups.id, id),
       )).returning();
       if (!group) throw new NotFoundException();
+      if (before && before.name !== label) {
+        await requestDirectoryReprojection(tx, context, 'group', 'directory-group');
+      }
       return group;
     });
   }

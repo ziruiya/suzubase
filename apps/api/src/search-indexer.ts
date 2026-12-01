@@ -1,12 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import {
-  and, apps, eq, fileExtractions, fileReferences, files, gt, isNull, recordComments, records,
-  searchDocuments, searchIndexOutbox, searchIndexState,
-  sql, tableFileReferences, withTenantTransaction, type TenantContext, type TenantTransaction,
+  and, apps, eq, fileExtractions, fileReferences, files, gt, inArray, isNull, lte, memberGroups,
+  organizations, recordComments, records,
+  searchDocuments, searchIndexOutbox, searchIndexState, searchReprojectionTasks,
+  sql, tableFileReferences, tenants, users, withTenantTransaction, type TenantContext, type TenantTransaction,
 } from '@suzubase/db';
 import type { FieldDefinition } from '@suzubase/shared-types';
 import { AppSchemaService } from './app-schema';
-import { enqueueSearchEvent, fullTextNormalize, searchableKinds } from './search-projection';
+import {
+  enqueueSearchEvent, fullTextNormalize, projectFieldSearchText, searchableKinds,
+  type SearchProjectionContext,
+} from './search-projection';
 
 export { enqueueSearchEvent };
 
@@ -63,19 +67,71 @@ export class SearchIndexer {
     return state;
   }
 
+  private timeZoneCache = new Map<string, { timeZone: string; at: number }>();
+
+  private async tenantTimeZone(tx: TenantTransaction, tenantId: string) {
+    const cached = this.timeZoneCache.get(tenantId);
+    if (cached && Date.now() - cached.at < 5 * 60 * 1000) return cached.timeZone;
+    const [tenant] = await tx.select({ timeZone: tenants.timeZone }).from(tenants)
+      .where(eq(tenants.id, tenantId));
+    const timeZone = tenant?.timeZone ?? 'Asia/Tokyo';
+    this.timeZoneCache.set(tenantId, { timeZone, at: Date.now() });
+    return timeZone;
+  }
+
+  /**
+   * O4 projection context for one record: the tenant time zone plus the
+   * directory display names for exactly the identity values this record
+   * carries. A missing directory row means the identity was deleted and
+   * projects nothing; a disabled member still resolves (its row exists).
+   */
+  private async projectionContext(tx: TenantTransaction, context: TenantContext,
+    fields: FieldDefinition[], record: typeof records.$inferSelect): Promise<SearchProjectionContext> {
+    const directory = new Map<string, string>();
+    const wanted = { user: new Set<string>(), organization: new Set<string>(), group: new Set<string>() };
+    for (const field of fields) {
+      if (field.type === 'user' || field.type === 'organization' || field.type === 'group') {
+        const value = record.data[field.fieldId];
+        if (typeof value === 'string' && value) wanted[field.type].add(value);
+      }
+    }
+    if (wanted.user.size) {
+      const rows = await tx.select({
+        id: users.id, displayName: users.displayName, loginName: users.loginName, email: users.email,
+      }).from(users).where(and(eq(users.tenantId, context.tenantId), inArray(users.id, [...wanted.user])));
+      for (const row of rows) directory.set(row.id, row.displayName ?? row.loginName ?? row.email);
+    }
+    if (wanted.organization.size) {
+      const rows = await tx.select({ id: organizations.id, name: organizations.name })
+        .from(organizations).where(and(
+          eq(organizations.tenantId, context.tenantId), inArray(organizations.id, [...wanted.organization])));
+      for (const row of rows) directory.set(row.id, row.name);
+    }
+    if (wanted.group.size) {
+      const rows = await tx.select({ id: memberGroups.id, name: memberGroups.name })
+        .from(memberGroups).where(and(
+          eq(memberGroups.tenantId, context.tenantId), inArray(memberGroups.id, [...wanted.group])));
+      for (const row of rows) directory.set(row.id, row.name);
+    }
+    return { timeZone: await this.tenantTimeZone(tx, context.tenantId), directory };
+  }
+
   private async computeDocs(tx: TenantTransaction, context: TenantContext, generation: number,
     appId: string, record: typeof records.$inferSelect, fields: FieldDefinition[], seq: number): Promise<DocRow[]> {
     const docs: DocRow[] = [];
     const base = { tenantId: context.tenantId, generation, appId, recordId: record.id, changeSeq: seq };
+    const projCtx = await this.projectionContext(tx, context, fields, record);
     for (const field of fields) {
       if (!searchableKinds(field).length) continue;
       const raw = record.data[field.fieldId];
-      if (typeof raw !== 'string' || !raw) continue;
-      const textNormalized = fullTextNormalize(raw);
-      if (textNormalized) docs.push({
-        ...base, sourceKind: 'record', fieldId: field.fieldId, commentId: null,
-        docKey: field.fieldId, textNormalized,
-      });
+      if (raw === undefined || raw === null || raw === '') continue;
+      for (const segment of projectFieldSearchText(field, raw, projCtx)) {
+        const textNormalized = fullTextNormalize(segment.text);
+        if (textNormalized) docs.push({
+          ...base, sourceKind: 'record', fieldId: field.fieldId, commentId: null,
+          docKey: segment.docKey, textNormalized,
+        });
+      }
     }
     const comments = await tx.select({ id: recordComments.id, body: recordComments.body })
       .from(recordComments).where(and(
@@ -293,6 +349,7 @@ export class SearchIndexer {
             }).where(eq(searchIndexState.tenantId, context.tenantId));
           });
           const { consumed, ...result } = await this.build(tx, context, state);
+          await this.settleReprojectionTasks(tx, context.tenantId, consumed);
           return { ...result, ...(await this.backlog(tx, context.tenantId)) };
         }
         let applied = 0;
@@ -311,6 +368,7 @@ export class SearchIndexer {
           }).where(eq(searchIndexState.tenantId, context.tenantId));
           await this.deleteEvents(tx, context.tenantId, events.map(({ seq }) => seq));
         }
+        await this.settleReprojectionTasks(tx, context.tenantId, consumed);
         return { built: 0, applied, ...(await this.backlog(tx, context.tenantId)) };
       });
     } catch (error) {
@@ -332,6 +390,34 @@ export class SearchIndexer {
       }
       throw error;
     }
+  }
+
+  /**
+   * O4: a reprojection task completes only when the consumed watermark
+   * passes its target seq -- the moment the app event that performs the
+   * reprojection has actually been applied. Never earlier.
+   */
+  private async settleReprojectionTasks(tx: TenantTransaction, tenantId: string, consumedSeq: number) {
+    if (!consumedSeq) return;
+    await tx.update(searchReprojectionTasks).set({
+      status: 'DONE', completedAt: sql`now()`, updatedAt: sql`now()`,
+    }).where(and(eq(searchReprojectionTasks.tenantId, tenantId),
+      eq(searchReprojectionTasks.status, 'PENDING'),
+      lte(searchReprojectionTasks.targetSeq, consumedSeq)));
+  }
+
+  async reprojectionTasks(context: TenantContext) {
+    return withTenantTransaction(context, async (tx) => {
+      const rows = await tx.select({
+        id: searchReprojectionTasks.id, appId: searchReprojectionTasks.appId,
+        reason: searchReprojectionTasks.reason, status: searchReprojectionTasks.status,
+        targetSeq: searchReprojectionTasks.targetSeq,
+        createdAt: searchReprojectionTasks.createdAt, updatedAt: searchReprojectionTasks.updatedAt,
+        completedAt: searchReprojectionTasks.completedAt,
+      }).from(searchReprojectionTasks).where(eq(searchReprojectionTasks.tenantId, context.tenantId))
+        .orderBy(sql`${searchReprojectionTasks.createdAt} DESC`).limit(50);
+      return rows.map((row) => ({ ...row, targetSeq: Number(row.targetSeq) }));
+    });
   }
 
   /** Pending = events still in the outbox (unapplied or writer in flight). */

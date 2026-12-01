@@ -1816,6 +1816,29 @@ export const searchIndexState = pgTable('search_index_state', {
   check('search_index_state_build_status_check', sql`${t.buildStatus} IN ('idle','requested','building','failed')`),
 ]);
 
+// R7-W2 O4: reprojection task ledger. A task is created in the same
+// transaction as the change that invalidates projected search text
+// (schema publish with a search-relevant diff, or a directory display
+// name change). Its targetSeq is the outbox seq of the app event that
+// performs the reprojection; the indexer flips the task to DONE only
+// once its consumed watermark passes targetSeq, so a task is never
+// reported complete before the reprojection has actually been applied.
+// One live (PENDING) task per app: a newer trigger raises targetSeq.
+export const searchReprojectionTasks = pgTable('search_reprojection_tasks', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  appId: uuid('app_id').notNull(),
+  reason: text().notNull(),
+  status: text().$type<'PENDING' | 'DONE'>().notNull().default('PENDING'),
+  targetSeq: bigint('target_seq', { mode: 'number' }).notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+  completedAt: time('completed_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  check('search_reprojection_tasks_status_check', sql`${t.status} IN ('PENDING','DONE')`),
+]);
+
 // R6B: countersign instances/decisions (K6). The executor set is frozen
 // at the first agreeing vote; decisions are one-per-user per instance.
 export const workflowCountersignInstances = pgTable('workflow_countersign_instances', {
