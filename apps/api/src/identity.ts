@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { and, eq, findLoginAccount, loginEvents, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyLogin, withTenantTransaction } from '@suzubase/db';
+import { and, eq, findLoginAccount, isSystemPrincipal, loginEvents, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyLogin, withTenantTransaction } from '@suzubase/db';
 import { z } from 'zod';
 import { ApiTokenAction } from '@suzubase/shared-types';
 import { identifier, parseInput } from './validation';
@@ -55,6 +55,12 @@ export class SessionController {
     const { email, loginName, password, factor } = parseInput(loginInput, body);
     const loginId = (email ?? loginName!).toLowerCase();
     const identity = await verifyLogin(loginId, password);
+    // SGA-CODE-04: a principal_type='system' identity is rejected
+    // explicitly here, not merely by the absence of credentials.
+    if (identity && await isSystemPrincipal(identity.tenantId, identity.userId)) {
+      await this.recordLogin(request, loginId, false).catch(() => undefined);
+      throw new UnauthorizedException('Invalid credentials');
+    }
     if (!identity) {
       await this.recordLogin(request, loginId, false).catch(() => undefined);
       throw new UnauthorizedException('Invalid credentials');
@@ -132,6 +138,10 @@ export class SessionGuard implements CanActivate {
       if (!token || token.appId !== appId.toLowerCase() || !token.actions.includes(action)) {
         throw new UnauthorizedException('无权限');
       }
+      // SGA-CODE-04: explicit system-principal rejection on the sb1_ path.
+      if (await isSystemPrincipal(token.tenantId, token.userId)) {
+        throw new UnauthorizedException('无权限');
+      }
       // T6: token executions stay attributable to the concrete token (its
       // issuer remains the acting user for the full authorization chain).
       const tokenContext: TenantContext = { tenantId: token.tenantId, userId: token.userId };
@@ -150,7 +160,13 @@ export class SessionGuard implements CanActivate {
         const [member] = await tx.select().from(tenantMembers).where(and(
           eq(tenantMembers.tenantId, identity.tenantId), eq(tenantMembers.userId, identity.userId),
         ));
-        return member && member.disabledAt === null && member.sessionVersion === claims.sessionVersion;
+        if (!member || member.disabledAt !== null || member.sessionVersion !== claims.sessionVersion) return false;
+        // SGA-CODE-04: even an erroneously created membership must not
+        // let a system principal use a session token.
+        const [principal] = await tx.select({ principalType: users.principalType }).from(users).where(and(
+          eq(users.tenantId, identity.tenantId), eq(users.id, identity.userId),
+        ));
+        return principal?.principalType !== 'system';
       });
       if (!active) throw new UnauthorizedException();
       request.tenantContext = Object.freeze(Object.defineProperty(identity, 'sessionVersion', { value: claims.sessionVersion }));

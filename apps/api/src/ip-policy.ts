@@ -261,25 +261,33 @@ export class IpPolicyService {
    * Strictly fail-closed on any database failure (see header).
    */
   async decide(tenantId: string, ip: string): Promise<boolean> {
-    let probe: { version: number; enabled: boolean } | null;
-    try {
-      probe = await withTenantTransaction(this.context(tenantId), async (tx) => {
-        const [row] = await tx.select({
-          version: tenantIpPolicies.version, enabled: tenantIpPolicies.enabled,
-        }).from(tenantIpPolicies).where(eq(tenantIpPolicies.tenantId, tenantId));
-        return row ?? null;
-      });
-    } catch {
-      return false; // probe failed: deny regardless of cache
-    }
-    const cached = this.cacheGet(tenantId);
-    let snapshot: IpPolicySnapshot;
-    const cacheMatches = cached !== undefined && (probe === null
-      ? cached.version === null && cached.enabled === false
-      : cached.version === probe.version && cached.enabled === probe.enabled);
-    if (cacheMatches) {
-      snapshot = cached;
-    } else {
+    // SGA-CODE-01: the snapshot reload runs in a REPEATABLE READ transaction,
+    // so its policy SELECT and rules SELECT observe ONE committed version
+    // even if an administrator commits a new version between the two reads.
+    // After loading, the snapshot version is validated against this
+    // request's probe: a mismatch means the world moved while loading, so
+    // we re-probe and reload instead of ever caching or deciding from a
+    // mixed snapshot. After bounded retries, fail closed (deny).
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      let probe: { version: number; enabled: boolean } | null;
+      try {
+        probe = await withTenantTransaction(this.context(tenantId), async (tx) => {
+          const [row] = await tx.select({
+            version: tenantIpPolicies.version, enabled: tenantIpPolicies.enabled,
+          }).from(tenantIpPolicies).where(eq(tenantIpPolicies.tenantId, tenantId));
+          return row ?? null;
+        });
+      } catch {
+        return false; // probe failed: deny regardless of cache
+      }
+      const cached = this.cacheGet(tenantId);
+      const cacheMatches = cached !== undefined && (probe === null
+        ? cached.version === null && cached.enabled === false
+        : cached.version === probe.version && cached.enabled === probe.enabled);
+      if (cacheMatches) {
+        return this.decideFromSnapshot(cached, ip);
+      }
+      let snapshot: IpPolicySnapshot;
       try {
         snapshot = await withTenantTransaction(this.context(tenantId), async (tx) => {
           const [policy] = await tx.select({
@@ -292,15 +300,25 @@ export class IpPolicyService {
             version: policy.version, enabled: policy.enabled,
             rules: rows.map(({ cidr }) => normalizeCidr(cidr)?.cidr ?? cidr),
           };
-        });
+        }, { isolationLevel: 'repeatable read' });
       } catch {
         return false; // snapshot reload failed: deny
       }
+      const snapshotMatchesProbe = probe === null
+        ? snapshot.version === null && snapshot.enabled === false
+        : snapshot.version === probe.version && snapshot.enabled === probe.enabled;
+      if (!snapshotMatchesProbe) continue; // never cache a mixed/stale snapshot
       this.cacheSet(tenantId, snapshot);
+      return this.decideFromSnapshot(snapshot, ip);
     }
+    return false; // no stable snapshot after retries: fail closed
+  }
+
+  private decideFromSnapshot(snapshot: IpPolicySnapshot, ip: string): boolean {
     if (!snapshot.enabled) return true;
     const parsed = parseIpLiteral(ip);
     if (!parsed) return false;
     return snapshot.rules.some((cidr) => cidrContains(cidr, parsed));
   }
+
 }

@@ -9,7 +9,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { unzipSync } from 'fflate';
 import {
   and, apiTokenHash, apps, eq, importJobs, inArray, memberGroups, migrationAuditLog, migrationTokens, organizations,
-  sql, tenantMembers, users, verifyMigrationToken, withTenantTransaction,
+  sql, tenantMembers, users, isSystemPrincipal, verifyMigrationToken, withTenantTransaction,
   type SourceIdMapRow, type TenantContext, type TenantTransaction,
 } from '@suzubase/db';
 import { z } from 'zod';
@@ -68,6 +68,10 @@ export class MigrationGuard implements CanActivate {
     if (!match || !/^sbm1_[A-Za-z0-9_-]{43}$/.test(match[1])) throw new UnauthorizedException('Migration token required');
     const token = await verifyMigrationToken(match[1]);
     if (!token) throw new UnauthorizedException('Migration token is invalid, expired or its job is finished');
+    // SGA-CODE-04: explicit system-principal rejection on the sbm1_ path.
+    if (await isSystemPrincipal(token.tenantId, token.userId)) {
+      throw new UnauthorizedException('Migration token is invalid, expired or its job is finished');
+    }
     request.migrationContext = Object.freeze({
       tenantId: token.tenantId, userId: token.userId,
       importJobId: token.importJobId, targetAppId: token.targetAppId,
@@ -393,6 +397,10 @@ export class ImportService {
   async issueToken(context: TenantContext, jobId: string) {
     return withTenantTransaction(context, async (tx) => {
       await this.requireAdmin(tx, context);
+      // SGA-CODE-04: a system principal may never be issued an sbm1_ token.
+      const [issuer] = await tx.select({ principalType: users.principalType }).from(users)
+        .where(and(eq(users.tenantId, context.tenantId), eq(users.id, context.userId)));
+      if (!issuer || issuer.principalType === 'system') throw new ForbiddenException('无权限');
       const job = await this.jobRow(tx, context, jobId);
       if (['activated', 'failed', 'cancelled'].includes(job.status)) {
         throw new BadRequestException('The import job is finished; its migration tokens have expired');

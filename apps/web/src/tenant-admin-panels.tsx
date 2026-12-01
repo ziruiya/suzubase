@@ -214,6 +214,107 @@ export function PermissionOverviewPanel({ session, members, organizations }: Pan
   </div>;
 }
 
+// SGA-CODE-02: rulesDigest, same normalization口径 as the server
+// (apps/api/src/ip-policy.ts rulesDigest): normalize each CIDR, sort the
+// normalized strings, join with '\n', SHA-256 hex. The server recomputes
+// and strictly compares; a mismatch is a 409, so this only needs to be a
+// faithful reimplementation, never a trusted value.
+function normalizeCidrForDigest(raw: string): string | null {
+  const parts = raw.trim().split('/');
+  if (parts.length > 2 || !parts[0]) return null;
+  const ip = parts[0];
+  const v6 = ip.includes(':');
+  let value: bigint; let bits: bigint; let maxPrefix: number;
+  if (!v6) {
+    const octets = ip.split('.');
+    if (octets.length !== 4 || octets.some((o) => !/^\d{1,3}$/.test(o) || Number(o) > 255)) return null;
+    value = octets.reduce((acc, o) => (acc << 8n) | BigInt(Number(o)), 0n);
+    bits = 32n; maxPrefix = 32;
+  } else {
+    // Expand :: and an optional trailing IPv4 tail.
+    const halves = ip.split('::');
+    if (halves.length > 2) return null;
+    const side = (text: string, allowV4: boolean): number[] | null => {
+      if (text === '') return [];
+      const out: number[] = [];
+      const segs = text.split(':');
+      for (let i = 0; i < segs.length; i += 1) {
+        const seg = segs[i]!;
+        if (seg.includes('.')) {
+          if (!allowV4 || i !== segs.length - 1) return null;
+          const octets = seg.split('.');
+          if (octets.length !== 4 || octets.some((o) => !/^\d{1,3}$/.test(o) || Number(o) > 255)) return null;
+          const v = octets.reduce((acc, o) => (acc << 8) | Number(o), 0);
+          out.push(Math.floor(v / 65536), v % 65536);
+        } else {
+          if (!/^[0-9a-fA-F]{1,4}$/.test(seg)) return null;
+          out.push(parseInt(seg, 16));
+        }
+      }
+      return out;
+    };
+    let groups: number[];
+    if (halves.length === 2) {
+      const left = side(halves[0]!, false); const right = side(halves[1]!, true);
+      if (!left || !right || left.length + right.length > 7) return null;
+      groups = [...left, ...Array(8 - left.length - right.length).fill(0), ...right];
+    } else {
+      const all = side(ip, true);
+      if (!all || all.length !== 8) return null;
+      groups = all;
+    }
+    value = groups.reduce((acc, g) => (acc << 16n) | BigInt(g), 0n);
+    // IPv4-mapped: ::ffff:a.b.c.d behaves as the IPv4 form (server口径).
+    if ((value >> 32n) === 0xffffn && (value >> 48n) === 0n) {
+      value &= 0xffffffffn; bits = 32n; maxPrefix = 32;
+      let prefix = 32;
+      if (parts.length === 2) {
+        if (!/^\d+$/.test(parts[1]!)) return null;
+        const v6Prefix = Number(parts[1]);
+        if (v6Prefix < 96 || v6Prefix > 128) return null;
+        prefix = v6Prefix - 96;
+      }
+      const mask = prefix === 0 ? 0n : ((1n << BigInt(prefix)) - 1n) << BigInt(32 - prefix);
+      const network = value & mask;
+      const text = [24, 16, 8, 0].map((s) => String(Number((network >> BigInt(s)) & 0xffn))).join('.');
+      return `${text}/${prefix}`;
+    }
+    bits = 128n; maxPrefix = 128;
+  }
+  let prefix = maxPrefix;
+  if (parts.length === 2) {
+    if (!/^\d+$/.test(parts[1]!)) return null;
+    prefix = Number(parts[1]);
+    if (prefix > maxPrefix) return null;
+  }
+  const mask = prefix === 0 ? 0n : ((1n << BigInt(prefix)) - 1n) << (bits - BigInt(prefix));
+  const network = value & mask;
+  if (bits === 32n) {
+    const text = [24, 16, 8, 0].map((s) => String(Number((network >> BigInt(s)) & 0xffn))).join('.');
+    return `${text}/${prefix}`;
+  }
+  const groups: number[] = [];
+  for (let i = 7; i >= 0; i -= 1) groups.push(Number((network >> BigInt(i * 16)) & 0xffffn));
+  let bestStart = -1; let bestLength = 0;
+  for (let i = 0; i < 8;) {
+    if (groups[i] !== 0) { i += 1; continue; }
+    let k = i; while (k < 8 && groups[k] === 0) k += 1;
+    if (k - i > bestLength) { bestLength = k - i; bestStart = i; }
+    i = k;
+  }
+  const hex = groups.map((g) => g.toString(16));
+  const text = bestLength < 2 ? hex.join(':')
+    : `${hex.slice(0, bestStart).join(':')}::${hex.slice(bestStart + bestLength).join(':')}`;
+  return `${text}/${prefix}`;
+}
+
+async function rulesDigestForPanel(cidrs: string[]): Promise<string> {
+  const normalized = cidrs.map((cidr) => normalizeCidrForDigest(cidr)).filter((c): c is string => Boolean(c));
+  normalized.sort();
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalized.join('\n')));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 type IpPolicyData = {
   enabled: boolean; version: number;
   rules: { cidr: string; note: string | null }[]; currentIp: string;
@@ -256,10 +357,19 @@ export function IpPolicyPanel({ session }: PanelProps) {
       if (hint) { setProblem(`${rule.cidr}: ${hint}`); return; }
     }
     try {
+      // SGA-CODE-02: the digest is computed from the exact rule set being
+      // submitted, at submit time. If the admin edits rules after the
+      // lockout confirmation dialog, the retry recomputes the digest for
+      // the edited set and the server's own recomputation + the lockout
+      // check decide again (a stale confirmation cannot slip through:
+      // any digest mismatch is a 409 on the server).
+      const submittedRules = rules.map((rule) => ({ cidr: rule.cidr.trim(), note: rule.note.trim() || null }));
+      const rulesDigest = await rulesDigestForPanel(submittedRules.map((rule) => rule.cidr));
       const saved = await api<IpPolicyData>('/tenant/ip-policy', token, json('PUT', {
         enabled,
-        rules: rules.map((rule) => ({ cidr: rule.cidr.trim(), note: rule.note.trim() || null })),
+        rules: submittedRules,
         expectedVersion: data.version,
+        rulesDigest,
         ...(acknowledgeLockoutRisk ? { acknowledgeLockoutRisk: true } : {}),
       }));
       setNotice(`保存しました（バージョン ${saved.version}）`);

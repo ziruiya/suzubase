@@ -42,8 +42,17 @@ node tools/ops/disable-ip-policy.mjs --tenant <tenant-uuid> --reason "<why>"
    appended to the ops log. Reconcile afterwards: intent line, result
    line, and the tenant audit row must all carry the same
    `operationId`.
-5. Exit code is non-zero and the message says “policy NOT disabled” when
-   anything fails (database unavailable, audit failure, unwritable log).
+5. Exit codes: `0` = disabled and the result line was logged; `1` = NOT
+   disabled (database unavailable, audit failure, unwritable intent log)
+   and the message says “policy NOT disabled”; `3` = the database
+   **committed** (the policy IS disabled) but the post-commit result log
+   line could not be written — the output states the commit, carries the
+   `operationId`, and asks for manual reconciliation against the tenant
+   audit trail. It never reports a committed disable as “not disabled”.
+   When a COMMIT outcome is uncertain, the tool queries the tenant audit
+   trail by `operationId` to determine the actual state before reporting.
+   The tool also refuses to run as a non-root user in-process
+   (`process.geteuid()`), regardless of file permissions.
    Do not retry blindly — read the ops log first.
 6. Tell the tenant administrator to sign in and re-configure the
    allowlist from the IP制限 panel; re-enabling is their action, not

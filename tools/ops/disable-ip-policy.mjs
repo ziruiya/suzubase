@@ -26,8 +26,18 @@
 //                        if the log is not writable the tool exits
 //                        non-zero without changing anything.
 //
-// Exit codes: 0 = policy disabled; non-zero = NOT disabled (the message
-// says so explicitly). Run as root on the server only; see README.md.
+// Exit codes (SGA-CODE-05):
+//   0 = policy disabled AND the result log line was written.
+//   1 = policy NOT disabled (validation, unwritable intent log, database
+//       unavailable, or the recovery transaction failed / rolled back).
+//   3 = the database transaction COMMITTED (the policy IS disabled) but
+//       the post-commit result log line could not be written. The output
+//       says the database was committed and that the log is incomplete
+//       and must be reconciled manually; it never claims the policy was
+//       not disabled. When the COMMIT outcome itself is uncertain, the
+//       tool queries the tenant audit trail by operationId to determine
+//       the actual state before reporting.
+// Run as root on the server only (enforced in-process below); see README.md.
 import { randomUUID } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { hostname } from 'node:os';
@@ -50,6 +60,13 @@ function opsLine(record) {
 }
 
 async function main() {
+  // SGA-CODE-05: root guard in-process. The README's 0700 guidance does
+  // not substitute for this check.
+  if (typeof process.geteuid !== 'function' || process.geteuid() !== 0) {
+    console.error('disable-ip-policy must run as root; policy NOT disabled');
+    process.exitCode = 2;
+    return;
+  }
   const tenantId = arg('--tenant');
   const reason = arg('--reason');
   if (!tenantId || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(tenantId)) {
@@ -123,15 +140,55 @@ async function main() {
         operationId, osUser, sudoUser, hostname: host, reason: reason.trim(),
         versionBefore, versionAfter, wasEnabled: before?.enabled ?? false,
       })]);
-    await client.query('COMMIT');
-    // 3. Result line after commit, same operationId as the intent line.
-    opsLine({
-      ...base, phase: 'result', ok: true, versionBefore, versionAfter,
-      wasEnabled: before?.enabled ?? false, at: new Date().toISOString(),
-    });
-    console.log(JSON.stringify({
-      ok: true, operationId, tenantId, enabled: false, versionBefore, versionAfter,
-    }));
+    let committed = false;
+    try {
+      await client.query('COMMIT');
+      committed = true;
+    } catch (commitError) {
+      // COMMIT outcome uncertain (e.g. the connection dropped while the
+      // server was committing): do not guess. The audit row shares the
+      // transaction with the policy change, so its presence by
+      // operationId is the ground truth for "did it commit".
+      let auditFound = false;
+      try {
+        const audit = await client.query(
+          "SELECT 1 FROM tenant_audit_events WHERE tenant_id = $1 AND action = 'ip_policy.recovery_disable' AND detail->>'operationId' = $2",
+          [tenantId, operationId]);
+        auditFound = audit.rows.length > 0;
+      } catch { /* audit lookup itself failed: state stays uncertain */ }
+      if (auditFound) {
+        committed = true;
+      } else {
+        await client.query('ROLLBACK').catch(() => undefined);
+        await fail(`recovery transaction failed: ${commitError.message}`);
+        return;
+      }
+    }
+    if (committed) {
+      // 3. Result line after commit, same operationId as the intent line.
+      // This write is deliberately OUTSIDE/after the committed work: its
+      // failure must never be reported as "policy NOT disabled".
+      try {
+        opsLine({
+          ...base, phase: 'result', ok: true, versionBefore, versionAfter,
+          wasEnabled: before?.enabled ?? false, at: new Date().toISOString(),
+        });
+      } catch (logError) {
+        console.error(
+          `database COMMITTED (policy disabled, operationId=${operationId}) but the result log line could not be written (${logError.message}): ` +
+          'the ops log is incomplete and must be reconciled manually against the tenant audit trail (action ip_policy.recovery_disable).');
+        console.log(JSON.stringify({
+          ok: true, committed: true, logComplete: false, operationId, tenantId,
+          enabled: false, versionBefore, versionAfter,
+          note: 'database committed; ops log incomplete; manual reconciliation required',
+        }));
+        process.exitCode = 3;
+        return;
+      }
+      console.log(JSON.stringify({
+        ok: true, operationId, tenantId, enabled: false, versionBefore, versionAfter,
+      }));
+    }
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
     await fail(`recovery transaction failed: ${error.message}`);

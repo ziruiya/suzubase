@@ -71,6 +71,12 @@ const ipPolicyInput = z.strictObject({
     note: z.string().max(500).nullable().optional(),
   })).max(1000),
   expectedVersion: z.number().int().min(0),
+  // SGA-CODE-02: digest of the normalized rule set the admin confirmed.
+  // The server recomputes it from the normalized rules in the same
+  // transaction and rejects with 409 when it does not match, so a rule
+  // set changed after the confirmation dialog can never be saved under
+  // the old confirmation.
+  rulesDigest: z.string().regex(/^[a-f0-9]{64}$/),
   acknowledgeLockoutRisk: z.boolean().optional(),
 });
 export const tenantHttp = { policy, newUser, userPatch, resetInput, organization, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput };
@@ -171,9 +177,30 @@ export class TenantAdminService {
         if (!parsed) {
           throw new BadRequestException({ field: 'rules', message: `CIDR の形式が正しくありません: ${rule.cidr}` });
         }
-        if (!byCidr.has(parsed.cidr)) byCidr.set(parsed.cidr, rule.note ?? null);
+        // SGA-CODE-03: a duplicate CIDR (including duplicates that only
+        // appear after normalization, e.g. 203.0.113.77/24 vs
+        // 203.0.113.0/24) is a 400, never a silent dedupe. The DB unique
+        // constraint stays as a backstop.
+        if (byCidr.has(parsed.cidr)) {
+          throw new BadRequestException({
+            field: 'rules', code: 'ip_policy_duplicate_cidr', cidr: parsed.cidr,
+            message: `CIDR が重複しています: ${parsed.cidr}`,
+          });
+        }
+        byCidr.set(parsed.cidr, rule.note ?? null);
       }
       const rules = [...byCidr.entries()].map(([cidr, note]) => ({ cidr, note }));
+      // SGA-CODE-02: bind the save to the digest the admin confirmed.
+      // Recomputed here, inside the same (tenant-row-locked) transaction
+      // as the expectedVersion and lockout checks below, from the
+      // normalized rule set actually being saved.
+      const serverDigest = rulesDigest(rules.map((rule) => rule.cidr));
+      if (input.rulesDigest !== serverDigest) {
+        throw new ConflictException({
+          code: 'ip_policy_rules_digest_mismatch', digest: serverDigest,
+          message: 'ルール内容が確認時点から変更されています。最新の内容を確認してから保存してください。',
+        });
+      }
       if (rules.length > 200) {
         throw new BadRequestException({ field: 'rules', message: 'IP制限ルールは最大 200 件までです' });
       }
@@ -392,6 +419,16 @@ export class TenantAdminService {
     )`;
   }
 
+  // SGA-CODE-04: the system principal must never gain login credentials
+  // or a membership through ordinary member management.
+  private async assertNotSystemPrincipal(tx: TenantTransaction, context: TenantContext, id: string) {
+    const [target] = await tx.select({ principalType: users.principalType }).from(users)
+      .where(and(eq(users.tenantId, context.tenantId), eq(users.id, id)));
+    if (target?.principalType === 'system') {
+      throw new ForbiddenException('System principal cannot be managed as a member');
+    }
+  }
+
   createUser(context: TenantContext, { password: value, ...input }: z.infer<typeof newUser>) {
     return this.run(context, async (tx, settings) => {
       const passwordHash = this.passwordHash(value, settings);
@@ -413,6 +450,7 @@ export class TenantAdminService {
 
   updateUser(context: TenantContext, id: string, input: { displayName?: string; organizationId?: string | null; canManageRecycleBin?: boolean; canReadArchivedFields?: boolean }) {
     return this.run(context, async (tx) => {
+      await this.assertNotSystemPrincipal(tx, context, id);
       const [user] = input.displayName === undefined
         ? await tx.select().from(users).where(and(eq(users.tenantId, context.tenantId), eq(users.id, id)))
         : await tx.update(users).set({ displayName: input.displayName })
@@ -429,6 +467,7 @@ export class TenantAdminService {
 
   resetPassword(context: TenantContext, id: string, value: string) {
     return this.run(context, async (tx, settings) => {
+      await this.assertNotSystemPrincipal(tx, context, id);
       const passwordHash = this.passwordHash(value, settings);
       const [member] = await tx.update(tenantMembers).set({ sessionVersion: sql`${tenantMembers.sessionVersion} + 1` })
         .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id))).returning();
@@ -442,6 +481,7 @@ export class TenantAdminService {
   }
 
   private async disablePlan(tx: TenantTransaction, context: TenantContext, id: string) {
+    await this.assertNotSystemPrincipal(tx, context, id);
     const memberScope = and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id));
     const [member] = await tx.select({ id: tenantMembers.userId }).from(tenantMembers).where(memberScope).for('update');
     if (!member) throw new NotFoundException();
@@ -616,6 +656,7 @@ export class TenantAdminService {
 
   setGroupMember(context: TenantContext, groupId: string, userId: string, included: boolean) {
     return this.run(context, async (tx) => {
+      if (included) await this.assertNotSystemPrincipal(tx, context, userId);
       if (included) {
         await tx.insert(groupMembers).values({ tenantId: context.tenantId, groupId, userId }).onConflictDoNothing();
       } else {

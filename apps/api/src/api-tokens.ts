@@ -3,7 +3,7 @@ import {
   Body, ConflictException, Controller, Delete, Get, Injectable, NotFoundException, Param, Post, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { and, apiTokenHash, apiTokens, eq, isNull, sql, TenantContext, withTenantTransaction } from '@suzubase/db';
+import { and, apiTokenHash, apiTokens, eq, isNull, users, sql, TenantContext, withTenantTransaction } from '@suzubase/db';
 import { apiTokenActions } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
@@ -37,6 +37,10 @@ export class ApiTokenService {
 
   issue(context: TenantContext, appId: string, input: z.infer<typeof issueInput>) {
     return withTenantTransaction(context, async (tx) => {
+      // SGA-CODE-04: a system principal may never be issued an sb1_ token.
+      const [issuer] = await tx.select({ principalType: users.principalType }).from(users)
+        .where(and(eq(users.tenantId, context.tenantId), eq(users.id, context.userId)));
+      if (!issuer || issuer.principalType === 'system') throw new NotFoundException('无权限');
       await this.schema.access(tx, context, appId, 'manage', true);
       const [active] = await tx.select({ count: sql<number>`count(*)::int` }).from(apiTokens)
         .where(and(this.scope(context, appId), isNull(apiTokens.revokedAt)));

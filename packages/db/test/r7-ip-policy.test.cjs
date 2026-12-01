@@ -24,6 +24,10 @@ const ipPolicy = require('../../../apps/api/dist/ip-policy.js');
 const { clientIp } = require('../../../apps/api/dist/client-ip.js');
 
 const SYSTEM_ID = '00000000-0000-0000-0000-0000000000a1';
+// SGA-CODE-02: PUT bodies must carry the rulesDigest of the normalized
+// rule set being saved (same helper the server uses, from the built API).
+const digestFor = (cidrs) => ipPolicy.rulesDigest(cidrs);
+const EMPTY_DIGEST = digestFor([]);
 
 async function withSql(fn) {
   const client = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
@@ -122,7 +126,7 @@ test('SG-A-02 enabling with zero rules is a 400', async () => {
   const admin = await provision({ isAdmin: true });
   const token = await login(admin);
   const result = await request('/tenant/ip-policy', {
-    method: 'PUT', token, body: { enabled: true, rules: [], expectedVersion: 0 },
+    method: 'PUT', token, body: { enabled: true, rules: [], expectedVersion: 0, rulesDigest: EMPTY_DIGEST },
   });
   assert.equal(result.status, 400, JSON.stringify(result.body));
 });
@@ -132,19 +136,26 @@ test('SG-A-03 expectedVersion race is a 409; rule cap 200 is a 400', async () =>
   const token = await login(admin);
   const saved = await expectRequest(200, '/tenant/ip-policy', {
     method: 'PUT', token,
-    body: { enabled: true, rules: [{ cidr: '127.0.0.1', note: 'loopback' }], expectedVersion: 0 },
+    body: {
+      enabled: true, rules: [{ cidr: '127.0.0.1', note: 'loopback' }], expectedVersion: 0,
+      rulesDigest: digestFor(['127.0.0.1']),
+    },
   });
   assert.equal(saved.version, 1);
   assert.deepEqual(saved.rules, [{ cidr: '127.0.0.1/32', note: 'loopback' }]);
   const stale = await request('/tenant/ip-policy', {
     method: 'PUT', token,
-    body: { enabled: true, rules: [{ cidr: '127.0.0.1' }], expectedVersion: 0 },
+    body: {
+      enabled: true, rules: [{ cidr: '127.0.0.1' }], expectedVersion: 0,
+      rulesDigest: digestFor(['127.0.0.1']),
+    },
   });
   assert.equal(stale.status, 409, JSON.stringify(stale.body));
   const tooMany = await request('/tenant/ip-policy', {
     method: 'PUT', token,
     body: {
       enabled: false, expectedVersion: 1,
+      rulesDigest: digestFor(Array.from({ length: 201 }, (_, i) => `10.0.${Math.floor(i / 256)}.${i % 256}/32`)),
       rules: Array.from({ length: 201 }, (_, i) => ({ cidr: `10.0.${Math.floor(i / 256)}.${i % 256}/32` })),
     },
   });
@@ -152,7 +163,7 @@ test('SG-A-03 expectedVersion race is a 409; rule cap 200 is a 400', async () =>
   // Invalid CIDR is a 400 too.
   const badCidr = await request('/tenant/ip-policy', {
     method: 'PUT', token,
-    body: { enabled: false, expectedVersion: 1, rules: [{ cidr: 'not-a-cidr' }] },
+    body: { enabled: false, expectedVersion: 1, rules: [{ cidr: 'not-a-cidr' }], rulesDigest: EMPTY_DIGEST },
   });
   assert.equal(badCidr.status, 400, JSON.stringify(badCidr.body));
 });
@@ -162,7 +173,10 @@ test('SG-A-04 lockout: 409 without acknowledgement, success with it, then 403', 
   const token = await login(admin);
   const refused = await request('/tenant/ip-policy', {
     method: 'PUT', token,
-    body: { enabled: true, rules: [{ cidr: '203.0.113.0/24' }], expectedVersion: 0 },
+    body: {
+      enabled: true, rules: [{ cidr: '203.0.113.0/24' }], expectedVersion: 0,
+      rulesDigest: digestFor(['203.0.113.0/24']),
+    },
   });
   assert.equal(refused.status, 409, JSON.stringify(refused.body));
   assert.equal(refused.body.code, 'ip_policy_lockout_risk');
@@ -170,6 +184,7 @@ test('SG-A-04 lockout: 409 without acknowledgement, success with it, then 403', 
     method: 'PUT', token,
     body: {
       enabled: true, rules: [{ cidr: '203.0.113.0/24' }], expectedVersion: 0,
+      rulesDigest: digestFor(['203.0.113.0/24']),
       acknowledgeLockoutRisk: true,
     },
   });
@@ -372,7 +387,299 @@ test('SG-A-12 non-admin members cannot read or write the policy', async () => {
   assert.equal(read.status, 403, JSON.stringify(read.body));
   const write = await request('/tenant/ip-policy', {
     method: 'PUT', token: memberToken,
-    body: { enabled: false, rules: [], expectedVersion: 0 },
+    body: { enabled: false, rules: [], expectedVersion: 0, rulesDigest: EMPTY_DIGEST },
   });
   assert.equal(write.status, 403, JSON.stringify(write.body));
+});
+
+// ---------------------------------------------------------------------------
+// SGA rework (GPT first review REJECT, SGA-CODE-01..05) regression tests.
+// ---------------------------------------------------------------------------
+
+test('SG-A-13 (CODE-01) snapshot consistency: admin commit between policy read and rules read never yields a mixed snapshot', async () => {
+  const admin = await provision({ isAdmin: true });
+  const token = await login(admin);
+  await setPolicyDb(admin.tenantId, { enabled: true, version: 3, rules: ['10.0.0.0/8'] });
+  // Transaction-timing fixture at the exact isolation level the snapshot
+  // loader now uses (REPEATABLE READ): the reader takes its snapshot with
+  // the policy SELECT, the administrator then commits version 4 with a
+  // different rule set, and the reader's rules SELECT must still observe
+  // version 3's rules -- never v3 policy + v4 rules.
+  await withSql(async (db) => {
+    const reader = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
+    await reader.connect();
+    try {
+      await reader.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+      const policy = (await reader.query(
+        'SELECT version, enabled FROM tenant_ip_policies WHERE tenant_id = $1', [admin.tenantId])).rows[0];
+      assert.equal(policy.version, 3);
+      // Administrator commits a new version between the two reads.
+      await setPolicyDb(admin.tenantId, { enabled: true, version: 4, rules: ['203.0.113.0/24'] });
+      const rules = (await reader.query(
+        'SELECT cidr FROM tenant_ip_rules WHERE tenant_id = $1 ORDER BY cidr', [admin.tenantId])).rows.map((r) => r.cidr);
+      assert.deepEqual(rules, ['10.0.0.0/8'], 'rules read must belong to the same version as the policy read');
+      const again = (await reader.query(
+        'SELECT version FROM tenant_ip_policies WHERE tenant_id = $1', [admin.tenantId])).rows[0];
+      assert.equal(again.version, 3);
+      await reader.query('COMMIT');
+    } finally {
+      await reader.end();
+    }
+  });
+  // Service level: the next requests decide purely on version 4.
+  const allowed = await request('/tenant/directory', {
+    token, headers: { 'x-forwarded-for': '203.0.113.9' },
+  });
+  assert.equal(allowed.status, 200, JSON.stringify(allowed.body));
+  const denied = await request('/tenant/directory', {
+    token, headers: { 'x-forwarded-for': '10.1.2.3' },
+  });
+  assert.equal(denied.status, 403, JSON.stringify(denied.body));
+});
+
+test('SG-A-14 (CODE-02) rulesDigest binding: mismatch is 409, post-confirmation edit is 409, correct digest saves', async () => {
+  const admin = await provision({ isAdmin: true });
+  const token = await login(admin);
+  // Digest computed for a different rule set than the one submitted.
+  const mismatch = await request('/tenant/ip-policy', {
+    method: 'PUT', token,
+    body: {
+      enabled: true, rules: [{ cidr: '127.0.0.1' }], expectedVersion: 0,
+      rulesDigest: digestFor(['203.0.113.0/24']),
+    },
+  });
+  assert.equal(mismatch.status, 409, JSON.stringify(mismatch.body));
+  assert.equal(mismatch.body.code, 'ip_policy_rules_digest_mismatch');
+  // Confirmation-dialog scenario: the admin confirmed the lockout risk
+  // for set A, then edited the rules to set B before submitting while
+  // still carrying set A's digest -> 409, nothing is saved.
+  const edited = await request('/tenant/ip-policy', {
+    method: 'PUT', token,
+    body: {
+      enabled: true, rules: [{ cidr: '198.51.100.0/24' }], expectedVersion: 0,
+      rulesDigest: digestFor(['203.0.113.0/24']), acknowledgeLockoutRisk: true,
+    },
+  });
+  assert.equal(edited.status, 409, JSON.stringify(edited.body));
+  assert.equal(edited.body.code, 'ip_policy_rules_digest_mismatch');
+  const unchanged = await expectRequest(200, '/tenant/ip-policy', { token });
+  assert.equal(unchanged.version, 0);
+  // The correct digest for the submitted (normalized) set saves.
+  const saved = await expectRequest(200, '/tenant/ip-policy', {
+    method: 'PUT', token,
+    body: {
+      enabled: true, rules: [{ cidr: '127.0.0.1' }], expectedVersion: 0,
+      rulesDigest: digestFor(['127.0.0.1/32']),
+    },
+  });
+  assert.equal(saved.version, 1);
+});
+
+test('SG-A-15 (CODE-03) duplicate CIDR is a 400: raw duplicate and normalized duplicate', async () => {
+  const admin = await provision({ isAdmin: true });
+  const token = await login(admin);
+  const rawDup = await request('/tenant/ip-policy', {
+    method: 'PUT', token,
+    body: {
+      enabled: false, expectedVersion: 0,
+      rules: [{ cidr: '203.0.113.0/24' }, { cidr: '203.0.113.0/24' }],
+      rulesDigest: digestFor(['203.0.113.0/24']),
+    },
+  });
+  assert.equal(rawDup.status, 400, JSON.stringify(rawDup.body));
+  const normalizedDup = await request('/tenant/ip-policy', {
+    method: 'PUT', token,
+    body: {
+      enabled: false, expectedVersion: 0,
+      rules: [{ cidr: '203.0.113.77/24' }, { cidr: '203.0.113.0/24' }],
+      rulesDigest: digestFor(['203.0.113.0/24']),
+    },
+  });
+  assert.equal(normalizedDup.status, 400, JSON.stringify(normalizedDup.body));
+  const policy = await expectRequest(200, '/tenant/ip-policy', { token });
+  assert.equal(policy.version, 0, 'rejected saves must not change the policy');
+});
+
+test('SG-A-16 (CODE-04) system principal with erroneous credential + membership is rejected on every path', async () => {
+  const admin = await provision({ isAdmin: true });
+  const adminToken = await login(admin);
+  const systemPassword = 'SystemErr0neous!42';
+  const app = await createApp(adminToken, 'sga-system');
+  const jobId = randomUUID();
+  const migToken = 'sbm1_' + randomBytes(32).toString('base64url');
+  const apiToken = 'sb1_' + randomBytes(32).toString('base64url');
+  await withSql(async (db) => {
+    // The erroneous association the brief asks to survive: a real login
+    // credential AND a membership row for the system principal.
+    await db.query('INSERT INTO tenant_members (tenant_id, user_id, is_admin, can_create_apps) VALUES ($1, $2, true, true)',
+      [admin.tenantId, SYSTEM_ID]);
+    await db.query(`
+      INSERT INTO authentication.login_credentials (tenant_id, user_id, email, password_hash)
+      VALUES ($1, $2, 'system-erroneous@example.test', authentication.crypt(
+        encode(authentication.digest($3::text, 'sha256'), 'hex'), authentication.gen_salt('bf', 12)))`,
+      [admin.tenantId, SYSTEM_ID, systemPassword]);
+    await db.query(
+      'INSERT INTO authentication.api_tokens (tenant_id, app_id, issued_by, label, secret_hash, actions) VALUES ($1, $2, $3, $4, $5, $6::jsonb)',
+      [admin.tenantId, app.id, SYSTEM_ID, 'sga-system', createHash('sha256').update(apiToken, 'ascii').digest('hex'), JSON.stringify(['view'])]);
+    await db.query(
+      `INSERT INTO import_jobs (tenant_id, id, created_by, package_sha256, package_bytes, status)
+       VALUES ($1, $2, $3, 'sga-system', 1, 'uploaded')`,
+      [admin.tenantId, jobId, SYSTEM_ID]);
+    await db.query(
+      `INSERT INTO authentication.migration_tokens (tenant_id, import_job_id, issued_by, secret_hash, expires_at)
+       VALUES ($1, $2, $3, $4, now() + interval '1 hour')`,
+      [admin.tenantId, jobId, SYSTEM_ID, createHash('sha256').update(migToken, 'ascii').digest('hex')]);
+    // Function layer: verify_login / find_login_account return nothing.
+    const verified = (await db.query(
+      'SELECT 1 FROM authentication.verify_login($1, $2)', ['system-erroneous@example.test', systemPassword])).rows;
+    assert.equal(verified.length, 0, 'verify_login must reject a system principal');
+    const found = (await db.query(
+      'SELECT 1 FROM authentication.find_login_account($1)', ['system-erroneous@example.test'])).rows;
+    assert.equal(found.length, 0, 'find_login_account must reject a system principal');
+    const sys = (await db.query(
+      'SELECT authentication.is_system_principal($1, $2) AS s', [admin.tenantId, SYSTEM_ID])).rows;
+    assert.equal(sys[0].s, true);
+  });
+  // Login path.
+  const loginResult = await request('/auth/login', {
+    method: 'POST', body: { email: 'system-erroneous@example.test', password: systemPassword },
+  });
+  assert.equal(loginResult.status, 401, JSON.stringify(loginResult.body));
+  // sb1_ path.
+  const apiResult = await request(`/apps/${app.id}/records`, { token: apiToken });
+  assert.equal(apiResult.status, 401, JSON.stringify(apiResult.body));
+  // sbm1_ path.
+  const migResult = await request(`/imports/${jobId}/run`, { method: 'POST', token: migToken });
+  assert.equal(migResult.status, 401, JSON.stringify(migResult.body));
+  // Member management must refuse to create credentials for a system
+  // principal (password reset targets its credential row) and refuse to
+  // add it to a member group. (The fixed system id ...a1 is not a
+  // variant-valid UUID, so the HTTP identifier validation rejects it
+  // before the service; the service-level guard is proven here with a
+  // second, UUID-valid system principal row in the same tenant.)
+  const auxSystemId = randomUUID();
+  await withSql(async (db) => {
+    await db.query(
+      "INSERT INTO users (tenant_id, id, email, display_name, principal_type) VALUES ($1, $2, 'aux-system@invalid', 'Aux System', 'system')",
+      [admin.tenantId, auxSystemId]);
+  });
+  const reset = await request(`/tenant/users/${auxSystemId}/password`, {
+    method: 'PUT', token: adminToken, body: { password: 'AnotherPass!42' },
+  });
+  assert.equal(reset.status, 403, JSON.stringify(reset.body));
+  const patched = await request(`/tenant/users/${auxSystemId}`, {
+    method: 'PATCH', token: adminToken, body: { displayName: 'Renamed System' },
+  });
+  assert.equal(patched.status, 403, JSON.stringify(patched.body));
+  const group = await expectRequest(201, '/tenant/groups', {
+    method: 'POST', token: adminToken, body: { name: 'sga-system-group' },
+  });
+  const grouped = await request(`/tenant/groups/${group.id}/members/${auxSystemId}`, {
+    method: 'PUT', token: adminToken, body: { included: true },
+  });
+  assert.equal(grouped.status, 403, JSON.stringify(grouped.body));
+});
+
+test('SG-A-17 (CODE-04) JWT path: a session whose principal becomes system is rejected', async () => {
+  const user = await provision();
+  const token = await login(user);
+  const before = await request('/auth/profile', { token });
+  assert.equal(before.status, 200, JSON.stringify(before.body));
+  await withSql(async (db) => {
+    await db.query("UPDATE users SET principal_type = 'system' WHERE tenant_id = $1 AND id = $2",
+      [user.tenantId, user.userId]);
+  });
+  const rejected = await request('/auth/profile', { token });
+  assert.equal(rejected.status, 401, JSON.stringify(rejected.body));
+});
+
+test('SG-A-18 (CODE-05) CLI: result-log failure after COMMIT reports committed state with exit 3, never "NOT disabled"', async () => {
+  const { existsSync, mkdirSync, readFileSync: readSync, rmSync } = require('node:fs');
+  const admin = await provision({ isAdmin: true });
+  await setPolicyDb(admin.tenantId, { enabled: true, version: 7, rules: ['203.0.113.0/24'] });
+  const dir = mkdtempSync(join(tmpdir(), 'sga-ops-logfail-'));
+  const opsLog = join(dir, 'ops.log');
+  // Deterministic timing: hold a FOR UPDATE lock on the policy row so
+  // the CLI blocks inside its transaction after writing the intent line.
+  // While it is blocked, replace the ops log file with a directory, so
+  // the post-COMMIT result append must fail (EISDIR).
+  const lockClient = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
+  await lockClient.connect();
+  let child;
+  try {
+    await lockClient.query('BEGIN');
+    await lockClient.query('SELECT enabled FROM tenant_ip_policies WHERE tenant_id = $1 FOR UPDATE', [admin.tenantId]);
+    const outputPromise = new Promise((resolvePromise, reject) => {
+      child = spawn(process.execPath,
+        ['tools/ops/disable-ip-policy.mjs', '--tenant', admin.tenantId, '--reason', 'SG-A log failure after commit'],
+        {
+          cwd: resolve(__dirname, '../../..'),
+          env: { ...process.env, SUZUBASE_OPS_LOG: opsLog },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+      let stdout = ''; let stderr = '';
+      child.stdout.on('data', (chunk) => { stdout += chunk; });
+      child.stderr.on('data', (chunk) => { stderr += chunk; });
+      child.on('error', reject);
+      child.on('close', (code) => resolvePromise({ code, stdout, stderr }));
+    });
+    // Wait for the intent line, then break the log target.
+    for (let i = 0; i < 200 && !(existsSync(opsLog) && readSync(opsLog, 'utf8').includes('"intent"')); i += 1) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    assert.ok(existsSync(opsLog), 'intent line should be written before the transaction proceeds');
+    rmSync(opsLog);
+    mkdirSync(opsLog);
+    await lockClient.query('COMMIT');
+    const output = await outputPromise;
+    assert.equal(output.code, 3, `stdout=${output.stdout} stderr=${output.stderr}`);
+    assert.match(output.stderr, /database COMMITTED/);
+    assert.match(output.stderr, /manual/);
+    assert.doesNotMatch(output.stderr, /policy NOT disabled/);
+    const report = JSON.parse(output.stdout.trim());
+    assert.equal(report.committed, true);
+    assert.equal(report.logComplete, false);
+    assert.ok(report.operationId);
+    // Ground truth: the policy really is disabled despite the log failure.
+    await withSql(async (db) => {
+      const policy = (await db.query(
+        'SELECT enabled, version FROM tenant_ip_policies WHERE tenant_id = $1', [admin.tenantId])).rows[0];
+      assert.equal(policy.enabled, false);
+      assert.equal(policy.version, 8);
+      const audit = (await db.query(
+        "SELECT detail FROM tenant_audit_events WHERE tenant_id = $1 AND action = 'ip_policy.recovery_disable'",
+        [admin.tenantId])).rows;
+      assert.equal(audit.length, 1);
+      assert.equal(audit[0].detail.operationId, report.operationId);
+    });
+  } finally {
+    await lockClient.query('ROLLBACK').catch(() => undefined);
+    await lockClient.end();
+  }
+});
+
+test('SG-A-19 (CODE-05) CLI: non-root execution is refused in-process', async (t) => {
+  if (typeof process.getuid !== 'function' || process.getuid() !== 0) {
+    t.skip('test runner is not root; cannot spawn a non-root child');
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'sga-ops-nonroot-'));
+  const output = await new Promise((resolvePromise, reject) => {
+    const child = spawn(process.execPath,
+      ['tools/ops/disable-ip-policy.mjs', '--tenant', randomUUID(), '--reason', 'non-root check'],
+      {
+        cwd: resolve(__dirname, '../../..'),
+        env: { ...process.env, SUZUBASE_OPS_LOG: join(dir, 'ops.log') },
+        uid: 65534, gid: 65534,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    let stdout = ''; let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', (code) => resolvePromise({ code, stdout, stderr }));
+  });
+  assert.equal(output.code, 2, `stdout=${output.stdout} stderr=${output.stderr}`);
+  assert.match(output.stderr, /must run as root/);
+  assert.match(output.stderr, /policy NOT disabled/);
 });

@@ -49,7 +49,10 @@ export async function findLoginAccount(email: string): Promise<TenantContext | u
     'SELECT tenant_id AS "tenantId", user_id AS "userId" FROM authentication.find_login_account($1)',
     [email],
   );
-  return result.rows[0];
+  const account = result.rows[0];
+  if (!account) return undefined;
+  if (await isSystemPrincipal(account.tenantId, account.userId)) return undefined;
+  return account;
 }
 
 export async function verifyLogin(email: string, password: string): Promise<(TenantContext & { sessionVersion: number }) | undefined> {
@@ -57,7 +60,24 @@ export async function verifyLogin(email: string, password: string): Promise<(Ten
     'SELECT tenant_id AS "tenantId", user_id AS "userId", session_version AS "sessionVersion" FROM authentication.verify_login($1, $2)',
     [email, password],
   );
-  return result.rows[0];
+  const identity = result.rows[0];
+  if (!identity) return undefined;
+  // SGA-CODE-04: explicit system-principal rejection (defense in depth
+  // with migration 0073, which filters principal_type='system' inside
+  // the authentication functions themselves).
+  if (await isSystemPrincipal(identity.tenantId, identity.userId)) return undefined;
+  return identity;
+}
+
+export async function isSystemPrincipal(tenantId: string, userId: string): Promise<boolean> {
+  // Via the SECURITY DEFINER helper from migration 0073: a direct SELECT
+  // on public.users from the runtime role would be filtered by RLS (no
+  // tenant setting is active on this pooled connection).
+  const result = await pool.query<{ system: boolean }>(
+    'SELECT authentication.is_system_principal($1, $2) AS system',
+    [tenantId, userId],
+  );
+  return result.rows[0]?.system === true;
 }
 
 export interface SampleSiteConfiguration {
@@ -83,7 +103,10 @@ export async function verifyMigrationToken(token: string) {
     'SELECT tenant_id AS "tenantId", user_id AS "userId", import_job_id AS "importJobId", target_app_id AS "targetAppId", expires_at AS "expiresAt" FROM authentication.verify_migration_token($1)',
     [apiTokenHash(token)],
   );
-  return result.rows[0];
+  const identity = result.rows[0];
+  if (!identity) return undefined;
+  if (await isSystemPrincipal(identity.tenantId, identity.userId)) return undefined;
+  return identity;
 }
 
 export async function verifyApiToken(token: string) {
@@ -91,7 +114,10 @@ export async function verifyApiToken(token: string) {
     'SELECT tenant_id AS "tenantId", user_id AS "userId", app_id AS "appId", actions, id AS "tokenId" FROM authentication.verify_api_token($1)',
     [apiTokenHash(token)],
   );
-  return result.rows[0];
+  const identity = result.rows[0];
+  if (!identity) return undefined;
+  if (await isSystemPrincipal(identity.tenantId, identity.userId)) return undefined;
+  return identity;
 }
 
 export async function withTenantTransaction<T>(
