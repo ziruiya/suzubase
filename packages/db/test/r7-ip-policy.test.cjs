@@ -683,3 +683,147 @@ test('SG-A-19 (CODE-05) CLI: non-root execution is refused in-process', async (t
   assert.match(output.stderr, /must run as root/);
   assert.match(output.stderr, /policy NOT disabled/);
 });
+
+// ---------------------------------------------------------------------------
+// SG-A-20/21 (CODE-05-R1): COMMIT acknowledgement loss. A minimal
+// PostgreSQL wire proxy forwards the CLI session to the real database but
+// destroys both sockets the moment the server emits the COMMIT
+// CommandComplete frame, so the server-side transaction commits while the
+// CLI never sees the acknowledgement and its original connection is dead.
+//   SG-A-20: a fresh verification connection finds the audit row ->
+//            COMMITTED_BY_AUDIT, exit 0, never "policy NOT disabled".
+//   SG-A-21: the proxy also blackholes every later connection, so
+//            verification is impossible -> COMMIT_UNKNOWN, exit 4, and
+//            neither state is claimed (ground truth: the server DID
+//            commit; the CLI honestly reports that it cannot know).
+// ---------------------------------------------------------------------------
+const COMMIT_COMPLETE_FRAME = Buffer.from([0x43, 0, 0, 0, 0x0b, 0x43, 0x4f, 0x4d, 0x4d, 0x49, 0x54, 0x00]); // 'C', len 11, "COMMIT\0"
+
+function startCommitAckDropProxy({ blackholeAfterKill = false } = {}) {
+  const { createServer, connect } = require('node:net');
+  const dbUrl = new URL(process.env.ADMIN_DATABASE_URL);
+  const targetHost = dbUrl.hostname;
+  const targetPort = Number(dbUrl.port || 5432);
+  let killed = false;
+  const live = new Set();
+  const server = createServer((down) => {
+    live.add(down);
+    down.on('close', () => live.delete(down));
+    if (killed && blackholeAfterKill) { down.destroy(); return; }
+    const up = connect(targetPort, targetHost);
+    live.add(up);
+    up.on('close', () => live.delete(up));
+    down.on('error', () => up.destroy());
+    up.on('error', () => down.destroy());
+    down.pipe(up);
+    // Backend messages are framed from the first byte: 1-byte type +
+    // int32 length (length covers itself, not the type byte). Parse
+    // frame by frame; destroy both sockets instead of forwarding the
+    // CommandComplete frame whose tag is exactly "COMMIT".
+    let pending = Buffer.alloc(0);
+    let dead = false;
+    up.on('data', (chunk) => {
+      if (dead) return;
+      pending = Buffer.concat([pending, chunk]);
+      for (;;) {
+        if (pending.length < 5) return;
+        const frameLen = 1 + pending.readInt32BE(1);
+        if (frameLen < 5 || pending.length < frameLen) return;
+        const frame = pending.subarray(0, frameLen);
+        pending = pending.subarray(frameLen);
+        const isCommitComplete = frame[0] === 0x43
+          && frame.subarray(5).toString('latin1') === 'COMMIT\0';
+        if (isCommitComplete && !killed) {
+          killed = true;
+          dead = true;
+          down.destroy();
+          up.destroy();
+          return;
+        }
+        down.write(frame);
+      }
+    });
+  });
+  return new Promise((resolvePromise) => {
+    server.listen(0, '127.0.0.1', () => resolvePromise({
+      port: server.address().port,
+      close: () => { for (const s of live) s.destroy(); server.close(); },
+    }));
+  });
+}
+
+async function runCliThroughProxy(proxyPort, tenantId, opsLog) {
+  const dbUrl = new URL(process.env.ADMIN_DATABASE_URL);
+  const proxied = `${dbUrl.protocol}//${dbUrl.username}:${dbUrl.password}@127.0.0.1:${proxyPort}${dbUrl.pathname}`;
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(process.execPath,
+      ['tools/ops/disable-ip-policy.mjs', '--tenant', tenantId, '--reason', 'SG-A commit ack loss'],
+      {
+        cwd: resolve(__dirname, '../../..'),
+        env: { ...process.env, ADMIN_DATABASE_URL: proxied, SUZUBASE_OPS_LOG: opsLog },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    let stdout = ''; let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', (code) => resolvePromise({ code, stdout, stderr }));
+  });
+}
+
+test('SG-A-20 (CODE-05-R1) CLI: COMMIT ack lost + original connection dead -> fresh-connection audit confirms commit, exit 0', async () => {
+  const admin = await provision({ isAdmin: true });
+  await setPolicyDb(admin.tenantId, { enabled: true, version: 7, rules: ['203.0.113.0/24'] });
+  const dir = mkdtempSync(join(tmpdir(), 'sga-ack-loss-'));
+  const proxy = await startCommitAckDropProxy();
+  try {
+    const output = await runCliThroughProxy(proxy.port, admin.tenantId, join(dir, 'ops.log'));
+    assert.equal(output.code, 0, `stdout=${output.stdout} stderr=${output.stderr}`);
+    assert.doesNotMatch(output.stderr, /policy NOT disabled/);
+    const report = JSON.parse(output.stdout.trim());
+    assert.equal(report.ok, true);
+    assert.equal(report.confirmedByAudit, true);
+    assert.ok(report.operationId);
+    await withSql(async (db) => {
+      const policy = (await db.query(
+        'SELECT enabled, version FROM tenant_ip_policies WHERE tenant_id = $1', [admin.tenantId])).rows[0];
+      assert.equal(policy.enabled, false);
+      assert.equal(policy.version, 8);
+      const audit = (await db.query(
+        "SELECT detail FROM tenant_audit_events WHERE tenant_id = $1 AND action = 'ip_policy.recovery_disable'",
+        [admin.tenantId])).rows;
+      assert.equal(audit.length, 1);
+      assert.equal(audit[0].detail.operationId, report.operationId);
+    });
+  } finally {
+    proxy.close();
+  }
+});
+
+test('SG-A-21 (CODE-05-R1) CLI: COMMIT ack lost + verification impossible -> COMMIT_UNKNOWN exit 4, neither state claimed', async () => {
+  const admin = await provision({ isAdmin: true });
+  await setPolicyDb(admin.tenantId, { enabled: true, version: 7, rules: ['203.0.113.0/24'] });
+  const dir = mkdtempSync(join(tmpdir(), 'sga-ack-unknown-'));
+  const proxy = await startCommitAckDropProxy({ blackholeAfterKill: true });
+  try {
+    const output = await runCliThroughProxy(proxy.port, admin.tenantId, join(dir, 'ops.log'));
+    assert.equal(output.code, 4, `stdout=${output.stdout} stderr=${output.stderr}`);
+    assert.match(output.stderr, /COMMIT outcome UNKNOWN/);
+    assert.match(output.stderr, /manual/);
+    assert.doesNotMatch(output.stderr, /policy NOT disabled/);
+    const report = JSON.parse(output.stdout.trim());
+    assert.equal(report.ok, false);
+    assert.equal(report.committed, 'unknown');
+    assert.ok(report.operationId);
+    // Ground truth: the server really did commit -- the CLI's UNKNOWN
+    // report is the honest outcome, not a false "not disabled".
+    await withSql(async (db) => {
+      const policy = (await db.query(
+        'SELECT enabled, version FROM tenant_ip_policies WHERE tenant_id = $1', [admin.tenantId])).rows[0];
+      assert.equal(policy.enabled, false);
+      assert.equal(policy.version, 8);
+    });
+  } finally {
+    proxy.close();
+  }
+});

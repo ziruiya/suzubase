@@ -35,8 +35,16 @@
 //       says the database was committed and that the log is incomplete
 //       and must be reconciled manually; it never claims the policy was
 //       not disabled. When the COMMIT outcome itself is uncertain, the
-//       tool queries the tenant audit trail by operationId to determine
-//       the actual state before reporting.
+//       tool queries the tenant audit trail by operationId over a NEW
+//       connection (the original may be dead) to determine the actual
+//       state before reporting: audit row found = committed (confirmed
+//       by audit); lookup succeeds with no row = provably rolled back
+//       (exit 1); lookup itself fails = state unknown (exit 4).
+//   4 = COMMIT outcome UNKNOWN (SGA-CODE-05-R1): the commit may or may
+//       not have happened and verification was impossible. The output
+//       states the database state is unknown and that manual
+//       reconciliation is required; it never claims the policy was
+//       disabled or that it was NOT disabled.
 // Run as root on the server only (enforced in-process below); see README.md.
 import { randomUUID } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
@@ -109,6 +117,10 @@ async function main() {
     process.exitCode = 1;
   };
   const client = new Client({ connectionString });
+  // A dead connection must surface through the query rejections (which
+  // the COMMIT classification below handles), never as an unhandled
+  // error event that crashes the process before it can report.
+  client.on('error', () => undefined);
   try {
     await client.connect();
   } catch (error) {
@@ -141,26 +153,56 @@ async function main() {
         versionBefore, versionAfter, wasEnabled: before?.enabled ?? false,
       })]);
     let committed = false;
+    let confirmedByAudit = false;
     try {
       await client.query('COMMIT');
       committed = true;
     } catch (commitError) {
       // COMMIT outcome uncertain (e.g. the connection dropped while the
-      // server was committing): do not guess. The audit row shares the
-      // transaction with the policy change, so its presence by
-      // operationId is the ground truth for "did it commit".
-      let auditFound = false;
+      // server was committing, so the success acknowledgement was lost):
+      // do not guess, and do not reuse the possibly-dead original
+      // connection to check. The audit row shares the transaction with
+      // the policy change, so its presence by operationId -- read over a
+      // NEW connection -- is the ground truth for "did it commit".
+      // Three outcomes (SGA-CODE-05-R1):
+      //   found   -> COMMITTED_BY_AUDIT: treat as committed.
+      //   absent  -> the lookup succeeded and no row exists: the
+      //              transaction provably rolled back, so reporting
+      //              "policy NOT disabled" (exit 1) is truthful.
+      //   unknown -> the lookup itself failed: report COMMIT_UNKNOWN
+      //              with exit 4 and claim neither state.
+      let auditState = 'unknown';
+      const probe = new Client({ connectionString, connectionTimeoutMillis: 10000 });
+      probe.on('error', () => undefined);
       try {
-        const audit = await client.query(
+        await probe.connect();
+        const audit = await probe.query(
           "SELECT 1 FROM tenant_audit_events WHERE tenant_id = $1 AND action = 'ip_policy.recovery_disable' AND detail->>'operationId' = $2",
           [tenantId, operationId]);
-        auditFound = audit.rows.length > 0;
-      } catch { /* audit lookup itself failed: state stays uncertain */ }
-      if (auditFound) {
+        auditState = audit.rows.length > 0 ? 'found' : 'absent';
+      } catch { /* verification impossible: stays unknown */ } finally {
+        await probe.end().catch(() => undefined);
+      }
+      if (auditState === 'found') {
         committed = true;
-      } else {
+        confirmedByAudit = true;
+      } else if (auditState === 'absent') {
         await client.query('ROLLBACK').catch(() => undefined);
         await fail(`recovery transaction failed: ${commitError.message}`);
+        return;
+      } else {
+        try {
+          opsLine({ ...base, phase: 'result', ok: false, commitState: 'unknown', error: commitError.message, at: new Date().toISOString() });
+        } catch { /* the stderr/stdout report below is the primary signal */ }
+        console.error(
+          `COMMIT outcome UNKNOWN (operationId=${operationId}): the commit acknowledgement was lost (${commitError.message}) ` +
+          'and the tenant audit trail could not be read over a fresh connection, so the database state is UNKNOWN and must be ' +
+          'reconciled manually against the tenant audit trail (action ip_policy.recovery_disable) before relying on the policy state.');
+        console.log(JSON.stringify({
+          ok: false, committed: 'unknown', operationId, tenantId,
+          note: 'commit outcome unknown; manual reconciliation required',
+        }));
+        process.exitCode = 4;
         return;
       }
     }
@@ -186,7 +228,7 @@ async function main() {
         return;
       }
       console.log(JSON.stringify({
-        ok: true, operationId, tenantId, enabled: false, versionBefore, versionAfter,
+        ok: true, operationId, tenantId, enabled: false, versionBefore, versionAfter, confirmedByAudit,
       }));
     }
   } catch (error) {
