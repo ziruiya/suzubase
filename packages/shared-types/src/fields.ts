@@ -107,6 +107,13 @@ export function lookupTargets(fields: FieldDefinition[]) {
 /** R6-6B: raised from 100 so large subtables (>=200 rows) are supported
  * end to end -- schema validation and row payload parsing share this cap. */
 export const tableRowLimit = 1000;
+/**
+ * Column types allowed inside a subtable (R7-W2C J2). Deliberately stricter
+ * than kintone: phone, email and richText are not supported as subtable
+ * columns (registered ACCEPTED_DIFFERENCE, GPT adjudication
+ * suzubase-r7-w2c-code-r1); system fields are not field types and nested
+ * table / lookup / related / layout / autoNumber are structurally excluded.
+ */
 export const tableFieldTypes = ['text', 'multiline', 'number', 'calculation', 'radio', 'checkbox', 'select',
   'multiselect', 'date', 'time', 'datetime', 'url', 'user', 'organization', 'group', 'attachment'] as const;
 export type TableField = Pick<FieldDefinition, 'fieldId' | 'code' | 'name' | 'required' | 'uniqueValue' | 'options' | 'formula'> &

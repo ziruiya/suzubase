@@ -59,6 +59,7 @@ test('R7-W2C J4: subtable columns aggregate per-row; record counts stay per-reco
     code: 'kubun', name: 'Kubun', type: 'select',
     options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }],
   });
+  const amount = await post(201, '/fields', { code: 'amount', name: 'Amount', type: 'number' });
   const table = await post(201, '/fields', {
     code: 'lines', name: 'Lines', type: 'table',
     table: tableConfig([col('item', 'text'), col('qty', 'number'), col('price', 'number')], 10),
@@ -74,12 +75,15 @@ test('R7-W2C J4: subtable columns aggregate per-row; record counts stay per-reco
   const fee = fees.table.fields[0].fieldId;
   await publish(token, app.id);
   const row = (i, q, p) => ({ rowId: randomUUID(), data: { [item]: i, [qty]: q, [price]: p } });
-  const create = (k, rows) => post(201, '/records', {
-    data: { [kubun.fieldId]: k, ...(rows ? { [table.fieldId]: JSON.stringify(rows) } : {}) },
+  const create = (k, rows, amt) => post(201, '/records', {
+    data: {
+      [kubun.fieldId]: k, [amount.fieldId]: amt,
+      ...(rows ? { [table.fieldId]: JSON.stringify(rows) } : {}),
+    },
   });
-  await create('a', [row('りんご', '2', '100'), row('みかん', '3', '50')]);
-  await create('a', [row('りんご', '1', '100')]);
-  await create('b', null);
+  await create('a', [row('りんご', '2', '100'), row('みかん', '3', '50')], '1000');
+  await create('a', [row('りんご', '1', '100')], '500');
+  await create('b', null, '700');
   const agg = (spec) => post(200, '/aggregates/query', { spec });
 
   // Flat totals over all rows: sum 2+3+1=6, avg 2, price max/min 100/50,
@@ -120,6 +124,31 @@ test('R7-W2C J4: subtable columns aggregate per-row; record counts stay per-reco
   // Columns from two different subtables in one spec are refused.
   await post(400, '/aggregates/query', {
     spec: { groupBy: [{ fieldId: fee }], measures: [{ kind: 'sum', fieldId: qty }] },
+  });
+  // W2C-CODE-01: mixing subtable columns with top-level value measures is
+  // refused (the top-level value would repeat per joined row: R1 amount
+  // 1000 x 2 rows). Top-level grouping + column measures + count stay legal
+  // (asserted above); sum/avg/max variants and the crosstab path all refuse.
+  await post(400, '/aggregates/query', {
+    spec: { groupBy: [], measures: [{ kind: 'sum', fieldId: amount.fieldId }, { kind: 'sum', fieldId: qty }] },
+  });
+  await post(400, '/aggregates/query', {
+    spec: { groupBy: [{ fieldId: item }], measures: [{ kind: 'avg', fieldId: amount.fieldId }] },
+  });
+  await post(400, '/aggregates/query', {
+    spec: { groupBy: [{ fieldId: item }], measures: [{ kind: 'max', fieldId: amount.fieldId }, { kind: 'count' }] },
+  });
+  await post(400, '/aggregates/query', {
+    spec: {
+      groupBy: [{ fieldId: item }, { fieldId: kubun.fieldId }],
+      measures: [{ kind: 'sum', fieldId: amount.fieldId }],
+    },
+    crosstab: true,
+  });
+  // The same mix is refused at chart save time, not only at execution.
+  await post(400, '/draft/charts', {
+    name: 'Mixed', type: 'bar', groupBy: [],
+    measures: [{ kind: 'sum', fieldId: amount.fieldId }, { kind: 'sum', fieldId: qty }],
   });
   // Conditions cannot reference subtable columns in this batch.
   await post(400, '/aggregates/query', {

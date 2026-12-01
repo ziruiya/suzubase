@@ -1174,15 +1174,28 @@ export class AppSchemaService {
         // planner resolves them against the owning table at execution), so
         // register each column under its own fieldId with its column type —
         // the checks below only read `.type`. Top-level ids win on collision.
+        const columnIds = new Set<string>();
         for (const field of fields) {
           if (field.type !== 'table' || !field.table) continue;
           for (const column of field.table.fields) {
+            columnIds.add(column.fieldId);
             if (!definitions.has(column.fieldId)) {
               definitions.set(column.fieldId, { ...field, fieldId: column.fieldId, type: column.type });
             }
           }
         }
         const input = change.value;
+        // W2C-CODE-01: the planner's prohibition applies at save time too —
+        // a chart mixing subtable columns with top-level value measures is
+        // refused here, not left to fail at execution.
+        const valueMeasures = input.measures.filter(({ kind }) => kind !== 'count');
+        const referencesColumn = input.groupBy.some(({ fieldId }) => columnIds.has(fieldId))
+          || valueMeasures.some((measure) => columnIds.has((measure as { fieldId: string }).fieldId));
+        if (referencesColumn && valueMeasures.some(
+          (measure) => !columnIds.has((measure as { fieldId: string }).fieldId))) {
+          throw new BadRequestException(
+            'Top-level value measures cannot be combined with subtable columns in one chart');
+        }
         const seen = new Set<string>();
         for (const key of input.groupBy) {
           const field = definitions.get(key.fieldId);

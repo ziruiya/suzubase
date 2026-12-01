@@ -418,6 +418,19 @@ export class AggregationService {
       throw new BadRequestException('Aggregation can reference columns of only one subtable per query');
     }
     const tableRef = [...referencedTables.values()][0];
+    // W2C-CODE-01 (GPT R1, adjudication C): when a spec references subtable
+    // columns, a top-level value measure would repeat once per joined row
+    // and present an inflated figure as a record-level total. Reject the
+    // mix; top-level grouping and the record count stay allowed.
+    if (tableRef) {
+      for (const measure of spec.measures) {
+        if (measure.kind === 'count') continue;
+        if (!resolve(measure.fieldId).table) {
+          throw new BadRequestException(
+            'Top-level value measures cannot be combined with subtable columns in one aggregation');
+        }
+      }
+    }
     const sort = spec.sort ?? { by: 'groupKey' as const, direction: 'asc' as const };
     if (sort.by === 'measure') {
       const index = sort.measureIndex ?? 0;
