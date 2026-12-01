@@ -184,6 +184,157 @@ export function DeletedSpaces({ session }: { session: Session }) {
   </section>;
 }
 
+
+interface DeletedAppRow {
+  id: string;
+  code: string;
+  name: string;
+  deletedAt: string | null;
+  spaceId: string | null;
+  restoreDeadline: string | null;
+  restorable: boolean;
+}
+
+interface PurgeTaskRow {
+  id: string;
+  appId: string;
+  status: string;
+  step: string | null;
+  error: string | null;
+  createdAt: string;
+}
+
+const purgeActive = (task?: PurgeTaskRow) => Boolean(task
+  && ['PENDING', 'RUNNING', 'VERIFYING'].includes(task.status));
+
+// Q11: the application recycle bin. Restore enforces the same 14-day
+// database-clock window the API presents (restoreDeadline/restorable);
+// permanent deletion runs as a purge task whose state machine is shown
+// inline (queued / current step / failure with retry).
+export function DeletedApps({ session }: { session: Session }) {
+  const [items, setItems] = useState<DeletedAppRow[]>([]);
+  const [tasks, setTasks] = useState<Record<string, PurgeTaskRow>>({});
+  const [spaces, setSpaces] = useState<SpaceSummary[]>([]);
+  const [targetSpace, setTargetSpace] = useState<Record<string, string>>({});
+  const [spaceConflict, setSpaceConflict] = useState<Record<string, boolean>>({});
+  const [confirmPurge, setConfirmPurge] = useState<Record<string, boolean>>({});
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const { token } = session;
+
+  async function loadTasks(appId: string) {
+    const rows = await api<PurgeTaskRow[]>('/apps/' + appId + '/purge-tasks', token);
+    if (rows.length) setTasks((current) => ({ ...current, [appId]: rows[0]! }));
+  }
+  async function load() {
+    const rows = await api<DeletedAppRow[]>('/apps?bin=true', token);
+    setItems(rows);
+    for (const row of rows) void loadTasks(row.id).catch(() => undefined);
+  }
+  useEffect(() => { void load().catch(() => undefined); }, []);
+  useEffect(() => {
+    if (!Object.values(tasks).some(purgeActive)) return;
+    const timer = setInterval(() => { void load().catch(() => undefined); }, 3000);
+    return () => clearInterval(timer);
+  }, [tasks]);
+
+  if (!items.length && !notice) return null;
+
+  async function restore(id: string, extra: Record<string, unknown> = {}) {
+    setError(''); setNotice('');
+    try {
+      await api('/apps/' + id + '/lifecycle', token, json('POST', { action: 'restore', ...extra }));
+      setNotice('Application restored.');
+      setSpaceConflict((current) => ({ ...current, [id]: false }));
+      await load();
+    } catch (cause) {
+      const text = message(cause);
+      setError(text);
+      if (/space is deleted/i.test(text)) {
+        setSpaceConflict((current) => ({ ...current, [id]: true }));
+        if (!spaces.length) {
+          const rows = await api<SpaceSummary[]>('/spaces', token).catch(() => []);
+          setSpaces(rows.filter((space) => space.status === 'active'));
+        }
+      }
+    }
+  }
+
+  async function purge(id: string) {
+    setError(''); setNotice('');
+    try {
+      const task = await api<PurgeTaskRow>('/apps/' + id + '/purge-tasks', token, json('POST', {}));
+      setTasks((current) => ({ ...current, [id]: task }));
+      setConfirmPurge((current) => ({ ...current, [id]: false }));
+      setNotice('Purge task created. It runs in the background; you can also run it now.');
+    } catch (cause) {
+      setError(message(cause));
+    }
+  }
+
+  async function drive(id: string, action: 'execute' | 'retry') {
+    const task = tasks[id];
+    if (!task) return;
+    setError(''); setNotice('');
+    try {
+      const row = await api<PurgeTaskRow>('/apps/' + id + '/purge-tasks/' + task.id + '/' + action, token, json('POST', {}));
+      setTasks((current) => ({ ...current, [id]: row }));
+      if (row.status === 'COMPLETED') {
+        setNotice('Application permanently deleted.');
+        await load();
+      }
+    } catch (cause) {
+      setError(message(cause));
+      void loadTasks(id).catch(() => undefined);
+    }
+  }
+
+  const remainingDays = (item: DeletedAppRow) => item.restoreDeadline
+    ? Math.max(0, Math.ceil((Date.parse(item.restoreDeadline) - Date.now()) / 86400_000)) : 0;
+
+  return <section aria-label="Deleted applications" className="stack">
+    <h2>Deleted applications</h2>
+    {error && <p className="error" role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    <ul className="plain stack">{items.map((item) => {
+      const task = tasks[item.id];
+      return <li className="stack" key={item.id}>
+        <div className="inline">
+          <strong>{item.name}</strong>
+          <span className="muted">{item.code}</span>
+          {item.restorable
+            ? <span className="muted">restorable for {remainingDays(item)} more day{remainingDays(item) === 1 ? '' : 's'} (until {new Date(item.restoreDeadline!).toLocaleDateString()})</span>
+            : <span className="muted">restore window expired — permanent deletion only</span>}
+          <button type="button" disabled={!item.restorable || purgeActive(task)} onClick={() => void restore(item.id)}>Restore</button>
+          {!confirmPurge[item.id]
+            ? <button type="button" disabled={purgeActive(task)} onClick={() => setConfirmPurge((c) => ({ ...c, [item.id]: true }))}>Delete permanently</button>
+            : <button type="button" onClick={() => void purge(item.id)}>Confirm permanent deletion</button>}
+        </div>
+        {spaceConflict[item.id] && <div className="inline">
+          <span className="muted">Its space was deleted. Restore it into:</span>
+          <select aria-label="Target space" value={targetSpace[item.id] ?? ''}
+            onChange={(event) => setTargetSpace((c) => ({ ...c, [item.id]: event.target.value }))}>
+            <option value="">Choose a space</option>
+            {spaces.map((space) => <option key={space.id} value={space.id}>{space.name}</option>)}
+          </select>
+          <button type="button" disabled={!targetSpace[item.id]}
+            onClick={() => void restore(item.id, { targetSpaceId: targetSpace[item.id] })}>Restore into space</button>
+          <button type="button" onClick={() => void restore(item.id, { detachFromSpace: true })}>Restore without a space</button>
+        </div>}
+        {task && <div className="inline">
+          <span className="muted">Purge: {task.status}{task.step ? ' · step ' + task.step : ''}</span>
+          {task.error && <span className="error">{task.error}</span>}
+          {task.status === 'PENDING' && <button type="button" onClick={() => void drive(item.id, 'execute')}>Run now</button>}
+          {(task.status === 'FAILED_RETRYABLE' || task.status === 'MANUAL') && <>
+            <button type="button" onClick={() => void drive(item.id, 'retry')}>Retry</button>
+            {task.status === 'FAILED_RETRYABLE' && <button type="button" onClick={() => void drive(item.id, 'execute')}>Run now</button>}
+          </>}
+        </div>}
+      </li>;
+    })}</ul>
+  </section>;
+}
+
 interface MovePrecheck {
   appId: string;
   fromSpaceId: string | null;

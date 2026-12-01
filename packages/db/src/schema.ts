@@ -1891,3 +1891,54 @@ export const appWebhookConfigs = pgTable('app_webhook_configs', {
   primaryKey({ columns: [t.tenantId, t.appId] }),
   foreignKey({ columns: [t.tenantId, t.appId], foreignColumns: [apps.tenantId, apps.id] }),
 ]);
+
+
+// R7 wave 2 (Q11): task-based permanent purge of soft-deleted applications.
+// The task row deliberately has NO foreign key to apps -- it must outlive
+// the application it destroys (audit trail). The partial unique index in
+// migration 0076 is the exclusive lock: one active task per application.
+export const appPurgeTaskStatus = ['PENDING', 'RUNNING', 'VERIFYING', 'COMPLETED', 'FAILED_RETRYABLE', 'MANUAL'] as const;
+export type AppPurgeTaskStatus = (typeof appPurgeTaskStatus)[number];
+export const appPurgeTaskStep = ['references', 'database', 'files', 'portals', 'verify'] as const;
+export type AppPurgeTaskStep = (typeof appPurgeTaskStep)[number];
+
+export const appPurgeTasks = pgTable('app_purge_tasks', {
+  tenantId: tenantId(),
+  appId: uuid('app_id').notNull(),
+  id: uuid().notNull().defaultRandom(),
+  appCode: text('app_code').notNull(),
+  appName: text('app_name').notNull(),
+  status: text().$type<AppPurgeTaskStatus>().notNull().default('PENDING'),
+  step: text().$type<AppPurgeTaskStep>(),
+  details: jsonb().$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  runtimeIndexIds: jsonb('runtime_index_ids').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  error: text(),
+  leaseToken: uuid('lease_token'),
+  leaseExpiresAt: time('lease_expires_at'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+  completedAt: time('completed_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  check('app_purge_tasks_status_check', sql`${t.status} IN ('PENDING','RUNNING','VERIFYING','COMPLETED','FAILED_RETRYABLE','MANUAL')`),
+  check('app_purge_tasks_step_check', sql`${t.step} IS NULL OR ${t.step} IN ('references','database','files','portals','verify')`),
+  index('app_purge_tasks_app_idx').on(t.tenantId, t.appId, t.createdAt.desc()),
+  index('app_purge_tasks_status_idx').on(t.tenantId, t.status, t.createdAt),
+]);
+
+export const appPurgeTaskFiles = pgTable('app_purge_task_files', {
+  tenantId: tenantId(),
+  taskId: uuid('task_id').notNull(),
+  fileId: uuid('file_id').notNull(),
+  storageKey: text('storage_key').notNull(),
+  sha256: text(),
+  status: text().$type<'PENDING' | 'DELETED'>().notNull().default('PENDING'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.taskId, t.fileId] }),
+  foreignKey({ columns: [t.tenantId, t.taskId], foreignColumns: [appPurgeTasks.tenantId, appPurgeTasks.id] }),
+  check('app_purge_task_files_status_check', sql`${t.status} IN ('PENDING','DELETED')`),
+]);

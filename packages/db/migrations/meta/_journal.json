@@ -533,6 +533,13 @@
       "when": 1796100014000,
       "tag": "0075_r7_wave1_thumbnails",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1796100015000,
+      "tag": "0076_r7_app_purge",
+      "breakpoints": true
     }
   ]
 }

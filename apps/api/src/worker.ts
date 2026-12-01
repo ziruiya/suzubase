@@ -17,6 +17,7 @@ import { FileService } from './files';
 import { RecordService } from './records';
 import { SearchIndexer } from './search-indexer';
 import { AttachmentExtractionService } from './attachment-extraction';
+import { AppPurgeService } from './app-purge';
 import { WorkflowRuntimeService } from './workflow-runtime';
 
 function configuredInteger(name: string, fallback: number) {
@@ -274,6 +275,16 @@ async function main() {
         } catch (error) {
           console.error('Audit retention failed', { tenantId: context.tenantId, error });
               noteFailure(context.tenantId, 'audit-retention', error);
+          if (once) process.exitCode = 1;
+        }
+        try {
+          // R7-W2 Q11: drive queued application purge tasks.
+          const purge = new AppPurgeService(new AuthorizationService(), new AppSchemaService(new AuthorizationService()));
+          const processed = await purge.processPending(context);
+          if (processed) console.info('Application purge', { tenantId: context.tenantId, processed });
+        } catch (error) {
+          console.error('Application purge failed', { tenantId: context.tenantId, error });
+              noteFailure(context.tenantId, 'app-purge', error);
           if (once) process.exitCode = 1;
         }
         try {

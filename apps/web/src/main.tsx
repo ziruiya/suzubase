@@ -8,7 +8,7 @@ import { BulkEdit } from './bulk-edit';
 import { WorkflowBatch } from './workflow-batch';
 import { useSelectorOptions } from './selector-options';
 import { RecycleBin } from './recycle-bin';
-import { DeletedSpaces, SpacePage } from './spaces';
+import { DeletedApps, DeletedSpaces, SpacePage } from './spaces';
 import { PortalHome, PortalManager } from './portal';
 import { ChartsPanel } from './charts';
 import { Settings } from './settings';
@@ -713,6 +713,7 @@ function Root() {
             <PortalHome session={session} navigate={(appId, recordId) => setCurrent({ appId, recordId })}
               openSpace={setSpaceId} onOpenNotifications={() => setNotificationOpen(true)} />
             {session.profile.isAdmin && <DeletedSpaces session={session} />}
+            {session.profile.canManageRecycleBin && <DeletedApps session={session} />}
             {session.profile.isAdmin && <section className="stack">
               <button type="button" aria-expanded={importsOpen} onClick={() => setImportsOpen(!importsOpen)}>Import migration package</button>
               {importsOpen && <ImportWizard session={session} />}

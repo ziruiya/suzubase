@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { link, mkdir, open, readdir, readFile, rm } from 'node:fs/promises';
+import { access, link, mkdir, open, readdir, readFile, rm } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 
 export interface StorageAdapter {
@@ -7,6 +7,7 @@ export interface StorageAdapter {
   read(key: string, sha256: string): Promise<Buffer>;
   remove(key: string): Promise<void>;
   removeIncomplete(key: string): Promise<void>;
+  exists(key: string): Promise<boolean>;
 }
 
 export function attachmentKey(tenantId: string, appId: string, fileId: string) {
@@ -57,6 +58,19 @@ export class LocalStorageAdapter implements StorageAdapter {
 
   async remove(key: string) {
     await rm(this.path(key), { force: true });
+  }
+
+  async exists(key: string) {
+    try {
+      await access(this.path(key));
+      return true;
+    } catch (error) {
+      // Q11-CODE-04: only ENOENT proves the object is gone. EACCES, EIO,
+      // ENOTDIR and every other failure mean the storage state is UNKNOWN;
+      // callers (purge verification) must not sign completion on unknown.
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return false;
+      throw error;
+    }
   }
 
   async removeIncomplete(key: string) {

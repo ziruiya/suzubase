@@ -646,6 +646,12 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   },
   [applications + '/bulk-delete/tasks/{taskId}/execute']: { post: { reply: z.object({ id, total: integer, done: integer, status: text, failed: z.array(z.object({ recordId: id, error: text })) }), conflict: errorSchema } },
   [applications + '/bulk-delete/tasks/{taskId}/retry']: { post: { reply: z.object({ id, total: integer, done: integer, status: text, failed: z.array(z.object({ recordId: id, error: text })) }), conflict: errorSchema } },
+  [applications + '/purge-tasks']: {
+    post: { reply: z.looseObject({ id, appId: id, status: text, step: text.nullable() }), conflict: errorSchema },
+    get: { reply: z.array(z.looseObject({ id, appId: id, status: text, step: text.nullable() })) },
+  },
+  [applications + '/purge-tasks/{taskId}/execute']: { post: { reply: z.looseObject({ id, appId: id, status: text, step: text.nullable() }), conflict: errorSchema } },
+  [applications + '/purge-tasks/{taskId}/retry']: { post: { reply: z.looseObject({ id, appId: id, status: text, step: text.nullable() }), conflict: errorSchema } },
   [applications + '/webhook-config']: {
     get: { reply: z.object({ endpointId: nullableId, events: z.array(text), enabled: flag, ruleIds: z.record(z.string(), id) }) },
     put: { body: appWebhookHttp.webhookConfigInput, reply: z.object({ endpointId: id, events: z.array(text), enabled: flag, ruleIds: z.record(z.string(), id) }), conflict: errorSchema },

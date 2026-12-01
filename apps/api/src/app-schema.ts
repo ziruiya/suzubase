@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, apps, appCounters, appVersions, eq, records, fields, isNull, lte, memberGroups, organizations, recordReferences, recordUniqueValues, spaceAuditEvents, sql, tenantMembers, users, TenantContext, TenantTransaction, withTenantTransaction,
+  and, appPurgeTasks, apps, appCounters, appVersions, eq, records, fields, isNull, lte, memberGroups, organizations, or, recordReferences, recordUniqueValues, spaceAuditEvents, spaces, sql, tenantMembers, users, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
 import { AclConfiguration, AppAction, autoNumberHelp, calculationDisplayFormats, defaultNowSentinel, fieldContract, fieldTypes, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, optionFieldTypes, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, SavedView, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
 import { z } from 'zod';
@@ -179,7 +179,14 @@ const fieldInput = fieldProperties.refine(({ options, type }) => optionFieldType
   .refine(({ type, lookup }) => (type === 'lookup') === Boolean(lookup), { path: ['lookup'] })
   .refine(({ type, searchMode }) => !searchMode || type === 'text', { path: ['searchMode'] })
   .refine(({ type, attributes, options }) => validFieldAttributes(type, attributes, options), { path: ['attributes'] });
-const lifecycleInput = z.strictObject({ action: z.enum(['archive', 'activate', 'restore']) });
+const lifecycleInput = z.strictObject({
+  action: z.enum(['archive', 'activate', 'restore']),
+  // Q11: only meaningful for restore when the application's space has been
+  // deleted -- reassign to an active space the actor administers, or detach
+  // the application from its deleted space.
+  targetSpaceId: identifier.nullable().optional(),
+  detachFromSpace: z.boolean().optional(),
+});
 const defaultViewInput = z.strictObject({ viewId: identifier.nullable() });
 const actionsInput = z.strictObject({
   actions: z.array(z.strictObject({
@@ -267,11 +274,34 @@ export class AppSchemaService {
   async list(context: TenantContext, bin: boolean) {
     return withTenantTransaction(context, async (tx) => {
       if (bin && !await this.authorization.requireRecycleAccess(tx, context)) throw new ForbiddenException('无权限');
+      // Q11-CODE-06: the bin list must surface everything the restore
+      // disposition can act on. A tenant administrator with recycle access
+      // additionally sees applications orphaned by a deleted space (the
+      // restore/create fallback scope); ordinary members keep exactly the
+      // management scope, nothing widens for them.
+      let binScope = this.authorization.appManagementScope(context);
+      if (bin) {
+        const [member] = await tx.select({ isAdmin: tenantMembers.isAdmin }).from(tenantMembers).where(and(
+          eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId),
+          isNull(tenantMembers.disabledAt),
+        ));
+        if (member?.isAdmin) {
+          binScope = or(binScope, and(
+            eq(apps.tenantId, context.tenantId),
+            sql`EXISTS (SELECT 1 FROM spaces s WHERE s.tenant_id = ${apps.tenantId}
+              AND s.id = ${apps.spaceId} AND s.deleted_at IS NOT NULL)`,
+          ))!;
+        }
+      }
       return tx.select({
         id: apps.id, code: apps.code, name: apps.name, description: apps.description, archivedAt: apps.archivedAt,
         deletedAt: apps.deletedAt, spaceId: apps.spaceId,
+        // Q11: the restore deadline is a database-clock definition
+        // (deleted_at + 14 days); changeLifecycle enforces this predicate.
+        restoreDeadline: sql<string | null>`CASE WHEN ${apps.deletedAt} IS NULL THEN NULL ELSE ${apps.deletedAt} + interval '14 days' END`,
+        restorable: sql<boolean>`${apps.deletedAt} IS NOT NULL AND ${apps.deletedAt} + interval '14 days' > clock_timestamp()`,
       }).from(apps).where(and(
-        bin ? this.authorization.appManagementScope(context) : this.authorization.appScope(context, undefined),
+        bin ? binScope : this.authorization.appScope(context, undefined),
         bin ? sql`${apps.deletedAt} IS NOT NULL` : isNull(apps.deletedAt),
       )).orderBy(apps.name, apps.id);
     });
@@ -303,13 +333,36 @@ export class AppSchemaService {
     });
   }
 
-  async changeLifecycle(context: TenantContext, appId: string, action: 'archive' | 'activate' | 'delete' | 'restore') {
+  async changeLifecycle(context: TenantContext, appId: string, action: 'archive' | 'activate' | 'delete' | 'restore',
+    options: { targetSpaceId?: string | null; detachFromSpace?: boolean } = {}) {
     return withTenantTransaction(context, async (tx) => {
       if (action === 'delete' || action === 'restore') await lockSchemaChanges(tx, context);
       if (action === 'restore' && !await this.authorization.requireRecycleAccess(tx, context)) {
         throw new ForbiddenException('无权限');
       }
-      const app = await this.managedApp(tx, context, appId, action === 'restore');
+      let app: typeof apps.$inferSelect;
+      try {
+        app = await this.managedApp(tx, context, appId, action === 'restore');
+      } catch (error) {
+        if (action !== 'restore' || !(error instanceof NotFoundException)) throw error;
+        // Q11 disposition (mirrors the R3 move gate): an application whose
+        // space was deleted falls outside every space boundary, so the bin
+        // would be a dead end. A tenant administrator (recycle access was
+        // checked above) may still restore it -- into a target space or
+        // detached -- through the space checks below.
+        const [row] = await tx.select().from(apps).where(and(
+          eq(apps.tenantId, context.tenantId), eq(apps.id, appId), sql`${apps.deletedAt} IS NOT NULL`,
+        )).for('update');
+        const [space] = row?.spaceId ? await tx.select({ status: spaces.status }).from(spaces).where(and(
+          eq(spaces.tenantId, context.tenantId), eq(spaces.id, row.spaceId),
+        )) : [];
+        const [member] = await tx.select({ isAdmin: tenantMembers.isAdmin }).from(tenantMembers).where(and(
+          eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId),
+          isNull(tenantMembers.disabledAt),
+        ));
+        if (!row || space?.status !== 'deleted' || !member?.isAdmin) throw error;
+        app = row;
+      }
       if (action === 'delete') {
         const definitions = await this.getFields(tx, context, appId, app.publishedSchemaVersion);
         const problems = await inboundReferences(tx, context, this, this.authorization, appId, definitions, [], true);
@@ -319,6 +372,51 @@ export class AppSchemaService {
         eq(recordReferences.tenantId, context.tenantId), eq(recordReferences.targetAppId, appId),
       )).limit(1);
       if (action === 'delete' && inbound.length) throw new ConflictException('The application has incoming record references');
+      let restoreSpaceId: string | null | undefined;
+      if (action === 'restore') {
+        // Q11: 14-day restore window on the database clock -- the same
+        // predicate the recycle-bin list presents as restoreDeadline.
+        const [window] = await tx.select({
+          expired: sql<boolean>`${apps.deletedAt} + interval '14 days' <= clock_timestamp()`,
+        }).from(apps).where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, app.id)));
+        if (window?.expired) {
+          throw new BadRequestException('The 14-day restore window has passed; the application can only be purged.');
+        }
+        // An active purge task owns the application exclusively.
+        const [activePurge] = await tx.select({ id: appPurgeTasks.id }).from(appPurgeTasks).where(and(
+          eq(appPurgeTasks.tenantId, context.tenantId), eq(appPurgeTasks.appId, app.id),
+          sql`${appPurgeTasks.status} IN ('PENDING', 'RUNNING', 'VERIFYING')`,
+        )).limit(1);
+        if (activePurge) throw new ConflictException('A purge task is in progress for this application');
+        if (app.spaceId) {
+          const [space] = await tx.select().from(spaces).where(and(
+            eq(spaces.tenantId, context.tenantId), eq(spaces.id, app.spaceId),
+          ));
+          if (space && space.status === 'deleted') {
+            if (options.detachFromSpace) {
+              restoreSpaceId = null;
+            } else if (options.targetSpaceId) {
+              // Same target-side gate as the application move precheck:
+              // the target must be active and administered by the actor.
+              const [target] = await tx.select().from(spaces).where(and(
+                eq(spaces.tenantId, context.tenantId), eq(spaces.id, options.targetSpaceId),
+              )).for('update');
+              if (!target) throw new NotFoundException('Target space not found');
+              if (target.status !== 'active') throw new BadRequestException('Target space is not active');
+              const access = await this.authorization.spaceAccess(tx, context, target.id);
+              if (!access.isSpaceAdmin && !access.isTenantAdmin) {
+                throw new ForbiddenException('Space admin rights are required to restore an application into this space');
+              }
+              restoreSpaceId = target.id;
+            } else {
+              throw new ConflictException({
+                message: 'The application space is deleted; restore the space first, choose a target space, or detach the application',
+                problems: [{ kind: 'space-deleted', spaceId: space.id, spaceName: space.name }],
+              });
+            }
+          }
+        }
+      }
       if (action === 'restore') {
         const definitions = await this.getFields(tx, context, appId, app.publishedSchemaVersion);
         const problems = await outgoingReferences(tx, context, this, appId, definitions);
@@ -333,7 +431,9 @@ export class AppSchemaService {
       const change = {
         archive: { archivedAt: now }, activate: { archivedAt: null }, delete: { deletedAt: now }, restore: { deletedAt: null },
       }[action];
-      const [saved] = await tx.update(apps).set(change).where(and(
+      const finalChange = action === 'restore' && restoreSpaceId !== undefined
+        ? { ...change, spaceId: restoreSpaceId } : change;
+      const [saved] = await tx.update(apps).set(finalChange).where(and(
         eq(apps.tenantId, context.tenantId), eq(apps.id, app.id),
       )).returning();
       await enqueueSearchEvent(tx, context.tenantId, 'app', appId);
@@ -1392,8 +1492,8 @@ export class AppSchemaController {
   @Post(':appId/lifecycle')
   @AllowApiToken('manage')
   lifecycle(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown) {
-    const { action } = parseInput(lifecycleInput, body);
-    return this.schemas.changeLifecycle(context, parseInput(identifier, id), action);
+    const input = parseInput(lifecycleInput, body);
+    return this.schemas.changeLifecycle(context, parseInput(identifier, id), input.action, input);
   }
 
   @Delete(':appId')
