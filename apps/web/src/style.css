@@ -221,3 +221,16 @@ dd { white-space: pre-wrap; }
 .search-snippet mark { background: #ffe58a; color: inherit; padding: 0 .1em; }
 .search-source { font-size: .8rem; font-weight: 600; border: 1px solid var(--border, #d8d8d8); border-radius: 999px; padding: .05rem .5rem; }
 .search-meta { margin: .45rem 0 0; font-size: .85rem; opacity: .75; }
+
+/* R7 wave 1: attachment thumbnails + print views */
+.attachment-thumbs { display: inline-flex; gap: .3rem; flex-wrap: wrap; align-items: center; margin-left: .4rem; }
+.attachment-thumb { border: 1px solid var(--border, #d8d8d8); border-radius: 4px; object-fit: contain; background: #fff; }
+.print-table { border-collapse: collapse; width: 100%; }
+.print-table th, .print-table td { border: 1px solid #9db2c3; padding: .3rem .5rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.print-table th { background: #eef3f7; }
+@media print {
+  .no-print, header.top, .sample-banner, .breadcrumb { display: none !important; }
+  body { background: #fff; }
+  .print-page { color: #000; }
+  .print-page button { display: none !important; }
+}

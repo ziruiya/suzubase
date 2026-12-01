@@ -11,6 +11,7 @@ import { FormGrid } from './form-layout';
 import { RichTextEditor, RichTextValue, richTextSummary } from './rich-text';
 import { draftKey, recoverDraft, removeDrafts, writeDraft, type Draft, type DraftScope } from './drafts';
 import { Turnstile, useSampleSiteKey } from './turnstile';
+import { AttachmentThumbs } from './thumbs';
 
 type SaveState = 'editing' | 'local draft saved' | 'submitting' | 'success' | 'failed-retryable' | 'version conflict';
 const statusText: Record<SaveState, string> = {
@@ -174,7 +175,9 @@ export function RuntimeField({
     onPending(next.map(({ file }) => file.name));
   }
   const id = controlId ?? 'field-' + field.fieldId;
-  if (!field.editable) return <output id={id}>{value ? displayValue(field, value, session.profile.timeZone, directory) : '—'}</output>;
+  if (!field.editable) return <output id={id}>{value ? displayValue(field, value, session.profile.timeZone, directory) : '—'}
+    {field.type === 'attachment' && app.thumbnailsEnabled !== false &&
+      <AttachmentThumbs appId={app.id} field={field} value={value} session={session} />}</output>;
   if (directoryType(field.type)) {
     const options = directory?.[field.type];
     return <select id={id} value={value} disabled={disabled || !options} onChange={(event) => onChange(event.target.value)}>
@@ -307,9 +310,11 @@ export function RecordValues({ fields, layout, record, session, app, directory, 
           record.data[field.lookup.localKeyFieldId] && <LookupRefresh token={session.token} onSaved={onRefresh}
             path={appPath(app.id) + '/records/' + record.id + '/lookups/' + field.fieldId + '/refresh'} />}
       </> : field.type === 'attachment'
-        ? parseArray(record.data[field.fieldId]).map((id, index) => <button key={id} type="button"
+        ? <>{parseArray(record.data[field.fieldId]).map((id, index) => <button key={id} type="button"
           onClick={() => void download(appPath(app.id) + '/files/' + id, session.token, 'attachment-' + (index + 1))
-            .catch((error) => setError(message(error)))}>Download attachment {index + 1}</button>)
+            .catch((error) => setError(message(error)))}>Download attachment {index + 1}</button>)}
+          {app.thumbnailsEnabled !== false &&
+            <AttachmentThumbs appId={app.id} field={field} value={record.data[field.fieldId]} session={session} />}</>
         : field.type === 'richText' && record.data[field.fieldId]
           ? <RichTextValue html={record.data[field.fieldId]} />
           : (record.data[field.fieldId] ? displayValue(field, record.data[field.fieldId], session.profile.timeZone, directory) : '—')}</dd>

@@ -44,6 +44,7 @@ const settingsInput = z.strictObject({
   localDrafts: z.boolean().optional(),
   commentsEnabled: z.boolean().optional(),
   inlineEditEnabled: z.boolean().optional(),
+  thumbnailsEnabled: z.boolean().optional(),
   icon: z.string().max(64).nullable().optional(),
   themeColor: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(),
   titleFieldId: identifier.nullable().optional(),
@@ -346,9 +347,9 @@ export class AppSchemaService {
         await lockSchemaChanges(tx, context);
         if (!await this.authorization.canCreateApp(tx, context)) throw new ForbiddenException('无权限');
         const source = await this.managedApp(tx, context, appId);
-        const { description, icon, themeColor, duplicateHint, numericPrecision, adminMemo, attachmentMaxBytes, attachmentMaxCount, attachmentTypes, localDrafts, commentsEnabled, inlineEditEnabled } = source;
+        const { description, icon, themeColor, duplicateHint, numericPrecision, adminMemo, attachmentMaxBytes, attachmentMaxCount, attachmentTypes, localDrafts, commentsEnabled, inlineEditEnabled, thumbnailsEnabled } = source;
         const [copy] = await tx.insert(apps).values({
-          ...input, description, icon, themeColor, duplicateHint, numericPrecision, adminMemo, attachmentMaxBytes, attachmentMaxCount, attachmentTypes, localDrafts, commentsEnabled, inlineEditEnabled,
+          ...input, description, icon, themeColor, duplicateHint, numericPrecision, adminMemo, attachmentMaxBytes, attachmentMaxCount, attachmentTypes, localDrafts, commentsEnabled, inlineEditEnabled, thumbnailsEnabled,
           tenantId: context.tenantId, createdBy: context.userId,
         }).returning();
         const identity = { tenantId: context.tenantId, appId: copy.id };
@@ -474,6 +475,7 @@ export class AppSchemaService {
         archivedAt: app.archivedAt, localDrafts: app.localDrafts, can,
         commentsEnabled: app.commentsEnabled,
         inlineEditEnabled: app.inlineEditEnabled,
+        thumbnailsEnabled: app.thumbnailsEnabled,
         actions: (await this.getVersion(tx, context, appId, app.publishedSchemaVersion)).actions,
         workflowStates: await publishedWorkflowStates(tx, { tenantId: context.tenantId, appId }),
         schemaVersion: app.publishedSchemaVersion, fields: definitions, ...views };

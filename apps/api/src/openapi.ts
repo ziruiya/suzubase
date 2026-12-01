@@ -215,7 +215,7 @@ const runtimeIndex = appId.extend({
 });
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
-type Media = 'application/json' | 'application/octet-stream' | 'application/zip' | 'text/csv';
+type Media = 'application/json' | 'application/octet-stream' | 'application/zip' | 'text/csv' | 'image/png' | 'image/jpeg';
 type Contract = {
   reply?: z.ZodType;
   body?: z.ZodType;
@@ -653,6 +653,7 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [applications + '/files']: { post: { query: fileHttp.uploadInput, binaryBody: true, reply: file } },
   [applications + '/files/{id}']: { get: { download: ['application/octet-stream'] } },
   [applications + '/files/{id}/extraction']: { get: { reply: fileHttp.extractionStatus } },
+  [applications + '/files/{id}/thumbnail']: { get: { query: fileHttp.thumbnailQuery, download: ['image/png', 'image/jpeg'] } },
   [csv + '/preflight']: { post: { body: csvHttp.preflightInput, reply: importJob } },
   [csv + '/{jobId}/apply']: { post: { body: csvHttp.batchInput, reply: importJob, conflict: errorSchema } },
   [csv + '/{jobId}/errors']: { get: { download: ['text/csv'] } },

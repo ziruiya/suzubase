@@ -216,6 +216,7 @@ export const apps = pgTable('apps', {
   localDrafts: boolean('local_drafts').notNull().default(true),
   commentsEnabled: boolean('comments_enabled').notNull().default(true),
   inlineEditEnabled: boolean('inline_edit_enabled').notNull().default(false),
+  thumbnailsEnabled: boolean('thumbnails_enabled').notNull().default(true),
   workflowEnabled: boolean('workflow_enabled').notNull().default(false),
   spaceId: uuid('space_id'),
   adminMemo: text('admin_memo').notNull().default(''),

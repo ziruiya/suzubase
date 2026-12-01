@@ -1,5 +1,5 @@
 import {
-  BadRequestException, Body, Controller, Get, Injectable, NotFoundException, Param, Post, Query,
+  BadRequestException, Body, Controller, Get, Header, Injectable, NotFoundException, Param, Post, Query,
   StreamableFile, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
@@ -11,6 +11,7 @@ import { AppSchemaService } from './app-schema';
 import { AuthorizationService } from './authorization';
 import { AllowApiToken, AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { attachmentKey, localAttachmentStorage } from './storage';
+import { makeThumbnail, thumbnailCache } from './thumbnails';
 import { SamplePolicy } from './sample';
 import { identifier, parseInput } from './validation';
 
@@ -41,7 +42,11 @@ const extractionStatus = z.object({
   updatedAt: z.string().nullable(),
 });
 
-export const fileHttp = { uploadInput, extractionStatus };
+const thumbnailQuery = z.strictObject({
+  size: z.enum(['50', '150', '250', '500']).optional(),
+});
+
+export const fileHttp = { uploadInput, extractionStatus, thumbnailQuery };
 
 function hasSignature(type: (typeof attachmentTypes)[number], data: Buffer) {
   // Plain-text types have no magic bytes: the authenticity check is that
@@ -380,6 +385,36 @@ export class FileService {
         (character) => '%' + character.charCodeAt(0).toString(16)),
     });
   }
+
+  /**
+   * R7 wave 1 (P2): server-generated thumbnail of an attached image.
+   * Authorization is exactly the download's (app scope, record scope and
+   * field view via findAuthorizedFile, inside readAuthorized); the
+   * app-level thumbnailsEnabled switch then gates supply. Non-image
+   * files and switch-off answer the same 404 surface as an unauthorized
+   * file. Generation runs outside any transaction and is memoized in
+   * the process-level cache (file bytes are immutable per file id).
+   */
+  async thumbnail(context: TenantContext, appId: string, id: string, size: number) {
+    const { file, data } = await this.readAuthorized(context, appId, id);
+    if (file.contentType !== 'image/png' && file.contentType !== 'image/jpeg') {
+      throw new NotFoundException('Thumbnail not available');
+    }
+    const enabled = await withTenantTransaction(context, async (tx) => {
+      const [app] = await tx.select({ thumbnailsEnabled: apps.thumbnailsEnabled }).from(apps).where(and(
+        eq(apps.tenantId, context.tenantId), eq(apps.id, appId),
+      ));
+      return app?.thumbnailsEnabled ?? false;
+    });
+    if (!enabled) throw new NotFoundException('Thumbnail not available');
+    const cacheKey = file.id + ':' + size + ':' + file.sha256;
+    const cached = thumbnailCache.get(cacheKey);
+    if (cached) return new StreamableFile(cached.data, { type: cached.contentType });
+    const generated = makeThumbnail(data, file.contentType, size);
+    if (!generated) throw new NotFoundException('Thumbnail not available');
+    thumbnailCache.set(cacheKey, generated);
+    return new StreamableFile(generated.data, { type: generated.contentType });
+  }
 }
 
 @ApiTags('files')
@@ -409,5 +444,16 @@ export class FileController {
   @GuestAccessible()
   extraction(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('id') id: string) {
     return this.files.extractionStatus(context, parseInput(identifier, appId), parseInput(identifier, id));
+  }
+
+  @Get(':id/thumbnail')
+  @AllowApiToken('view')
+  @GuestAccessible()
+  @Header('Cache-Control', 'private, max-age=31536000, immutable')
+  thumbnail(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('id') id: string,
+    @Query() query: unknown) {
+    const { size } = parseInput(thumbnailQuery, query);
+    return this.files.thumbnail(context, parseInput(identifier, appId), parseInput(identifier, id),
+      size ? Number(size) : 150);
   }
 }

@@ -49,6 +49,7 @@ export interface App extends AppSummary, ViewConfiguration {
   adminMemo?: string;
   bulkDeleteEnabled?: boolean;
   inlineEditEnabled?: boolean;
+  thumbnailsEnabled?: boolean;
   actions?: AppRecordAction[];
   workflowStates: { code: string; name: string }[];
   localDrafts: boolean;

@@ -1,4 +1,4 @@
-import { categoryPath, fieldContract, type FormLayout, type RecordData, type RecordResponse } from '@suzubase/shared-types';
+import { categoryPath, fieldContract, isRecordInput, type FormLayout, type RecordData, type RecordResponse } from '@suzubase/shared-types';
 import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, appPath, download, json, message, type App, type AppSummary, type Field, type Profile, type Session } from './api';
@@ -22,6 +22,8 @@ import { AccountSecurity } from './account-security';
 import { Turnstile, sampleInfo, type SampleInfo } from './turnstile';
 import { SampleWatermark } from './watermark';
 import { GlobalSearchPage } from './search';
+import { ListPrint, RecordPrint } from './print';
+import { AttachmentThumbs } from './thumbs';
 import './style.css';
 
 type Item = Pick<RecordResponse, 'id' | 'recordNo' | 'data' | 'revision' | 'schemaVersion'> & { status?: string };
@@ -164,7 +166,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     const now = new Date();
     return now.getFullYear() * 12 + now.getMonth();
   });
-  const [screen, setScreen] = useState<'list' | 'detail' | 'edit' | 'new' | 'settings' | 'recycle' | 'tasks' | 'unassigned' | 'notifications'>(initialSettingsTab ? 'settings' : 'list');
+  const [screen, setScreen] = useState<'list' | 'detail' | 'edit' | 'new' | 'settings' | 'recycle' | 'tasks' | 'unassigned' | 'notifications' | 'print-record' | 'print-list'>(initialSettingsTab ? 'settings' : 'list');
   const [search, setSearch] = useState<Search>();
   const [searchField, setSearchField] = useState('');
   const [feedback, setFeedback] = useState('');
@@ -251,6 +253,51 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     setScreen('list'); setError(''); setForm(undefined); setConfirm(false);
   }
 
+  // R7 wave 1 (F5): reuse this record as the starting point of a new
+  // one. Only fields the current user can see reach the prefill (the
+  // /form payload is already ACL-filtered) and the create path
+  // re-validates editability. Attachments are NOT carried over: files
+  // are bound to their uploader in the file subsystem, so attachment
+  // values (including subtable attachment cells) are dropped and the
+  // user is told. System/computed kinds follow isRecordInput.
+  function reuseAsNew() {
+    if (!form) return;
+    const data: RecordData = {};
+    let skippedAttachments = false;
+    for (const field of form.fields) {
+      const value = form.record.data[field.fieldId];
+      if (value === undefined || !isRecordInput(field.type)) continue;
+      if (field.type === 'attachment') {
+        if (value && value !== '[]') skippedAttachments = true;
+        continue;
+      }
+      if (field.type === 'table') {
+        try {
+          const rows: unknown = JSON.parse(value);
+          if (!Array.isArray(rows)) continue;
+          data[field.fieldId] = JSON.stringify(rows.map((row) => {
+            const cells = (row as { data?: Record<string, string> }).data ?? {};
+            return {
+              rowId: crypto.randomUUID(),
+              data: Object.fromEntries(Object.entries(cells).filter(([childId]) => {
+                const child = field.table?.fields.find(({ fieldId }) => fieldId === childId);
+                if (child?.type === 'attachment' && cells[childId] && cells[childId] !== '[]') skippedAttachments = true;
+                return !!child && child.type !== 'attachment' && child.type !== 'calculation';
+              })),
+            };
+          }));
+        } catch { /* malformed table value: skip the field */ }
+        continue;
+      }
+      data[field.fieldId] = value;
+    }
+    setLocalPrefill(data);
+    setForm(undefined);
+    setScreen('new');
+    setFeedback('Copied from record ' + form.record.recordNo + '. Review and save to create the new record.'
+      + (skippedAttachments ? ' Attachments were not carried over.' : ''));
+  }
+
   if (!app) return <div className="stack"><button onClick={leave}>Applications</button>
     {error ? <p role="alert" className="error">{error}</p> : <p role="status">Loading…</p>}</div>;
 
@@ -328,6 +375,8 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       <div className="inline spread">
         <h1>Record {form.record.recordNo}</h1>
         <div className="inline">
+          <button onClick={() => setScreen('print-record')}>Print</button>
+          {canCreate && <button onClick={reuseAsNew}>Reuse as new record</button>}
           {!app.archivedAt && app.can.edit && form.can.edit && <button className="primary" onClick={() => { setFeedback(''); setScreen('edit'); }}>Edit</button>}
           {!app.archivedAt && app.can.delete && form.can.delete && <button onClick={() => setConfirm(true)}>Move to recycle bin</button>}
         </div>
@@ -414,6 +463,10 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
         </div>)}</dl> : <p>This record has no archived field values.</p>}
       </section>}
     </section>}
+    {screen === 'print-record' && form && <RecordPrint app={app} session={session} record={form.record} fields={form.fields}
+      layout={form.formLayout} directory={selectors.options} back={() => setScreen('detail')} />}
+    {screen === 'print-list' && <ListPrint app={app} session={session} viewId={view ?? app.defaultId ?? undefined} category={category}
+      search={search} directory={selectors.options} back={() => setScreen('list')} />}
     {screen === 'list' && <>
       <button type="button" onClick={() => setScreen('notifications')}>App notifications</button>
       {app.workflowStates.length > 0 && <div className="inline">
@@ -467,6 +520,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       </div>
       <div className="inline spread">
         <p role="status">{busy ? 'Loading records…' : total === undefined ? '' : total + ' records'}</p>
+        {items.length > 0 && <button onClick={() => setScreen('print-list')}>Print list</button>}
         {app.can.export && <div className="inline">{[false, true].map((bundle) => <button key={String(bundle)} onClick={() => {
           const query = new URLSearchParams({
             ...(view && { view }), ...(search && { field: search.field, query: search.query, mode: search.mode }),
@@ -519,7 +573,9 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
                 title={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? 'Double-click to edit' : undefined}>
                 {field.table ? record.data[field.fieldId] ? record.data[field.fieldId] + ' rows' : '—' : record.data[field.fieldId]
                   ? displayValue(field, record.data[field.fieldId], session.profile.timeZone, selectors.options)
-                  : field.lookup ? record.data[field.lookup.localKeyFieldId] ?? '—' : '—'}</span>}</dd>
+                  : field.lookup ? record.data[field.lookup.localKeyFieldId] ?? '—' : '—'}</span>}
+              {field.type === 'attachment' && app.thumbnailsEnabled !== false &&
+                <AttachmentThumbs appId={app.id} field={field} value={record.data[field.fieldId]} session={session} />}</dd>
           </div>)}</dl>
         </article>)}</section> : !busy && <section className="panel stack">
           <h2>No records found</h2>

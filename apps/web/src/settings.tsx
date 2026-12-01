@@ -252,7 +252,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
       void run(async () => {
         await api(path + '/settings', token, json('PATCH', {
           name: data.get('name'), description: data.get('description'), localDrafts: data.has('drafts'), commentsEnabled: data.has('commentsEnabled'),
-          inlineEditEnabled: data.has('inlineEdit'), adminMemo: data.get('adminMemo'),
+          inlineEditEnabled: data.has('inlineEdit'), thumbnailsEnabled: data.has('thumbnails'), adminMemo: data.get('adminMemo'),
         }));
         await reload(); setNotice('Settings saved.');
       });
@@ -265,6 +265,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
       <label className="option"><input type="checkbox" name="drafts" defaultChecked={app.localDrafts} /> Enable local record drafts</label>
       <label className="option"><input type="checkbox" name="commentsEnabled" defaultChecked={app.commentsEnabled} /> Enable comments</label>
       <label className="option"><input type="checkbox" name="inlineEdit" defaultChecked={app.inlineEditEnabled} /> Enable inline editing in the record list (double-click a value)</label>
+      <label className="option"><input type="checkbox" name="thumbnails" defaultChecked={app.thumbnailsEnabled !== false} /> Show image attachment thumbnails (size per attachment field)</label>
       <button className="primary" disabled={busy}>Save settings</button>
     </form>}
     {active === 'General' && <form className="stack" onSubmit={(event) => {
