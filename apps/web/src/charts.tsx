@@ -19,6 +19,28 @@ type ExecuteResponse =
   | { kind: 'aggregate'; chart: ChartDefinition | null; result: AggregateResult }
   | ({ kind: 'crosstab'; chart: ChartDefinition | null } & CrosstabBundle);
 
+/**
+ * R7-W2C J4: subtable columns are addressable in aggregation by their own
+ * fieldId. Expand the field list with one pseudo-field per column (named
+ * "<table> > <column>") so chart editors can offer them and renderers can
+ * label them; the planner resolves the id back to the owning table.
+ */
+export function expandChartFields(fields: Field[]): Field[] {
+  const columns: Field[] = [];
+  for (const field of fields) {
+    if (field.type !== 'table' || !field.table) continue;
+    for (const column of field.table.fields) {
+      columns.push({
+        fieldId: column.fieldId, name: `${field.name} > ${column.name}`, code: column.code,
+        type: column.type, required: column.required, uniqueValue: column.uniqueValue,
+        formula: column.formula ?? null, layoutElement: null,
+        options: column.options ?? [], autoNumber: null, searchMode: null, editable: false,
+      });
+    }
+  }
+  return columns.length ? [...fields, ...columns] : fields;
+}
+
 const palette = ['#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d'];
 const fmt = (value: string | null) =>
   value === null ? '—' : value.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
@@ -280,6 +302,11 @@ export function ChartEditor({ fields, views, value, onChange, saved }: {
   const groupable = fields.filter(({ type }) => fieldContract[type].filter || type === 'calculation');
   const measurable = fields.filter(({ type }) => fieldContract[type].aggregate);
   const maxMinable = fields.filter(({ type }) => ['number', 'calculation', 'date', 'datetime'].includes(type));
+  // Conditions stay top-level only (J4: the planner rejects column conditions);
+  // pseudo-fields are exactly the ids owned by a table field in this list.
+  const columnIds = new Set(fields.flatMap((field) =>
+    field.type === 'table' && field.table ? field.table.fields.map(({ fieldId }) => fieldId) : []));
+  const conditionFields = fields.filter(({ fieldId }) => !columnIds.has(fieldId));
   const setGroup = (index: number, key: AggregateGroupKey | undefined) => {
     const groupBy = [...value.groupBy];
     if (key) groupBy[index] = key; else groupBy.splice(index, 1);
@@ -351,7 +378,7 @@ export function ChartEditor({ fields, views, value, onChange, saved }: {
     </div>)}
     {value.measures.length < 3 && <button type="button" onClick={() =>
       onChange({ ...value, measures: [...value.measures, { kind: 'count' }] })}>Add aggregation</button>}
-    <Conditions fields={fields} conditions={value.conditions}
+    <Conditions fields={conditionFields} conditions={value.conditions}
       onChange={(conditions) => onChange({ ...value, conditions })} />
     {saved && <div className="inline">
       <label className="option"><input type="checkbox" checked={value.schedule?.enabled ?? false}
@@ -378,6 +405,7 @@ export function ChartsPanel({ app, token, viewId, timeZone, directory, close }: 
   app: App; token: string; viewId?: string; timeZone: string; directory?: SelectorOptions; close: () => void;
 }) {
   const base = appPath(app.id);
+  const chartFields = expandChartFields(app.fields);
   const [charts, setCharts] = useState<ChartDefinition[]>([]);
   const [selected, setSelected] = useState<string>('adhoc');
   const [draft, setDraft] = useState<ChartDraft>({
@@ -449,7 +477,7 @@ export function ChartsPanel({ app, token, viewId, timeZone, directory, close }: 
       {selected === 'adhoc' && draft.viewId && <span className="muted">Inherits the filters of the selected view</span>}
     </div>
     {selected === 'adhoc' && <>
-      <ChartEditor fields={app.fields} views={app.views} value={draft} onChange={setDraft} />
+      <ChartEditor fields={chartFields} views={app.views} value={draft} onChange={setDraft} />
       <div className="inline">
         <button type="button" className="primary" disabled={busy} onClick={() => void run(draft)}>Aggregate</button>
         <label>Save as chart <input value={saveName} onChange={(event) => setSaveName(event.target.value)} maxLength={120} /></label>
@@ -464,13 +492,13 @@ export function ChartsPanel({ app, token, viewId, timeZone, directory, close }: 
     </>}
     {busy && <p role="status">Aggregating…</p>}
     {snapshotView ? <div className="stack"><p className="muted">Snapshot (read-only)</p>
-      <ChartRenderer fields={app.fields} type={effectiveType} style={effectiveStyle}
+      <ChartRenderer fields={chartFields} type={effectiveType} style={effectiveStyle}
         groupBy={(snapshotView.chart ?? chart)?.groupBy ?? draft.groupBy}
         measures={(snapshotView.chart ?? chart)?.measures ?? draft.measures}
         result={snapshotView.kind === 'aggregate' ? snapshotView.result : undefined}
         crosstab={snapshotView.kind === 'crosstab' ? snapshotView : undefined}
         timeZone={timeZone} directory={directory} /></div>
-      : response && <ChartRenderer fields={app.fields} type={effectiveType} style={effectiveStyle}
+      : response && <ChartRenderer fields={chartFields} type={effectiveType} style={effectiveStyle}
         groupBy={response.chart?.groupBy ?? draft.groupBy}
         measures={response.chart?.measures ?? draft.measures}
         result={response.kind === 'aggregate' ? response.result : undefined}
@@ -540,7 +568,7 @@ export function ChartSettings({ app, token, fields, path, refresh }: {
         } catch (e) { setError(message(e)); } finally { setBusy(false); }
       })()}>Delete</button>
     </li>)}</ul>
-    <ChartEditor fields={fields} views={app.views} value={editing} saved
+    <ChartEditor fields={expandChartFields(fields)} views={app.views} value={editing} saved
       onChange={(next) => setEditing({ ...next, id: editing.id })} />
     <button type="button" className="primary" disabled={busy || !editing.name.trim()} onClick={() => void save()}>
       {editing.id ? 'Save chart to draft' : 'Add chart to draft'}</button>

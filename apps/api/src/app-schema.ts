@@ -1170,6 +1170,18 @@ export class AppSchemaService {
       if (change.action === 'save') {
         const fields = await this.getFields(tx, context, appId, current);
         const definitions = new Map(fields.map((field) => [field.fieldId, field]));
+        // J4: subtable columns are valid chart group/measure targets (the
+        // planner resolves them against the owning table at execution), so
+        // register each column under its own fieldId with its column type —
+        // the checks below only read `.type`. Top-level ids win on collision.
+        for (const field of fields) {
+          if (field.type !== 'table' || !field.table) continue;
+          for (const column of field.table.fields) {
+            if (!definitions.has(column.fieldId)) {
+              definitions.set(column.fieldId, { ...field, fieldId: column.fieldId, type: column.type });
+            }
+          }
+        }
         const input = change.value;
         const seen = new Set<string>();
         for (const key of input.groupBy) {

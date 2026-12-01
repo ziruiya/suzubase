@@ -70,8 +70,12 @@ export interface AggregateResult {
   rows: AggregateResultRow[];
   /** 'records' for ungrouped totals; 'option-hits' when a multi-value dimension explodes. */
   countBasis: 'records' | 'option-hits';
-  /** Present when a measure ran over an exploded multi-value dimension. */
-  measureBasis?: 'exploded-contributions';
+  /**
+   * Present when a measure ran over an exploded basis: 'exploded-contributions'
+   * for a multi-value dimension, 'table-rows' for subtable columns (R7-W2C J4:
+   * value measures are per-row like kintone; counts stay per-record).
+   */
+  measureBasis?: 'exploded-contributions' | 'table-rows';
   /** Opaque continuation cursor; null when the result is complete. */
   next: string | null;
 }
