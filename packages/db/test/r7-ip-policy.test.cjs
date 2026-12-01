@@ -827,3 +827,103 @@ test('SG-A-21 (CODE-05-R1) CLI: COMMIT ack lost + verification impossible -> COM
     proxy.close();
   }
 });
+
+// ---------------------------------------------------------------------------
+// SG-A-22 (CODE-05-R1-R1): COMMIT still in flight when the connection
+// breaks. The proxy holds the CLI's COMMIT query for 3s and destroys the
+// client socket after 400ms, so the CLI's recovery probes run WHILE the
+// server has not committed yet (audit row genuinely absent at first). The
+// held COMMIT is then delivered and commits. A momentary "absent" must
+// never be reported as "policy NOT disabled": the CLI must keep verifying
+// until the audit row appears (committed) -- the only truthful outcomes
+// here are COMMITTED_BY_AUDIT or, had verification stayed impossible,
+// COMMIT_UNKNOWN.
+// ---------------------------------------------------------------------------
+function startCommitDelayProxy({ holdMs = 3000, killClientAfterMs = 400 } = {}) {
+  const { createServer, connect } = require('node:net');
+  const dbUrl = new URL(process.env.ADMIN_DATABASE_URL);
+  const targetHost = dbUrl.hostname;
+  const targetPort = Number(dbUrl.port || 5432);
+  let heldUsed = false;
+  const live = new Set();
+  const server = createServer((down) => {
+    live.add(down);
+    down.on('close', () => live.delete(down));
+    const up = connect(targetPort, targetHost);
+    live.add(up);
+    up.on('close', () => live.delete(up));
+    down.on('error', () => { /* the held connection's client side dies on purpose */ });
+    up.on('error', () => down.destroy());
+    up.pipe(down);
+    // Frontend stream: length-prefixed startup message(s) first (an
+    // SSLRequest has code 80877103 and is followed by a real startup),
+    // then typed frames (1-byte type + int32 length incl. itself).
+    let pending = Buffer.alloc(0);
+    let inStartup = true;
+    let clientDead = false;
+    down.on('data', (chunk) => {
+      if (clientDead) return;
+      pending = Buffer.concat([pending, chunk]);
+      for (;;) {
+        if (inStartup) {
+          if (pending.length < 4) return;
+          const len = pending.readInt32BE(0);
+          if (len < 8 || pending.length < len) return;
+          const frame = pending.subarray(0, len);
+          pending = pending.subarray(len);
+          const code = frame.readInt32BE(4);
+          up.write(frame);
+          if (code !== 80877103) inStartup = false;
+          continue;
+        }
+        if (pending.length < 5) return;
+        const frameLen = 1 + pending.readInt32BE(1);
+        if (frameLen < 5 || pending.length < frameLen) return;
+        const frame = pending.subarray(0, frameLen);
+        pending = pending.subarray(frameLen);
+        const isCommitQuery = frame[0] === 0x51 // 'Q'
+          && frame.subarray(5).toString('latin1').startsWith('COMMIT');
+        if (isCommitQuery && !heldUsed) {
+          heldUsed = true;
+          clientDead = true;
+          setTimeout(() => down.destroy(), killClientAfterMs);
+          setTimeout(() => { if (!up.destroyed) up.write(frame); }, holdMs);
+          return;
+        }
+        up.write(frame);
+      }
+    });
+  });
+  return new Promise((resolvePromise) => {
+    server.listen(0, '127.0.0.1', () => resolvePromise({
+      port: server.address().port,
+      close: () => { for (const s of live) s.destroy(); server.close(); },
+    }));
+  });
+}
+
+test('SG-A-22 (CODE-05-R1-R1) CLI: COMMIT in flight + connection lost -> momentary absent is NOT reported as rolled back; late commit is confirmed', async () => {
+  const admin = await provision({ isAdmin: true });
+  await setPolicyDb(admin.tenantId, { enabled: true, version: 7, rules: ['203.0.113.0/24'] });
+  const dir = mkdtempSync(join(tmpdir(), 'sga-commit-delay-'));
+  const proxy = await startCommitDelayProxy();
+  try {
+    const output = await runCliThroughProxy(proxy.port, admin.tenantId, join(dir, 'ops.log'));
+    assert.equal(output.code, 0, `stdout=${output.stdout} stderr=${output.stderr}`);
+    // The core R1-R1 assertion: at no point may the CLI claim the policy
+    // was NOT disabled -- during the verification window the audit row
+    // was genuinely absent while the server was still committing.
+    assert.doesNotMatch(output.stderr, /policy NOT disabled/);
+    const report = JSON.parse(output.stdout.trim());
+    assert.equal(report.ok, true);
+    assert.equal(report.confirmedByAudit, true);
+    await withSql(async (db) => {
+      const policy = (await db.query(
+        'SELECT enabled, version FROM tenant_ip_policies WHERE tenant_id = $1', [admin.tenantId])).rows[0];
+      assert.equal(policy.enabled, false);
+      assert.equal(policy.version, 8);
+    });
+  } finally {
+    proxy.close();
+  }
+});

@@ -127,6 +127,13 @@ async function main() {
     await fail(`database unavailable: ${error.message}`);
     return;
   }
+  // Remember our own backend pid: if COMMIT's outcome is ever in doubt,
+  // the disappearance of this backend from pg_stat_activity is what makes
+  // a missing audit row PROOF of rollback (see the classification below).
+  let backendPid = null;
+  try {
+    backendPid = (await client.query('SELECT pg_backend_pid() AS pid')).rows[0]?.pid ?? null;
+  } catch { backendPid = null; }
   try {
     await client.query('BEGIN');
     const existing = await client.query(
@@ -164,24 +171,40 @@ async function main() {
       // connection to check. The audit row shares the transaction with
       // the policy change, so its presence by operationId -- read over a
       // NEW connection -- is the ground truth for "did it commit".
-      // Three outcomes (SGA-CODE-05-R1):
-      //   found   -> COMMITTED_BY_AUDIT: treat as committed.
-      //   absent  -> the lookup succeeded and no row exists: the
-      //              transaction provably rolled back, so reporting
-      //              "policy NOT disabled" (exit 1) is truthful.
-      //   unknown -> the lookup itself failed: report COMMIT_UNKNOWN
-      //              with exit 4 and claim neither state.
+      // Three outcomes (SGA-CODE-05-R1 + R1-R1):
+      //   found   -> COMMITTED_BY_AUDIT: the audit row is visible over a
+      //              fresh connection; treat as committed.
+      //   absent  -> PROVEN rollback only: the original backend is gone
+      //              (pg_stat_activity no longer lists backendPid, so its
+      //              transaction outcome is final) AND an audit check made
+      //              after that observation still finds no row. Only then
+      //              is "policy NOT disabled" (exit 1) truthful.
+      //   unknown -> everything else: the server may STILL be committing
+      //              (a momentary absent proves nothing), probes keep
+      //              failing, or the deadline passes. Report
+      //              COMMIT_UNKNOWN with exit 4 and claim neither state.
       let auditState = 'unknown';
-      const probe = new Client({ connectionString, connectionTimeoutMillis: 10000 });
-      probe.on('error', () => undefined);
-      try {
-        await probe.connect();
-        const audit = await probe.query(
-          "SELECT 1 FROM tenant_audit_events WHERE tenant_id = $1 AND action = 'ip_policy.recovery_disable' AND detail->>'operationId' = $2",
-          [tenantId, operationId]);
-        auditState = audit.rows.length > 0 ? 'found' : 'absent';
-      } catch { /* verification impossible: stays unknown */ } finally {
-        await probe.end().catch(() => undefined);
+      const auditSql = "SELECT 1 FROM tenant_audit_events WHERE tenant_id = $1 AND action = 'ip_policy.recovery_disable' AND detail->>'operationId' = $2";
+      const deadline = Date.now() + 12000;
+      while (Date.now() < deadline && auditState === 'unknown') {
+        const probe = new Client({ connectionString, connectionTimeoutMillis: 5000 });
+        probe.on('error', () => undefined);
+        try {
+          await probe.connect();
+          const audit = await probe.query(auditSql, [tenantId, operationId]);
+          if (audit.rows.length > 0) {
+            auditState = 'found';
+          } else if (backendPid !== null) {
+            const activity = await probe.query('SELECT 1 FROM pg_stat_activity WHERE pid = $1', [backendPid]);
+            if (activity.rows.length === 0) {
+              const recheck = await probe.query(auditSql, [tenantId, operationId]);
+              auditState = recheck.rows.length > 0 ? 'found' : 'absent';
+            }
+          }
+        } catch { /* probe failed; retry until the deadline */ } finally {
+          await probe.end().catch(() => undefined);
+        }
+        if (auditState === 'unknown') await new Promise((resolve) => setTimeout(resolve, 250));
       }
       if (auditState === 'found') {
         committed = true;
