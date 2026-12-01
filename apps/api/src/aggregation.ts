@@ -3,7 +3,7 @@ import {
   BadRequestException, Injectable, NotFoundException, ServiceUnavailableException,
 } from '@nestjs/common';
 import {
-  and, eq, records, recordWorkflowState, sql, tenants, TenantContext, TenantTransaction, withTenantTransaction,
+  and, eq, records, recordTableRows, recordWorkflowState, sql, tenants, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
 import {
   fieldContract, multiOptionFieldTypes, AggregateGroupKey, AggregateMeasure, AggregateQuerySpec,
@@ -35,6 +35,29 @@ const NUMERIC_TEXT = /^-?[0-9]+(\.[0-9]+)?$/;
 
 type FieldMap = Map<string, FieldDefinition>;
 
+/**
+ * A value source the planner can read: a top-level field, or one subtable
+ * column (R7-W2C J4). Column values live in record_table_rows keyed by the
+ * column's own fieldId; a spec addresses a column by that fieldId and the
+ * planner resolves it against the owning table. The structural subset below
+ * is all the planner reads, so top-level fields and table columns both
+ * satisfy it.
+ */
+interface ValueField {
+  fieldId: string;
+  name: string;
+  type: FieldDefinition['type'];
+  options: FieldDefinition['options'];
+}
+
+interface ResolvedField {
+  def: ValueField;
+  /** Owning table field when the spec fieldId addresses a subtable column. */
+  table?: FieldDefinition;
+}
+
+type ResolvedMap = Map<string, ResolvedField>;
+
 interface SortElement {
   /** SQL expression producing the sort value inside the grouped subquery. */
   expr: ReturnType<typeof sql>;
@@ -50,11 +73,11 @@ export class AggregationService {
   ) {}
 
   /** Types that may appear as a group key (display-only/storage-less types cannot). */
-  private groupable(field: FieldDefinition) {
+  private groupable(field: ValueField) {
     return fieldContract[field.type].filter || field.type === 'calculation';
   }
 
-  private measureFieldOk(kind: AggregateMeasure['kind'], field: FieldDefinition) {
+  private measureFieldOk(kind: AggregateMeasure['kind'], field: ValueField) {
     if (kind === 'count') return true;
     if (kind === 'sum' || kind === 'avg') return fieldContract[field.type].aggregate;
     // max/min: numeric, calculation, date, datetime (Contract I §2)
@@ -65,18 +88,35 @@ export class AggregationService {
     return sql<string | null>`NULLIF(${records.data} ->> ${fieldId}::text, '')`;
   }
 
+  /** FROM-clause fragment joining one subtable's rows (J4). LEFT JOIN keeps
+   * records without rows as a single null-column base row. */
+  private tableJoin(table: FieldDefinition) {
+    return sql`LEFT JOIN ${recordTableRows} ON ${recordTableRows.tenantId} = ${records.tenantId}
+      AND ${recordTableRows.appId} = ${records.appId} AND ${recordTableRows.recordId} = ${records.id}
+      AND ${recordTableRows.fieldId} = ${table.fieldId}`;
+  }
+
+  /** Raw value text of a resolved field, from records or subtable rows. */
+  private valueText(resolved: ResolvedField) {
+    if (resolved.table) {
+      return sql<string | null>`NULLIF(${recordTableRows.data} ->> ${resolved.def.fieldId}::text, '')`;
+    }
+    return this.rawText(resolved.def.fieldId);
+  }
+
   /** Numeric value expression; calculation snapshots are guarded to numeric text. */
-  private numericExpr(field: FieldDefinition) {
-    const raw = this.rawText(field.fieldId);
-    if (field.type === 'calculation') {
+  private numericExpr(resolved: ResolvedField) {
+    const raw = this.valueText(resolved);
+    if (resolved.def.type === 'calculation') {
       return sql<string | null>`CASE WHEN ${raw} ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (${raw})::numeric END`;
     }
     return sql<string | null>`(${raw})::numeric`;
   }
 
-  private keyExpr(field: FieldDefinition, bucket: AggregateGroupKey['bucket'], timeZone: string, explodedColumn?: string) {
+  private keyExpr(resolved: ResolvedField, bucket: AggregateGroupKey['bucket'], timeZone: string, explodedColumn?: string) {
     if (explodedColumn) return sql<string | null>`${sql.raw(explodedColumn)}`;
-    const raw = this.rawText(field.fieldId);
+    const field = resolved.def;
+    const raw = this.valueText(resolved);
     if (!bucket) return raw;
     if (field.type === 'date') {
       const d = sql`(${raw})::date`;
@@ -98,7 +138,7 @@ export class AggregationService {
   }
 
   /** Canonical (JSON) fragment for one group key — the unique ordering tiebreak. */
-  private canonicalPart(field: FieldDefinition, bucket: AggregateGroupKey['bucket'], keyExpr: ReturnType<typeof sql>) {
+  private canonicalPart(field: ValueField, bucket: AggregateGroupKey['bucket'], keyExpr: ReturnType<typeof sql>) {
     if (!bucket && field.type === 'number') {
       return sql`to_jsonb((${keyExpr})::numeric)`;
     }
@@ -106,7 +146,7 @@ export class AggregationService {
   }
 
   /** Native-order sort expression for one group key. */
-  private nativeSort(field: FieldDefinition, bucket: AggregateGroupKey['bucket'], keyExpr: ReturnType<typeof sql>): SortElement {
+  private nativeSort(field: ValueField, bucket: AggregateGroupKey['bucket'], keyExpr: ReturnType<typeof sql>): SortElement {
     if (!bucket && field.type === 'number') return { expr: sql`(${keyExpr})::numeric`, kind: 'numeric' };
     if (!bucket && field.options.length) {
       const values = sql.join(field.options.map(({ value }) => sql`${value}`), sql`, `);
@@ -115,26 +155,33 @@ export class AggregationService {
     return { expr: keyExpr, kind: 'text' };
   }
 
-  private measureExpr(measure: AggregateMeasure, fields: FieldMap) {
-    if (measure.kind === 'count') return sql<string>`count(*)::text`;
-    const field = fields.get(measure.fieldId)!;
+  private measureExpr(measure: AggregateMeasure, resolved: ResolvedMap, tableBasis: boolean) {
+    // J4: with a subtable in the spec the base rows are record x row, but
+    // kintone's record count stays per-record — count distinct records.
+    if (measure.kind === 'count') {
+      return tableBasis
+        ? sql<string>`count(DISTINCT ${records.id})::text`
+        : sql<string>`count(*)::text`;
+    }
+    const entry = resolved.get(measure.fieldId)!;
+    const field = entry.def;
     if (measure.kind === 'max' || measure.kind === 'min') {
       if (field.type === 'date' || field.type === 'datetime') {
-        const raw = this.rawText(field.fieldId);
+        const raw = this.valueText(entry);
         return measure.kind === 'max' ? sql<string | null>`max(${raw})` : sql<string | null>`min(${raw})`;
       }
-      const num = this.numericExpr(field);
+      const num = this.numericExpr(entry);
       return measure.kind === 'max' ? sql<string | null>`max(${num})::text` : sql<string | null>`min(${num})::text`;
     }
-    const num = this.numericExpr(field);
+    const num = this.numericExpr(entry);
     return measure.kind === 'sum'
       ? sql<string | null>`sum(${num})::text`
       : sql<string | null>`avg(${num})::text`;
   }
 
-  private measureSortKind(measure: AggregateMeasure, fields: FieldMap): 'numeric' | 'text' {
+  private measureSortKind(measure: AggregateMeasure, resolved: ResolvedMap): 'numeric' | 'text' {
     if (measure.kind === 'max' || measure.kind === 'min') {
-      const field = fields.get(measure.fieldId)!;
+      const field = resolved.get(measure.fieldId)!.def;
       if (field.type === 'date' || field.type === 'datetime') return 'text';
     }
     return 'numeric';
@@ -282,15 +329,57 @@ export class AggregationService {
     const [{ timeZone }] = await tx.select({ timeZone: tenants.timeZone }).from(tenants)
       .where(eq(tenants.id, context.tenantId));
 
+    // J4 resolution: a spec fieldId may address a subtable column by the
+    // column's own fieldId. Top-level fields win; a column id found in more
+    // than one table is ambiguous and rejected.
+    const columnOwners = new Map<string, FieldDefinition[]>();
+    for (const definition of definitions) {
+      if (definition.type !== 'table' || !definition.table) continue;
+      for (const column of definition.table.fields) {
+        const owners = columnOwners.get(column.fieldId) ?? [];
+        owners.push(definition);
+        columnOwners.set(column.fieldId, owners);
+      }
+    }
+    const resolved: ResolvedMap = new Map();
+    const resolve = (fieldId: string): ResolvedField => {
+      const cached = resolved.get(fieldId);
+      if (cached) return cached;
+      let entry: ResolvedField;
+      const top = fields.get(fieldId);
+      if (top) {
+        entry = { def: top };
+      } else {
+        const owners = columnOwners.get(fieldId) ?? [];
+        if (owners.length > 1) {
+          throw new BadRequestException('Field id is ambiguous across subtables in aggregation spec');
+        }
+        if (!owners.length) throw new BadRequestException('Unknown field in aggregation spec');
+        const table = owners[0];
+        const column = table.table!.fields.find(({ fieldId: id }) => id === fieldId)!;
+        entry = {
+          def: {
+            fieldId: column.fieldId, name: `${table.name} > ${column.name}`,
+            type: column.type, options: column.options,
+          },
+          table,
+        };
+      }
+      resolved.set(fieldId, entry);
+      return entry;
+    };
+
     // Permission gate (R-A2): any invisible spec field rejects the whole
     // query as not-found; fieldDecision already accounts for formula refs.
+    // A subtable column is gated by its owning table field's decision.
     const deny = (fieldId: string) => {
-      if (!fields.has(fieldId)) throw new BadRequestException('Unknown field in aggregation spec');
-      if (!this.authorization.fieldDecision(access, fieldId, 'view').allowed) throw new NotFoundException('无权限');
+      const entry = resolve(fieldId);
+      const gateId = entry.table ? entry.table.fieldId : fieldId;
+      if (!this.authorization.fieldDecision(access, gateId, 'view').allowed) throw new NotFoundException('无权限');
     };
     for (const { fieldId, bucket } of spec.groupBy) {
       deny(fieldId);
-      const field = fields.get(fieldId)!;
+      const field = resolve(fieldId).def;
       if (!this.groupable(field)) throw new BadRequestException(`Field ${field.name} cannot be grouped`);
       if (bucket && field.type !== 'date' && field.type !== 'datetime') {
         throw new BadRequestException('Date buckets apply only to date/datetime fields');
@@ -299,14 +388,47 @@ export class AggregationService {
     for (const measure of spec.measures) {
       if (measure.kind === 'count') continue;
       deny(measure.fieldId);
-      if (!this.measureFieldOk(measure.kind, fields.get(measure.fieldId)!)) {
+      if (!this.measureFieldOk(measure.kind, resolve(measure.fieldId).def)) {
         throw new BadRequestException(`Measure ${measure.kind} is not supported for that field type`);
       }
     }
     for (const condition of spec.conditions ?? []) {
       deny(condition.fieldId);
+      if (resolve(condition.fieldId).table) {
+        throw new BadRequestException('Conditions on subtable columns are not supported in aggregation');
+      }
       if (!fieldContract[fields.get(condition.fieldId)!.type].filter) {
         throw new BadRequestException('Unsupported aggregation condition field');
+      }
+    }
+    // J4: one spec may draw columns from at most one subtable — the row
+    // explosion is per-table, and two tables would multiply against each
+    // other instead of aggregating either.
+    const referencedTables = new Map<string, FieldDefinition>();
+    for (const { fieldId } of spec.groupBy) {
+      const { table } = resolve(fieldId);
+      if (table) referencedTables.set(table.fieldId, table);
+    }
+    for (const measure of spec.measures) {
+      if (measure.kind === 'count') continue;
+      const { table } = resolve(measure.fieldId);
+      if (table) referencedTables.set(table.fieldId, table);
+    }
+    if (referencedTables.size > 1) {
+      throw new BadRequestException('Aggregation can reference columns of only one subtable per query');
+    }
+    const tableRef = [...referencedTables.values()][0];
+    // W2C-CODE-01 (GPT R1, adjudication C): when a spec references subtable
+    // columns, a top-level value measure would repeat once per joined row
+    // and present an inflated figure as a record-level total. Reject the
+    // mix; top-level grouping and the record count stay allowed.
+    if (tableRef) {
+      for (const measure of spec.measures) {
+        if (measure.kind === 'count') continue;
+        if (!resolve(measure.fieldId).table) {
+          throw new BadRequestException(
+            'Top-level value measures cannot be combined with subtable columns in one aggregation');
+        }
       }
     }
     const sort = spec.sort ?? { by: 'groupKey' as const, direction: 'asc' as const };
@@ -331,12 +453,13 @@ export class AggregationService {
 
     // Cost pre-check (R-A3): per-dimension cardinality estimate first.
     const explodedDims = spec.groupBy
-      .map(({ fieldId }, index) => ({ field: fields.get(fieldId)!, index }))
+      .map(({ fieldId }, index) => ({ field: resolve(fieldId).def, fieldId, index }))
       .filter(({ field }) => multiOptionFieldTypes.has(field.type));
     const estimates: number[] = [];
     for (const [index, key] of spec.groupBy.entries()) {
-      const field = fields.get(key.fieldId)!;
-      const estimate = await this.estimateCardinality(tx, where, field, key.bucket, timeZone);
+      const entry = resolve(key.fieldId);
+      const field = entry.def;
+      const estimate = await this.estimateCardinality(tx, where, entry, key.bucket, timeZone);
       if (estimate > MAX_DIMENSION_GROUPS) {
         throw new BadRequestException(
           `Group dimension ${index + 1} (${field.name}) exceeds ${MAX_DIMENSION_GROUPS} groups (estimated ${estimate}); narrow the filters`);
@@ -349,33 +472,34 @@ export class AggregationService {
         `Combined grouping exceeds ${MAX_COMBINED_GROUPS} cells (estimated ${combined}); narrow the filters`);
     }
 
-    // Base rows: explode multi-value group dimensions (Contract I §3).
+    // Base rows: a referenced subtable LEFT JOINs its rows (J4); multi-value
+    // group dimensions explode laterally (Contract I §3).
     const exploded = new Map<number, string>(); // groupBy index -> column alias
     let from = sql`${records}`;
+    if (tableRef) from = sql`${records} ${this.tableJoin(tableRef)}`;
     if (explodedDims.length) {
       const joins: ReturnType<typeof sql>[] = [];
-      for (const { field, index } of explodedDims) {
+      for (const { fieldId, index } of explodedDims) {
         const alias = `__gk${index}`;
         exploded.set(index, alias);
-        const raw = this.rawText(field.fieldId);
+        const raw = this.valueText(resolve(fieldId));
         joins.push(sql`LEFT JOIN LATERAL (
           SELECT v AS ${sql.raw(alias)} FROM jsonb_array_elements_text(COALESCE((${raw})::jsonb, '[]'::jsonb)) AS v
           UNION ALL
           SELECT NULL WHERE COALESCE((${raw})::jsonb, '[]'::jsonb) = '[]'::jsonb
         ) ${sql.raw('e' + index)} ON true`);
       }
-      from = sql`${records} ${sql.join(joins, sql` `)}`;
+      from = sql`${from} ${sql.join(joins, sql` `)}`;
     }
 
     const keyExprs = spec.groupBy.map((key, index) => {
-      const field = fields.get(key.fieldId)!;
-      return this.keyExpr(field, key.bucket, timeZone, exploded.get(index));
+      return this.keyExpr(resolve(key.fieldId), key.bucket, timeZone, exploded.get(index));
     });
     const canonical = spec.groupBy.length
       ? sql`jsonb_build_array(${sql.join(spec.groupBy.map((key, index) =>
-          this.canonicalPart(fields.get(key.fieldId)!, key.bucket, keyExprs[index])), sql`, `)})::text`
+          this.canonicalPart(resolve(key.fieldId).def, key.bucket, keyExprs[index])), sql`, `)})::text`
       : sql<string>`'[]'`;
-    const measureExprs = spec.measures.map((measure) => this.measureExpr(measure, fields));
+    const measureExprs = spec.measures.map((measure) => this.measureExpr(measure, resolved, Boolean(tableRef)));
 
     // Sort tuple (full ordering tuple, Contract I M-01). Sort expressions
     // are computed in a second projection over the grouped columns (k*, m*)
@@ -385,13 +509,13 @@ export class AggregationService {
     // is numeric, not lexicographic.
     const sortElements: SortElement[] = sort.by === 'measure'
       ? [{
-          expr: this.measureSortKind(spec.measures[sort.measureIndex ?? 0], fields) === 'numeric'
+          expr: this.measureSortKind(spec.measures[sort.measureIndex ?? 0], resolved) === 'numeric'
             ? sql`(${sql.raw('m' + (sort.measureIndex ?? 0))})::numeric`
             : sql`${sql.raw('m' + (sort.measureIndex ?? 0))}`,
-          kind: this.measureSortKind(spec.measures[sort.measureIndex ?? 0], fields),
+          kind: this.measureSortKind(spec.measures[sort.measureIndex ?? 0], resolved),
         }]
       : spec.groupBy.map((key, index) =>
-          this.nativeSort(fields.get(key.fieldId)!, key.bucket, sql.raw('k' + index)));
+          this.nativeSort(resolve(key.fieldId).def, key.bucket, sql.raw('k' + index)));
 
     // Grouped subquery in two projections: grouping first (keys, canon,
     // measures), then the sort columns over the grouped output. The keyset
@@ -454,13 +578,18 @@ export class AggregationService {
       next = this.encodeCursor(values, last.canon as string, emitted + pageRows.length, hash);
     }
     const explodedBasis = explodedDims.length > 0;
+    const tableBasis = Boolean(tableRef);
     return {
       rows: resultRows,
       cursorSemantics: 'live',
-      countBasis: spec.groupBy.length && explodedBasis ? 'option-hits' : 'records',
-      ...(explodedBasis && spec.measures.some(({ kind }) => kind !== 'count')
-        ? { measureBasis: 'exploded-contributions' as const }
-        : {}),
+      // With a subtable in the spec the count is DISTINCT records even when
+      // a multi-value dimension also explodes (J4: counts stay per-record).
+      countBasis: !tableBasis && spec.groupBy.length && explodedBasis ? 'option-hits' : 'records',
+      ...(tableBasis && spec.measures.some(({ kind }) => kind !== 'count')
+        ? { measureBasis: 'table-rows' as const }
+        : explodedBasis && spec.measures.some(({ kind }) => kind !== 'count')
+          ? { measureBasis: 'exploded-contributions' as const }
+          : {}),
       next,
     };
   }
@@ -468,22 +597,24 @@ export class AggregationService {
   private async estimateCardinality(
     tx: TenantTransaction,
     where: ReturnType<typeof and>,
-    field: FieldDefinition,
+    entry: ResolvedField,
     bucket: AggregateGroupKey['bucket'],
     timeZone: string,
   ) {
+    const field = entry.def;
+    const from = entry.table ? sql`${records} ${this.tableJoin(entry.table)}` : sql`${records}`;
     if (multiOptionFieldTypes.has(field.type)) {
-      const raw = this.rawText(field.fieldId);
+      const raw = this.valueText(entry);
       const { rows } = await tx.execute(sql`
-        SELECT count(DISTINCT v)::int AS n FROM ${records}
+        SELECT count(DISTINCT v)::int AS n FROM ${from}
         LEFT JOIN LATERAL jsonb_array_elements_text(COALESCE((${raw})::jsonb, '[]'::jsonb)) AS v ON true
         WHERE ${where}
       `) as unknown as { rows: { n: number }[] };
       return rows[0].n;
     }
-    const expr = this.keyExpr(field, bucket, timeZone);
+    const expr = this.keyExpr(entry, bucket, timeZone);
     const { rows } = await tx.execute(sql`
-      SELECT count(DISTINCT ${expr})::int AS n FROM ${records} WHERE ${where}
+      SELECT count(DISTINCT ${expr})::int AS n FROM ${from} WHERE ${where}
     `) as unknown as { rows: { n: number }[] };
     return rows[0].n;
   }
