@@ -80,7 +80,15 @@ export function formatNumeric(field: Field, value: string): string {
     const digits = (fractionRaw + '0'.repeat(places + 1)).slice(0, places + 1);
     let rounded = Number(digits.slice(0, places) || '0');
     let integer = BigInt(integerRaw || '0');
-    if (Number(digits[places] ?? '0') >= 5) {
+    // R7-B (Q8): the field's rounding mode -- stored values are already
+    // rounded at write time with the same rule; this keeps legacy values
+    // and direct renders consistent with them.
+    const mode = attributes.roundingMode ?? 'half-up';
+    const anyDropped = /[1-9]/.test(fractionRaw.slice(places));
+    const increment = mode === 'floor' ? negative && anyDropped
+      : mode === 'ceil' ? !negative && anyDropped
+      : Number(digits[places] ?? '0') >= 5;
+    if (increment) {
       rounded += 1;
       if (rounded >= 10 ** places) { rounded = 0; integer += 1n; }
     }

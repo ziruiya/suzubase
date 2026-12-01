@@ -1,7 +1,7 @@
 import { categoryPath, fieldContract, isRecordInput, type FormLayout, type RecordData, type RecordResponse } from '@suzubase/shared-types';
 import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { api, appPath, download, json, message, type App, type AppSummary, type Field, type Profile, type Session } from './api';
+import { api, ApiError, appPath, download, json, message, type App, type AppSummary, type Field, type Profile, type Session } from './api';
 import { removeDrafts } from './drafts';
 import { displayValue, normalizeInForm, RecordEditor, RecordValues, RuntimeField } from './forms';
 import { BulkEdit } from './bulk-edit';
@@ -31,7 +31,8 @@ type RecordForm = { record: RecordResponse; fields: Field[]; formLayout: FormLay
 type Search = { field: string; mode: string; query: string };
 type Archive = { data: Record<string, string>; definitions: Record<string, Field> };
 type History = {
-  events: { eventId: string; recordRevision?: number; restoredFromRevision?: number | null; actorLabel: string; kind: string; occurredAt: string; schemaVersion: number;
+  historyDisabled?: boolean;
+  events: { eventId: string; recordRevision?: number; restoredFromRevision?: number | null; recorded?: boolean; actorLabel: string; kind: string; occurredAt: string; schemaVersion: number;
     workflow?: { action: string | null; from: string | null; to: string | null; reason: string | null; assigneeIds: string[] };
     source?: string; migration?: { importJobId: string; sourceActorId: string | null; sourceTimestamp: string | null };
     changes: { fieldId: string; rowId?: string; childFieldId?: string; rowChange?: string; oldValue: string | null; newValue: string | null }[] }[];
@@ -194,12 +195,16 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   const [bulkEdit, setBulkEdit] = useState(false);
   const [workflowBatch, setWorkflowBatch] = useState(false);
   const [chartsOpen, setChartsOpen] = useState(false);
+  const [maintenance, setMaintenance] = useState(false);
   const token = session.token;
   const base = appPath(appId);
   const root = base + '/records';
 
   const reload = async () => { setApp(await api<App>(base, token)); };
-  useEffect(() => { void reload().catch((error) => { setError(message(error)); setBusy(false); }); }, [appId]);
+  useEffect(() => { void reload().catch((error) => {
+    if (error instanceof ApiError && error.body.code === 'APP_UNDER_MAINTENANCE') setMaintenance(true);
+    setError(message(error)); setBusy(false);
+  }); }, [appId]);
 
   async function load(after?: string) {
     if (!app) return;
@@ -299,7 +304,9 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   }
 
   if (!app) return <div className="stack"><button onClick={leave}>Applications</button>
-    {error ? <p role="alert" className="error">{error}</p> : <p role="status">Loading…</p>}</div>;
+    {maintenance ? <section aria-label="Under maintenance"><h2>Under maintenance</h2>
+      <p>This application is temporarily unavailable while its managers carry out maintenance. Please try again later.</p></section>
+    : error ? <p role="alert" className="error">{error}</p> : <p role="status">Loading…</p>}</div>;
 
   const canCreate = app.can.create && !app.archivedAt;
   const selectedView = app.views.find(({ id }) => id === (view ?? app.defaultId));
@@ -428,10 +435,12 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
               .map((field) => <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}
           </select></label>
         </div>
+        {history.historyDisabled && <p role="note" className="notice">History recording is off for this application — new changes are not recorded as restorable versions.</p>}
         <ol className="history">{history.events.map((event) =>
         <li key={event.eventId}><strong>{event.kind === 'WORKFLOW_REPAIR' ? 'Workflow repair' : event.kind}</strong>
           {event.kind === 'restored' && event.restoredFromRevision != null && <span> · restored to revision {event.restoredFromRevision}</span>} · {event.actorLabel}
           {event.migration && <span > · Migrated · original actor {event.migration.sourceActorId ?? 'unknown'}</span>}
+          {event.recorded === false && <span> · not recorded (history was off)</span>}
           <time>{new Date(event.occurredAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</time>
           {event.workflow && <div>{event.workflow.action ?? event.kind} · {event.workflow.from ?? '—'} → {event.workflow.to ?? '—'}
             {event.workflow.reason && ' · ' + event.workflow.reason}
@@ -446,7 +455,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
             </div>;
           })}
           {!app.archivedAt && app.can.edit && form.can.edit && event.recordRevision !== undefined &&
-            event.recordRevision < form.record.revision && (restoreTarget === event.recordRevision
+            event.recorded !== false && event.recordRevision < form.record.revision && (restoreTarget === event.recordRevision
               ? <span className="inline"><span>Field values and subtable rows return to revision {event.recordRevision}. Attachments come back only if their files still exist — if any is gone, the restore fails and nothing changes. The workflow status does not change.</span><button type="button" onClick={() => {
                   void api(root + '/' + form.record.id + '/restore-revision', token, json('POST', {
                     revision: form.record.revision, targetRevision: event.recordRevision,

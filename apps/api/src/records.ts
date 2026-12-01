@@ -125,7 +125,7 @@ export class RecordService {
         const previous = existing?.data[fieldId];
         const priorChoices: string[] = previous && multiOptionFieldTypes.has(field.type) ? JSON.parse(previous) : previous ? [previous] : [];
         const allowed = options.map((option) => ({ ...option, disabled: option.disabled && !priorChoices.includes(option.value) }));
-        normalized = value === '' && field.type !== 'number' ? '' : normalizeValue(field.type, value, allowed);
+        normalized = value === '' && field.type !== 'number' ? '' : normalizeValue(field.type, value, allowed, field.attributes ?? undefined);
       }
       if (normalized === undefined || normalized !== existing?.data[fieldId] &&
           !await this.validDirectoryValue(tx, context, field.type, normalized)) {
@@ -482,10 +482,24 @@ export class RecordService {
       const current = await this.findRecord(tx, context, appId, recordId, 'edit', false, true);
       const scope = and(eq(recordEvents.tenantId, context.tenantId), eq(recordEvents.appId, appId),
         eq(recordEvents.recordId, recordId));
-      const [target] = await tx.select({ snapshotData: recordEvents.snapshotData, schemaVersion: recordEvents.schemaVersion })
+      const [target] = await tx.select({ snapshotData: recordEvents.historySnapshot, schemaVersion: recordEvents.schemaVersion })
         .from(recordEvents)
         .where(and(scope, eq(recordEvents.recordRevision, input.targetRevision)));
       if (!target) throw new NotFoundException('History version not found');
+      // R7-B (N5): a revision created while history recording was disabled
+      // has no recorded version -- there is nothing to restore to.
+      if (target.snapshotData === null || target.snapshotData === undefined) throw new BadRequestException(
+        'This history version was not recorded because history recording was disabled for the application at that time');
+      // R7-B (N5): an unrecorded change after the target version must never
+      // be silently overwritten by a restore. Comment events do not change
+      // field values and never block a restore.
+      const laterUnrecorded = await tx.select({ kind: recordEvents.kind }).from(recordEvents)
+        .where(and(scope, gt(recordEvents.recordRevision, input.targetRevision),
+          isNull(recordEvents.historySnapshot)));
+      if (laterUnrecorded.some(({ kind }) => kind !== 'comment-created' && kind !== 'comment-deleted')) {
+        throw new ConflictException(
+          'This record changed while history recording was disabled; restoring this version would overwrite unrecorded changes');
+      }
       // GPT P0-01: restore is all-or-nothing. Field definitions are read as
       // of the target revision; a field (or subtable child) that has since
       // been deleted or changed type makes the version NOT fully restorable
@@ -1152,7 +1166,7 @@ export class RecordService {
 
   private async historySnapshot(tx: TenantTransaction, context: TenantContext, appId: string, id: string,
     filter: z.infer<typeof historyQuery> = {}) {
-    const { access } = await this.appSchema.access(tx, context, appId, 'view');
+    const { app, access } = await this.appSchema.access(tx, context, appId, 'view');
     const eventScope = and(eq(recordEvents.tenantId, context.tenantId), eq(recordEvents.appId, appId), eq(recordEvents.recordId, id));
     const versions = await tx.selectDistinct({ version: recordEvents.schemaVersion }).from(recordEvents).where(eventScope);
     const schemas = new Map<number, Awaited<ReturnType<AppSchemaService['getFields']>>>();
@@ -1187,6 +1201,7 @@ export class RecordService {
         occurredAt: recordEvents.occurredAt, actorId: recordEvents.actorId, source: recordEvents.source,
         kind: recordEvents.kind, objectType: recordEvents.objectType, objectId: recordEvents.objectId, changes: visibleChanges,
         restoredFromRevision: recordEvents.restoredFromRevision,
+        recorded: sql<boolean>`${recordEvents.historySnapshot} IS NOT NULL`,
         importJobId: recordEvents.importJobId, sourceActorId: recordEvents.sourceActorId,
         sourceTimestamp: recordEvents.sourceTimestamp,
       }, name: users.displayName, email: users.email, disabledAt: tenantMembers.disabledAt,
@@ -1230,7 +1245,7 @@ export class RecordService {
     const filtered = enriched.filter((event) =>
       (!filter.kind || event.kind === filter.kind) &&
       (!filter.fieldId || event.changes.some((change) => change.fieldId === filter.fieldId || change.childFieldId === filter.fieldId)));
-    return { events: filtered, schemas: Object.fromEntries(schemas) };
+    return { events: filtered, schemas: Object.fromEntries(schemas), historyDisabled: app.historyDisabled };
   }
 
   private rejectRevision(current: RecordResponse): never {

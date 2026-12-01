@@ -89,7 +89,13 @@ const app = appSummary.extend({
   tenantId: id, icon: text.nullable(), themeColor: text.nullable(), titleFieldId: nullableId, duplicateHint: flag,
   numericPrecision: integer, attachmentMaxBytes: integer, attachmentMaxCount: integer, attachmentTypes: z.array(text),
   localDrafts: flag, commentsEnabled: flag, inlineEditEnabled: flag, adminMemo: text, createdBy: id, publishedSchemaVersion: integer,
+  historyDisabled: flag.optional(), maintenanceMode: flag.optional(), fiscalYearStartMonth: integer.optional(),
   draftSchemaVersion: integer.nullable(), draftStatus,
+});
+const referencedBy = z.object({
+  references: z.array(z.object({
+    appId: id, appName: text, fieldId: id, fieldName: text, kind: z.enum(['lookup', 'related']),
+  })),
 });
 const migrationIssue = z.looseObject({
   fieldId: text.optional(), recordNo: recordNo.optional(), value: text.nullable().optional(), reason: text,
@@ -171,11 +177,13 @@ const aggregates = z.object({
 });
 const archive = z.object({ data, definitions: z.record(text, field) });
 const history = z.object({
+  historyDisabled: flag.optional(),
   schemas: z.record(text, z.array(field)),
   events: z.array(z.object({
     eventId: id, recordRevision: integer, schemaVersion: integer, occurredAt: timestamp, actorId: id,
     restoredFromRevision: integer.nullable().optional(),
     actorLabel: text, source: text, kind: text, objectType: text, objectId: nullableId,
+    recorded: flag.optional(),
     workflow: z.object({ action: text.nullable(), from: text.nullable(), to: text.nullable(),
       reason: text.nullable(), assigneeIds: z.array(id) }).optional(),
     changes: z.array(z.object({ fieldId: id, rowId: id.optional(), childFieldId: id.optional(),
@@ -304,6 +312,7 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   },
   [applications]: { get: { reply: publishedApp }, delete: { reply: app, conflict: errorSchema } },
   [applications + '/settings']: { get: { reply: app }, patch: { body: appHttp.settingsInput, reply: app, conflict: errorSchema } },
+  [applications + '/referenced-by']: { get: { reply: referencedBy } },
   [applications + '/lifecycle']: { post: { body: appHttp.lifecycleInput, reply: app, conflict: errorSchema } },
   [applications + '/copy']: { post: { body: appHttp.appInput, reply: app, conflict: errorSchema } },
   [applications + '/selector-options']: { get: { reply: selectors } },

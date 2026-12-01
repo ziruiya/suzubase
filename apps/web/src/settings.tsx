@@ -46,6 +46,9 @@ export function AttributeFields({ type, initial }: { type: FieldType; initial?: 
     </>}
     {(type === 'number' || type === 'calculation') && <>
       <label>Decimal places <input name="attr.decimalPlaces" type="number" min={0} max={30} defaultValue={attributes?.decimalPlaces} /></label>
+      <label>Rounding <select name="attr.roundingMode" defaultValue={attributes?.roundingMode ?? 'half-up'}>
+        <option value="half-up">Round half up</option><option value="floor">Round down</option>
+        <option value="ceil">Round up</option></select></label>
       <label className="option"><input type="checkbox" name="attr.grouping" defaultChecked={attributes?.thousandsSeparator} /> Thousands separator</label>
       <label>Unit symbol <input name="attr.unit" maxLength={16} defaultValue={attributes?.unit?.symbol} /></label>
       <label>Unit position <select name="attr.unitPosition" defaultValue={attributes?.unit?.position ?? 'suffix'}>
@@ -89,6 +92,7 @@ export function attributesFromForm(input: FormData, type: FieldType): FieldAttri
   }
   if (type === 'number' || type === 'calculation') {
     const places = int('decimalPlaces'); if (places !== undefined) attributes.decimalPlaces = places;
+    const rounding = text('roundingMode'); if (rounding) attributes.roundingMode = rounding as FieldAttributes['roundingMode'];
     if (input.has('attr.grouping')) attributes.thousandsSeparator = true;
     const unit = text('unit');
     if (unit) attributes.unit = { symbol: unit, position: input.get('attr.unitPosition') === 'prefix' ? 'prefix' : 'suffix' };
@@ -253,6 +257,8 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
         await api(path + '/settings', token, json('PATCH', {
           name: data.get('name'), description: data.get('description'), localDrafts: data.has('drafts'), commentsEnabled: data.has('commentsEnabled'),
           inlineEditEnabled: data.has('inlineEdit'), thumbnailsEnabled: data.has('thumbnails'), adminMemo: data.get('adminMemo'),
+          historyDisabled: data.has('historyDisabled'), maintenanceMode: data.has('maintenanceMode'),
+          fiscalYearStartMonth: Number(data.get('fiscalYearStartMonth') ?? 1),
         }));
         await reload(); setNotice('Settings saved.');
       });
@@ -266,8 +272,14 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
       <label className="option"><input type="checkbox" name="commentsEnabled" defaultChecked={app.commentsEnabled} /> Enable comments</label>
       <label className="option"><input type="checkbox" name="inlineEdit" defaultChecked={app.inlineEditEnabled} /> Enable inline editing in the record list (double-click a value)</label>
       <label className="option"><input type="checkbox" name="thumbnails" defaultChecked={app.thumbnailsEnabled !== false} /> Show image attachment thumbnails (size per attachment field)</label>
+      <label className="option"><input type="checkbox" name="historyDisabled" defaultChecked={app.historyDisabled} /> Do not record history (changes create no restorable versions; earlier versions stay readable)</label>
+      <label className="option"><input type="checkbox" name="maintenanceMode" defaultChecked={app.maintenanceMode} /> Maintenance mode (only this app's managers can open it)</label>
+      <label>Fiscal year starts in <select name="fiscalYearStartMonth" defaultValue={app.fiscalYearStartMonth ?? 1}>
+        {['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+          .map((label, index) => <option key={label} value={index + 1}>{label}</option>)}</select></label>
       <button className="primary" disabled={busy}>Save settings</button>
     </form>}
+    {active === 'General' && <ReferencedByList path={path} token={token} />}
     {active === 'General' && <form className="stack" onSubmit={(event) => {
       event.preventDefault(); const data = new FormData(event.currentTarget);
       void run(async () => {
@@ -435,4 +447,25 @@ function CsvSettings({ app, session }: { app: App; session: Session }) {
     </div>}
     {error && <p role="alert" className="error">{error}</p>}
   </div>;
+}
+
+/** R7-B (Q10): applications whose Lookup / related-record fields point at this app. */
+function ReferencedByList({ path, token }: { path: string; token: string }) {
+  const [rows, setRows] = useState<{
+    appId: string; appName: string; fieldId: string; fieldName: string; kind: 'lookup' | 'related';
+  }[]>();
+  useEffect(() => {
+    let cancelled = false;
+    void api<{ references: typeof rows }>(path + '/referenced-by', token)
+      .then((output) => { if (!cancelled) setRows(output.references ?? []); })
+      .catch(() => { if (!cancelled) setRows([]); });
+    return () => { cancelled = true; };
+  }, [path, token]);
+  return <section aria-label="Referenced by" className="stack">
+    <h3>Referenced by</h3>
+    {rows === undefined ? <p>Loading…</p> : rows.length === 0
+      ? <p>No other application references this one.</p>
+      : <ul>{rows.map((row) => <li key={row.appId + '/' + row.fieldId}>
+          {row.appName} · {row.fieldName} ({row.kind === 'lookup' ? 'Lookup' : 'Related records'})</li>)}</ul>}
+  </section>;
 }

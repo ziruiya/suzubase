@@ -154,6 +154,10 @@ export interface FieldAttributes {
   minValue?: string;
   maxValue?: string;
   decimalPlaces?: number;
+  /** R7-B (Q8): rounding applied when decimalPlaces is set -- at write time
+   * for number inputs and to calculation snapshots, so display, stored
+   * values and aggregations share one rounding. Absence = 'half-up'. */
+  roundingMode?: 'half-up' | 'floor' | 'ceil';
   thousandsSeparator?: boolean;
   unit?: FieldUnit;
   displayFormat?: CalculationDisplayFormat;

@@ -9,7 +9,7 @@ import {
 } from '@suzubase/db';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { AppSchemaService } from './app-schema';
+import { AppMaintenanceException, AppSchemaService } from './app-schema';
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { SearchIndexer } from './search-indexer';
@@ -396,7 +396,16 @@ export class GlobalSearchService {
       if (input.appId && app.id !== input.appId) continue;
       if (input.spaceId && input.spaceId !== 'none' && app.spaceId !== input.spaceId) continue;
       if (input.spaceId === 'none' && app.spaceId !== null) continue;
-      const { fields, access } = await this.schema.access(tx, context, app.id, 'view');
+      // R7-B (Q10): an application in maintenance mode is invisible to
+      // non-managers in global search (managers pass access() untouched).
+      let appAccess: Awaited<ReturnType<AppSchemaService['access']>>;
+      try {
+        appAccess = await this.schema.access(tx, context, app.id, 'view');
+      } catch (error) {
+        if (error instanceof AppMaintenanceException) continue;
+        throw error;
+      }
+      const { fields, access } = appAccess;
       const visibleFieldIds = fields.filter((field) => searchableKinds(field).length
         && this.authorization.fieldDecision(access, field.fieldId, 'view').allowed)
         .map(({ fieldId }) => fieldId);
