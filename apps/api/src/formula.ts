@@ -79,10 +79,16 @@ export function calculateFields(definitions: Definition[], data: RecordData) {
       // R7-B (Q8): a calculation field with decimalPlaces set stores its
       // snapshot rounded with its rounding mode -- the same rounding a
       // number field applies at input, so displays and aggregations agree.
-      data[field.fieldId] = field.type === 'calculation' && field.attributes?.decimalPlaces !== undefined
-        && normalizeDecimal(result.value) !== undefined
-        ? roundDecimalString(result.value, field.attributes.decimalPlaces, field.attributes.roundingMode)
-        : result.value;
+      if (field.type === 'calculation' && field.attributes?.decimalPlaces !== undefined
+        && normalizeDecimal(result.value) !== undefined) {
+        const rounded = roundDecimalString(result.value, field.attributes.decimalPlaces, field.attributes.roundingMode);
+        // B-CODE-01: an unrepresentable result fails loudly instead of
+        // silently storing the unrounded value.
+        if (rounded === undefined) throw new Error('Calculation result exceeds the supported precision');
+        data[field.fieldId] = rounded;
+      } else {
+        data[field.fieldId] = result.value;
+      }
     }
   }
 }

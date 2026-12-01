@@ -38,9 +38,14 @@ const roundingModes = {
  * -infinity / 切り上げ ceil toward +infinity). Applied at write time so the
  * stored value, the display and every aggregation share one rounding.
  */
-export function roundDecimalString(value: string, places: number, mode: FieldAttributes['roundingMode'] = 'half-up'): string {
+export function roundDecimalString(value: string, places: number, mode: FieldAttributes['roundingMode'] = 'half-up'): string | undefined {
   const rounded = new roundingArithmetic(value).toDecimalPlaces(places, roundingModes[mode ?? 'half-up']);
-  return normalizeDecimal(rounded.toString()) ?? value;
+  // B-CODE-01 (GPT R1): toString() switches to scientific notation at large
+  // exponents, which the canonical form rejects -- formatting must go
+  // through toFixed(places), and a value that still cannot be represented
+  // canonically is an explicit failure (undefined), never a silent
+  // fall-back to the unrounded input.
+  return normalizeDecimal(rounded.toFixed(places));
 }
 
 /** Compares two canonical decimal strings (normalizeDecimal output). */

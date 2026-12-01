@@ -189,6 +189,50 @@ test('B-03 Q8 rounding: write-time rounding per mode, calculation snapshots shar
   assert.equal(agg.result.rows[0].measures[0], '-0.01'); // 1.23 + (-1.24)
 });
 
+test('B-09 B-CODE-01: rounding holds at magnitude extremes, never silently unrounded', async () => {
+  const ctx = await setup();
+  const app = await makeApp(ctx.adminToken, 'b-round-extremes');
+  const big = await addField(ctx.adminToken, app.id, {
+    code: 'big', name: 'Big', type: 'number', attributes: { decimalPlaces: 2 },
+  });
+  const tinyCeil = await addField(ctx.adminToken, app.id, {
+    code: 'tinyceil', name: 'TinyCeil', type: 'number', attributes: { decimalPlaces: 8, roundingMode: 'ceil' },
+  });
+  const tinyFloor = await addField(ctx.adminToken, app.id, {
+    code: 'tinyfloor', name: 'TinyFloor', type: 'number', attributes: { decimalPlaces: 8, roundingMode: 'floor' },
+  });
+  const raw = await addField(ctx.adminToken, app.id, { code: 'raw', name: 'Raw', type: 'number' });
+  const bigCalc = await addField(ctx.adminToken, app.id, {
+    code: 'bigcalc', name: 'BigCalc', type: 'calculation', attributes: { decimalPlaces: 2 },
+    formula: [{ kind: 'field', fieldId: raw.fieldId }, { kind: 'number', value: '1' }, { kind: 'operator', operator: '*' }],
+  });
+  await publish(ctx.adminToken, app.id);
+  const base = '/apps/' + app.id + '/records';
+  const record = await req(201, 'POST', base, {
+    token: ctx.adminToken,
+    body: {
+      data: {
+        [big.fieldId]: '1000000000000000000000.125',
+        [tinyCeil.fieldId]: '0.000000014',
+        [tinyFloor.fieldId]: '-0.000000014',
+        [raw.fieldId]: '1000000000000000000000.125',
+      },
+    },
+  });
+  // Exact string assertions throughout: no JavaScript Number round-trip.
+  assert.equal(record.data[big.fieldId], '1000000000000000000000.13');
+  assert.equal(record.data[tinyCeil.fieldId], '0.00000002');
+  assert.equal(record.data[tinyFloor.fieldId], '-0.00000002');
+  // The calculation snapshot rounds the same way at the same magnitude.
+  assert.equal(record.data[bigCalc.fieldId], '1000000000000000000000.13');
+  // Aggregation reads the stored (rounded) value verbatim.
+  const agg = await req(200, 'POST', '/apps/' + app.id + '/aggregates/query', {
+    token: ctx.adminToken,
+    body: { spec: { groupBy: [], measures: [{ kind: 'sum', fieldId: big.fieldId }] } },
+  });
+  assert.equal(agg.result.rows[0].measures[0], '1000000000000000000000.13');
+});
+
 test('B-04 Q8: roundingMode on a non-numeric field is rejected by the field schema gate', async () => {
   const ctx = await setup();
   const app = await makeApp(ctx.adminToken, 'b-round-bad');
