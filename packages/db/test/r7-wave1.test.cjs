@@ -117,3 +117,160 @@ test('W1-04 thumbnailsEnabled switch gates thumbnail supply only', async () => {
   await expectRequest(200, base + '/settings', { method: 'PATCH', token, body: { thumbnailsEnabled: true } });
   assert.equal((await get(base + '/files/' + file.id + '/thumbnail')).status, 200);
 });
+
+test('W1-05 header probe rejects oversized canvases before decode; responses are no-store', async () => {
+  const { token, base, upload, attach } = await fixture();
+  // PNG whose IHDR declares 10000x6000 (60MP) over a tiny body: the probe
+  // must reject it from the header alone, before any pixel decode.
+  const bombPng = Buffer.from(PNG_BYTES);
+  bombPng.writeUInt32BE(10000, 16);
+  bombPng.writeUInt32BE(6000, 20);
+  const bombPngFile = await upload('bomb.png', 'image/png', bombPng);
+  await attach(bombPngFile.id);
+  const bombResponse = await fetch(new URL(base + '/files/' + bombPngFile.id + '/thumbnail?size=150', origin), {
+    headers: { Authorization: 'Bearer ' + token },
+  });
+  assert.equal(bombResponse.status, 404);
+  // JPEG whose SOF0 declares 9000x9000 (81MP): same header-level rejection.
+  const bombJpeg = Buffer.from(JPEG_BYTES);
+  let offset = 2;
+  while (offset < bombJpeg.length - 9) {
+    if (bombJpeg[offset] !== 0xff) { offset += 1; continue; }
+    const marker = bombJpeg[offset + 1];
+    if (marker === 0xc0 || marker === 0xc2) {
+      bombJpeg.writeUInt16BE(9000, offset + 5);
+      bombJpeg.writeUInt16BE(9000, offset + 7);
+      break;
+    }
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) { offset += 2; continue; }
+    offset += 2 + bombJpeg.readUInt16BE(offset + 2);
+  }
+  const bombJpegFile = await upload('bomb.jpg', 'image/jpeg', bombJpeg);
+  await attach(bombJpegFile.id);
+  const bombJpegResponse = await fetch(new URL(base + '/files/' + bombJpegFile.id + '/thumbnail?size=150', origin), {
+    headers: { Authorization: 'Bearer ' + token },
+  });
+  assert.equal(bombJpegResponse.status, 404);
+  // W1-CODE-02: a normal thumbnail response must be no-store so a browser
+  // can never serve it after access is revoked.
+  const okFile = await upload('ok.png', 'image/png', PNG_BYTES);
+  await attach(okFile.id);
+  const okResponse = await fetch(new URL(base + '/files/' + okFile.id + '/thumbnail?size=150', origin), {
+    headers: { Authorization: 'Bearer ' + token },
+  });
+  assert.equal(okResponse.status, 200);
+  assert.equal(okResponse.headers.get('cache-control'), 'private, no-store');
+});
+
+test('W1-06 search windows traverse all matches, honor category, and cap at 10000', async () => {
+  const owner = await provision({ isAdmin: true });
+  const token = await login(owner);
+  const app = await createApp(token, 'r7w1-search');
+  const base = '/apps/' + app.id;
+  const tag = await expectRequest(201, base + '/fields', {
+    method: 'POST', token, body: { name: 'tag', code: 'tag', type: 'text', searchMode: 'name' },
+  });
+  await publish(token, app.id);
+  const CAT = '11111111-1111-4111-8111-111111111111';
+  await expectRequest(200, base + '/draft/categories', {
+    method: 'PUT', token,
+    body: { enabled: true, nodes: [{ id: CAT, parentId: null, name: 'Cat', sortOrder: 0 }] },
+  });
+  await publish(token, app.id);
+  for (let i = 0; i < 120; i += 1) {
+    await expectRequest(201, base + '/records', {
+      method: 'POST', token,
+      body: { data: { [tag.fieldId]: 'BulkPrint' }, ...(i < 30 && { categoryIds: [CAT] }) },
+    });
+  }
+  const search = (extra) => new URLSearchParams({ field: tag.fieldId, query: 'BulkPrint', mode: 'exact', ...extra });
+  const get = async (params) => {
+    const response = await fetch(new URL(base + '/records/search?' + params, origin), {
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    return { status: response.status, body: JSON.parse(await response.text()) };
+  };
+  // Default window stays 50 (existing UI contract), total is reported.
+  const first = await get(search({}));
+  assert.equal(first.status, 200);
+  assert.equal(first.body.items.length, 50);
+  assert.equal(first.body.count, '120');
+  // Windowed traversal collects every match exactly once.
+  const seen = new Set();
+  for (const offset of [0, 50, 100]) {
+    const page = await get(search({ limit: '50', offset: String(offset) }));
+    assert.equal(page.status, 200);
+    assert.equal(page.body.count, '120');
+    for (const item of page.body.items) seen.add(item.id);
+  }
+  assert.equal(seen.size, 120);
+  // Category narrows inside the same authorized search.
+  const categorized = await get(search({ category: CAT, limit: '200' }));
+  assert.equal(categorized.status, 200);
+  assert.equal(categorized.body.count, '30');
+  assert.equal(categorized.body.items.length, 30);
+  const unknownCategory = await get(search({ category: '22222222-2222-4222-8222-222222222222' }));
+  assert.equal(unknownCategory.status, 400);
+  // The window cap is enforced: offset+limit must stay within 10000.
+  const atCap = await get(search({ limit: '200', offset: '9800' }));
+  assert.equal(atCap.status, 200);
+  assert.equal(atCap.body.items.length, 0);
+  const beyondCap = await get(search({ limit: '200', offset: '9900' }));
+  assert.equal(beyondCap.status, 400);
+});
+
+test('W1-07 traversal over 10001 matches stops at the 10000 print cap', async () => {
+  const { Client } = require('pg');
+  const owner = await provision({ isAdmin: true });
+  const token = await login(owner);
+  const app = await createApp(token, 'r7w1-seed');
+  const base = '/apps/' + app.id;
+  const tag = await expectRequest(201, base + '/fields', {
+    method: 'POST', token, body: { name: 'tag', code: 'tag', type: 'text', searchMode: 'name' },
+  });
+  await publish(token, app.id);
+  const db = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
+  await db.connect();
+  try {
+    const { rows: [appRow] } = await db.query(
+      'SELECT published_schema_version FROM apps WHERE tenant_id=$1 AND id=$2', [owner.tenantId, app.id]);
+    await db.query(
+      `INSERT INTO records (tenant_id, app_id, id, record_no, data, schema_version, revision, status, created_by, updated_by)
+       SELECT $1, $2, gen_random_uuid(), n, jsonb_build_object($3::text, 'SeedPrint'), $4, 1, 'active', $5, $5
+       FROM generate_series(1, 10001) AS n`,
+      [owner.tenantId, app.id, tag.fieldId, appRow.published_schema_version, owner.userId]);
+    await db.query(
+      `INSERT INTO record_search_values (tenant_id, app_id, record_id, field_id, kind, value)
+       SELECT tenant_id, app_id, id, $3, 'name', 'seedprint' FROM records WHERE tenant_id=$1 AND app_id=$2`,
+      [owner.tenantId, app.id, tag.fieldId]);
+    // Bulk SQL seeding bypasses the app, so refresh planner statistics
+    // exactly like the R5 search-performance harness does; without this
+    // the planner picks a catastrophic plan for the new app's slice.
+    await db.query('ANALYZE records');
+    await db.query('ANALYZE record_search_values');
+  } finally {
+    await db.end();
+  }
+  // The exact loop ListPrint runs: windows of 200 until the cap, with
+  // the client's bounded retry on the endpoint's designed 503 (statement
+  // budget exceeded under load; the window fetch is idempotent).
+  let collected = 0;
+  let total = 0;
+  for (let offset = 0; offset < 10000; offset += 200) {
+    let response;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      response = await fetch(new URL(base + '/records/search?' + new URLSearchParams({
+        field: tag.fieldId, query: 'SeedPrint', mode: 'exact', limit: '200', offset: String(offset),
+      }), origin), { headers: { Authorization: 'Bearer ' + token } });
+      if (response.status !== 503) break;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    assert.equal(response.status, 200);
+    const page = JSON.parse(await response.text());
+    total = Number(page.count);
+    collected += page.items.length;
+    if (page.items.length < 200) break;
+  }
+  assert.equal(total, 10001);
+  assert.equal(collected, 10000);
+});

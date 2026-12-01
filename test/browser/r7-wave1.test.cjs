@@ -98,3 +98,40 @@ test('R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse wi
       await browser.close();
     }
   });
+
+test('R7 wave 1 browser: search-mode list print traverses beyond the first 50 matches',
+  { timeout: 240000 }, async () => {
+    const admin = await provision({ isAdmin: true });
+    const token = await login(admin);
+    const app = await expectRequest(201, '/apps', {
+      method: 'POST', token, body: { code: 'r7w1-search-print', name: 'Wave1 Search Print' },
+    });
+    const base = '/apps/' + app.id;
+    const tag = await expectRequest(201, base + '/fields', {
+      method: 'POST', token, body: { name: 'tag', code: 'tag', type: 'text', searchMode: 'name' },
+    });
+    await publish(token, app.id);
+    for (let i = 0; i < 60; i += 1) {
+      await expectRequest(201, base + '/records', {
+        method: 'POST', token, body: { data: { [tag.fieldId]: 'PrintBatch' } },
+      });
+    }
+    const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined });
+    try {
+      const page = await browser.newPage();
+      await signIn(page, admin);
+      await page.getByRole('button', { name: /Wave1 Search Print/ }).click();
+      await page.getByLabel('Search value').waitFor();
+      await page.getByLabel('Search value').fill('PrintBatch');
+      await page.getByRole('button', { name: 'Search', exact: true }).click();
+      // The interactive list shows one window (50); the printout must
+      // traverse every window and contain all 60 matches (W1-CODE-03).
+      await page.getByRole('button', { name: 'Print list' }).waitFor();
+      await page.getByRole('button', { name: 'Print list' }).click();
+      await page.locator('.print-table tbody tr').first().waitFor();
+      assert.equal(await page.locator('.print-table tbody tr').count(), 60);
+      assert.ok(await page.getByText('60 records').count() >= 1);
+    } finally {
+      await browser.close();
+    }
+  });

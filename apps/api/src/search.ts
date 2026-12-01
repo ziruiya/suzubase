@@ -1,10 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import {
-  and, eq, recordSearchValues, records, sql, TenantContext, TenantTransaction, withTenantTransaction,
+  and, eq, recordCategories, recordSearchValues, records, sql, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
-import { type FieldDefinition } from '@suzubase/shared-types';
+import { categorySubtreeIds, type FieldDefinition } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { normalizeSearch, searchableKinds } from './search-projection';
+import { AppSchemaService } from './app-schema';
 import { RecordQueryService } from './record-query';
 import { identifier, postgresErrorCode } from './validation';
 
@@ -13,7 +14,15 @@ export const searchInput = z.strictObject({
   query: z.string().trim().min(1).max(512).refine((value) => !/[\x00\p{Surrogate}]/u.test(value)),
   mode: z.enum(['exact', 'prefix', 'tail']).default('exact'),
   view: identifier.optional(),
+  category: identifier.optional(),
+  // Controlled traversal for consumers that must see every match (list
+  // printing): the window is hard-capped so offset+limit never exceeds
+  // SEARCH_WINDOW_MAX; the response count always reports the full total.
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).max(10000).default(0),
 });
+
+export const SEARCH_WINDOW_MAX = 10000;
 
 function upperPrefixBound(prefix: string) {
   const characters = [...prefix];
@@ -28,7 +37,7 @@ function upperPrefixBound(prefix: string) {
 
 @Injectable()
 export class SearchService {
-  constructor(private readonly query: RecordQueryService) {}
+  constructor(private readonly query: RecordQueryService, private readonly schema: AppSchemaService) {}
 
   matchingRecords(tx: TenantTransaction, context: TenantContext, appId: string,
     fields: Pick<FieldDefinition, 'fieldId' | 'type' | 'searchMode'>[], input: z.infer<typeof searchInput>) {
@@ -58,9 +67,26 @@ export class SearchService {
   }
 
   async search(context: TenantContext, appId: string, input: z.infer<typeof searchInput>) {
+    if (input.offset + input.limit > SEARCH_WINDOW_MAX) {
+      throw new BadRequestException('Search window exceeds the 10000 record cap');
+    }
     try {
       return await withTenantTransaction(context, async (tx) => {
         const scope = await this.query.scope(tx, context, appId, input.view);
+        // Category filtering mirrors the record list exactly (descendant-
+        // inclusive EXISTS over the assignment link table).
+        let categoryCondition;
+        if (input.category) {
+          const { app } = await this.schema.access(tx, context, appId, 'view');
+          const configuration = (await this.schema.getVersion(tx, context, appId, app.publishedSchemaVersion)).categoryConfiguration;
+          if (!configuration.enabled || !configuration.nodes.some(({ id }) => id === input.category)) {
+            throw new BadRequestException('Unknown category');
+          }
+          const ids = [...categorySubtreeIds(configuration, input.category)];
+          categoryCondition = sql`EXISTS (SELECT 1 FROM ${recordCategories} WHERE ${recordCategories.tenantId} = ${records.tenantId}
+            AND ${recordCategories.appId} = ${records.appId} AND ${recordCategories.recordId} = ${records.id}
+            AND ${recordCategories.categoryId} IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}))`;
+        }
         const matches = this.matchingRecords(tx, context, appId, scope.fields, input);
         await tx.execute(sql`SET LOCAL statement_timeout = '1500ms'`);
         const started = performance.now();
@@ -69,8 +95,8 @@ export class SearchService {
           id: records.id, recordNo: sql<string>`${records.recordNo}::text`, data: scope.data,
           revision: records.revision, schemaVersion: records.schemaVersion,
           hitCount: sql<string>`count(*) OVER ()::text`,
-        }).from(matches).innerJoin(records, and(eq(records.id, matches.recordId), scope.where))
-          .orderBy(records.recordNo).limit(50);
+        }).from(matches).innerJoin(records, and(eq(records.id, matches.recordId), scope.where, categoryCondition))
+          .orderBy(records.recordNo).limit(input.limit).offset(input.offset);
         const databaseRoundTripMs = performance.now() - started;
         return {
           count: result[0]?.hitCount ?? '0',

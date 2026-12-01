@@ -98,12 +98,37 @@ export function ListPrint({ app, session, viewId, category, search, directory, b
     void (async () => {
       try {
         if (search) {
-          const output = await api<{ items: Item[]; count: string }>(root + '/search?' + new URLSearchParams({
-            ...search, ...(viewId && { view: viewId }),
-          }), session.token);
+          // W1-CODE-03: the search endpoint answers one window at a time
+          // (server cap offset+limit <= 10000); traverse every window so
+          // the printout holds all matches up to the cap, and derive the
+          // truncation notice from the reported total, not the cap alone.
+          const pageSize = 200;
+          const collected: Item[] = [];
+          let total = 0n;
+          // The search endpoint answers 503 when its statement budget is
+          // exceeded under load; a window fetch is idempotent, so retry
+          // it a bounded number of times before giving up the printout.
+          const fetchWindow = async (offset: number) => {
+            let lastError: unknown;
+            for (let attempt = 0; attempt < 3; attempt += 1) {
+              try {
+                return await api<{ items: Item[]; count: string }>(root + '/search?' + new URLSearchParams({
+                  ...search, ...(viewId && { view: viewId }), ...(category && { category }),
+                  limit: String(pageSize), offset: String(offset),
+                }), session.token);
+              } catch (error) { lastError = error; }
+            }
+            throw lastError;
+          };
+          for (let offset = 0; offset < listPrintCap; offset += pageSize) {
+            const output = await fetchWindow(offset);
+            total = BigInt(output.count);
+            collected.push(...output.items);
+            if (output.items.length < pageSize || BigInt(collected.length) >= total) break;
+          }
           if (!cancelled) {
-            setItems(output.items.slice(0, listPrintCap));
-            setTruncated(BigInt(output.count) > BigInt(listPrintCap));
+            setItems(collected.slice(0, listPrintCap));
+            setTruncated(total > BigInt(Math.min(collected.length, listPrintCap)));
           }
           return;
         }

@@ -449,7 +449,7 @@ export class FileController {
   @Get(':id/thumbnail')
   @AllowApiToken('view')
   @GuestAccessible()
-  @Header('Cache-Control', 'private, max-age=31536000, immutable')
+  @Header('Cache-Control', 'private, no-store')
   thumbnail(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('id') id: string,
     @Query() query: unknown) {
     const { size } = parseInput(thumbnailQuery, query);
