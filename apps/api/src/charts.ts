@@ -12,7 +12,7 @@ import { AggregationService } from './aggregation';
 import { AppSchemaService } from './app-schema';
 import { aggregateQueryInput } from './chart-input';
 import type { z } from 'zod';
-import { AllowApiToken, AuthenticatedTenant, SessionGuard } from './identity';
+import { AllowApiToken, AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { identifier, parseInput } from './validation';
 
 /** Expand a saved chart definition into a planner spec (server-side only). */
@@ -255,6 +255,7 @@ export class ChartsController {
 
   @Get(':appId/charts')
   @AllowApiToken('view')
+  @GuestAccessible()
   list(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string) {
     return this.charts.publishedCharts(context, parseInput(identifier, appId));
   }
@@ -262,12 +263,14 @@ export class ChartsController {
   @Post(':appId/aggregates/query')
   @HttpCode(200)
   @AllowApiToken('view')
+  @GuestAccessible()
   execute(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Body() body: unknown) {
     return this.charts.execute(context, parseInput(identifier, appId), parseInput(aggregateQueryInput, body));
   }
 
   @Get(':appId/charts/:chartId/snapshots')
   @AllowApiToken('view')
+  @GuestAccessible()
   snapshots(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Param('chartId') chartId: string) {
     return this.charts.snapshots(context, parseInput(identifier, appId), parseInput(identifier, chartId));

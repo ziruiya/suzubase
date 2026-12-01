@@ -534,7 +534,35 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   </div>;
 }
 
+function GuestAccept({ tokenValue, onDone }: { tokenValue: string; onDone: () => void }) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  return <main className="login">
+    <form className="stack" onSubmit={(event) => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      setBusy(true); setError('');
+      void api('/guest-invitations/accept', undefined, json('POST', {
+        token: tokenValue,
+        displayName: String(data.get('displayName') ?? '').trim() || undefined,
+        password: String(data.get('password') ?? ''),
+      })).then(() => onDone()).catch((reason) => {
+        setError(message(reason)); setBusy(false);
+      });
+    }}>
+      <h1>ゲスト招待</h1>
+      <p>招待を受けると、このスペース専用のゲストアカウントでログインできます。既にゲストアカウントをお持ちの方は、そのパスワードを入力してください（表示名は不要です）。</p>
+      <label>表示名 <input name="displayName" maxLength={120} autoComplete="name" /></label>
+      <label>パスワード <input name="password" type="password" required autoComplete="new-password" /></label>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button type="submit" className="primary" disabled={busy}>招待を受ける</button>
+    </form>
+  </main>;
+}
+
 function Root() {
+  const [inviteToken] = useState(() => new URLSearchParams(location.hash.replace(/^#/, '')).get('guest-accept'));
+  const [inviteDone, setInviteDone] = useState(false);
   const [session, setSession] = useState<Session>();
   const [sample, setSample] = useState<SampleInfo>();
   const [adminLogin, setAdminLogin] = useState(false);
@@ -559,6 +587,13 @@ function Root() {
     const { tenantId, userId } = session.profile;
     setSession(undefined); setNotificationOpen(false); setCurrent(undefined); setSpaceId(undefined); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); setGlobalSearch(undefined);
     await removeDrafts((draft) => draft.scope[0] === tenantId && draft.scope[1] === userId).catch(() => undefined);
+  }
+  if (inviteToken && !inviteDone) {
+    return <GuestAccept tokenValue={inviteToken} onDone={() => {
+      history.replaceState(null, '', location.pathname);
+      setInviteDone(true);
+      setNotice('招待を受け付けました。ゲストアカウントでログインしてください。');
+    }} />;
   }
   return session ? <>
     {session.profile.sampleGuest && <SampleWatermark />}

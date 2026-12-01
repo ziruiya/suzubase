@@ -7,12 +7,12 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   and, apiTokens, apps, appVersions, automationGrants, automationRules, eq, fields, groupMembers, isNull,
   memberGroups, notifications, organizations, recordReferences, spaceAuditEvents, spaceCovers, spaceMembers,
-  spaceTopicPosts, spaceTopicReactions, spaceTopics, spaces, sql, tenantMembers, users,
+  guestMemberships, spaceTopicPosts, spaceTopicReactions, spaceTopics, spaces, sql, tenantMembers, users,
   withTenantTransaction, type TenantContext, type TenantTransaction, type TopicEmbed,
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AuthorizationService } from './authorization';
-import { AuthenticatedTenant, SessionGuard } from './identity';
+import { AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { topicEmbedInput } from './portal-widgets';
 import { sanitizeRichText } from './rich-text';
 import { identifier, parseInput } from './validation';
@@ -145,10 +145,26 @@ export class SpacesService {
 
   /** Users who pass the space boundary (boundary only; AppACL still applies per app). */
   private async boundaryUsers(tx: TenantTransaction, tenantId: string,
-    space: Pick<SpaceRow, 'visibility' | 'status'> | null, members: MemberRow[]) {
+    space: (Pick<SpaceRow, 'visibility' | 'status' | 'guestAccess'> & { id: string }) | null, members: MemberRow[]) {
     if (space && space.status === 'deleted') return new Set<string>();
-    if (!space || space.visibility === 'public') return this.allTenantUsers(tx, tenantId);
-    return this.expandSpaceUsers(tx, tenantId, members);
+    const memberUsers = !space || space.visibility === 'public'
+      ? await this.allTenantUsers(tx, tenantId)
+      : await this.expandSpaceUsers(tx, tenantId, members);
+    // R7 sub-gate B: guests never pass through the member-side set (a
+    // public space is NOT open to guests). They are added only via an
+    // active guest membership in a guest-enabled space.
+    const guestRows = await tx.select({ userId: tenantMembers.userId }).from(tenantMembers)
+      .where(and(eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.memberKind, 'guest'),
+        isNull(tenantMembers.disabledAt)));
+    const guestIds = new Set(guestRows.map(({ userId }) => userId));
+    for (const id of guestIds) memberUsers.delete(id);
+    if (space && space.guestAccess) {
+      const rows = await tx.select({ userId: guestMemberships.userId }).from(guestMemberships)
+        .where(and(eq(guestMemberships.tenantId, tenantId), eq(guestMemberships.spaceId, space.id),
+          eq(guestMemberships.status, 'active')));
+      for (const { userId } of rows) if (guestIds.has(userId)) memberUsers.add(userId);
+    }
+    return memberUsers;
   }
 
   private async membersOf(tx: TenantTransaction, tenantId: string, spaceId: string) {
@@ -160,6 +176,13 @@ export class SpacesService {
   async directory(context: TenantContext) {
     return withTenantTransaction(context, async (tx) => {
       await this.authorization.principal(tx, context);
+      if (context.principalKind === 'guest') {
+        // R7 sub-gate B: the tenant directory is not guest-visible; a
+        // guest's picker universe is themselves only.
+        const self = await tx.select({ id: users.id, email: users.email }).from(users)
+          .where(and(eq(users.tenantId, context.tenantId), eq(users.id, context.userId)));
+        return { users: self, organizations: [], groups: [] };
+      }
       const userRows = await tx.select({ id: users.id, email: users.email }).from(users)
         .innerJoin(tenantMembers, and(eq(tenantMembers.tenantId, users.tenantId),
           eq(tenantMembers.userId, users.id), isNull(tenantMembers.disabledAt)))
@@ -208,15 +231,25 @@ export class SpacesService {
       for (const { spaceId } of visibleApps) {
         if (spaceId) appCounts.set(spaceId, (appCounts.get(spaceId) ?? 0) + 1);
       }
+      const isGuest = context.principalKind === 'guest';
+      const guestSpaceIds = isGuest ? new Set((await tx.select({ spaceId: guestMemberships.spaceId })
+        .from(guestMemberships).where(and(eq(guestMemberships.tenantId, context.tenantId),
+          eq(guestMemberships.userId, context.userId), eq(guestMemberships.status, 'active'))))
+        .map(({ spaceId }) => spaceId)) : new Set<string>();
       const result = [];
       for (const space of rows) {
         const members = allMembers.filter(({ spaceId }) => spaceId === space.id);
         const matched = this.authorization.matchedSpaceSubjects(principal, members, ancestors);
-        const canEnter = space.visibility === 'public' || matched.length > 0;
+        // R7 sub-gate B: for guests, visibility and space_members are
+        // irrelevant -- only guest_access + an active guest membership.
+        const canEnter = isGuest
+          ? space.guestAccess && guestSpaceIds.has(space.id)
+          : space.visibility === 'public' || matched.length > 0;
         if (!canEnter) continue;
         result.push({
           ...space,
-          myRole: matched.some(({ role }) => role === 'admin') ? 'admin' : matched.length ? 'member' : null,
+          myRole: isGuest ? 'guest'
+            : matched.some(({ role }) => role === 'admin') ? 'admin' : matched.length ? 'member' : null,
           memberSubjects: members.length,
           appCount: appCounts.get(space.id) ?? 0,
         });
@@ -964,6 +997,7 @@ export class SpacesController {
   constructor(private readonly spacesService: SpacesService) {}
 
   @Get('spaces/directory')
+  @GuestAccessible()
   directory(@AuthenticatedTenant() context: TenantContext) {
     return this.spacesService.directory(context);
   }
@@ -974,6 +1008,7 @@ export class SpacesController {
   }
 
   @Get('spaces')
+  @GuestAccessible()
   list(@AuthenticatedTenant() context: TenantContext) {
     return this.spacesService.listSpaces(context);
   }
@@ -984,6 +1019,7 @@ export class SpacesController {
   }
 
   @Get('spaces/:id')
+  @GuestAccessible()
   get(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
     return this.spacesService.getSpace(context, parseInput(identifier, id));
   }
@@ -999,6 +1035,7 @@ export class SpacesController {
   }
 
   @Get('spaces/:id/cover')
+  @GuestAccessible()
   cover(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
     return this.spacesService.getCover(context, parseInput(identifier, id));
   }
@@ -1062,6 +1099,7 @@ export class SpacesController {
   }
 
   @Get('spaces/:id/topics/:topicId/posts')
+  @GuestAccessible()
   posts(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
     @Param('topicId') topicId: string) {
     return this.spacesService.listPosts(context, parseInput(identifier, id), parseInput(identifier, topicId));

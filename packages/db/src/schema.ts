@@ -1340,6 +1340,26 @@ export const files = pgTable('files', {
   check('file_reference_count_nonnegative', sql`${t.referenceCount} >= 0`),
 ]);
 
+// R7 sub-gate B (upload plan B): a guest-uploaded file is bound at upload
+// time to (user, app, attachment field, optional existing record). The
+// binding is consumed when the file is attached through that exact field;
+// an unattached file is never downloadable by anyone.
+export const guestFileBindings = pgTable('guest_file_bindings', {
+  tenantId: tenantId(),
+  fileId: uuid('file_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  appId: uuid('app_id').notNull(),
+  fieldId: uuid('field_id').notNull(),
+  recordId: uuid('record_id'),
+  expiresAt: time('expires_at').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.fileId] }),
+  foreignKey({ columns: [t.tenantId, t.appId, t.fileId], foreignColumns: [files.tenantId, files.appId, files.id] }),
+  foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  foreignKey({ columns: [t.tenantId, t.appId], foreignColumns: [apps.tenantId, apps.id] }),
+]);
+
 export const fileReferences = pgTable('file_references', {
   tenantId: tenantId(),
   appId: uuid('app_id').notNull(),

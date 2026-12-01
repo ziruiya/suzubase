@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { assignAutoNumber, numberScope } from './auto-number';
 import { AppSchemaService } from './app-schema';
 import { AuthorizationService, formulaReferences, RecordAccess } from './authorization';
-import { AllowApiToken, AuthenticatedTenant, SessionGuard } from './identity';
+import { AllowApiToken, AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { NotificationPlanner } from './notification-planner';
 import { RecordQueryService } from './record-query';
 import { AggregationService } from './aggregation';
@@ -1263,6 +1263,7 @@ export class RecordsController {
     description: 'Scoped to tenant, user, app and record creation. Retained until physical deletion of the record. A replay returns the original 201 response.',
     schema: { type: 'string', pattern: keyPattern.source },
   })
+  @GuestAccessible()
   async create(
     @AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Body() body: unknown, @Headers('idempotency-key') key: unknown,
@@ -1275,11 +1276,13 @@ export class RecordsController {
 
   @Get()
   @AllowApiToken('view')
+  @GuestAccessible()
   list(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
     return this.service.list(context, parseInput(identifier, appId), parseInput(pageInput, query));
   }
 
   @Get(':recordId/related/:fieldId')
+  @GuestAccessible()
   relatedRecords(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Param('recordId') recordId: string, @Param('fieldId') fieldId: string, @Query() query: unknown,
   ) {
@@ -1288,23 +1291,27 @@ export class RecordsController {
   }
 
   @Get('reference-search')
+  @GuestAccessible()
   referenceSearch(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
     return this.service.referenceSearch(context, parseInput(identifier, appId), parseInput(lookupSearchInput, query));
   }
 
   @Post('lookup-preview')
+  @GuestAccessible()
   lookupPreview(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Body() body: unknown) {
     const input = parseInput(lookupPreviewInput.extend({ recordId: identifier.optional() }), body);
     return this.service.previewLookup(context, parseInput(identifier, appId), input.fieldId, input.key, input.recordId);
   }
 
   @Get(':recordId/lookups/:fieldId/refresh')
+  @GuestAccessible()
   lookupRefreshPreview(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Param('recordId') recordId: string, @Param('fieldId') fieldId: string) {
     return this.service.previewRefresh(context, parseInput(identifier, appId), parseInput(identifier, recordId), parseInput(identifier, fieldId));
   }
 
   @Post(':recordId/lookups/:fieldId/refresh')
+  @GuestAccessible()
   lookupRefresh(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Param('recordId') recordId: string, @Param('fieldId') fieldId: string, @Body() body: unknown) {
     return this.service.update(context, parseInput(identifier, appId), parseInput(identifier, recordId), {
@@ -1314,12 +1321,14 @@ export class RecordsController {
 
   @Get('search')
   @AllowApiToken('view')
+  @GuestAccessible()
   searchRecords(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
     return this.search.search(context, parseInput(identifier, appId), parseInput(searchInput, query));
   }
 
   @Get('aggregates')
   @AllowApiToken('view')
+  @GuestAccessible()
   aggregate(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
     const { view, fields } = parseInput(aggregateQuery, query);
     return this.aggregation.legacyTotals(context, parseInput(identifier, appId), view, fields ?? []);
@@ -1327,6 +1336,7 @@ export class RecordsController {
 
   @Get('calendar')
   @AllowApiToken('view')
+  @GuestAccessible()
   calendar(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
     return this.service.calendarMonth(context, parseInput(identifier, appId), parseInput(calendarQuery, query));
   }
@@ -1375,11 +1385,13 @@ export class RecordsController {
 
   @Get(':recordId/form')
   @AllowApiToken('view')
+  @GuestAccessible()
   form(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') id: string) {
     return this.service.form(context, parseInput(identifier, appId), parseInput(identifier, id));
   }
 
   @Get(':recordId/archived-fields')
+  @GuestAccessible()
   archivedFields(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') id: string) {
     return this.service.readArchive(context, parseInput(identifier, appId), parseInput(identifier, id));
   }
@@ -1394,6 +1406,7 @@ export class RecordsController {
 
   @Get(':recordId/history')
   @AllowApiToken('view')
+  @GuestAccessible()
   history(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') id: string,
     @Query() query: unknown) {
     return this.service.history(context, parseInput(identifier, appId), parseInput(identifier, id),
@@ -1402,12 +1415,14 @@ export class RecordsController {
 
   @Get(':recordId')
   @AllowApiToken('view')
+  @GuestAccessible()
   get(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') id: string) {
     return this.service.get(context, parseInput(identifier, appId), parseInput(identifier, id));
   }
 
   @Put(':recordId')
   @AllowApiToken('edit')
+  @GuestAccessible()
   async update(
     @AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Param('recordId') id: string, @Body() body: unknown,

@@ -419,6 +419,18 @@ export class TenantAdminService {
     )`;
   }
 
+  // R7 sub-gate B: guests are managed exclusively from space settings.
+  // Tenant member management must not change a guest's organization,
+  // privilege flags or group memberships (the DB CHECK/triggers are the
+  // backstop; this is the clean application-level refusal).
+  private async assertNotGuest(tx: TenantTransaction, context: TenantContext, id: string) {
+    const [target] = await tx.select({ memberKind: tenantMembers.memberKind }).from(tenantMembers)
+      .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id)));
+    if (target?.memberKind === 'guest') {
+      throw new ForbiddenException('Guests are managed from space settings');
+    }
+  }
+
   // SGA-CODE-04: the system principal must never gain login credentials
   // or a membership through ordinary member management.
   private async assertNotSystemPrincipal(tx: TenantTransaction, context: TenantContext, id: string) {
@@ -451,6 +463,7 @@ export class TenantAdminService {
   updateUser(context: TenantContext, id: string, input: { displayName?: string; organizationId?: string | null; canManageRecycleBin?: boolean; canReadArchivedFields?: boolean }) {
     return this.run(context, async (tx) => {
       await this.assertNotSystemPrincipal(tx, context, id);
+      await this.assertNotGuest(tx, context, id);
       const [user] = input.displayName === undefined
         ? await tx.select().from(users).where(and(eq(users.tenantId, context.tenantId), eq(users.id, id)))
         : await tx.update(users).set({ displayName: input.displayName })
@@ -657,6 +670,7 @@ export class TenantAdminService {
   setGroupMember(context: TenantContext, groupId: string, userId: string, included: boolean) {
     return this.run(context, async (tx) => {
       if (included) await this.assertNotSystemPrincipal(tx, context, userId);
+      if (included) await this.assertNotGuest(tx, context, userId);
       if (included) {
         await tx.insert(groupMembers).values({ tenantId: context.tenantId, groupId, userId }).onConflictDoNothing();
       } else {

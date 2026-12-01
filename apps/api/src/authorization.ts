@@ -122,6 +122,7 @@ export class AuthorizationService {
               )
             )
           )
+      )
       ) END
     )`;
   }
@@ -230,6 +231,9 @@ export class AuthorizationService {
     const principal = await this.principal(tx, context);
     const [memberRow] = await tx.select({ isAdmin: tenantMembers.isAdmin, memberKind: tenantMembers.memberKind }).from(tenantMembers)
       .where(this.membership(context));
+    const members = await tx.select().from(spaceMembers).where(and(
+      eq(spaceMembers.tenantId, context.tenantId), eq(spaceMembers.spaceId, spaceId),
+    ));
     if (memberRow?.memberKind === 'guest') {
       // R7 sub-gate B: guests enter only via an active guest membership in
       // a guest-enabled space; they never manage metadata or administer.
@@ -243,9 +247,6 @@ export class AuthorizationService {
         canManageMetadata: false,
       };
     }
-    const members = await tx.select().from(spaceMembers).where(and(
-      eq(spaceMembers.tenantId, context.tenantId), eq(spaceMembers.spaceId, spaceId),
-    ));
     const ancestors = await this.organizationAncestors(tx, context.tenantId, principal.organizationId);
     const matched = this.matchedSpaceSubjects(principal, members, ancestors);
     const isTenantAdmin = Boolean(memberRow?.isAdmin);

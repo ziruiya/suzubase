@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { AuthorizationService } from './authorization';
 import { AppSchemaService } from './app-schema';
 import { ChartsService } from './charts';
-import { AuthenticatedTenant, SessionGuard } from './identity';
+import { AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { NotificationService } from './notifications';
 import { RecordService } from './records';
 import { sanitizeRichText } from './rich-text';
@@ -459,7 +459,8 @@ export class PortalsService {
         eq(portals.tenantId, context.tenantId),
         includeArchived ? undefined : isNull(portals.archivedAt),
       )).orderBy(sql`(${portals.kind} = 'home') DESC, ${portals.createdAt}, ${portals.id}`);
-      return rows;
+      // R7 sub-gate B: guests only ever see the home portal's existence.
+      return context.principalKind === 'guest' ? rows.filter(({ kind }) => kind === 'home') : rows;
     });
   }
 
@@ -504,9 +505,18 @@ export class PortalsService {
   /** Published view model: unauthorized widgets are omitted entirely. */
   viewModel(context: TenantContext, portalId: string | null) {
     return withTenantTransaction(context, async (tx) => {
+      const isGuest = context.principalKind === 'guest';
       const portal = portalId === null
-        ? await this.ensureHomePortal(tx, context)
+        ? isGuest
+          ? (await tx.select().from(portals).where(and(
+            eq(portals.tenantId, context.tenantId), eq(portals.kind, 'home'), isNull(portals.archivedAt),
+          )))[0] ?? null
+          : await this.ensureHomePortal(tx, context)
         : await this.portalRow(tx, context, portalId);
+      // R7 sub-gate B: guests get the home portal only (never seeded by a
+      // guest, never a custom portal), and only its first published page.
+      if (isGuest && (!portal || portal.kind !== 'home')) throw new NotFoundException('Portal not found');
+      if (!portal) throw new NotFoundException('Portal not found');
       const summary = {
         id: portal.id, name: portal.name, kind: portal.kind,
         currentPublishedVersion: portal.currentPublishedVersion,
@@ -518,7 +528,7 @@ export class PortalsService {
       const version = await this.versionRow(tx, context, portal.id, portal.currentPublishedVersion);
       if (!version) return { portal: summary, hasPublished: false, version: null, pages: [] as PortalPage[] };
       const pages: PortalPage[] = [];
-      for (const page of version.pages) {
+      for (const page of isGuest ? version.pages.slice(0, 1) : version.pages) {
         const widgets: PortalWidgetInstance[] = [];
         for (const widget of page.widgets) {
           const evaluation = await this.evaluateWidget(tx, context, widget);
@@ -746,12 +756,19 @@ export class PortalsService {
     const located = await withTenantTransaction(context, async (tx) => {
       if (source === 'draft') await this.requireAdmin(tx, context);
       const portal = await this.portalRow(tx, context, portalId);
+      // R7 sub-gate B: guest widget data is provably home-portal +
+      // published-source + first-page only; anything else is the same
+      // uniform 404 as an unknown instance.
+      const isGuest = context.principalKind === 'guest';
+      if (isGuest && (source !== 'published' || portal.kind !== 'home')) {
+        throw new NotFoundException('Widget not found');
+      }
       const versionNumber = source === 'draft'
         ? portal.currentDraftVersion : portal.currentPublishedVersion;
       if (!versionNumber) throw new NotFoundException('Widget not found');
       const version = await this.versionRow(tx, context, portalId, versionNumber);
       if (!version) throw new NotFoundException('Widget not found');
-      for (const page of version.pages) {
+      for (const page of isGuest ? version.pages.slice(0, 1) : version.pages) {
         const instance = page.widgets.find(({ instanceId: id }) => id === instanceId);
         if (instance) {
           const evaluation = await this.evaluateWidget(tx, context, instance);
@@ -812,6 +829,7 @@ export class PortalController {
   ) {}
 
   @Get('announcements')
+  @GuestAccessible()
   announcements(@AuthenticatedTenant() context: TenantContext) {
     return this.portal.listAnnouncements(context);
   }
@@ -837,6 +855,7 @@ export class PortalController {
   }
 
   @Get('portals')
+  @GuestAccessible()
   listPortals(@AuthenticatedTenant() context: TenantContext, @Query() query: unknown) {
     const { includeArchived } = parseInput(portalListQuery, query ?? {});
     return this.portalsService.listPortals(context, includeArchived === '1');
@@ -848,11 +867,13 @@ export class PortalController {
   }
 
   @Get('portals/home')
+  @GuestAccessible()
   homePortal(@AuthenticatedTenant() context: TenantContext) {
     return this.portalsService.viewModel(context, null);
   }
 
   @Get('portals/:id/view')
+  @GuestAccessible()
   portalView(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
     return this.portalsService.viewModel(context, parseInput(identifier, id));
   }
@@ -904,6 +925,7 @@ export class PortalController {
   }
 
   @Post('portals/:id/widgets/:instanceId/data')
+  @GuestAccessible()
   widgetData(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
     @Param('instanceId') instanceId: string, @Body() body: unknown) {
     const { source } = parseInput(widgetDataInput, body ?? {});
@@ -911,6 +933,7 @@ export class PortalController {
   }
 
   @Post('spaces/:spaceId/topic-embeds/data')
+  @GuestAccessible()
   topicEmbedData(@AuthenticatedTenant() context: TenantContext, @Param('spaceId') spaceId: string,
     @Body() body: unknown) {
     const { embed } = parseInput(topicEmbedDataInput, body);

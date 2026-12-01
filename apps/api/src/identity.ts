@@ -219,6 +219,7 @@ export const AuthenticatedTenant = createParamDecorator(
 @ApiBearerAuth()
 @UseGuards(SessionGuard)
 @Controller('auth')
+@GuestAccessible()
 export class SessionProfileController {
   @Get('totp')
   @Header('Cache-Control', 'no-store')

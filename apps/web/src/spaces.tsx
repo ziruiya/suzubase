@@ -467,11 +467,69 @@ export function SpacePage({ session, spaceId, back, openApp }: {
             await api('/spaces/' + spaceId + '/leave', token, json('POST', {}));
           }, 'You left the space.')}>Leave space</button>}
         </section>
+        {access.canManageMetadata && <GuestsPanel spaceId={spaceId} token={token} run={run} />}
         {access.canManageMetadata && <SpaceSettings detail={detail} token={token} run={run} back={back} />}
       </aside>
     </div>}
     {!access.canEnter && access.canManageMetadata && <SpaceSettings detail={detail} token={token} run={run} back={back} />}
   </div>;
+}
+
+interface GuestMembershipRow { userId: string; email: string; displayName: string; status: string }
+interface GuestInvitationRow { id: string; email: string; expiresAt: string }
+interface GuestListData { guestAccess: boolean; memberships: GuestMembershipRow[]; invitations: GuestInvitationRow[] }
+
+function GuestsPanel({ spaceId, token, run }: {
+  spaceId: string; token: string;
+  run: (action: () => Promise<void>, notice?: string) => Promise<void>;
+}) {
+  const [data, setData] = useState<GuestListData>();
+  const [link, setLink] = useState('');
+  const [error, setError] = useState('');
+  async function load() {
+    setData(await api<GuestListData>('/spaces/' + spaceId + '/guests', token));
+  }
+  useEffect(() => { void load().catch((reason) => setError(message(reason))); }, [spaceId]);
+  if (!data) return <section className="panel stack"><h2>Guests</h2>{error
+    ? <p className="error" role="alert">{error}</p> : <p className="muted">Loading…</p>}</section>;
+  return <section className="panel stack">
+    <h2>Guests</h2>
+    <label className="option"><input type="checkbox" checked={data.guestAccess} onChange={(event) => {
+      const enabled = event.target.checked;
+      void run(async () => {
+        await api('/spaces/' + spaceId + '/guests/access', token, json('PATCH', { enabled }));
+        await load();
+      }, enabled ? 'Guest access enabled.' : 'Guest access disabled.');
+    }} /> Allow guest access to this space</label>
+    <p className="muted">Guests see only this space, only the applications and records its ACL grants them, and never tenant administration.</p>
+    <form className="stack" onSubmit={(event) => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      void run(async () => {
+        const invitation = await api<{ token: string; expiresAt: string }>(
+          '/spaces/' + spaceId + '/guests/invitations', token, json('POST', { email: form.get('email') }));
+        setLink(location.origin + location.pathname + '#guest-accept=' + invitation.token);
+        await load();
+      }, 'Invitation created. Share the link below with the guest.');
+    }}>
+      <label>Guest email <input name="email" type="email" required /></label>
+      <button type="submit">Create invitation</button>
+    </form>
+    {link && <label>Invitation link (valid 7 days) <input readOnly value={link}
+      onFocus={(event) => event.target.select()} /></label>}
+    {data.memberships.length > 0 && <ul className="plain stack">{data.memberships.map((member) => <li className="inline" key={member.userId}>
+      <span>{member.email} <small className="muted">{member.status}</small></span>
+      {member.status === 'active' && <button type="button" onClick={() => void run(async () => {
+        await api('/spaces/' + spaceId + '/guests/' + member.userId, token, json('DELETE'));
+        await load();
+      }, 'Guest access revoked.')}>Revoke</button>}
+    </li>)}</ul>}
+    {data.invitations.length > 0 && <div className="stack">
+      <h3>Pending invitations</h3>
+      <ul className="plain stack">{data.invitations.map((invitation) => <li key={invitation.id}>
+        {invitation.email} <small className="muted">expires {new Date(invitation.expiresAt).toLocaleDateString()}</small></li>)}</ul>
+    </div>}
+  </section>;
 }
 
 function AddMemberForm({ directory, onAdd }: {

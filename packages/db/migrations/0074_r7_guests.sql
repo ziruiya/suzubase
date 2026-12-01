@@ -78,6 +78,25 @@ CREATE POLICY tenant_scope ON guest_invitations TO suzubase_runtime
   USING (tenant_id = nullif(current_setting('suzubase.tenant_id', true), '')::uuid)
   WITH CHECK (tenant_id = nullif(current_setting('suzubase.tenant_id', true), '')::uuid);--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON guest_invitations TO suzubase_runtime;--> statement-breakpoint
+CREATE TABLE "guest_file_bindings" (
+  "tenant_id" uuid NOT NULL,
+  "file_id" uuid NOT NULL,
+  "user_id" uuid NOT NULL,
+  "app_id" uuid NOT NULL,
+  "field_id" uuid NOT NULL,
+  "record_id" uuid,
+  "expires_at" timestamp with time zone NOT NULL,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  CONSTRAINT "guest_file_bindings_tenant_id_file_id_pk" PRIMARY KEY("tenant_id","file_id"),
+  CONSTRAINT "guest_file_bindings_file_fk" FOREIGN KEY ("tenant_id","app_id","file_id") REFERENCES "public"."files"("tenant_id","app_id","id") ON DELETE no action ON UPDATE no action,
+  CONSTRAINT "guest_file_bindings_member_fk" FOREIGN KEY ("tenant_id","user_id") REFERENCES "public"."tenant_members"("tenant_id","user_id") ON DELETE no action ON UPDATE no action,
+  CONSTRAINT "guest_file_bindings_app_fk" FOREIGN KEY ("tenant_id","app_id") REFERENCES "public"."apps"("tenant_id","id") ON DELETE no action ON UPDATE no action
+);--> statement-breakpoint
+ALTER TABLE guest_file_bindings ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+CREATE POLICY tenant_scope ON guest_file_bindings TO suzubase_runtime
+  USING (tenant_id = nullif(current_setting('suzubase.tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = nullif(current_setting('suzubase.tenant_id', true), '')::uuid);--> statement-breakpoint
+GRANT SELECT, INSERT, UPDATE, DELETE ON guest_file_bindings TO suzubase_runtime;--> statement-breakpoint
 -- Identity-kind lookup for pre-tenant-context paths (API-token guard):
 -- the pooled runtime connection has no tenant setting, so this goes
 -- through a SECURITY DEFINER helper like is_system_principal (0073).
