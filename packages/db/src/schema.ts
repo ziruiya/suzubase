@@ -1341,6 +1341,93 @@ export const files = pgTable('files', {
   check('file_reference_count_nonnegative', sql`${t.referenceCount} >= 0`),
 ]);
 
+/**
+ * R7 wave 2 (SPA): space-domain files. Dual ownership with the app domain:
+ * `files` stays keyed by (tenant, app, id) for record attachments, while
+ * space topic post attachments live here keyed by (tenant, space, id) with
+ * a separate storage-key namespace (spaceAttachmentKey, version segment
+ * 2). One row is one stored object, so tenant usage sums retained rows
+ * and never double-counts.
+ */
+export const spaceFiles = pgTable('space_files', {
+  tenantId: tenantId(),
+  spaceId: uuid('space_id').notNull(),
+  id: uuid().notNull().defaultRandom(),
+  uploadedBy: uuid('uploaded_by').notNull(),
+  name: text().notNull(),
+  contentType: text('content_type').notNull(),
+  bytes: integer().notNull(),
+  sha256: text(),
+  state: fileState().notNull().default('TEMPORARY'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  deletedAt: time('deleted_at'),
+  purgedAt: time('purged_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.spaceId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.spaceId], foreignColumns: [spaces.tenantId, spaces.id] }),
+  foreignKey({ columns: [t.tenantId, t.uploadedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  index('space_files_space_idx').on(t.tenantId, t.spaceId, t.createdAt),
+]);
+
+/**
+ * One reference per space file (duplicate upload = new file, never
+ * shared): staged at upload (postId NULL), activated onto exactly one
+ * post inside the post write transaction, released on post edit/delete
+ * or staging expiry. Visibility is evaluated per request; physical
+ * cleanup is modelled by space_files retention and the cleanup tasks
+ * below, never by reference state alone.
+ */
+export const spacePostAttachments = pgTable('space_post_attachments', {
+  tenantId: tenantId(),
+  spaceId: uuid('space_id').notNull(),
+  topicId: uuid('topic_id').notNull(),
+  postId: uuid('post_id'),
+  fileId: uuid('file_id').notNull(),
+  uploadedBy: uuid('uploaded_by').notNull(),
+  state: text().$type<'staged' | 'active' | 'released'>().notNull().default('staged'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  activatedAt: time('activated_at'),
+  releasedAt: time('released_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.fileId] }),
+  foreignKey({
+    columns: [t.tenantId, t.spaceId, t.fileId],
+    foreignColumns: [spaceFiles.tenantId, spaceFiles.spaceId, spaceFiles.id],
+  }),
+  foreignKey({
+    columns: [t.tenantId, t.spaceId, t.topicId, t.postId],
+    foreignColumns: [spaceTopicPosts.tenantId, spaceTopicPosts.spaceId, spaceTopicPosts.topicId, spaceTopicPosts.id],
+  }),
+  foreignKey({ columns: [t.tenantId, t.uploadedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  check('space_post_attachments_state_check', sql`${t.state} IN ('staged','active','released')`),
+  index('space_post_attachments_post_idx').on(t.tenantId, t.spaceId, t.postId, t.state),
+  index('space_post_attachments_staged_idx').on(t.tenantId, t.spaceId, t.state, t.createdAt),
+]);
+
+/**
+ * Persistent storage-object cleanup queue for space purge: rows snapshot
+ * the storage key before the space row (and, by cascade, its files and
+ * references) is deleted, then are worked off with retry until each
+ * object is verifiably gone. No FK to spaces — a task outlives its space.
+ */
+export const spaceFileCleanupTasks = pgTable('space_file_cleanup_tasks', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  spaceId: uuid('space_id').notNull(),
+  fileId: uuid('file_id').notNull(),
+  storageKey: text('storage_key').notNull(),
+  state: text().$type<'PENDING' | 'DONE' | 'FAILED'>().notNull().default('PENDING'),
+  attempts: integer().notNull().default(0),
+  error: text(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  completedAt: time('completed_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  check('space_file_cleanup_tasks_state_check', sql`${t.state} IN ('PENDING','DONE','FAILED')`),
+  index('space_file_cleanup_tasks_state_idx').on(t.tenantId, t.state, t.createdAt),
+]);
+
+
 // R7 sub-gate B (upload plan B): a guest-uploaded file is bound at upload
 // time to (user, app, attachment field, optional existing record). The
 // binding is consumed when the file is attached through that exact field;

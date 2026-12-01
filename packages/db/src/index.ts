@@ -12,6 +12,7 @@ export {
   automationWebhookDeliveries, automationWebhookEndpoints, automationWebhookAttempts, automationAuditEvents, automationProblemChains, type AutomationRuleConfig, type AutomationConditionOperator,
   notifications, recordComments, commentMentions, tenantAnnouncements, chartSnapshots,
   spaces, spaceMembers, spaceCovers, spaceTopics, spaceTopicPosts, spaceTopicReactions, spaceAuditEvents,
+  spaceFiles, spacePostAttachments, spaceFileCleanupTasks,
   portals, portalVersions, portalAuditEvents, type PortalPage, type PortalWidgetInstance, type TopicEmbed,
   searchDocuments, searchIndexOutbox, searchIndexState, fileExtractions,
   workflowDefinitions, workflowStates, workflowActions, recordWorkflowState, workflowAssignments, workflowEvents,

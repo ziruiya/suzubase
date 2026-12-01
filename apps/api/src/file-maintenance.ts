@@ -1,5 +1,5 @@
-import { and, eq, files, fileReferences, guestFileBindings, isNull, sql, tableFileReferences, type TenantContext, withTenantTransaction } from '@suzubase/db';
-import { attachmentKey, localAttachmentStorage, type StorageAdapter } from './storage';
+import { and, eq, files, fileReferences, guestFileBindings, isNull, spaceFileCleanupTasks, spaceFiles, spacePostAttachments, sql, tableFileReferences, type TenantContext, type TenantTransaction, withTenantTransaction } from '@suzubase/db';
+import { attachmentKey, localAttachmentStorage, spaceAttachmentKey, type StorageAdapter } from './storage';
 
 export interface FileRetention {
   deletedHours: number;
@@ -55,5 +55,125 @@ export async function cleanupFiles(context: TenantContext, retention: FileRetent
         AND ${files.purgedAt} IS NULL AND ${files.state} IN ('READY', 'TEMPORARY'))`,
     ));
     return result;
+  });
+}
+
+export interface SpaceFileCleanupResult {
+  expiredStaged: number;
+  purgedDeleted: number;
+  failed: number;
+}
+
+/**
+ * R7 wave 2 (SPA): space-file retention, mirroring cleanupFiles semantics.
+ * Staged uploads that were never activated expire with the temporary
+ * window: the reference is released and the object removed in the same
+ * pass. Files released by post edit/delete (state DELETED) keep their
+ * bytes for the deleted retention window, then are purged. Active files
+ * are never candidates: post/space visibility governs readability, not
+ * retention.
+ */
+export async function cleanupSpaceFiles(context: TenantContext, retention: FileRetention,
+  storage: StorageAdapter = localAttachmentStorage()) {
+  return withTenantTransaction(context, async (tx) => {
+    const result: SpaceFileCleanupResult = { expiredStaged: 0, purgedDeleted: 0, failed: 0 };
+    const purgeRow = async (item: TenantTransaction, file: typeof spaceFiles.$inferSelect) => {
+      await storage.removeIncomplete(spaceAttachmentKey(file.tenantId, file.spaceId, file.id));
+      await item.update(spaceFiles).set({
+        state: 'DELETED', purgedAt: sql`clock_timestamp()`,
+        deletedAt: file.deletedAt ?? sql`clock_timestamp()`,
+      }).where(and(
+        eq(spaceFiles.tenantId, file.tenantId), eq(spaceFiles.spaceId, file.spaceId),
+        eq(spaceFiles.id, file.id),
+      ));
+    };
+    const stagedExpired = await tx.select().from(spaceFiles).where(and(
+      eq(spaceFiles.tenantId, context.tenantId), isNull(spaceFiles.purgedAt),
+      sql`EXISTS (SELECT 1 FROM ${spacePostAttachments}
+        WHERE ${spacePostAttachments.tenantId} = ${spaceFiles.tenantId}
+        AND ${spacePostAttachments.fileId} = ${spaceFiles.id}
+        AND ${spacePostAttachments.state} = 'staged'
+        AND ${spacePostAttachments.createdAt} <= now() - make_interval(hours => ${retention.temporaryHours}))`,
+    )).orderBy(spaceFiles.createdAt, spaceFiles.id).limit(100).for('update', { skipLocked: true });
+    for (const file of stagedExpired) {
+      try {
+        await tx.transaction(async (item) => {
+          await purgeRow(item, file);
+          await item.update(spacePostAttachments).set({
+            state: 'released', releasedAt: sql`clock_timestamp()`,
+          }).where(and(
+            eq(spacePostAttachments.tenantId, file.tenantId),
+            eq(spacePostAttachments.fileId, file.id), eq(spacePostAttachments.state, 'staged'),
+          ));
+        });
+        result.expiredStaged++;
+      } catch (error) {
+        result.failed++;
+        console.error('Space attachment cleanup failed', { tenantId: file.tenantId, fileId: file.id, error });
+      }
+    }
+    const deletedExpired = await tx.select().from(spaceFiles).where(and(
+      eq(spaceFiles.tenantId, context.tenantId), isNull(spaceFiles.purgedAt),
+      eq(spaceFiles.state, 'DELETED'),
+      sql`${spaceFiles.deletedAt} <= now() - make_interval(hours => ${retention.deletedHours})`,
+    )).orderBy(spaceFiles.createdAt, spaceFiles.id).limit(100).for('update', { skipLocked: true });
+    for (const file of deletedExpired) {
+      try {
+        await tx.transaction(async (item) => { await purgeRow(item, file); });
+        result.purgedDeleted++;
+      } catch (error) {
+        result.failed++;
+        console.error('Space attachment cleanup failed', { tenantId: file.tenantId, fileId: file.id, error });
+      }
+    }
+    return result;
+  });
+}
+
+/**
+ * R7 wave 2 (SPA): work off the persistent space-purge storage cleanup
+ * queue. A task completes only when the object is verifiably absent
+ * (exists() throws on any non-ENOENT error, so an unknown storage state
+ * can never sign completion). Failures retry on later passes; a task
+ * that fails 10 times is parked as FAILED with its error recorded.
+ */
+export async function processSpaceFileCleanup(context: TenantContext,
+  storage: StorageAdapter = localAttachmentStorage()) {
+  return withTenantTransaction(context, async (tx) => {
+    const tasks = await tx.select().from(spaceFileCleanupTasks).where(and(
+      eq(spaceFileCleanupTasks.tenantId, context.tenantId),
+      eq(spaceFileCleanupTasks.state, 'PENDING'),
+    )).orderBy(spaceFileCleanupTasks.createdAt, spaceFileCleanupTasks.id)
+      .limit(100).for('update', { skipLocked: true });
+    let done = 0;
+    let failed = 0;
+    for (const task of tasks) {
+      try {
+        await storage.removeIncomplete(task.storageKey);
+        if (await storage.exists(task.storageKey)) {
+          throw new Error('Storage object still present after removal');
+        }
+        await tx.update(spaceFileCleanupTasks).set({
+          state: 'DONE', completedAt: sql`clock_timestamp()`, error: null,
+        }).where(and(
+          eq(spaceFileCleanupTasks.tenantId, task.tenantId),
+          eq(spaceFileCleanupTasks.id, task.id),
+        ));
+        done++;
+      } catch (error) {
+        failed++;
+        const attempts = task.attempts + 1;
+        await tx.update(spaceFileCleanupTasks).set({
+          attempts,
+          error: (error instanceof Error ? error.message : String(error)).slice(0, 500),
+          state: attempts >= 10 ? 'FAILED' : 'PENDING',
+        }).where(and(
+          eq(spaceFileCleanupTasks.tenantId, task.tenantId),
+          eq(spaceFileCleanupTasks.id, task.id),
+        ));
+        console.error('Space file cleanup task failed', { tenantId: task.tenantId, taskId: task.id, error });
+      }
+    }
+    return { done, failed, pending: tasks.length - done - failed };
   });
 }

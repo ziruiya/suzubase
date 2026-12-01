@@ -14,6 +14,15 @@ export function attachmentKey(tenantId: string, appId: string, fileId: string) {
   return [tenantId, appId, fileId, 1].join('/').toLowerCase();
 }
 
+/**
+ * Space-domain storage keys (R7 wave 2 SPA): same shape as attachmentKey
+ * but version segment 2, so the app and space key namespaces can never
+ * collide even if an app id and a space id were ever equal.
+ */
+export function spaceAttachmentKey(tenantId: string, spaceId: string, fileId: string) {
+  return [tenantId, spaceId, fileId, 2].join('/').toLowerCase();
+}
+
 export function localAttachmentStorage(): StorageAdapter {
   return new LocalStorageAdapter(process.env.ATTACHMENT_DIRECTORY ?? './attachments');
 }

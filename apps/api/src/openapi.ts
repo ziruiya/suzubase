@@ -22,6 +22,7 @@ import { automationHttp } from './automation';
 import { categoryHttp } from './categories';
 import { portalHttp } from './portal';
 import { spacesHttp } from './spaces';
+import { spaceFileHttp } from './space-files';
 import { guestHttp } from './guests';
 import { searchHttp } from './global-search';
 import { aggregateQueryInput, chartInput } from './chart-input';
@@ -403,6 +404,8 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     delete: { reply: result('deleted') },
   },
   '/spaces/{id}/topics/{topicId}/posts/{postId}/reactions': { post: { body: spacesHttp.reactionInput, reply: z.looseObject({ reacted: flag }) } },
+  '/spaces/{id}/topics/{topicId}/files': { post: { query: spaceFileHttp.uploadInput, binaryBody: true, reply: z.looseObject({ id, state: text, name: text }) } },
+  '/spaces/{id}/topics/{topicId}/posts/{postId}/files/{fileId}': { get: { download: ['application/octet-stream'] } },
   '/spaces/{id}/topics/{topicId}/notify': { post: { body: spacesHttp.notifyInput, reply: z.looseObject({ notified: integer }) } },
   '/admin/deleted-spaces': { get: { reply: z.array(z.looseObject({ id, name: text, restorable: flag })) } },
   [applications + '/move-space/precheck']: { post: { body: spacesHttp.movePrecheckInput, reply: z.looseObject({ appId: id, aclImpact: z.looseObject({ boundaryGaining: integer, boundaryLosing: integer }) }), conflict: errorSchema } },

@@ -48,7 +48,7 @@ const thumbnailQuery = z.strictObject({
 
 export const fileHttp = { uploadInput, extractionStatus, thumbnailQuery };
 
-function hasSignature(type: (typeof attachmentTypes)[number], data: Buffer) {
+export function hasSignature(type: (typeof attachmentTypes)[number], data: Buffer) {
   // Plain-text types have no magic bytes: the authenticity check is that
   // the payload is not binary (no NUL in the sampled prefix). OOXML types
   // are ZIP containers; the extraction pipeline verifies the OOXML marker
