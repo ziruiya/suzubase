@@ -1,11 +1,11 @@
 import {
   BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException,
-  Get, Header, Injectable, NotFoundException, Param, Patch, Post, Put, Query, UseGuards,
+  Get, Header, Injectable, NotFoundException, Param, Patch, Post, Put, Query, Req, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   and, apiTokens, apps, appVersions, eq, groupMembers, isNull, loginCredentials, loginEvents, workerHealth, memberGroups, organizations, records,
-  sql, tenantAuditEvents, tenantMembers, tenants, users, workflowAssignments, type TenantContext, type TenantTransaction, withTenantTransaction,
+  sql, tenantAuditEvents, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users, workflowAssignments, type TenantContext, type TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
@@ -13,6 +13,8 @@ import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { identifier, parseInput, postgresErrorCode } from './validation';
 import { writeTenantAudit } from './tenant-audit';
+import { clientIp } from './client-ip';
+import { cidrContains, normalizeCidr, parseIpLiteral, rulesDigest } from './ip-policy';
 
 const name = z.string().trim().min(1).max(120).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
 const password = z.string().min(1).max(1024).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
@@ -62,7 +64,22 @@ const loginQuery = z.strictObject({
 });
 const permissionQuery = z.strictObject({ userId: identifier.optional(), organizationId: identifier.optional() })
   .refine((value) => Boolean(value.userId) !== Boolean(value.organizationId), 'Choose exactly one subject');
-export const tenantHttp = { policy, newUser, userPatch, resetInput, organization, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery };
+const ipPolicyInput = z.strictObject({
+  enabled: z.boolean(),
+  rules: z.array(z.strictObject({
+    cidr: z.string().min(1).max(64),
+    note: z.string().max(500).nullable().optional(),
+  })).max(1000),
+  expectedVersion: z.number().int().min(0),
+  // SGA-CODE-02: digest of the normalized rule set the admin confirmed.
+  // The server recomputes it from the normalized rules in the same
+  // transaction and rejects with 409 when it does not match, so a rule
+  // set changed after the confirmation dialog can never be saved under
+  // the old confirmation.
+  rulesDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  acknowledgeLockoutRisk: z.boolean().optional(),
+});
+export const tenantHttp = { policy, newUser, userPatch, resetInput, organization, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput };
 
 @Injectable()
 export class TenantAdminService {
@@ -110,6 +127,120 @@ export class TenantAdminService {
       await writeTenantAudit(tx, context, 'tenant.settings.update', 'tenant', context.tenantId,
         { keys: Object.keys(input) });
       return settings;
+    });
+  }
+
+  // R7 sub-gate A (T4): tenant IP restriction administration. Only member
+  // sessions may write: TenantAdminService.run already requires an admin
+  // member (the sample guest is not an admin), and token contexts are
+  // rejected explicitly below.
+  private assertMemberSession(context: TenantContext) {
+    if ((context as TenantContext & { tokenId?: string }).tokenId) {
+      throw new ForbiddenException('无权限');
+    }
+  }
+
+  getIpPolicy(context: TenantContext, currentIpRaw: string) {
+    this.assertMemberSession(context);
+    return this.run(context, async (tx) => {
+      const [policy] = await tx.select().from(tenantIpPolicies)
+        .where(eq(tenantIpPolicies.tenantId, context.tenantId));
+      const rules = await tx.select({ cidr: tenantIpRules.cidr, note: tenantIpRules.note })
+        .from(tenantIpRules).where(eq(tenantIpRules.tenantId, context.tenantId))
+        .orderBy(tenantIpRules.cidr);
+      const parsed = parseIpLiteral(currentIpRaw);
+      return {
+        enabled: policy?.enabled ?? false, version: policy?.version ?? 0, rules,
+        currentIp: parsed?.normalized ?? currentIpRaw,
+      };
+    });
+  }
+
+  updateIpPolicy(context: TenantContext, input: z.infer<typeof ipPolicyInput>, currentIpRaw: string) {
+    this.assertMemberSession(context);
+    return this.run(context, async (tx) => {
+      // run() already locked the tenant row FOR UPDATE, which serializes
+      // tenant administration; the policy row lock keeps the version
+      // check and the replace atomic within this transaction.
+      const [policy] = await tx.select().from(tenantIpPolicies)
+        .where(eq(tenantIpPolicies.tenantId, context.tenantId)).for('update');
+      const versionBefore = policy?.version ?? 0;
+      if (input.expectedVersion !== versionBefore) {
+        throw new ConflictException({
+          code: 'ip_policy_version_conflict', version: versionBefore,
+          message: 'IP制限ポリシーは他の管理者によって更新されました。最新の内容を確認してから保存してください。',
+        });
+      }
+      const byCidr = new Map<string, string | null>();
+      for (const rule of input.rules) {
+        const parsed = normalizeCidr(rule.cidr);
+        if (!parsed) {
+          throw new BadRequestException({ field: 'rules', message: `CIDR の形式が正しくありません: ${rule.cidr}` });
+        }
+        // SGA-CODE-03: a duplicate CIDR (including duplicates that only
+        // appear after normalization, e.g. 203.0.113.77/24 vs
+        // 203.0.113.0/24) is a 400, never a silent dedupe. The DB unique
+        // constraint stays as a backstop.
+        if (byCidr.has(parsed.cidr)) {
+          throw new BadRequestException({
+            field: 'rules', code: 'ip_policy_duplicate_cidr', cidr: parsed.cidr,
+            message: `CIDR が重複しています: ${parsed.cidr}`,
+          });
+        }
+        byCidr.set(parsed.cidr, rule.note ?? null);
+      }
+      const rules = [...byCidr.entries()].map(([cidr, note]) => ({ cidr, note }));
+      // SGA-CODE-02: bind the save to the digest the admin confirmed.
+      // Recomputed here, inside the same (tenant-row-locked) transaction
+      // as the expectedVersion and lockout checks below, from the
+      // normalized rule set actually being saved.
+      const serverDigest = rulesDigest(rules.map((rule) => rule.cidr));
+      if (input.rulesDigest !== serverDigest) {
+        throw new ConflictException({
+          code: 'ip_policy_rules_digest_mismatch', digest: serverDigest,
+          message: 'ルール内容が確認時点から変更されています。最新の内容を確認してから保存してください。',
+        });
+      }
+      if (rules.length > 200) {
+        throw new BadRequestException({ field: 'rules', message: 'IP制限ルールは最大 200 件までです' });
+      }
+      if (input.enabled && rules.length === 0) {
+        throw new BadRequestException({ field: 'rules', message: 'IP制限を有効にするには、許可する CIDR を 1 件以上登録してください' });
+      }
+      const current = parseIpLiteral(currentIpRaw);
+      const coversCurrentIp = !input.enabled
+        || Boolean(current && rules.some((rule) => cidrContains(rule.cidr, current)));
+      if (input.enabled && !coversCurrentIp && input.acknowledgeLockoutRisk !== true) {
+        throw new ConflictException({
+          code: 'ip_policy_lockout_risk', currentIp: current?.normalized ?? currentIpRaw,
+          message: '現在の接続元 IP が許可リストに含まれていません。このまま保存すると、保存した管理者自身が締め出されます。',
+        });
+      }
+      const versionAfter = versionBefore + 1;
+      if (policy) {
+        await tx.update(tenantIpPolicies).set({
+          enabled: input.enabled, version: versionAfter, updatedBy: context.userId,
+          updatedAt: new Date().toISOString(),
+        }).where(eq(tenantIpPolicies.tenantId, context.tenantId));
+      } else {
+        await tx.insert(tenantIpPolicies).values({
+          tenantId: context.tenantId, enabled: input.enabled, version: versionAfter,
+          updatedBy: context.userId,
+        });
+      }
+      await tx.delete(tenantIpRules).where(eq(tenantIpRules.tenantId, context.tenantId));
+      if (rules.length) {
+        await tx.insert(tenantIpRules).values(rules.map((rule) => ({
+          tenantId: context.tenantId, cidr: rule.cidr, note: rule.note, createdBy: context.userId,
+        })));
+      }
+      // The digest is always recomputed server-side from the normalized
+      // rule set; nothing the client claims about it is trusted.
+      await writeTenantAudit(tx, context, 'ip_policy.update', 'tenant', context.tenantId, {
+        enabled: input.enabled, ruleCount: rules.length, coversCurrentIp,
+        versionBefore, versionAfter, digest: rulesDigest(rules.map((rule) => rule.cidr)),
+      });
+      return { enabled: input.enabled, version: versionAfter, rules };
     });
   }
 
@@ -288,6 +419,16 @@ export class TenantAdminService {
     )`;
   }
 
+  // SGA-CODE-04: the system principal must never gain login credentials
+  // or a membership through ordinary member management.
+  private async assertNotSystemPrincipal(tx: TenantTransaction, context: TenantContext, id: string) {
+    const [target] = await tx.select({ principalType: users.principalType }).from(users)
+      .where(and(eq(users.tenantId, context.tenantId), eq(users.id, id)));
+    if (target?.principalType === 'system') {
+      throw new ForbiddenException('System principal cannot be managed as a member');
+    }
+  }
+
   createUser(context: TenantContext, { password: value, ...input }: z.infer<typeof newUser>) {
     return this.run(context, async (tx, settings) => {
       const passwordHash = this.passwordHash(value, settings);
@@ -309,6 +450,7 @@ export class TenantAdminService {
 
   updateUser(context: TenantContext, id: string, input: { displayName?: string; organizationId?: string | null; canManageRecycleBin?: boolean; canReadArchivedFields?: boolean }) {
     return this.run(context, async (tx) => {
+      await this.assertNotSystemPrincipal(tx, context, id);
       const [user] = input.displayName === undefined
         ? await tx.select().from(users).where(and(eq(users.tenantId, context.tenantId), eq(users.id, id)))
         : await tx.update(users).set({ displayName: input.displayName })
@@ -325,6 +467,7 @@ export class TenantAdminService {
 
   resetPassword(context: TenantContext, id: string, value: string) {
     return this.run(context, async (tx, settings) => {
+      await this.assertNotSystemPrincipal(tx, context, id);
       const passwordHash = this.passwordHash(value, settings);
       const [member] = await tx.update(tenantMembers).set({ sessionVersion: sql`${tenantMembers.sessionVersion} + 1` })
         .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id))).returning();
@@ -338,6 +481,7 @@ export class TenantAdminService {
   }
 
   private async disablePlan(tx: TenantTransaction, context: TenantContext, id: string) {
+    await this.assertNotSystemPrincipal(tx, context, id);
     const memberScope = and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id));
     const [member] = await tx.select({ id: tenantMembers.userId }).from(tenantMembers).where(memberScope).for('update');
     if (!member) throw new NotFoundException();
@@ -512,6 +656,7 @@ export class TenantAdminService {
 
   setGroupMember(context: TenantContext, groupId: string, userId: string, included: boolean) {
     return this.run(context, async (tx) => {
+      if (included) await this.assertNotSystemPrincipal(tx, context, userId);
       if (included) {
         await tx.insert(groupMembers).values({ tenantId: context.tenantId, groupId, userId }).onConflictDoNothing();
       } else {
@@ -575,6 +720,18 @@ export class TenantAdminController {
   @Get('permission-overview')
   permissionOverview(@AuthenticatedTenant() context: TenantContext, @Query() query: unknown) {
     return this.admin.permissionOverview(context, parseInput(permissionQuery, query ?? {}));
+  }
+
+  @Get('ip-policy')
+  ipPolicy(@AuthenticatedTenant() context: TenantContext,
+    @Req() request: { ip?: string; headers: Record<string, string | string[] | undefined> }) {
+    return this.admin.getIpPolicy(context, clientIp(request));
+  }
+
+  @Put('ip-policy')
+  updateIpPolicy(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown,
+    @Req() request: { ip?: string; headers: Record<string, string | string[] | undefined> }) {
+    return this.admin.updateIpPolicy(context, parseInput(ipPolicyInput, body), clientIp(request));
   }
 
   @Put('settings')

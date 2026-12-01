@@ -37,10 +37,12 @@ export const users = pgTable('users', {
   email: text().notNull(),
   loginName: text('login_name'),
   displayName: text('display_name'),
+  principalType: text('principal_type').$type<'human' | 'system'>().notNull().default('human'),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.id] }),
   unique().on(t.tenantId, t.email),
   unique().on(t.tenantId, t.loginName),
+  check('users_principal_type_check', sql`${t.principalType} IN ('human','system')`),
 ]);
 
 export const tenantMembers = pgTable('tenant_members', {
@@ -1762,6 +1764,32 @@ export const workerHealth = pgTable('worker_health', {
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.id] }),
   index('worker_health_tenant_time_idx').on(t.tenantId, t.windowEnd.desc(), t.id.desc()),
+]);
+
+// R7 sub-gate A (T4): tenant IP restriction. One policy row per tenant and
+// its normalized CIDR allowlist rules. The per-tenant system principal is a
+// users row (principal_type='system', id 00000000-0000-0000-0000-0000000000a1)
+// with no credentials and no tenant_members row.
+export const tenantIpPolicies = pgTable('tenant_ip_policies', {
+  tenantId: tenantId(),
+  enabled: boolean().notNull().default(false),
+  version: integer().notNull().default(0),
+  updatedBy: uuid('updated_by'),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId] }),
+]);
+
+export const tenantIpRules = pgTable('tenant_ip_rules', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  cidr: text().notNull(),
+  note: text(),
+  createdBy: uuid('created_by'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique().on(t.tenantId, t.cidr),
 ]);
 
 export const tenantAuditEvents = pgTable('tenant_audit_events', {

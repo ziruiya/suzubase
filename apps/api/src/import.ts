@@ -9,12 +9,14 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { unzipSync } from 'fflate';
 import {
   and, apiTokenHash, apps, eq, importJobs, inArray, memberGroups, migrationAuditLog, migrationTokens, organizations,
-  sql, tenantMembers, users, verifyMigrationToken, withTenantTransaction,
+  sql, tenantMembers, users, isSystemPrincipal, verifyMigrationToken, withTenantTransaction,
   type SourceIdMapRow, type TenantContext, type TenantTransaction,
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { AuthenticatedTenant, SessionGuard } from './identity';
+import { clientIp } from './client-ip';
+import { IpPolicyService } from './ip-policy';
 import { identifier, parseInput } from './validation';
 import {
   PACKAGE_FORMAT_VERSION, SENSITIVE_DATA_NOTICE, verifyPackage, type PackageManifest,
@@ -51,22 +53,33 @@ export interface MigrationContext extends TenantContext {
 }
 
 interface MigrationRequest {
-  headers: { authorization?: string };
+  headers: { authorization?: string } & Record<string, string | string[] | undefined>;
+  ip?: string;
   migrationContext: MigrationContext;
 }
 
 @Injectable()
 export class MigrationGuard implements CanActivate {
+  constructor(private readonly ipPolicy: IpPolicyService) {}
+
   async canActivate(executionContext: ExecutionContext) {
     const request = executionContext.switchToHttp().getRequest<MigrationRequest>();
     const match = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? '');
     if (!match || !/^sbm1_[A-Za-z0-9_-]{43}$/.test(match[1])) throw new UnauthorizedException('Migration token required');
     const token = await verifyMigrationToken(match[1]);
     if (!token) throw new UnauthorizedException('Migration token is invalid, expired or its job is finished');
+    // SGA-CODE-04: explicit system-principal rejection on the sbm1_ path.
+    if (await isSystemPrincipal(token.tenantId, token.userId)) {
+      throw new UnauthorizedException('Migration token is invalid, expired or its job is finished');
+    }
     request.migrationContext = Object.freeze({
       tenantId: token.tenantId, userId: token.userId,
       importJobId: token.importJobId, targetAppId: token.targetAppId,
     });
+    // R7 sub-gate A: deny-before-business for the migration channel too.
+    if (!await this.ipPolicy.decide(token.tenantId, clientIp(request))) {
+      throw new ForbiddenException('Access denied');
+    }
     return true;
   }
 }
@@ -384,6 +397,10 @@ export class ImportService {
   async issueToken(context: TenantContext, jobId: string) {
     return withTenantTransaction(context, async (tx) => {
       await this.requireAdmin(tx, context);
+      // SGA-CODE-04: a system principal may never be issued an sbm1_ token.
+      const [issuer] = await tx.select({ principalType: users.principalType }).from(users)
+        .where(and(eq(users.tenantId, context.tenantId), eq(users.id, context.userId)));
+      if (!issuer || issuer.principalType === 'system') throw new ForbiddenException('无权限');
       const job = await this.jobRow(tx, context, jobId);
       if (['activated', 'failed', 'cancelled'].includes(job.status)) {
         throw new BadRequestException('The import job is finished; its migration tokens have expired');

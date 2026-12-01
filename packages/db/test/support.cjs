@@ -22,6 +22,12 @@ async function provision(options = {}) {
     await client.query('BEGIN');
     if (!options.tenantId) {
       await client.query('INSERT INTO tenants (id, name) VALUES ($1, $2)', [tenantId, 'Test tenant']);
+      // Mirror the tenant provisioning path (migration 0072): every new
+      // tenant gets its system principal users row (no credentials, no
+      // membership), so tests see the same shape as production tenants.
+      await client.query(
+        "INSERT INTO users (tenant_id, id, email, display_name, principal_type) VALUES ($1, '00000000-0000-0000-0000-0000000000a1', 'system@invalid', 'System', 'system')",
+        [tenantId]);
     }
     await client.query('INSERT INTO users (tenant_id, id, email) VALUES ($1, $2, $3)', [tenantId, userId, email]);
     await client.query('INSERT INTO tenant_members (tenant_id, user_id, can_create_apps, is_admin, can_manage_recycle_bin) VALUES ($1, $2, $3, $4, $5)', [
