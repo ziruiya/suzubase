@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { loginEvents, lt, maintenanceTenants, tenantAuditEvents, withIndexDdl, withTenantTransaction, workerHealth } from '@suzubase/db';
 import { runIndexJob } from './runtime-index-worker';
 import { deliverNotificationEmail, deliverNotifications, smtpSender } from './notification-worker';
-import { cleanupFiles } from './file-maintenance';
+import { cleanupFiles, cleanupSpaceFiles, processSpaceFileCleanup } from './file-maintenance';
 import { ExportService } from './export';
 import { ImportExecutionService, ImportFinalizer, ImportOrchestrator, ImportService } from './import';
 import { AppSchemaService } from './app-schema';
@@ -296,6 +296,30 @@ async function main() {
         } catch (error) {
           console.error('Attachment maintenance failed', { tenantId: context.tenantId, error });
               noteFailure(context.tenantId, 'attachment-maintenance', error);
+          if (once) process.exitCode = 1;
+        }
+        try {
+          // R7 wave 2 (SPA): space-file retention (staged expiry + deleted purge).
+          const spaceResult = await cleanupSpaceFiles(context, retention);
+          if (spaceResult.expiredStaged || spaceResult.purgedDeleted || spaceResult.failed) {
+            console.info('Space attachment cleanup', { tenantId: context.tenantId, ...spaceResult });
+          }
+          if (once && spaceResult.failed) process.exitCode = 1;
+        } catch (error) {
+          console.error('Space attachment maintenance failed', { tenantId: context.tenantId, error });
+              noteFailure(context.tenantId, 'space-attachment-maintenance', error);
+          if (once) process.exitCode = 1;
+        }
+        try {
+          // R7 wave 2 (SPA): work off space-purge storage cleanup tasks.
+          const taskResult = await processSpaceFileCleanup(context);
+          if (taskResult.done || taskResult.failed) {
+            console.info('Space file cleanup tasks', { tenantId: context.tenantId, ...taskResult });
+          }
+          if (once && taskResult.failed) process.exitCode = 1;
+        } catch (error) {
+          console.error('Space file cleanup tasks failed', { tenantId: context.tenantId, error });
+              noteFailure(context.tenantId, 'space-file-cleanup', error);
           if (once) process.exitCode = 1;
         }
       }

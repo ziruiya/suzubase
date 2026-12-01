@@ -22,6 +22,7 @@ import { automationHttp } from './automation';
 import { categoryHttp } from './categories';
 import { portalHttp } from './portal';
 import { spacesHttp } from './spaces';
+import { spaceFileHttp } from './space-files';
 import { guestHttp } from './guests';
 import { searchHttp } from './global-search';
 import { aggregateQueryInput, chartInput } from './chart-input';
@@ -403,6 +404,12 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     delete: { reply: result('deleted') },
   },
   '/spaces/{id}/topics/{topicId}/posts/{postId}/reactions': { post: { body: spacesHttp.reactionInput, reply: z.looseObject({ reacted: flag }) } },
+  '/spaces/{id}/topics/{topicId}/files': { post: { query: spaceFileHttp.uploadInput, binaryBody: true, reply: z.looseObject({ id, state: text, name: text }) } },
+  '/spaces/{id}/topics/{topicId}/posts/{postId}/files/{fileId}': { get: { download: ['application/octet-stream'] } },
+  '/spaces/{id}/file-cleanup-tasks': { get: { reply: z.looseObject({ tasks: z.array(z.looseObject({ id, fileId: id, state: text, attempts: integer })) }),
+    description: 'SPA-CODE-01: tenant-admin view of space-purge storage cleanup tasks, including parked FAILED tasks.' } },
+  '/spaces/{id}/file-cleanup-tasks/{taskId}/retry': { post: { reply: z.looseObject({ id, state: text, attempts: integer }), conflict: errorSchema,
+    description: 'SPA-CODE-01: requeue a FAILED cleanup task (tenant admin). The worker still completes it only after exists() proves the object is gone.' } },
   '/spaces/{id}/topics/{topicId}/notify': { post: { body: spacesHttp.notifyInput, reply: z.looseObject({ notified: integer }) } },
   '/admin/deleted-spaces': { get: { reply: z.array(z.looseObject({ id, name: text, restorable: flag })) } },
   [applications + '/move-space/precheck']: { post: { body: spacesHttp.movePrecheckInput, reply: z.looseObject({ appId: id, aclImpact: z.looseObject({ boundaryGaining: integer, boundaryLosing: integer }) }), conflict: errorSchema } },

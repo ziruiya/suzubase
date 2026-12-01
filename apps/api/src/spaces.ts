@@ -12,6 +12,7 @@ import {
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AuthorizationService } from './authorization';
+import { SpaceFilesService } from './space-files';
 import { AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { topicEmbedInput } from './portal-widgets';
 import { sanitizeRichText } from './rich-text';
@@ -42,9 +43,11 @@ const coverInput = z.strictObject({
 const topicInput = z.strictObject({ title: z.string().trim().min(1).max(200) });
 const postInput = z.strictObject({
   body: z.string().min(1).max(20000), embeds: topicEmbedInput.optional(),
+  attachmentIds: z.array(identifier).max(10).refine((ids) => new Set(ids).size === ids.length).optional(),
 });
 const postPatch = z.strictObject({
   body: z.string().min(1).max(20000), embeds: topicEmbedInput.optional(),
+  attachmentIds: z.array(identifier).max(10).refine((ids) => new Set(ids).size === ids.length).optional(),
 });
 const reactionInput = z.strictObject({ emoji: z.string().min(1).max(8) });
 const notifyInput = z.strictObject({
@@ -78,6 +81,11 @@ function elevationTtlHours(): number {
 @Injectable()
 export class SpacesService {
   constructor(private readonly authorization: AuthorizationService) {}
+
+  private postFilesInstance?: SpaceFilesService;
+  private postFiles() {
+    return this.postFilesInstance ??= new SpaceFilesService(this.authorization);
+  }
 
   private audit(tx: TenantTransaction, context: TenantContext, action: string,
     target: { spaceId?: string | null; appId?: string | null }, details: Record<string, unknown> = {}) {
@@ -595,9 +603,10 @@ export class SpacesService {
           apps: assigned,
         });
       }
+      const fileCleanupTasks = await this.postFiles().snapshotPurgeTasks(tx, context, spaceId);
       await tx.delete(spaces).where(and(eq(spaces.tenantId, context.tenantId), eq(spaces.id, spaceId)));
       await this.audit(tx, context, 'space.purge', { spaceId }, { name: access.space.name });
-      return { purged: true };
+      return { purged: true, fileCleanupTasks };
     });
   }
 
@@ -698,8 +707,10 @@ export class SpacesService {
         eq(spaceTopicReactions.topicId, topicId),
         sql`${spaceTopicReactions.postId} IN (${sql.join(rows.map(({ id }) => sql`${id}`), sql`,`)})`,
       )) : [];
+      const attachments = await this.postFiles().listForPosts(tx, context.tenantId, rows.map(({ id }) => id));
       return rows.map((row) => ({
         ...row,
+        attachments: attachments.get(row.id) ?? [],
         reactions: reactions.filter(({ postId }) => postId === row.id)
           .map(({ userId, emoji }) => ({ userId, emoji, mine: userId === context.userId })),
       })).reverse();
@@ -717,6 +728,9 @@ export class SpacesService {
         tenantId: context.tenantId, spaceId, topicId, authorId: context.userId, body,
         embeds: input.embeds ?? [],
       }).returning();
+      if (input.attachmentIds?.length) {
+        await this.postFiles().activate(tx, context, spaceId, topicId, post.id, input.attachmentIds);
+      }
       return post;
     });
   }
@@ -740,6 +754,9 @@ export class SpacesService {
       }).where(and(
         eq(spaceTopicPosts.tenantId, context.tenantId), eq(spaceTopicPosts.id, postId),
       )).returning();
+      if (input.attachmentIds !== undefined) {
+        await this.postFiles().syncPostAttachments(tx, context, spaceId, topicId, postId, input.attachmentIds);
+      }
       return row;
     });
   }
@@ -753,6 +770,7 @@ export class SpacesService {
       ));
       if (!post) throw new NotFoundException('无权限');
       if (post.authorId !== context.userId && !access.canManageMetadata) throw new ForbiddenException('无权限');
+      await this.postFiles().releasePostAttachments(tx, context, spaceId, topicId, postId);
       await tx.update(spaceTopicPosts).set({ deletedAt: sql`clock_timestamp()` }).where(and(
         eq(spaceTopicPosts.tenantId, context.tenantId), eq(spaceTopicPosts.id, postId),
       ));
@@ -1106,6 +1124,7 @@ export class SpacesController {
   }
 
   @Post('spaces/:id/topics/:topicId/posts')
+  @GuestAccessible()
   createPost(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
     @Param('topicId') topicId: string, @Body() body: unknown) {
     return this.spacesService.createPost(context, parseInput(identifier, id),
@@ -1113,6 +1132,7 @@ export class SpacesController {
   }
 
   @Patch('spaces/:id/topics/:topicId/posts/:postId')
+  @GuestAccessible()
   patchPost(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
     @Param('topicId') topicId: string, @Param('postId') postId: string, @Body() body: unknown) {
     return this.spacesService.patchPost(context, parseInput(identifier, id),

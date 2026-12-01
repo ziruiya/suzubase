@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, appPath, json, message, response, type AppSummary, type Session } from './api';
+import { api, appPath, download, json, message, response, type AppSummary, type Session } from './api';
 import { PostBody, type TopicEmbed } from './portal';
 import { RichTextEditor, RichTextValue } from './rich-text';
 
@@ -38,12 +38,20 @@ interface SpaceTopic {
   createdBy: string;
 }
 
+interface SpacePostAttachment {
+  fileId: string;
+  name: string;
+  contentType: string;
+  bytes: number;
+}
+
 interface SpacePost {
   id: string;
   authorId: string;
   authorEmail: string;
   body: string;
   embeds: TopicEmbed[];
+  attachments: SpacePostAttachment[];
   createdAt: string;
   updatedAt: string;
   reactions: { userId: string; emoji: string; mine: boolean }[];
@@ -426,6 +434,7 @@ export function SpacePage({ session, spaceId, back, openApp }: {
   const [posts, setPosts] = useState<SpacePost[]>([]);
   const [draft, setDraft] = useState('');
   const [embeds, setEmbeds] = useState<TopicEmbed[]>([]);
+  const [pendingFiles, setPendingFiles] = useState<{ id: string; name: string }[]>([]);
   const [moveAppId, setMoveAppId] = useState('');
   const [myApps, setMyApps] = useState<(AppSummary & { spaceId?: string | null })[]>([]);
   const [embedApps, setEmbedApps] = useState<{ id: string; name: string }[]>([]);
@@ -447,6 +456,7 @@ export function SpacePage({ session, spaceId, back, openApp }: {
   }, [detail?.access.canManageMetadata, detail?.access.canEnter]);
   const topic = detail?.topics.find((item) => item.id === activeTopic) ?? detail?.topics[0];
   useEffect(() => {
+    setPendingFiles([]);
     if (!detail?.access.canEnter || !topic) { setPosts([]); return; }
     void api<SpacePost[]>('/spaces/' + spaceId + '/topics/' + topic.id + '/posts', token)
       .then(setPosts).catch(() => setPosts([]));
@@ -469,10 +479,29 @@ export function SpacePage({ session, spaceId, back, openApp }: {
     setError('');
     try {
       await api('/spaces/' + spaceId + '/topics/' + topic.id + '/posts', token,
-        json('POST', { body: draft, ...(embeds.length ? { embeds } : {}) }));
+        json('POST', {
+          body: draft, ...(embeds.length ? { embeds } : {}),
+          ...(pendingFiles.length ? { attachmentIds: pendingFiles.map((file) => file.id) } : {}),
+        }));
       setDraft('');
       setEmbeds([]);
+      setPendingFiles([]);
       await reloadPosts();
+    } catch (error) { setError(message(error)); }
+  }
+  async function stageFiles(fileList: FileList | null) {
+    if (!topic || !fileList?.length) return;
+    setError('');
+    try {
+      for (const file of Array.from(fileList)) {
+        if (pendingFiles.length >= 10) break;
+        const result = await response(
+          '/spaces/' + spaceId + '/topics/' + topic.id + '/files?'
+            + new URLSearchParams({ name: file.name, type: file.type }),
+          token, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+        const created = await result.json() as { id: string; name: string };
+        setPendingFiles((current) => [...current, { id: created.id, name: created.name }]);
+      }
     } catch (error) { setError(message(error)); }
   }
   function addEmbed(embed: TopicEmbed) {
@@ -535,6 +564,11 @@ export function SpacePage({ session, spaceId, back, openApp }: {
           <ul className="plain stack">{posts.map((post) => <li className="panel stack" key={post.id}>
             <PostBody session={session} spaceId={spaceId} post={post} openApp={openApp} />
             <small className="muted">{post.authorEmail} · {new Date(post.createdAt).toLocaleString(undefined, { timeZone: profile.timeZone })}</small>
+            {post.attachments?.length > 0 && <ul className="plain inline">{post.attachments.map((file) => <li key={file.fileId}>
+              <button type="button" onClick={() => void download(
+                '/spaces/' + spaceId + '/topics/' + topic.id + '/posts/' + post.id + '/files/' + file.fileId,
+                token, file.name).catch((error) => setError(message(error)))}>📎 {file.name}</button>
+            </li>)}</ul>}
             <div className="inline">
               {REACTION_EMOJI.map((emoji) => {
                 const mine = post.reactions.some((reaction) => reaction.emoji === emoji && reaction.mine);
@@ -562,6 +596,17 @@ export function SpacePage({ session, spaceId, back, openApp }: {
                 <button type="button" onClick={() => removeEmbed(index)}>Remove</button></li>)}
             </ul>}
             <EmbedPicker token={token} apps={embedApps} onAdd={addEmbed} />
+            <div className="stack">
+              <label>Attachments ({pendingFiles.length}/10)
+                <input type="file" multiple disabled={pendingFiles.length >= 10}
+                  onChange={(event) => { void stageFiles(event.target.files); event.target.value = ''; }} /></label>
+              {pendingFiles.length > 0 && <ul className="plain inline">
+                {pendingFiles.map((file) => <li key={file.id}>
+                  <span className="badge">📎 {file.name}</span>
+                  <button type="button" onClick={() => setPendingFiles((current) =>
+                    current.filter((item) => item.id !== file.id))}>Remove</button></li>)}
+              </ul>}
+            </div>
             <div className="inline"><button className="primary" disabled={!draft.trim()}>Post</button>
               <NotifyPicker detail={detail} topicId={topic.id} token={token} /></div>
           </form>
