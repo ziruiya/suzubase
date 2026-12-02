@@ -80,6 +80,9 @@ async function buildSource(token, owner) {
     method: 'PUT', token, body: { states: [open, review, done], actions: [submit] },
   });
   await expectRequest(201, `/apps/${appB.id}/workflow/publish`, { method: 'POST', token });
+  await expectRequest(200, `/apps/${appB.id}/workflow/enabled`, {
+    method: 'PATCH', token, body: { enabled: true },
+  });
   await expectRequest(200, `/apps/${appB.id}/draft/actions`, {
     method: 'PUT', token,
     body: {
@@ -147,6 +150,37 @@ test('E-01: space template round trip remaps in-template references and disclose
     method: 'POST', token, body: { data: { [newAKey.fieldId]: 'C-1', [newAName.fieldId]: '山田' } },
   });
   assert.ok(record.id, 'the built app is published and usable');
+});
+
+test('E-06: a built workflow application creates records and runs its workflow (E-CODE-01)', async () => {
+  const owner = await provision({ isAdmin: true });
+  const ownerToken = await login(owner);
+  const { space, appB } = await buildSource(ownerToken, owner);
+  const created = await expectRequest(201, '/space-templates', {
+    token: ownerToken, method: 'POST', body: { spaceId: space.id, name: 'E6 template' },
+  });
+  const built = await expectRequest(201, '/space-templates/' + created.template.id + '/create-space', {
+    token: ownerToken, method: 'POST', body: { name: 'E6 built space' },
+  });
+  assert.ok(Array.isArray(built.workflowNotes));
+  const newB = built.apps.find((entry) => entry.sourceAppId === appB.id);
+  assert.ok(await fieldByCode(ownerToken, newB.appId, 'cust_name'), 'the built orders app carries its fields');
+  // The regression: workflowEnabled=true with only a draft definition made
+  // record creation throw "Enabled workflow has no published version".
+  // (Empty data: the fixture's plain fields are lookup snapshot targets.)
+  const record = await expectRequest(201, '/apps/' + newB.appId + '/records', {
+    token: ownerToken, method: 'POST', body: { data: {} },
+  });
+  const view = (await expectRequest(200, '/apps/' + newB.appId + '/records/' + record.id + '/workflow', { token: ownerToken })).workflow;
+  assert.equal(view.state.code, 'open');
+  assert.deepEqual(view.assignees.map(({ id }) => id), [owner.userId]);
+  const submit = view.actions.find((action) => action.name === 'Submit') ?? view.actions.find((action) => !action.reason);
+  assert.ok(submit, 'the submit action is executable from the initial state');
+  await expectRequest(201, '/apps/' + newB.appId + '/records/' + record.id + '/workflow/actions', {
+    token: ownerToken, method: 'POST', body: { action_id: submit.id, revision: record.revision },
+  });
+  const after = (await expectRequest(200, '/apps/' + newB.appId + '/records/' + record.id + '/workflow', { token: ownerToken })).workflow;
+  assert.equal(after.state.code, 'review');
 });
 
 test('E-02: rename and delete manage the catalog; deletion leaves built spaces untouched', async () => {

@@ -129,6 +129,7 @@ const spaceTemplateBuildResult = z.object({
   droppedActions: z.array(z.object({ appCode: text, actionName: text, reason: text })),
   strippedAssignees: z.array(z.object({ appCode: text, count: integer })),
   resetSettings: z.array(text),
+  workflowNotes: z.array(text),
 });
 const referencedBy = z.object({
   references: z.array(z.object({

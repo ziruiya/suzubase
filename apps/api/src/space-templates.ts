@@ -11,6 +11,7 @@ import type { TenantContext, TenantTransaction } from '@suzubase/db';
 import { sql } from '@suzubase/db';
 import { z } from 'zod';
 import { AppSchemaService, type AppStructureSnapshot } from './app-schema';
+import { WorkflowDefinitionService } from './workflow-definitions';
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { writeTenantAudit } from './tenant-audit';
@@ -67,6 +68,7 @@ export class SpaceTemplatesService {
   constructor(
     private readonly authorization: AuthorizationService,
     private readonly schemas: AppSchemaService,
+    private readonly workflows: WorkflowDefinitionService,
   ) {}
 
   private async template(tx: TenantTransaction, context: TenantContext, id: string): Promise<TemplateRow> {
@@ -178,6 +180,7 @@ export class SpaceTemplatesService {
   }
 
   async createSpace(context: TenantContext, id: string, input: z.infer<typeof createSpaceInput>) {
+    let structures: AppStructureSnapshot[] = [];
     const built = await withTenantTransaction(context, async (tx) => {
       if (!await this.authorization.canCreateApp(tx, context)) {
         throw new ForbiddenException('Permission denied');
@@ -199,6 +202,7 @@ export class SpaceTemplatesService {
         tenantId: context.tenantId, spaceId: space.id, title: 'General', isDefault: true,
         createdBy: context.userId,
       });
+      structures = snapshot.apps;
       const outcome = await this.schemas.buildAppsFromStructure(tx, context, space.id, snapshot.apps);
       await writeTenantAudit(tx, context, 'space-template.instantiate', 'space-template', id, {
         spaceId: space.id, spaceName: input.name, appCount: outcome.apps.length,
@@ -207,10 +211,34 @@ export class SpaceTemplatesService {
       if (!snapshot.space.coverRef) resetSettings.push('An uploaded cover image is not carried over');
       return { space: { id: space.id, name: space.name }, ...outcome, resetSettings };
     });
-    // No publish step: applications are born with publishedSchemaVersion 1
-    // and the builder writes the full structure into version 1, exactly
-    // like the platform's own app-copy path.
-    return built;
+    // No schema publish step: applications are born with
+    // publishedSchemaVersion 1 and the builder writes the full structure
+    // into version 1, exactly like the platform's own app-copy path.
+    // Workflows are different (E-CODE-01): definitions are born draft by
+    // RLS design, and an application flagged workflowEnabled with no
+    // published workflow cannot create records at all. Each built workflow
+    // therefore goes through the legitimate publish flow now; if publish
+    // validation rejects it (for example a state whose only assignees were
+    // concrete users stripped by the template policy), the application is
+    // delivered with the workflow DISABLED and the fact is disclosed, so
+    // the enabled-without-published state can never be delivered.
+    const workflowNotes: string[] = [];
+    for (const structure of structures) {
+      if (!structure.workflow) continue;
+      const builtApp = built.apps.find((entry) => entry.sourceAppId === structure.sourceAppId);
+      if (!builtApp) continue;
+      try {
+        await this.workflows.publish(context, builtApp.appId);
+      } catch {
+        await withTenantTransaction(context, (tx) => tx.update(apps)
+          .set({ workflowEnabled: false })
+          .where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, builtApp.appId))));
+        workflowNotes.push(
+          'Workflow for ' + builtApp.code + ' could not be published automatically and was left disabled; an administrator must review its assignees and publish it',
+        );
+      }
+    }
+    return { ...built, workflowNotes };
   }
 }
 
