@@ -235,3 +235,160 @@ test('D-06: a user-forced wrong type surfaces the import error receipt, keeping 
   const app = await expectRequest(200, '/apps/' + created.app.id, { token });
   assert.ok(app.id, 'the application itself was created');
 });
+
+// --- R2 additions: D-CODE-01..04 regression coverage ------------------------
+
+function zipDeflated(entries) {
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const { name, data } of entries) {
+    const raw = Buffer.isBuffer(data) ? data : Buffer.from(data, 'utf8');
+    const buf = zlib.deflateRawSync(raw);
+    const crc = zlib.crc32(raw) >>> 0;
+    const nameBuf = Buffer.from(name, 'utf8');
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6); local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(crc, 14); local.writeUInt32LE(buf.length, 18); local.writeUInt32LE(raw.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    locals.push(local, nameBuf, buf);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x0800, 8); central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(crc, 16); central.writeUInt32LE(buf.length, 20); central.writeUInt32LE(raw.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28); central.writeUInt32LE(offset, 42);
+    centrals.push(central, nameBuf);
+    offset += 30 + nameBuf.length + buf.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(Buffer.concat(centrals).length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, ...centrals, end]);
+}
+
+function xlsxFromParts({ strings, workbookExtra = '', sheet }) {
+  const sharedStrings = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${strings.length}" uniqueCount="${strings.length}">${strings.map((value) => `<si><t>${value}</t></si>`).join('')}</sst>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="1"><fill><patternFill patternType="none"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" xfId="0"/><xf numFmtId="14" xfId="0" applyNumberFormat="1"/><xf numFmtId="22" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>`;
+  return zipDeflated([
+    { name: '[Content_Types].xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>` },
+    { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+    { name: 'xl/workbook.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${workbookExtra}<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>` },
+    { name: 'xl/_rels/workbook.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
+    { name: 'xl/sharedStrings.xml', data: sharedStrings },
+    { name: 'xl/styles.xml', data: styles },
+    { name: 'xl/worksheets/sheet1.xml', data: sheet },
+  ]);
+}
+
+const serial1904 = (y, mo, d, h = 0, mi = 0) =>
+  (Date.UTC(y, mo - 1, d, h, mi) - Date.UTC(1904, 1, 1)) / 86400000;
+
+test('D-07: values starting with =, +, -, @ survive the internal transfer verbatim (D-CODE-01)', async () => {
+  const identity = await provision();
+  const token = await login(identity);
+  const csv = [
+    'メモ,値',
+    '=ABC,-123.45',
+    '@example,-7',
+    '+123,0.5',
+    '-123.45,42',
+  ].join('\n');
+  const preview = await expectRequest(201, '/app-creation/preview', {
+    method: 'POST', token, body: { kind: 'csv', contentBase64: b64(csv) },
+  });
+  const memo = preview.columns.find((column) => column.header === 'メモ');
+  assert.equal(memo.type, 'text'); assert.equal(memo.mixed, true);
+  const created = await expectRequest(201, '/app-creation', {
+    method: 'POST', token,
+    body: {
+      kind: 'csv', contentBase64: b64(csv), name: '保真確認', code: 'wizard-fidelity',
+      columns: preview.columns.map(({ header, name, type }) => ({ header, name, type })),
+    },
+  });
+  assert.equal(created.import.failed, 0);
+  assert.equal(created.import.imported, 4);
+  const memoField = await fieldByCode(token, created.app.id, 'col_1');
+  const valueField = await fieldByCode(token, created.app.id, 'col_2');
+  const list = await expectRequest(200, `/apps/${created.app.id}/records?limit=10`, { token });
+  const byMemo = Object.fromEntries(list.items.map((record) => [record.data[memoField.fieldId], record.data[valueField.fieldId]]));
+  assert.deepEqual(byMemo, { '=ABC': '-123.45', '@example': '-7', '+123': '0.5', '-123.45': '42' });
+});
+
+test('D-08: a high-compression XLSX whose expansion exceeds the budget is refused (D-CODE-03)', async () => {
+  const identity = await provision();
+  const token = await login(identity);
+  const rows = ['<row r="1"><c r="A1" t="s"><v>0</v></c></row>'];
+  for (let i = 2; i <= 120001; i++) rows.push(`<row r="${i}"><c r="A${i}"><v>1</v></c></row>`);
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows.join('')}</sheetData></worksheet>`;
+  const contentBase64 = xlsxFromParts({ strings: ['値'], sheet }).toString('base64');
+  const refused = await request('/app-creation/preview', {
+    method: 'POST', token, body: { kind: 'xlsx', contentBase64 },
+  });
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.match(JSON.stringify(refused.body), /expands beyond/);
+});
+
+test('D-09: a 1904-date-system workbook converts serials on the 1904 epoch (D-CODE-04)', async () => {
+  const identity = await provision();
+  const token = await login(identity);
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>`
+    + `<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>`
+    + `<row r="2"><c r="A2" s="1"><v>${serial1904(2026, 4, 1)}</v></c><c r="B2" s="2"><v>${serial1904(2026, 4, 1, 9, 0)}</v></c></row>`
+    + `</sheetData></worksheet>`;
+  const contentBase64 = xlsxFromParts({
+    strings: ['日付', '日時'], workbookExtra: '<workbookPr date1904="1"/>', sheet,
+  }).toString('base64');
+  const preview = await expectRequest(201, '/app-creation/preview', {
+    method: 'POST', token, body: { kind: 'xlsx', contentBase64 },
+  });
+  assert.deepEqual(preview.columns.map((column) => column.type), ['date', 'datetime']);
+  assert.equal(preview.columns[0].samples[0], '2026-04-01');
+  const created = await expectRequest(201, '/app-creation', {
+    method: 'POST', token,
+    body: {
+      kind: 'xlsx', contentBase64, name: '1904確認', code: 'wizard-1904',
+      columns: preview.columns.map(({ header, name, type }) => ({ header, name, type })),
+    },
+  });
+  assert.equal(created.import.failed, 0);
+  const day = await fieldByCode(token, created.app.id, 'col_1');
+  const stamp = await fieldByCode(token, created.app.id, 'col_2');
+  const list = await expectRequest(200, `/apps/${created.app.id}/records?limit=10`, { token });
+  assert.equal(list.items[0].data[day.fieldId], '2026-04-01');
+  assert.equal(list.items[0].data[stamp.fieldId], '2026-04-01T00:00:00.000Z');
+});
+
+test('D-10: DST gap and ambiguity follow the fixed policy (D-CODE-04)', async () => {
+  const identity = await provision({ isAdmin: true });
+  const token = await login(identity);
+  await expectRequest(200, '/tenant/settings', {
+    method: 'PUT', token,
+    body: { allowAppCreation: true, passwordMinimum: 12, passwordComplexity: true, timeZone: 'America/New_York' },
+  });
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>`
+    + `<row r="1"><c r="A1" t="s"><v>0</v></c></row>`
+    + `<row r="2"><c r="A2" s="2"><v>${serial(2026, 3, 8, 2, 30)}</v></c></row>`
+    + `<row r="3"><c r="A3" s="2"><v>${serial(2026, 11, 1, 1, 30)}</v></c></row>`
+    + `</sheetData></worksheet>`;
+  const contentBase64 = xlsxFromParts({ strings: ['時刻'], sheet }).toString('base64');
+  const preview = await expectRequest(201, '/app-creation/preview', {
+    method: 'POST', token, body: { kind: 'xlsx', contentBase64 },
+  });
+  assert.equal(preview.columns[0].type, 'datetime');
+  const created = await expectRequest(201, '/app-creation', {
+    method: 'POST', token,
+    body: {
+      kind: 'xlsx', contentBase64, name: 'DST確認', code: 'wizard-dst',
+      columns: preview.columns.map(({ header, name, type }) => ({ header, name, type })),
+    },
+  });
+  assert.equal(created.import.failed, 0);
+  const stamp = await fieldByCode(token, created.app.id, 'col_1');
+  const list = await expectRequest(200, `/apps/${created.app.id}/records?limit=10`, { token });
+  const values = list.items.map((record) => record.data[stamp.fieldId]).sort();
+  // Gap 2026-03-08 02:30 (never occurred) -> post-transition offset (EDT, UTC-4) -> 06:30Z.
+  // Ambiguous 2026-11-01 01:30 (occurs twice) -> first occurrence (EDT, UTC-4) -> 05:30Z.
+  assert.deepEqual(values, ['2026-03-08T06:30:00.000Z', '2026-11-01T05:30:00.000Z']);
+});

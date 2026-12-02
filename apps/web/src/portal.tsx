@@ -232,7 +232,7 @@ function CreateFromFile({ token, navigate }: { token: string; navigate: Navigate
   async function runPreview(next: { kind: 'csv' | 'xlsx'; contentBase64: string }, nextEncoding?: string) {
     setBusy(true); setError(''); setResult('');
     try {
-      const body = { ...next, ...(next.kind === 'csv' ? { encoding: nextEncoding ?? encoding } : {}) };
+      const body = { ...next, ...(next.kind === 'csv' && nextEncoding ? { encoding: nextEncoding } : {}) };
       const data = await api<CreationPreview>('/app-creation/preview', token, json('POST', body));
       setPreview(data);
       if (data.encoding) setEncoding(data.encoding);
@@ -251,7 +251,7 @@ function CreateFromFile({ token, navigate }: { token: string; navigate: Navigate
     });
     const next = { kind, contentBase64: dataUrl.split(',')[1] ?? '' } as { kind: 'csv' | 'xlsx'; contentBase64: string };
     setPayload(next);
-    await runPreview(next, 'utf-8');
+    await runPreview(next);
   }
 
   async function create(event: FormEvent<HTMLFormElement>) {

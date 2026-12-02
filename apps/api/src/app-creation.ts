@@ -5,7 +5,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { eq, tenants, withTenantTransaction } from '@suzubase/db';
 import { parse } from 'csv-parse/sync';
 import { stringify } from 'csv-stringify/sync';
-import { unzipSync } from 'fflate';
+import { Unzip, UnzipInflate, unzipSync } from 'fflate';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { AuthorizationService } from './authorization';
@@ -143,10 +143,11 @@ function styleKinds(stylesXml: string | undefined): ('date' | 'datetime' | null)
   return kinds;
 }
 
-const EXCEL_EPOCH_MS = Date.UTC(1899, 11, 30);
+const EXCEL_EPOCH_1900_MS = Date.UTC(1899, 11, 30);
+const EXCEL_EPOCH_1904_MS = Date.UTC(1904, 1, 1);
 
-function serialToParts(serial: number): { y: number; mo: number; d: number; h: number; mi: number; s: number } {
-  const ms = EXCEL_EPOCH_MS + Math.round(serial * 86_400_000);
+function serialToParts(serial: number, epochMs: number): { y: number; mo: number; d: number; h: number; mi: number; s: number } {
+  const ms = epochMs + Math.round(serial * 86_400_000);
   const date = new Date(ms);
   return {
     y: date.getUTCFullYear(), mo: date.getUTCMonth() + 1, d: date.getUTCDate(),
@@ -158,35 +159,118 @@ function pad(value: number, width = 2): string {
   return String(value).padStart(width, '0');
 }
 
-/** Wall-clock time in a zone, as a UTC ISO instant string. */
+/** Wall-clock time in a zone, as a UTC ISO instant string.
+ * Fixed DST policy (D-CODE-04): an ambiguous wall time (fall-back) resolves
+ * to its FIRST occurrence; a wall time that never occurred (spring-forward
+ * gap) is read with the offset in effect AFTER the transition. Both rules
+ * are deterministic, so a given file always imports to the same instants. */
 function zonedWallToUtcIso(parts: { y: number; mo: number; d: number; h: number; mi: number; s: number }, timeZone: string): string {
-  const guess = Date.UTC(parts.y, parts.mo - 1, parts.d, parts.h, parts.mi, parts.s);
-  const formatted = new Intl.DateTimeFormat('en-US', {
+  const wallAsUtc = Date.UTC(parts.y, parts.mo - 1, parts.d, parts.h, parts.mi, parts.s);
+  const formatter = new Intl.DateTimeFormat('en-US', {
     timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-  }).formatToParts(new Date(guess));
-  const got = Object.fromEntries(formatted.map((part) => [part.type, part.value]));
-  const asUtc = Date.UTC(+got.year, +got.month - 1, +got.day, +got.hour, +got.minute, +got.second);
-  return new Date(guess - (asUtc - guess)).toISOString();
+  });
+  const wallOf = (ms: number) => {
+    const got = Object.fromEntries(formatter.formatToParts(new Date(ms)).map((part) => [part.type, part.value]));
+    return Date.UTC(+got.year, +got.month - 1, +got.day, +got.hour, +got.minute, +got.second);
+  };
+  const offsetAt = (ms: number) => wallOf(ms) - ms;
+  const first = wallAsUtc - offsetAt(wallAsUtc);
+  const second = wallAsUtc - offsetAt(first);
+  if (second === first) return new Date(first).toISOString();
+  const candidates = [first, second].filter((ms) => wallOf(ms) === wallAsUtc);
+  return new Date(candidates.length ? Math.min(...candidates) : second).toISOString();
 }
 
-function parseXlsxTable(bytes: Buffer, timeZone: string): ParsedTable {
-  if (bytes.length > MAX_XLSX_BYTES) throw new BadRequestException('Excel file is too large');
-  let files: Record<string, Uint8Array>;
+// D-CODE-03: a 1 MiB compressed cap is not a memory bound. Extraction is
+// two-pass, mirroring attachment-parse.ts: pass 1 reads only the declared
+// entry sizes from the central directory; pass 2 streams the wanted parts
+// with per-entry and total inflated-byte counters that abort mid-expansion,
+// so a lying size declaration cannot smuggle an oversized expansion past
+// the counter either. The caps sit far above anything the import pipeline
+// could accept (its serialized ceiling is 200,000 characters).
+const MAX_XLSX_ENTRY_BYTES = 4 * 1024 * 1024;
+const MAX_XLSX_TOTAL_BYTES = 8 * 1024 * 1024;
+
+class ArchiveBudgetError extends Error {}
+
+function wantedPart(name: string): boolean {
+  return name === 'xl/sharedStrings.xml' || name === 'xl/workbook.xml'
+    || name === 'xl/_rels/workbook.xml.rels' || name === 'xl/styles.xml'
+    || /^xl\/worksheets\/[^/]+\.xml$/.test(name);
+}
+
+function extractXlsxParts(bytes: Buffer): Map<string, Uint8Array[]> {
+  const metas: { name: string; originalSize: number }[] = [];
   try {
-    files = unzipSync(bytes, {
-      filter: (file) => file.name === 'xl/sharedStrings.xml' || file.name === 'xl/workbook.xml'
-        || file.name === 'xl/_rels/workbook.xml.rels' || file.name === 'xl/styles.xml'
-        || /^xl\/worksheets\/[^/]+\.xml$/.test(file.name),
+    unzipSync(bytes, {
+      filter: (file) => { metas.push({ name: file.name, originalSize: file.originalSize }); return false; },
     });
   } catch {
     throw new BadRequestException('Invalid Excel (.xlsx) file');
   }
+  let declaredTotal = 0;
+  for (const meta of metas) {
+    if (meta.originalSize > MAX_XLSX_ENTRY_BYTES) {
+      throw new BadRequestException('Excel file expands beyond the allowed size');
+    }
+    declaredTotal += meta.originalSize;
+    if (declaredTotal > MAX_XLSX_TOTAL_BYTES) {
+      throw new BadRequestException('Excel file expands beyond the allowed size');
+    }
+  }
+  const collected = new Map<string, Uint8Array[]>();
+  const perEntry = new Map<string, number>();
+  let total = 0;
+  try {
+    const unzip = new Unzip((stream) => {
+      stream.ondata = (error, chunk) => {
+        if (error) throw error;
+        total += chunk.byteLength;
+        const entryBytes = (perEntry.get(stream.name) ?? 0) + chunk.byteLength;
+        perEntry.set(stream.name, entryBytes);
+        if (entryBytes > MAX_XLSX_ENTRY_BYTES || total > MAX_XLSX_TOTAL_BYTES) {
+          throw new ArchiveBudgetError(stream.name);
+        }
+        if (wantedPart(stream.name)) {
+          const list = collected.get(stream.name) ?? [];
+          list.push(chunk);
+          collected.set(stream.name, list);
+        }
+      };
+      stream.start();
+    });
+    unzip.register(UnzipInflate);
+    const SLICE_BYTES = 16 * 1024;
+    for (let offset = 0; offset < bytes.length; offset += SLICE_BYTES) {
+      unzip.push(
+        new Uint8Array(bytes.subarray(offset, Math.min(offset + SLICE_BYTES, bytes.length))),
+        offset + SLICE_BYTES >= bytes.length,
+      );
+    }
+  } catch (error) {
+    if (error instanceof ArchiveBudgetError) {
+      throw new BadRequestException('Excel file expands beyond the allowed size');
+    }
+    throw new BadRequestException('Invalid Excel (.xlsx) file');
+  }
+  return collected;
+}
+
+function parseXlsxTable(bytes: Buffer, timeZone: string): ParsedTable {
+  if (bytes.length > MAX_XLSX_BYTES) throw new BadRequestException('Excel file is too large');
+  const files = extractXlsxParts(bytes);
   const read = (name: string) => {
-    const data = files[name];
-    return data ? new TextDecoder('utf-8').decode(data) : undefined;
+    const chunks = files.get(name);
+    if (!chunks) return undefined;
+    const merged = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0));
+    let at = 0;
+    for (const chunk of chunks) { merged.set(chunk, at); at += chunk.byteLength; }
+    return new TextDecoder('utf-8').decode(merged);
   };
   const workbook = read('xl/workbook.xml');
+  const epochMs = workbook && /<workbookPr[^>]*date1904="(?:1|true)"/.test(workbook)
+    ? EXCEL_EPOCH_1904_MS : EXCEL_EPOCH_1900_MS;
   const rels = read('xl/_rels/workbook.xml.rels');
   if (!workbook || !rels) throw new BadRequestException('Invalid Excel (.xlsx) file: missing workbook');
   const sheetMatch = /<sheet[^>]*r:id="([^"]+)"[^>]*>/.exec(workbook) ?? /<sheet[^>]*id="([^"]+)"[^>]*>/.exec(workbook);
@@ -229,7 +313,7 @@ function parseXlsxTable(bytes: Buffer, timeZone: string): ParsedTable {
         const kind = kinds[style];
         const serial = Number(rawValue);
         if (kind && Number.isFinite(serial)) {
-          const parts = serialToParts(serial);
+          const parts = serialToParts(serial, epochMs);
           value = kind === 'date'
             ? `${parts.y}-${pad(parts.mo)}-${pad(parts.d)}`
             : zonedWallToUtcIso(parts, timeZone);
@@ -355,7 +439,10 @@ export class AppCreationService {
         fieldIds.set(header, (field as { fieldId: string }).fieldId);
       }
       await this.schemas.publish(context, app.id);
-      const serialized = stringify([table.headers, ...table.rows], { escape_formulas: true });
+      // Internal transfer only: formula escaping belongs at user-facing
+      // download boundaries. Escaping here would rewrite values that start
+      // with =, +, - or @ (signed numbers would fail, text would mutate).
+      const serialized = stringify([table.headers, ...table.rows]);
       if (serialized.length > MAX_CSV_CHARS) {
         throw new BadRequestException('The table is too large to import');
       }
