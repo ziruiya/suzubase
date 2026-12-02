@@ -1,5 +1,5 @@
 import { categoryPath, fieldContract, isRecordInput, type FormLayout, type RecordData, type RecordResponse } from '@suzubase/shared-types';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ApiError, appPath, download, json, message, type App, type AppSummary, type Field, type Profile, type Session } from './api';
 import { removeDrafts } from './drafts';
@@ -14,7 +14,7 @@ import { ChartsPanel } from './charts';
 import { Settings } from './settings';
 import { ImportWizard } from './import-export';
 import { Directory } from './directory';
-import { NotificationCenter, useUnread } from './notification-center';
+import { NotificationCenter, useDesktopNotifications, useUnread } from './notification-center';
 import { NotificationAdmin } from './notification-admin';
 import { Comments } from './comments';
 import { Tasks, WorkflowDetail } from './workflow-runtime';
@@ -22,6 +22,7 @@ import { AccountSecurity } from './account-security';
 import { Turnstile, sampleInfo, type SampleInfo } from './turnstile';
 import { SampleWatermark } from './watermark';
 import { GlobalSearchPage } from './search';
+import { ConditionSearchPage } from './condition-search';
 import { ListPrint, RecordPrint } from './print';
 import { AttachmentThumbs } from './thumbs';
 import './style.css';
@@ -646,10 +647,13 @@ function Root() {
   const [portalAdmin, setPortalAdmin] = useState(false);
   const [notifyAdmin, setNotifyAdmin] = useState(false);
   const [globalSearch, setGlobalSearch] = useState<{ q: string; appId?: string }>();
+  const [conditionSearch, setConditionSearch] = useState(false);
   const [importsOpen, setImportsOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const narrow = useNarrow();
+  const openNotificationCenter = useCallback(() => setNotificationOpen(true), []);
   const unread = useUnread(session?.token);
+  useDesktopNotifications(session?.token, openNotificationCenter);
   useEffect(() => {
     if (!session) void sampleInfo().then(setSample).catch(() => undefined);
   }, [session]);
@@ -681,9 +685,10 @@ function Root() {
         event.preventDefault();
         const value = String(new FormData(event.currentTarget).get('q') ?? '').trim();
         if (!value) return;
-        setGlobalSearch({ q: value }); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false);
+        setGlobalSearch({ q: value }); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setConditionSearch(false);
       }}><input name="q" type="search" placeholder="Search all apps" aria-label="Global search" />
         <button type="submit" aria-label="Submit global search">Search</button></form>
+      <button type="button" onClick={() => { setConditionSearch(true); setGlobalSearch(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>Condition search</button>
       <div className="inline account"><span>{session.profile.displayName ?? session.profile.email}</span>
         <button type="button" aria-label={'Notifications, ' + unread.count + ' unread'} aria-expanded={notificationOpen}
           onClick={() => { setNotificationOpen(!notificationOpen); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>
@@ -700,7 +705,10 @@ function Root() {
     {session.profile.sampleGuest && <div className="sample-banner" role="note">
       公開サンプル環境です · ひだまり不動産株式会社（架空）の業務システム デモ · テキスト項目は読み取り専用 · データは毎日 04:00 に自動リセット</div>}
     <main className="workspace">
-      {globalSearch ? <GlobalSearchPage session={session} initial={globalSearch}
+      {conditionSearch ? <ConditionSearchPage session={session}
+        back={() => setConditionSearch(false)}
+        onOpen={(appId, recordId) => { setConditionSearch(false); setSpaceId(undefined); setCurrent({ appId, recordId }); }} />
+      : globalSearch ? <GlobalSearchPage session={session} initial={globalSearch}
         back={() => setGlobalSearch(undefined)}
         onOpen={(appId, recordId) => { setGlobalSearch(undefined); setSpaceId(undefined); setCurrent({ appId, recordId }); }} />
       : notifyAdmin ? <NotificationAdmin session={session} back={() => setNotifyAdmin(false)}

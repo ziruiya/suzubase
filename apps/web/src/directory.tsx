@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, appPath, ApiError, json, message, type Session } from './api';
-import { AppGroupsPanel, AuditLogPanel, IpPolicyPanel, LoginHistoryPanel, PermissionOverviewPanel, TokensPanel } from './tenant-admin-panels';
+import { AdminInventoryPanel, AppGroupsPanel, AuditLogPanel, IpPolicyPanel, LoginHistoryPanel, PermissionOverviewPanel, TokensPanel, UsagePanel } from './tenant-admin-panels';
 
 interface DirectoryMember {
   id: string;
@@ -109,7 +109,7 @@ function MemberEditor({ member, members, organizations, token, run, current }: {
 
 export function Directory({ session, back }: { session: Session; back: () => void }) {
   const [directory, setDirectory] = useState<DirectoryData>();
-  const [tab, setTab] = useState<'Members' | 'Organizations' | 'Groups' | 'App groups' | 'API tokens' | 'Login history' | 'Audit log' | 'Permissions' | 'IP制限' | 'Tenant settings'>('Members');
+  const [tab, setTab] = useState<'Members' | 'Organizations' | 'Groups' | 'App groups' | 'API tokens' | 'Login history' | 'Audit log' | 'Permissions' | 'IP制限' | 'Usage' | 'Inventory' | 'Tenant settings'>('Members');
   const [error, setError] = useState('');
   const [problem, setProblem] = useState<unknown>();
   const [busy, setBusy] = useState(false);
@@ -142,7 +142,7 @@ export function Directory({ session, back }: { session: Session; back: () => voi
   visit(null);
   return <section className="panel stack">
     <div className="inline spread"><h1>Tenant directory</h1><button onClick={back}>Back to applications</button></div>
-    <nav className="tabs" aria-label="Directory settings">{(['Members', 'Organizations', 'Groups', 'App groups', 'API tokens', 'Login history', 'Audit log', 'Permissions', 'IP制限', 'Tenant settings'] as const)
+    <nav className="tabs" aria-label="Directory settings">{(['Members', 'Organizations', 'Groups', 'App groups', 'API tokens', 'Login history', 'Audit log', 'Permissions', 'IP制限', 'Usage', 'Inventory', 'Tenant settings'] as const)
       .map((item) => <button key={item} aria-current={item === tab ? 'page' : undefined} onClick={() => setTab(item)}>{item}</button>)}</nav>
     {notice && <p role="status">{notice}</p>}
     {error && <p className="error" role="alert">{error}</p>}
@@ -214,6 +214,8 @@ export function Directory({ session, back }: { session: Session; back: () => voi
         members={directory.members.map(({ id, label }) => ({ id, label }))}
         organizations={directory.organizations.map(({ id, name }) => ({ id, name }))} />}
       {tab === 'IP制限' && <IpPolicyPanel session={session} />}
+      {tab === 'Usage' && <UsagePanel session={session} />}
+      {tab === 'Inventory' && <AdminInventoryPanel session={session} />}
       {tab === 'Tenant settings' && <Form onSubmit={(data) => mutate('settings', 'PUT', {
         timeZone: data.get('timeZone'), localDrafts: data.has('localDrafts'), allowAppCreation: data.has('allowAppCreation'),
         passwordMinimum: Number(data.get('passwordMinimum')), passwordComplexity: data.has('passwordComplexity'),

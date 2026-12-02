@@ -411,3 +411,77 @@ export function IpPolicyPanel({ session }: PanelProps) {
     </>}
   </div>;
 }
+
+
+type Usage = {
+  generatedAt: string;
+  records: { total: number; byApp: { appId: string; name: string; count: number }[] };
+  storageBytes: { apps: number; spaces: number; total: number };
+  members: { total: number; disabled: number };
+  guests: { activeMemberships: number; pendingInvitations: number };
+  spaces: { total: number }; apps: { total: number; archived: number };
+  notifications: { total: number; unread: number }; auditEvents: { total: number };
+};
+
+// T9 (R7-J): tenant usage dashboard — live aggregates from the server.
+export function UsagePanel({ session }: PanelProps) {
+  const { token } = session;
+  const { data, error } = useLoad<Usage>('/tenant/usage', token);
+  const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(2) + ' MiB';
+  return <section className="stack" aria-label="Usage">
+    <h3>Usage</h3>
+    {error && <p role="alert">{error}</p>}
+    {data && <>
+      <p><small>As of {new Date(data.generatedAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</small></p>
+      <ul className="plain stack">
+        <li>Records: <strong>{data.records.total}</strong></li>
+        <li>File storage (retained objects): <strong>{mb(data.storageBytes.total)}</strong>
+          <small> (applications {mb(data.storageBytes.apps)} · spaces {mb(data.storageBytes.spaces)})</small></li>
+        <li>Members: <strong>{data.members.total}</strong><small> ({data.members.disabled} disabled)</small></li>
+        <li>Guests: <strong>{data.guests.activeMemberships}</strong> active memberships<small> ({data.guests.pendingInvitations} invitations pending)</small></li>
+        <li>Spaces: <strong>{data.spaces.total}</strong> · Applications: <strong>{data.apps.total}</strong><small> ({data.apps.archived} archived)</small></li>
+        <li>Notifications: <strong>{data.notifications.total}</strong><small> ({data.notifications.unread} unread)</small></li>
+        <li>Audit events: <strong>{data.auditEvents.total}</strong></li>
+      </ul>
+      <h4>Records by application</h4>
+      <ul className="plain stack">{data.records.byApp.map((row) => <li key={row.appId}>{row.name}: {row.count}</li>)}</ul>
+    </>}
+  </section>;
+}
+
+type Inventory = {
+  spaces: { id: string; name: string; visibility: string; state: 'active' | 'deleted'; memberCount: number; appCount: number; topicCount: number }[];
+  templates: { id: string; name: string; createdByName: string | null; appCount: number; createdAt: string }[];
+};
+
+// T10 (R7-J): read-only administrative inventory of spaces and templates.
+export function AdminInventoryPanel({ session }: PanelProps) {
+  const { token } = session;
+  const { data, error, reload } = useLoad<Inventory>('/tenant/inventory', token);
+  const [notice, setNotice] = useState('');
+  async function deleteTemplate(id: string, name: string) {
+    if (!window.confirm('Delete space template ' + name + '? Spaces already built from it are not affected.')) return;
+    setNotice('');
+    try {
+      await api('/space-templates/' + id, token, json('DELETE'));
+      reload();
+      setNotice('Template deleted.');
+    } catch (error) { setNotice(message(error)); }
+  }
+  return <section className="stack" aria-label="Spaces and templates inventory">
+    <h3>Spaces &amp; templates</h3>
+    {error && <p role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {data && <>
+      <h4>Spaces ({data.spaces.length})</h4>
+      <ul className="plain stack">{data.spaces.map((space) => <li className="panel" key={space.id}>
+        <strong>{space.name}</strong> <small>{space.visibility} · {space.state} · {space.memberCount} members · {space.appCount} apps · {space.topicCount} topics</small>
+      </li>)}</ul>
+      <h4>Space templates ({data.templates.length})</h4>
+      <ul className="plain stack">{data.templates.map((template) => <li className="panel inline spread" key={template.id}>
+        <span><strong>{template.name}</strong> <small>{template.appCount} apps · by {template.createdByName ?? 'unknown'} · {new Date(template.createdAt).toLocaleDateString()}</small></span>
+        <button type="button" onClick={() => void deleteTemplate(template.id, template.name)}>Delete template</button>
+      </li>)}</ul>
+    </>}
+  </section>;
+}

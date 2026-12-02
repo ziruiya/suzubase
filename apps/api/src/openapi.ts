@@ -500,6 +500,7 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   } },
   '/notifications/{id}/read': { post: { reply: result('read') } },
   '/notifications/{id}/open': { post: { reply: z.object({ appId: id.nullable(), recordId: id.nullable() }) } },
+  '/notifications/{id}/read-later': { post: { body: notificationHttp.laterInput, reply: z.object({ readLater: z.boolean() }) } },
   [applications + '/workflow/directory']: { get: { reply: selectors } },
   [applications + '/workflow']: { get: { reply: workflowHttp.settings } },
   [applications + '/workflow/versions/{version}']: { get: { reply: workflowHttp.definition } },
@@ -580,6 +581,7 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [applications + '/publish']: { post: { body: appHttp.publishInput, optionalBody: true,
     reply: app.extend({ migrationReport: migrationReport.optional(), skippedDependencies: z.array(text), resolvedDependencies: z.array(z.looseObject({ fieldId: text, dependency: text, reason: text })) }), conflict: publishConflict } },
   [records]: { get: { query: recordHttp.pageInput, reply: page(record) }, post: { body: recordHttp.createInput, reply: record, conflict: errorSchema } },
+  [records + '/condition-search']: { post: { body: recordHttp.conditionSearchInput, reply: page(record) } },
   [entry + '/comments']: {
     get: { query: commentHttp.listQuery, reply: commentHttp.page },
     post: { body: commentHttp.createInput, reply: z.object({ id, createdAt: timestamp, eventId: id, revision: integer }) },
@@ -690,6 +692,18 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     }), conflict: errorSchema,
       description: 'Replaces the whole rule set under an expectedVersion check. A save that would lock out the caller requires acknowledgeLockoutRisk.' },
   },
+  [tenant + '/usage']: { get: { reply: z.object({
+    generatedAt: text, records: z.object({ total: integer, byApp: z.array(z.object({ appId: id, name: text, count: integer })) }),
+    storageBytes: z.object({ apps: integer, spaces: integer, total: integer }),
+    members: z.object({ total: integer, disabled: integer }),
+    guests: z.object({ activeMemberships: integer, pendingInvitations: integer }),
+    spaces: z.object({ total: integer }), apps: z.object({ total: integer, archived: integer }),
+    notifications: z.object({ total: integer, unread: integer }), auditEvents: z.object({ total: integer }),
+  }) } },
+  [tenant + '/inventory']: { get: { reply: z.object({
+    spaces: z.array(z.object({ id, name: text, visibility: text, state: z.enum(['active', 'deleted']), memberCount: integer, appCount: integer, topicCount: integer })),
+    templates: z.array(z.object({ id, name: text, createdByName: text.nullable(), appCount: integer, createdAt: text })),
+  }) } },
   [tenant + '/worker-health']: { get: { reply: z.array(z.object({
     id, component: z.string(), category: z.string(), failures: z.number().int(), sample: z.string().nullable(),
     windowStart: timestamp, windowEnd: timestamp,

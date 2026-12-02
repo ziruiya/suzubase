@@ -57,6 +57,7 @@ export const tenantMembers = pgTable('tenant_members', {
   organizationId: uuid('organization_id'),
   canCreateApps: boolean('can_create_apps').notNull().default(false),
   notificationEmailEnabled: boolean('notification_email_enabled').notNull().default(true),
+  notificationDesktopEnabled: boolean('notification_desktop_enabled').notNull().default(false),
   notificationEmailScope: text('notification_email_scope').$type<'all' | 'direct'>().notNull().default('all'),
   notificationEmailFormat: text('notification_email_format').$type<'text' | 'html'>().notNull().default('text'),
 }, (t) => [
@@ -1242,6 +1243,7 @@ export const notifications = pgTable('notifications', {
   body: text().notNull(),
   createdAt: time('created_at').notNull().defaultNow(),
   readAt: time('read_at'),
+  readLaterAt: time('read_later_at'),
   occurredAt: time('occurred_at').notNull().defaultNow(),
   sourceEventId: uuid('source_event_id'),
   dedupKey: text('dedup_key'),

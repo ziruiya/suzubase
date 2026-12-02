@@ -4,8 +4,8 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, apiTokens, apps, appVersions, eq, groupMembers, isNull, loginCredentials, loginEvents, workerHealth, memberGroups, organizations, records,
-  sql, tenantAuditEvents, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users, workflowAssignments, type TenantContext, type TenantTransaction, withTenantTransaction,
+  and, apiTokens, apps, appVersions, eq, files, groupMembers, guestInvitations, guestMemberships, isNull, loginCredentials, loginEvents, workerHealth, memberGroups, notifications, organizations, records,
+  spaceFiles, spaceMembers, spaceTemplates, spaceTopics, spaces, sql, tenantAuditEvents, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users, workflowAssignments, type TenantContext, type TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
@@ -287,6 +287,98 @@ export class TenantAdminService {
         windowStart: workerHealth.windowStart, windowEnd: workerHealth.windowEnd,
       }).from(workerHealth).where(eq(workerHealth.tenantId, context.tenantId))
         .orderBy(sql`${workerHealth.windowEnd} DESC, ${workerHealth.id} DESC`).limit(100);
+    });
+  }
+
+  // T9 (R7-J): tenant usage dashboard. Every figure is aggregated from
+  // the live database at request time; generatedAt stamps the snapshot.
+  // Storage counts retained objects only (purgedAt IS NULL), matching the
+  // file lifecycle contract shared with the space attachment domain.
+  usage(context: TenantContext) {
+    return this.run(context, async (tx) => {
+      const [recordTotal] = await tx.select({ n: sql<string>`count(*)::text` }).from(records)
+        .where(and(eq(records.tenantId, context.tenantId), isNull(records.deletedAt)));
+      const byAppRows = await tx.select({ appId: records.appId, name: apps.name, n: sql<string>`count(*)::text` })
+        .from(records).innerJoin(apps, and(eq(apps.tenantId, records.tenantId), eq(apps.id, records.appId)))
+        .where(and(eq(records.tenantId, context.tenantId), isNull(records.deletedAt)))
+        .groupBy(records.appId, apps.name).orderBy(apps.name);
+      const [appStorage] = await tx.select({ bytes: sql<string>`COALESCE(sum(${files.bytes}), 0)::text` }).from(files)
+        .where(and(eq(files.tenantId, context.tenantId), isNull(files.purgedAt)));
+      const [spaceStorage] = await tx.select({ bytes: sql<string>`COALESCE(sum(${spaceFiles.bytes}), 0)::text` }).from(spaceFiles)
+        .where(and(eq(spaceFiles.tenantId, context.tenantId), isNull(spaceFiles.purgedAt)));
+      const [memberRow] = await tx.select({
+        total: sql<string>`count(*)::text`,
+        disabled: sql<string>`count(*) FILTER (WHERE ${tenantMembers.disabledAt} IS NOT NULL)::text`,
+      }).from(tenantMembers).where(eq(tenantMembers.tenantId, context.tenantId));
+      const [guestRow] = await tx.select({ n: sql<string>`count(*)::text` }).from(guestMemberships)
+        .where(and(eq(guestMemberships.tenantId, context.tenantId), eq(guestMemberships.status, 'active')));
+      const [inviteRow] = await tx.select({ n: sql<string>`count(*)::text` }).from(guestInvitations)
+        .where(and(eq(guestInvitations.tenantId, context.tenantId), eq(guestInvitations.status, 'pending')));
+      const [spaceRow] = await tx.select({ n: sql<string>`count(*)::text` }).from(spaces)
+        .where(and(eq(spaces.tenantId, context.tenantId), isNull(spaces.deletedAt)));
+      const [appRow] = await tx.select({
+        total: sql<string>`count(*)::text`,
+        archived: sql<string>`count(*) FILTER (WHERE ${apps.archivedAt} IS NOT NULL)::text`,
+      }).from(apps).where(and(eq(apps.tenantId, context.tenantId), isNull(apps.deletedAt)));
+      const [noticeRow] = await tx.select({
+        total: sql<string>`count(*)::text`,
+        unread: sql<string>`count(*) FILTER (WHERE ${notifications.readAt} IS NULL)::text`,
+      }).from(notifications).where(eq(notifications.tenantId, context.tenantId));
+      const [auditRow] = await tx.select({ n: sql<string>`count(*)::text` }).from(tenantAuditEvents)
+        .where(eq(tenantAuditEvents.tenantId, context.tenantId));
+      return {
+        generatedAt: new Date().toISOString(),
+        records: {
+          total: Number(recordTotal.n),
+          byApp: byAppRows.map((row) => ({ appId: row.appId, name: row.name, count: Number(row.n) })),
+        },
+        storageBytes: {
+          apps: Number(appStorage.bytes), spaces: Number(spaceStorage.bytes),
+          total: Number(appStorage.bytes) + Number(spaceStorage.bytes),
+        },
+        members: { total: Number(memberRow.total), disabled: Number(memberRow.disabled) },
+        guests: { activeMemberships: Number(guestRow.n), pendingInvitations: Number(inviteRow.n) },
+        spaces: { total: Number(spaceRow.n) },
+        apps: { total: Number(appRow.total), archived: Number(appRow.archived) },
+        notifications: { total: Number(noticeRow.total), unread: Number(noticeRow.unread) },
+        auditEvents: { total: Number(auditRow.n) },
+      };
+    });
+  }
+
+  // T10 (R7-J): read-only administrative inventory of spaces and space
+  // templates, complementing the user-side management surfaces.
+  inventory(context: TenantContext) {
+    return this.run(context, async (tx) => {
+      const spaceRows = await tx.select({
+        id: spaces.id, name: spaces.name, visibility: spaces.visibility, deletedAt: spaces.deletedAt,
+      }).from(spaces).where(eq(spaces.tenantId, context.tenantId)).orderBy(spaces.name);
+      const memberCounts = await tx.select({ spaceId: spaceMembers.spaceId, n: sql<string>`count(*)::text` })
+        .from(spaceMembers).where(eq(spaceMembers.tenantId, context.tenantId)).groupBy(spaceMembers.spaceId);
+      const appCounts = await tx.select({ spaceId: apps.spaceId, n: sql<string>`count(*)::text` })
+        .from(apps).where(and(eq(apps.tenantId, context.tenantId), isNull(apps.deletedAt))).groupBy(apps.spaceId);
+      const topicCounts = await tx.select({ spaceId: spaceTopics.spaceId, n: sql<string>`count(*)::text` })
+        .from(spaceTopics).where(eq(spaceTopics.tenantId, context.tenantId)).groupBy(spaceTopics.spaceId);
+      const bySpace = (rows: { spaceId: string | null; n: string }[]) =>
+        new Map(rows.filter((row) => row.spaceId).map((row) => [row.spaceId!, Number(row.n)]));
+      const members = bySpace(memberCounts); const appBy = bySpace(appCounts); const topics = bySpace(topicCounts);
+      const templateRows = await tx.select({
+        id: spaceTemplates.id, name: spaceTemplates.name, createdAt: spaceTemplates.createdAt,
+        createdByName: sql<string | null>`COALESCE(${users.displayName}, ${users.loginName}, ${users.email})`,
+        appCount: sql<number>`jsonb_array_length(${spaceTemplates.snapshot} -> 'apps')`,
+      }).from(spaceTemplates).leftJoin(users, and(eq(users.tenantId, spaceTemplates.tenantId), eq(users.id, spaceTemplates.createdBy)))
+        .where(eq(spaceTemplates.tenantId, context.tenantId)).orderBy(spaceTemplates.name);
+      return {
+        spaces: spaceRows.map((row) => ({
+          id: row.id, name: row.name, visibility: row.visibility,
+          state: row.deletedAt ? 'deleted' as const : 'active' as const,
+          memberCount: members.get(row.id) ?? 0, appCount: appBy.get(row.id) ?? 0, topicCount: topics.get(row.id) ?? 0,
+        })),
+        templates: templateRows.map((row) => ({
+          id: row.id, name: row.name, createdByName: row.createdByName, appCount: row.appCount,
+          createdAt: row.createdAt,
+        })),
+      };
     });
   }
 
@@ -749,6 +841,16 @@ export class TenantAdminController {
   @Get('worker-health')
   workerHealth(@AuthenticatedTenant() context: TenantContext) {
     return this.admin.workerHealth(context);
+  }
+
+  @Get('usage')
+  usage(@AuthenticatedTenant() context: TenantContext) {
+    return this.admin.usage(context);
+  }
+
+  @Get('inventory')
+  inventory(@AuthenticatedTenant() context: TenantContext) {
+    return this.admin.inventory(context);
   }
 
   @Get('audit-events')
