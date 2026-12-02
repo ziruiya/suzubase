@@ -183,6 +183,66 @@ test('E-06: a built workflow application creates records and runs its workflow (
   assert.equal(after.state.code, 'review');
 });
 
+test('E-07: enablement happens only after publish — the persisted state is safe at every instant (E-CODE-01-R1)', async () => {
+  const owner = await provision({ isAdmin: true });
+  const token = await login(owner);
+  // Scenario 1: source workflow enabled. After instantiation the built app
+  // must be enabled WITH a published workflow, and the global invariant
+  // (enabled without a published workflow) must hold for the whole space.
+  const src = await buildSource(token, owner);
+  const created = await expectRequest(201, '/space-templates', {
+    token, method: 'POST', body: { spaceId: src.space.id, name: 'E7 template' },
+  });
+  const built = await expectRequest(201, '/space-templates/' + created.template.id + '/create-space', {
+    token, method: 'POST', body: { name: 'E7 built space' },
+  });
+  const violations = await sql(
+    `SELECT count(*)::int AS n FROM apps a WHERE a.space_id = $1 AND a.workflow_enabled
+       AND NOT EXISTS (SELECT 1 FROM workflow_definitions d
+         WHERE d.tenant_id = a.tenant_id AND d.app_id = a.id AND d.status = 'published')`,
+    [built.space.id]);
+  assert.equal(violations[0].n, 0);
+  const builtB = built.apps.find((entry) => entry.sourceAppId === src.appB.id);
+  const bRow = await sql('SELECT workflow_enabled FROM apps WHERE id = $1', [builtB.appId]);
+  assert.equal(bRow[0].workflow_enabled, true);
+
+  // Scenario 2: source workflow published but NOT enabled. The built app
+  // must end with a published workflow that stays disabled, records must
+  // work normally, and no workflow note may be produced.
+  const space2 = await expectRequest(201, '/spaces', {
+    token, method: 'POST', body: { name: 'E7 source two', visibility: 'public' },
+  });
+  const appW = await createAppIn(token, { code: 'e7-disabled', name: 'Disabled WF', spaceId: space2.id });
+  await addField(token, appW.id, { code: 'title', name: 'Title', type: 'text' });
+  const open = state('open', 'Open', { initial: true, assignees: [{ kind: 'creator' }] });
+  const done = state('done', 'Done', { terminal: true });
+  await expectRequest(200, '/apps/' + appW.id + '/workflow/draft', {
+    method: 'PUT', token,
+    body: { states: [open, done], actions: [{ id: randomUUID(), name: 'Finish', fromStateId: open.id, toStateId: done.id, assignees: [{ kind: 'creator' }], conditions: [] }] },
+  });
+  await expectRequest(201, '/apps/' + appW.id + '/workflow/publish', { method: 'POST', token });
+  await publish(token, appW.id);
+  const created2 = await expectRequest(201, '/space-templates', {
+    token, method: 'POST', body: { spaceId: space2.id, name: 'E7 template two' },
+  });
+  const built2 = await expectRequest(201, '/space-templates/' + created2.template.id + '/create-space', {
+    token, method: 'POST', body: { name: 'E7 built space two' },
+  });
+  assert.deepEqual(built2.workflowNotes, []);
+  const newW = built2.apps[0];
+  const wRow = await sql(
+    `SELECT a.workflow_enabled, (SELECT d.status FROM workflow_definitions d
+       WHERE d.tenant_id = a.tenant_id AND d.app_id = a.id ORDER BY d.version DESC LIMIT 1) AS def_status
+     FROM apps a WHERE a.id = $1`, [newW.appId]);
+  assert.equal(wRow[0].workflow_enabled, false);
+  assert.equal(wRow[0].def_status, 'published');
+  const record = await expectRequest(201, '/apps/' + newW.appId + '/records', {
+    token, method: 'POST', body: { data: {} },
+  });
+  const view = await expectRequest(200, '/apps/' + newW.appId + '/records/' + record.id + '/workflow', { token });
+  assert.equal(view.workflow, null);
+});
+
 test('E-02: rename and delete manage the catalog; deletion leaves built spaces untouched', async () => {
   const owner = await provision({ isAdmin: true });
   const token = await login(owner);

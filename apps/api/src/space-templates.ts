@@ -214,14 +214,14 @@ export class SpaceTemplatesService {
     // No schema publish step: applications are born with
     // publishedSchemaVersion 1 and the builder writes the full structure
     // into version 1, exactly like the platform's own app-copy path.
-    // Workflows are different (E-CODE-01): definitions are born draft by
-    // RLS design, and an application flagged workflowEnabled with no
-    // published workflow cannot create records at all. Each built workflow
-    // therefore goes through the legitimate publish flow now; if publish
-    // validation rejects it (for example a state whose only assignees were
-    // concrete users stripped by the template policy), the application is
-    // delivered with the workflow DISABLED and the fact is disclosed, so
-    // the enabled-without-published state can never be delivered.
+    // Workflows (E-CODE-01/R1): definitions are born draft by RLS design,
+    // and the builder delivers every workflow application DISABLED, so the
+    // persisted state is safe at every instant. Each built workflow now
+    // goes through the legitimate publish flow; only after a successful
+    // publish, and only when the source application had its workflow
+    // enabled, is the built workflow enabled through the legitimate
+    // enable flow. A publish failure simply leaves the application
+    // disabled and is disclosed in workflowNotes.
     const workflowNotes: string[] = [];
     for (const structure of structures) {
       if (!structure.workflow) continue;
@@ -229,10 +229,10 @@ export class SpaceTemplatesService {
       if (!builtApp) continue;
       try {
         await this.workflows.publish(context, builtApp.appId);
+        if (structure.settings.workflowEnabled) {
+          await this.workflows.enable(context, builtApp.appId, true);
+        }
       } catch {
-        await withTenantTransaction(context, (tx) => tx.update(apps)
-          .set({ workflowEnabled: false })
-          .where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, builtApp.appId))));
         workflowNotes.push(
           'Workflow for ' + builtApp.code + ' could not be published automatically and was left disabled; an administrator must review its assignees and publish it',
         );

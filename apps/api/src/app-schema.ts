@@ -716,6 +716,12 @@ export class AppSchemaService {
       const [created] = await tx.insert(apps).values({
         tenantId: context.tenantId, code, name: structure.name, spaceId,
         createdBy: context.userId, ...structure.settings,
+        // E-CODE-01-R1: an application carrying a workflow is always built
+        // DISABLED. The definition starts as a draft (RLS design), and the
+        // instantiator enables the workflow only after the legitimate
+        // publish flow succeeds — so no crash window can ever persist an
+        // enabled application without a published workflow.
+        ...(structure.workflow ? { workflowEnabled: false } : {}),
       }).returning();
       const identity = { tenantId: context.tenantId, appId: created.id };
       await tx.insert(appVersions).values({ ...identity, version: 1 });
