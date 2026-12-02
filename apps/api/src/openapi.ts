@@ -7,6 +7,7 @@ import { sampleHttp } from './sample';
 import { notificationHttp, systemNotificationHttp } from './notifications';
 import { commentHttp } from './comments';
 import { csvHttp } from './csv';
+import { appCreationHttp } from './app-creation';
 import { fileHttp } from './files';
 import { recordHttp } from './records';
 import { indexHttp } from './runtime-indexes';
@@ -91,6 +92,21 @@ const app = appSummary.extend({
   localDrafts: flag, commentsEnabled: flag, inlineEditEnabled: flag, adminMemo: text, createdBy: id, publishedSchemaVersion: integer,
   historyDisabled: flag.optional(), maintenanceMode: flag.optional(), fiscalYearStartMonth: integer.optional(),
   draftSchemaVersion: integer.nullable(), draftStatus,
+});
+const creationPreview = z.object({
+  kind: text, encoding: text.nullable(), rowCount: integer,
+  columns: z.array(z.object({
+    header: text, name: text, type: text, mixed: flag, note: text.nullable(), samples: z.array(text),
+  })),
+});
+const creationResult = z.object({
+  app: z.object({ id, name: text, code: text }),
+  import: z.object({
+    id, schemaVersion: integer, eligible: integer, failed: integer, imported: integer,
+    remaining: integer, lookupColumns: z.array(z.looseObject({})), eligibleRows: integer,
+    importedRows: integer,
+    errorReport: z.array(z.object({ line: integer, issues: z.array(z.looseObject({})) })),
+  }),
 });
 const referencedBy = z.object({
   references: z.array(z.object({
@@ -313,6 +329,8 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [applications]: { get: { reply: publishedApp }, delete: { reply: app, conflict: errorSchema } },
   [applications + '/settings']: { get: { reply: app }, patch: { body: appHttp.settingsInput, reply: app, conflict: errorSchema } },
   [applications + '/referenced-by']: { get: { reply: referencedBy } },
+  '/app-creation/preview': { post: { body: appCreationHttp.sourceInput, reply: creationPreview } },
+  '/app-creation': { post: { body: appCreationHttp.createInput, reply: creationResult, conflict: errorSchema } },
   [applications + '/lifecycle']: { post: { body: appHttp.lifecycleInput, reply: app, conflict: errorSchema } },
   [applications + '/copy']: { post: { body: appHttp.appInput, reply: app, conflict: errorSchema } },
   [applications + '/selector-options']: { get: { reply: selectors } },
