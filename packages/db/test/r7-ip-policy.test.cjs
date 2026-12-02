@@ -23,6 +23,20 @@ const { createApp, expectRequest, login, provision, request } = require('./suppo
 const ipPolicy = require('../../../apps/api/dist/ip-policy.js');
 const { clientIp } = require('../../../apps/api/dist/client-ip.js');
 
+function rootOnlySpawn(args, options) {
+  if (typeof process.geteuid === 'function' && process.geteuid() === 0) {
+    return spawn(process.execPath, args, options);
+  }
+  try {
+    require('node:child_process').execFileSync('sudo', ['-n', 'true'], { stdio: 'ignore' });
+    return spawn('sudo', ['-n', process.execPath, ...args], options);
+  } catch {
+    const error = new Error('root-only test cannot be elevated');
+    error.code = 'ROOT_REQUIRED';
+    throw error;
+  }
+}
+
 const SYSTEM_ID = '00000000-0000-0000-0000-0000000000a1';
 // SGA-CODE-02: PUT bodies must carry the rulesDigest of the normalized
 // rule set being saved (same helper the server uses, from the built API).
@@ -334,7 +348,7 @@ test('SG-A-11 CLI recovery: locked out -> CLI disable -> access restored, three 
   const dir = mkdtempSync(join(tmpdir(), 'sga-ops-'));
   const opsLog = join(dir, 'ops.log');
   const output = await new Promise((resolvePromise, reject) => {
-    const child = spawn(process.execPath,
+    const child = rootOnlySpawn(
       ['tools/ops/disable-ip-policy.mjs', '--tenant', admin.tenantId, '--reason', 'SG-A test lockout recovery'],
       {
         cwd: resolve(__dirname, '../../..'),
@@ -610,7 +624,7 @@ test('SG-A-18 (CODE-05) CLI: result-log failure after COMMIT reports committed s
     await lockClient.query('BEGIN');
     await lockClient.query('SELECT enabled FROM tenant_ip_policies WHERE tenant_id = $1 FOR UPDATE', [admin.tenantId]);
     const outputPromise = new Promise((resolvePromise, reject) => {
-      child = spawn(process.execPath,
+      child = rootOnlySpawn(
         ['tools/ops/disable-ip-policy.mjs', '--tenant', admin.tenantId, '--reason', 'SG-A log failure after commit'],
         {
           cwd: resolve(__dirname, '../../..'),
@@ -756,7 +770,7 @@ async function runCliThroughProxy(proxyPort, tenantId, opsLog) {
   const dbUrl = new URL(process.env.ADMIN_DATABASE_URL);
   const proxied = `${dbUrl.protocol}//${dbUrl.username}:${dbUrl.password}@127.0.0.1:${proxyPort}${dbUrl.pathname}`;
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(process.execPath,
+    const child = rootOnlySpawn(
       ['tools/ops/disable-ip-policy.mjs', '--tenant', tenantId, '--reason', 'SG-A commit ack loss'],
       {
         cwd: resolve(__dirname, '../../..'),

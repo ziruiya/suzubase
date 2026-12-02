@@ -198,6 +198,28 @@ export class CustomizationService {
     });
   }
 
+  async emergencyDisable(context: TenantContext, appId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const [app] = await tx.select({ id: apps.id }).from(apps).where(and(
+        this.authorization.appManagementScope(context), eq(apps.id, appId),
+      ));
+      if (!app) throw new ForbiddenException('No permission');
+      const rows = await tx.update(appCustomizationResources).set({
+        enabled: false,
+        updatedBy: context.userId,
+        updatedAt: sql`clock_timestamp()`,
+      }).where(and(
+        eq(appCustomizationResources.tenantId, context.tenantId),
+        eq(appCustomizationResources.appId, appId),
+        eq(appCustomizationResources.enabled, true),
+        isNull(appCustomizationResources.deletedAt),
+      )).returning({ id: appCustomizationResources.id });
+      await writeTenantAudit(tx, context, 'app.customization_resource.emergency_disable', 'app', appId,
+        { appId, disabledResourceCount: rows.length });
+      return { disabled: rows.length };
+    });
+  }
+
   async bootstrap(context: TenantContext, appId: string, sessionId: string) {
     return withTenantTransaction(context, async (tx) => {
       const [app] = await tx.select({ id: apps.id }).from(apps).where(
@@ -288,6 +310,10 @@ export class CustomizationController {
   @Delete(':appId/customization/resources/:resourceId')
   remove(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('resourceId') resourceId: string) {
     return this.service.remove(context, parseInput(identifier, appId), parseInput(identifier, resourceId));
+  }
+  @Post(':appId/customization/emergency-disable')
+  emergencyDisable(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string) {
+    return this.service.emergencyDisable(context, parseInput(identifier, appId));
   }
 
   @Get(':appId/customization/bootstrap')

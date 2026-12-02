@@ -333,6 +333,29 @@ const portalDraftReply = z.looseObject({
 const widgetOutcomeReply = z.looseObject({ state: text, data: z.unknown().optional() });
 const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   '/health': { get: { reply: z.object({ status: z.literal('ok'), database: z.literal('connected') }) } },
+  '/apps/{appId}/customization/resources': {
+    get: { reply: z.array(z.looseObject({ id, name: text, kind: z.enum(['javascript', 'css']), sha256: text, version: integer, enabled: flag })) },
+    post: { body: z.looseObject({ name: text, kind: z.enum(['javascript', 'css']), content: text }), reply: z.looseObject({ id, name: text, kind: z.enum(['javascript', 'css']), sha256: text, version: integer, enabled: flag }), conflict: errorSchema },
+  },
+  '/apps/{appId}/customization/resources/{resourceId}': {
+    patch: { body: z.looseObject({ name: text.optional(), kind: z.enum(['javascript', 'css']).optional(), content: text.optional(), sortOrder: integer.optional(), enabled: flag.optional() }), reply: z.looseObject({ id, name: text, kind: z.enum(['javascript', 'css']), sha256: text, version: integer, enabled: flag }) },
+    delete: { reply: z.looseObject({ id, deletedAt: dateOrNull }) },
+  },
+  '/apps/{appId}/customization/resources/reorder': {
+    post: { body: z.object({ items: z.array(z.object({ id, sortOrder: integer })) }), reply: z.object({ ok: flag }) },
+  },
+  '/apps/{appId}/customization/emergency-disable': {
+    post: { reply: z.object({ disabled: integer }) },
+  },
+  '/apps/{appId}/customization/bootstrap': {
+    get: { query: z.object({ session: z.string() }), reply: z.looseObject({
+      protocol: z.literal('suzubase.customization.v1'), appId: id, sessionId: text,
+      capability: text, resources: z.array(z.looseObject({ id, kind: z.enum(['javascript', 'css']), sha256: text, version: integer })),
+    }) },
+  },
+  '/customization/resource/{appId}/{resourceId}': {
+    get: { query: z.object({ token: z.string() }), reply: text },
+  },
   '/auth/login': { post: { status: 200, body: authHttp.loginInput, description: 'Supply exactly one email or login name. Supply a factor after a two-factor challenge.',
     reply: z.union([z.object({ accessToken: text, expiresIn: integer }), z.object({ secondFactorRequired: z.literal(true) })]) } },
   '/auth/profile': { get: { reply: profile } },

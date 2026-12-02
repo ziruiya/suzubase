@@ -12,6 +12,7 @@ import { RichTextEditor, RichTextValue, richTextSummary } from './rich-text';
 import { draftKey, recoverDraft, removeDrafts, writeDraft, type Draft, type DraftScope } from './drafts';
 import { Turnstile, useSampleSiteKey } from './turnstile';
 import { AttachmentThumbs } from './thumbs';
+import { CustomizationRuntime } from './customization-runtime';
 
 type SaveState = 'editing' | 'local draft saved' | 'submitting' | 'success' | 'failed-retryable' | 'version conflict';
 const statusText: Record<SaveState, string> = {
@@ -458,6 +459,12 @@ export function RecordEditor({
     }
   }
   const busy = state === 'submitting';
+  const customizationPayload = {
+    recordId: record?.id ?? null,
+    recordNo: record?.recordNo ?? null,
+    mode: record ? 'edit' : 'create',
+    revision: baseline?.revision ?? null,
+  };
   const orderedCategories: { node: CategoryNode; depth: number }[] = [];
   if (app.categories) {
     const walk = (parentId: string | null, depth: number) => {
@@ -470,6 +477,25 @@ export function RecordEditor({
     walk(null, 0);
   }
   return <form className="editor stack" onSubmit={form.handleSubmit(submit)} noValidate>
+    <CustomizationRuntime
+      appId={app.id}
+      session={session}
+      event={state === 'success' ? 'record.edit.submit.success'
+        : busy ? 'record.edit.submit'
+        : 'record.edit.show'}
+      payload={customizationPayload}
+      onFieldSet={(fieldId, value) => {
+        const field = fields.find((entry) => entry.fieldId === fieldId);
+        if (!field?.editable || state === 'success' || state === 'submitting') return false;
+        form.setValue(fieldId, value ?? '', { shouldDirty: true, shouldValidate: true });
+        return true;
+      }}
+      onSubmitRequest={() => {
+        if (busy || state === 'success') return false;
+        void form.handleSubmit(submit)();
+        return true;
+      }}
+    />
     <div className="inline spread"><h2>{record ? 'Edit record ' + record.recordNo : 'New record'}</h2>
       <button type="button" onClick={onCancel} disabled={busy}>Cancel</button></div>
     <p role="status">{statusText[state]}</p>

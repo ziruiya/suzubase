@@ -62,6 +62,12 @@ test('R2 customization: isolated iframe, resource controls and cross-tenant deni
     await page.getByTitle('SuzuBase isolated customization').waitFor({ state: 'attached' });
     const frame = page.frameLocator('iframe[title="SuzuBase isolated customization"]');
     await frame.locator('body').waitFor({ state: 'attached' });
+    let customization = null;
+    for (let attempt = 0; attempt < 100 && customization !== 'active'; attempt += 1) {
+      customization = await frame.locator('body').evaluate((body) => body.dataset.customization ?? null);
+      if (customization !== 'active') await page.waitForTimeout(100);
+    }
+    assert.equal(customization, 'active');
     const data = await frame.locator('body').evaluate((body) => {
       let credentialRead = 'allowed';
       let localStorageRead = 'allowed';
@@ -80,8 +86,12 @@ test('R2 customization: isolated iframe, resource controls and cross-tenant deni
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('button', { name: 'Customization' }).click();
     await page.getByText('isolated-js').waitFor();
-    await page.getByRole('button', { name: 'Disable' }).first().click();
-    await page.getByRole('button', { name: 'Enable' }).waitFor();
+    const jsRow = page.getByText('isolated-js').locator('xpath=ancestor::li');
+    await jsRow.getByRole('button', { name: 'Disable' }).click();
+    await page.getByRole('button', { name: 'Enable' }).first().waitFor();
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('button', { name: 'Emergency disable all customization' }).click();
+    await page.getByRole('button', { name: 'Enable' }).first().waitFor();
   } finally {
     await browser.close();
   }

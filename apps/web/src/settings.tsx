@@ -164,6 +164,15 @@ function CustomizationSettings({ app, session }: { app: App; session: Session })
     } catch (entry) { setError(message(entry)); } finally { setBusy(false); }
   }
 
+  async function emergencyDisable() {
+    if (!window.confirm('Emergency-disable every customization resource for this app?')) return;
+    setBusy(true); setError('');
+    try {
+      await api(appPath(app.id) + '/customization/emergency-disable', session.token, json('POST'));
+      await refresh();
+    } catch (entry) { setError(message(entry)); } finally { setBusy(false); }
+  }
+
   async function reorder(index: number, direction: -1 | 1) {
     const next = index + direction;
     if (next < 0 || next >= items.length) return;
@@ -181,6 +190,9 @@ function CustomizationSettings({ app, session }: { app: App; session: Session })
     <h3>Desktop customization</h3>
     <p className="muted">Desktop-only. JavaScript runs in an isolated sandbox and cannot access SuzuBase credentials or APIs directly. This is not kintone JS API compatibility.</p>
     {error && <p role="alert" className="error">{error}</p>}
+    <button type="button" className="danger" disabled={busy} onClick={() => void emergencyDisable()}>
+      Emergency disable all customization
+    </button>
     <ul className="plain">{items.map((item, index) => <li className="stack" key={item.id}>
       <div className="inline spread"><strong>{item.name}</strong><span className="muted">{item.kind} · v{item.version}</span></div>
       <code>{item.sha256}</code>
