@@ -31,17 +31,22 @@ const ruleInput = z.strictObject({
     { message: 'Import notifications do not take field conditions' });
 const rulesInput = z.strictObject({ rules: z.array(ruleInput).max(50).refine((rules) => new Set(rules.map(({ id }) => id)).size === rules.length) });
 const appFilter = z.strictObject({ appId: identifier.optional() });
-const centerFilter = appFilter.extend({ after: identifier.optional(), read: z.enum(['read', 'unread']).optional() });
+const centerFilter = appFilter.extend({ after: identifier.optional(), read: z.enum(['read', 'unread', 'later']).optional() });
+const laterInput = z.strictObject({ later: z.boolean() });
 const noticeItem = z.object({
   id: identifier, appId: identifier.nullable(), createdAt: z.string(), readAt: z.string().nullable(),
+  readLaterAt: z.string().nullable(),
   appName: z.string(), title: z.string(), body: z.string(),
   sources: z.array(z.object({ ruleKey: z.string(), kind: z.string() })),
 });
 const centerReply = z.object({ items: z.array(noticeItem), next: identifier.nullable() });
 const preferencesInput = z.strictObject({
   emailEnabled: z.boolean(), emailScope: z.enum(['all', 'direct']), emailFormat: z.enum(['text', 'html']),
+  // L7: optional on write for backward compatibility — clients that do
+  // not know the field keep the stored value; reads always return it.
+  desktopEnabled: z.boolean().optional(),
 });
-export const notificationHttp = { ruleInput, rulesInput, appFilter, centerFilter, centerReply, preferences: preferencesInput };
+export const notificationHttp = { ruleInput, rulesInput, appFilter, centerFilter, centerReply, preferences: preferencesInput, laterInput };
 
 function own(context: TenantContext) {
   return and(eq(notifications.tenantId, context.tenantId), eq(notifications.userId, context.userId));
@@ -136,7 +141,8 @@ export class NotificationService {
   list(context: TenantContext, filters: z.infer<typeof centerFilter>) {
     return withTenantTransaction(context, async (tx) => {
       const scope = and(own(context), filters.appId ? eq(notifications.appId, filters.appId) : undefined,
-        filters.read === 'read' ? sql`${notifications.readAt} IS NOT NULL` : filters.read === 'unread' ? isNull(notifications.readAt) : undefined);
+        filters.read === 'read' ? sql`${notifications.readAt} IS NOT NULL` : filters.read === 'unread' ? isNull(notifications.readAt)
+          : filters.read === 'later' ? sql`${notifications.readLaterAt} IS NOT NULL` : undefined);
       const [anchor] = filters.after ? await tx.select({ id: notifications.id, createdAt: notifications.createdAt })
         .from(notifications).where(and(scope, eq(notifications.id, filters.after))) : [];
       if (filters.after && !anchor) throw new BadRequestException('Invalid notification cursor');
@@ -144,7 +150,7 @@ export class NotificationService {
       const rows = await tx.select({
         id: notifications.id, appId: notifications.appId, recordId: notifications.recordId, appName: apps.name,
         sourceType: notifications.sourceType, payload: notifications.payload, sources: notifications.sources,
-        title: notifications.title, body: notifications.body, readAt: notifications.readAt, createdAt: notifications.createdAt,
+        title: notifications.title, body: notifications.body, readAt: notifications.readAt, readLaterAt: notifications.readLaterAt, createdAt: notifications.createdAt,
       }).from(notifications).leftJoin(apps, and(eq(apps.tenantId, notifications.tenantId), eq(apps.id, notifications.appId)))
         .where(and(scope, anchor ? sql`(${notifications.createdAt}, ${notifications.id}) < (${anchor.createdAt}::timestamptz, ${anchor.id}::uuid)` : undefined))
         .orderBy(sql`${notifications.createdAt} DESC, ${notifications.id} DESC`).limit(limit + 1);
@@ -192,6 +198,17 @@ export class NotificationService {
         .where(and(own(context), id ? eq(notifications.id, id) : undefined,
           appId ? eq(notifications.appId, appId) : undefined, isNull(notifications.readAt)));
       return { read: true as const };
+    });
+  }
+
+  async readLater(context: TenantContext, id: string, later: boolean) {
+    return withTenantTransaction(context, async (tx) => {
+      const [row] = await tx.update(notifications)
+        .set({ readLaterAt: later ? sql`clock_timestamp()` : null })
+        .where(and(own(context), eq(notifications.id, id)))
+        .returning({ readLaterAt: notifications.readLaterAt });
+      if (!row) throw new NotFoundException('无权限');
+      return { readLater: row.readLaterAt !== null };
     });
   }
 
@@ -308,6 +325,12 @@ export class NotificationController {
   open(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
     return this.notifications.open(context, parseInput(identifier, id));
   }
+
+  @Post('notifications/:id/read-later')
+  @GuestAccessible()
+  readLater(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
+    return this.notifications.readLater(context, parseInput(identifier, id), parseInput(laterInput, body).later);
+  }
 }
 
 export const notificationPreferencesHttp = { preferencesInput };
@@ -323,7 +346,7 @@ export class NotificationPreferencesController {
     return withTenantTransaction(context, async (tx) => {
       const [member] = await tx.select({
         emailEnabled: tenantMembers.notificationEmailEnabled, emailScope: tenantMembers.notificationEmailScope,
-        emailFormat: tenantMembers.notificationEmailFormat,
+        emailFormat: tenantMembers.notificationEmailFormat, desktopEnabled: tenantMembers.notificationDesktopEnabled,
       }).from(tenantMembers).where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId)));
       if (!member) throw new NotFoundException('无权限');
       return member;
@@ -335,13 +358,17 @@ export class NotificationPreferencesController {
   savePreferences(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
     const input = parseInput(preferencesInput, body);
     return withTenantTransaction(context, async (tx) => {
+      const [current] = await tx.select({ desktopEnabled: tenantMembers.notificationDesktopEnabled })
+        .from(tenantMembers).where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId)));
+      if (!current) throw new NotFoundException('无权限');
       const [member] = await tx.update(tenantMembers).set({
         notificationEmailEnabled: input.emailEnabled, notificationEmailScope: input.emailScope,
         notificationEmailFormat: input.emailFormat,
+        notificationDesktopEnabled: input.desktopEnabled ?? current.desktopEnabled,
       }).where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId)))
         .returning({
           emailEnabled: tenantMembers.notificationEmailEnabled, emailScope: tenantMembers.notificationEmailScope,
-          emailFormat: tenantMembers.notificationEmailFormat,
+          emailFormat: tenantMembers.notificationEmailFormat, desktopEnabled: tenantMembers.notificationDesktopEnabled,
         });
       if (!member) throw new NotFoundException('无权限');
       return member;

@@ -2,8 +2,9 @@ import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableE
 import {
   and, eq, gt, isNull, or, records, recordUniqueValues, recordWorkflowState, sql, tenants, workflowAssignments, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
-import { fieldContract, AppAction, LookupConfiguration, RecordData, RelatedConfiguration, ReferencePresentation } from '@suzubase/shared-types';
+import { fieldContract, AppAction, LookupConfiguration, RecordData, RelatedConfiguration, ReferencePresentation, ViewCondition } from '@suzubase/shared-types';
 import { AppSchemaService } from './app-schema';
+import { normalizeValue } from './field-values';
 import { AuthorizationService } from './authorization';
 import { uniqueKey } from './schema-preflight';
 import { postgresErrorCode } from './validation';
@@ -44,6 +45,44 @@ export class RecordQueryService {
     );
     return { where, sort, sortValue, numericSort, descending, view, fields, data: this.authorization.projection(access), access };
   }
+  // O3 (R7-F): ad-hoc condition search scope. Conditions are evaluated by
+  // the SAME AuthorizationService.condition evaluator the view path uses;
+  // groups are AND-ed internally and OR-ed across groups (DNF), so a
+  // single group is exactly equivalent to a view with those conditions.
+  async adhocScope(tx: TenantTransaction, context: TenantContext, appId: string,
+    groups: ViewCondition[][]) {
+    const { fields: definitions, access } = await this.schema.access(tx, context, appId, 'view');
+    const visible = new Map(definitions
+      .filter(({ fieldId }) => this.authorization.fieldDecision(access, fieldId, 'view').allowed)
+      .map((field) => [field.fieldId, field]));
+    const predicates = groups.map((group) => and(...group.map((raw) => {
+      const field = visible.get(raw.fieldId);
+      if (!field || !fieldContract[field.type].filter) {
+        throw new BadRequestException('Condition field is not searchable');
+      }
+      if (raw.operator === 'current-user' && field.type !== 'user') {
+        throw new BadRequestException('current-user requires a user field');
+      }
+      if (raw.operator === 'current-user-group' && field.type !== 'group') {
+        throw new BadRequestException('current-user-group requires a group field');
+      }
+      let condition = raw;
+      if ('value' in raw && raw.value !== undefined) {
+        const normalized = normalizeValue(field.type, raw.value, field.options);
+        if (normalized === undefined) throw new BadRequestException('Invalid condition value');
+        condition = { ...raw, value: normalized };
+      }
+      return this.authorization.condition(context, condition as never, access.types.get(raw.fieldId));
+    })));
+    const where = and(
+      eq(records.tenantId, context.tenantId), eq(records.appId, appId), isNull(records.deletedAt),
+      this.authorization.recordScope(access, 'view'),
+      or(...predicates),
+    );
+    const fields = definitions.filter(({ fieldId }) => this.authorization.fieldDecision(access, fieldId, 'view').allowed);
+    return { where, fields, data: this.authorization.projection(access), access };
+  }
+
   async lookupSource(tx: TenantTransaction, context: TenantContext, config: LookupConfiguration,
     match: { key: string } | { recordId: string },
   ) {

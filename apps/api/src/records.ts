@@ -21,6 +21,7 @@ import { fieldChanges, serializeRecord, writeRecordEvent, type EventCausation } 
 import { FileService, fileIds } from './files';
 import { assertCategoryAssignments, categoryIdsInput, recordCategoryIds, replaceRecordCategories } from './categories';
 import { SearchService, searchInput } from './search';
+import { conditions } from './view-input';
 import { enqueueSearchEvent, projectSearchValues } from './search-projection';
 import { prepareTableRows, replaceTableRows, tableRowScope } from './table-rows';
 import { attachInitialWorkflow, initialWorkflow } from './workflow-data';
@@ -64,6 +65,11 @@ const pageInput = z.strictObject({
   limit: z.string().regex(/^[1-9][0-9]{0,2}$/).transform(Number).pipe(z.number().max(100)).optional(),
 });
 const relatedQuery = pageInput.pick({ after: true });
+const conditionSearchInput = z.strictObject({
+  groups: z.array(z.strictObject({ conditions })).min(1).max(5),
+  after: recordNoCursor.optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+});
 const calendarQuery = z.strictObject({
   view: identifier,
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
@@ -77,7 +83,7 @@ const recycleQuery = pageInput.omit({ view: true });
 const batchCreateInput = z.strictObject({ items: z.array(createInput).min(1).max(100) });
 const historyExportQuery = z.strictObject({ includeArchived: z.enum(['true', 'false']).optional() });
 const historyQuery = z.strictObject({ kind: z.string().min(1).max(64).optional(), fieldId: identifier.optional() });
-export const recordHttp = { createInput, updateInput, revisionInput, batchUpdateInput, batchCreateInput, restoreInput, calendarQuery,
+export const recordHttp = { createInput, updateInput, revisionInput, batchUpdateInput, batchCreateInput, restoreInput, calendarQuery, conditionSearchInput,
   pageInput, searchInput, aggregateQuery, recycleQuery, historyExportQuery, historyQuery, lookupPreviewInput, lookupRefreshInput, lookupSearchInput, relatedQuery };
 
 const keyPattern = /^[!-~]{1,128}$/;
@@ -919,6 +925,33 @@ export class RecordService {
     }
   }
 
+  async conditionSearch(context: TenantContext, appId: string, { groups, after, limit = 50 }: z.infer<typeof conditionSearchInput>) {
+    return withTenantTransaction(context, async (tx) => {
+      const { where, data, fields } = await this.query.adhocScope(tx, context, appId, groups.map(({ conditions }) => conditions));
+      const afterCondition = after === undefined ? undefined : gt(records.recordNo, BigInt(after));
+      const rows = await tx.select({
+        id: records.id, tenantId: records.tenantId, appId: records.appId, recordNo: records.recordNo,
+        schemaVersion: records.schemaVersion, revision: records.revision, status: records.status,
+        createdAt: records.createdAt, createdBy: records.createdBy, updatedAt: records.updatedAt,
+        updatedBy: records.updatedBy, deletedAt: records.deletedAt, deletedBy: records.deletedBy, data,
+      }).from(records).where(and(where, afterCondition)).orderBy(records.recordNo).limit(limit + 1);
+      const items = rows.slice(0, limit).map(serializeRecord);
+      const tables = fields.filter(({ type }) => type === 'table');
+      if (items.length && tables.length) {
+        const counts = await tx.select({
+          recordId: recordTableRows.recordId, fieldId: recordTableRows.fieldId, count: sql<string>`count(*)::text`,
+        }).from(recordTableRows).where(and(eq(recordTableRows.tenantId, context.tenantId), eq(recordTableRows.appId, appId),
+          inArray(recordTableRows.recordId, items.map(({ id }) => id)), inArray(recordTableRows.fieldId, tables.map(({ fieldId }) => fieldId)),
+        )).groupBy(recordTableRows.recordId, recordTableRows.fieldId);
+        const byRecordField = new Map(counts.map(({ recordId, fieldId, count }) => [recordId + fieldId, count]));
+        for (const item of items) {
+          for (const { fieldId } of tables) item.data[fieldId] = byRecordField.get(item.id + fieldId) ?? '0';
+        }
+      }
+      return { items, nextCursor: rows.length > limit ? rows[limit - 1].recordNo.toString() : null };
+    });
+  }
+
   async list(context: TenantContext, appId: string, { after, limit = 50, view, category }: z.infer<typeof pageInput>) {
     return withTenantTransaction(context, async (tx) => {
       const { where, sort, sortValue, numericSort, descending, data, fields } = await this.query.scope(tx, context, appId, view);
@@ -1295,6 +1328,13 @@ export class RecordsController {
   @GuestAccessible()
   list(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
     return this.service.list(context, parseInput(identifier, appId), parseInput(pageInput, query));
+  }
+
+  @Post('condition-search')
+  @AllowApiToken('view')
+  @GuestAccessible()
+  conditionSearch(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Body() body: unknown) {
+    return this.service.conditionSearch(context, parseInput(identifier, appId), parseInput(conditionSearchInput, body));
   }
 
   @Get(':recordId/related/:fieldId')

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, json, message, type AppSummary, type Session } from './api';
 
-type Notice = { id: string; appName: string; title: string; body: string; createdAt: string; readAt: string | null };
+type Notice = { id: string; appName: string; title: string; body: string; createdAt: string; readAt: string | null; readLaterAt: string | null };
 type Page = { items: Notice[]; next: string | null };
 
 export function useUnread(token: string | undefined) {
@@ -42,7 +42,7 @@ export function useUnread(token: string | undefined) {
 }
 
 
-type EmailPrefs = { emailEnabled: boolean; emailScope: 'all' | 'direct'; emailFormat: 'text' | 'html' };
+type EmailPrefs = { emailEnabled: boolean; emailScope: 'all' | 'direct'; emailFormat: 'text' | 'html'; desktopEnabled: boolean };
 
 export function EmailPreferences({ token }: { token: string }) {
   const [prefs, setPrefs] = useState<EmailPrefs>();
@@ -78,6 +78,15 @@ export function EmailPreferences({ token }: { token: string }) {
         <option value="all">All notifications</option>
         <option value="direct">Only ones addressed to me (mentions, workflow tasks)</option>
       </select></label>
+      <label className="option"><input type="checkbox" checked={prefs.desktopEnabled}
+        onChange={(event) => {
+          const enabled = event.target.checked;
+          if (enabled && 'Notification' in window && Notification.permission === 'default') {
+            void Notification.requestPermission();
+          }
+          void save({ ...prefs, desktopEnabled: enabled });
+        }} />
+        Desktop notifications (this browser)</label>
       <label>Format <select value={prefs.emailFormat} disabled={!prefs.emailEnabled}
         onChange={(event) => void save({ ...prefs, emailFormat: event.target.value as EmailPrefs['emailFormat'] })}>
         <option value="text">Plain text</option>
@@ -148,7 +157,7 @@ export function NotificationCenter({ session, appId, onOpen, onRead }: {
         setApplication(event.target.value);
       }}><option value="">All applications</option>{apps.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>}
       <label>Read status <select value={read} onChange={(event) => { setAfter(undefined); setRead(event.target.value); }}>
-        <option value="">All</option><option value="unread">Unread</option><option value="read">Read</option>
+        <option value="">All</option><option value="unread">Unread</option><option value="read">Read</option><option value="later">Read later</option>
       </select></label>
       <button type="button" disabled={busy} onClick={() => void mark()}>Mark all read</button>
     </div>
@@ -166,6 +175,10 @@ export function NotificationCenter({ session, appId, onOpen, onRead }: {
             onOpen(target.appId, target.recordId);
           })}>Open record</button>
           {!item.readAt && <button type="button" disabled={busy} onClick={() => void mark(item.id)}>Mark read</button>}
+          <button type="button" disabled={busy} onClick={() => void mutate(async () => {
+            await api(path + '/' + item.id + '/read-later', token, json('POST', { later: !item.readLaterAt }));
+            setPage(await list());
+          })}>{item.readLaterAt ? 'Remove read later' : 'Read later'}</button>
         </div>
       </li>)}</ul>
       {after && <button type="button" onClick={() => setAfter(undefined)}>First page</button>}
@@ -173,4 +186,55 @@ export function NotificationCenter({ session, appId, onOpen, onRead }: {
     </>}
     <EmailPreferences token={token} />
   </section>;
+}
+
+
+// L7 (R7-G): desktop notifications. Polls the unread count on the same
+// cadence as useUnread; when it rises and the user enabled the preference
+// and granted browser permission, the newest unread notification is shown
+// as a desktop notification. Every unsupported or denied path degrades
+// silently to in-app presentation.
+export function useDesktopNotifications(token: string | undefined, onNotify: () => void) {
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let lastCount: number | null = null;
+    let enabled = false;
+    async function loadPreferences() {
+      try {
+        const prefs = await api<EmailPrefs>('/notification-preferences', token!);
+        if (active) enabled = prefs.desktopEnabled;
+      } catch { enabled = false; }
+    }
+    async function check() {
+      if (!enabled || !('Notification' in window) || Notification.permission !== 'granted') return;
+      try {
+        const { count } = await api<{ count: string }>('/notifications/unread', token!);
+        const current = Number(count);
+        const previous = lastCount;
+        lastCount = current;
+        if (previous === null || current <= previous) return;
+        const page = await api<Page>('/notifications?read=unread', token!);
+        const latest = page.items[0];
+        if (!latest || !active) return;
+        const notice = new Notification(latest.title || 'SuzuBase', { body: latest.body || '' });
+        notice.onclick = () => { window.focus(); onNotify(); notice.close(); };
+      } catch { /* silent degradation */ }
+    }
+    function visibility() {
+      clearInterval(timer);
+      if (!document.hidden) {
+        void loadPreferences().then(check);
+        timer = setInterval(() => void check(), 30_000);
+      }
+    }
+    document.addEventListener('visibilitychange', visibility);
+    visibility();
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, [token, onNotify]);
 }
