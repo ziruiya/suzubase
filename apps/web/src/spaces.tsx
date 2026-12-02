@@ -116,6 +116,79 @@ function SpaceBanner({ spaceId, coverRef, token, height }: { spaceId: string; co
   return <div className="space-banner" style={style} aria-hidden="true" />;
 }
 
+
+interface SpaceTemplateSummary {
+  id: string; name: string; appCount: number;
+  apps: { sourceAppId: string; code: string; name: string }[];
+  space: { name: string; visibility: string };
+}
+interface SpaceTemplateBuild {
+  space: { id: string; name: string };
+  apps: { appId: string; code: string; name: string }[];
+  convertedFields: { appCode: string; fieldName: string; reason: string }[];
+  droppedActions: { appCode: string; actionName: string }[];
+  strippedAssignees: { appCode: string; count: number }[];
+  resetSettings: string[];
+}
+
+function SpaceTemplatesPanel({ token, openSpace }: { token: string; openSpace: (id: string) => void }) {
+  const [templates, setTemplates] = useState<SpaceTemplateSummary[]>([]);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  async function load() {
+    try { setTemplates(await api<SpaceTemplateSummary[]>('/space-templates', token)); }
+    catch (caught) { setError(message(caught)); }
+  }
+  useEffect(() => { void load(); }, []);
+  async function createSpace(event: FormEvent<HTMLFormElement>, template: SpaceTemplateSummary) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    try {
+      const built = await api<SpaceTemplateBuild>('/space-templates/' + template.id + '/create-space', token,
+        json('POST', { name: data.get('name') }));
+      const notes = [
+        ...built.convertedFields.map((field) => `${field.appCode}.${field.fieldName}: ${field.reason}`),
+        ...built.droppedActions.map((action) => `${action.appCode}: action "${action.actionName}" dropped (target outside the template)`),
+        ...built.strippedAssignees.map((entry) => `${entry.appCode}: ${entry.count} workflow assignee(s) left unassigned`),
+        ...built.resetSettings,
+      ];
+      setNotice(`Space "${built.space.name}" created with ${built.apps.length} application(s).` + (notes.length ? ' ' + notes.join(' ') : ''));
+      openSpace(built.space.id);
+    } catch (caught) { setError(message(caught)); }
+  }
+  if (!templates.length && !error) return null;
+  return <section aria-label="Space templates" className="stack">
+    <h3>Space templates</h3>
+    {error && <p className="error" role="alert">{error}</p>}
+    {notice && <p className="muted">{notice}</p>}
+    {templates.map((template) => <div className="panel stack" key={template.id}>
+      <div className="inline spread"><strong>{template.name}</strong>
+        <small className="muted">{template.appCount} application(s) · from space "{template.space.name}"</small></div>
+      <form className="inline" onSubmit={(event) => void createSpace(event, template)}>
+        <label>New space name <input name="name" required maxLength={120} /></label>
+        <button className="primary">Create space</button>
+      </form>
+      <div className="inline">
+        <button type="button" onClick={() => void (async () => {
+          const name = window.prompt('Rename template', template.name);
+          if (!name) return;
+          try {
+            await api('/space-templates/' + template.id, token, json('PATCH', { name }));
+            await load();
+          } catch (caught) { setError(message(caught)); }
+        })()}>Rename</button>
+        <button type="button" onClick={() => void (async () => {
+          if (!window.confirm('Delete this template? Spaces already created from it are not affected.')) return;
+          try {
+            await api('/space-templates/' + template.id, token, { method: 'DELETE' });
+            await load();
+          } catch (caught) { setError(message(caught)); }
+        })()}>Delete</button>
+      </div>
+    </div>)}
+  </section>;
+}
+
 export function SpacesSection({ session, openSpace }: { session: Session; openSpace: (id: string) => void }) {
   const [spaces, setSpaces] = useState<SpaceSummary[]>([]);
   const [creating, setCreating] = useState(false);
@@ -156,6 +229,7 @@ export function SpacesSection({ session, openSpace }: { session: Session; openSp
           <small>{space.visibility === 'members-only' ? 'Members only' : 'Public'} · {space.appCount} apps · {space.memberSubjects} members</small></span>
       </button>))}</div>
     {!spaces.length && !error && <p className="muted">No spaces you can enter yet. Applications without a space are listed below directly.</p>}
+    <SpaceTemplatesPanel token={token} openSpace={openSpace} />
   </section>;
 }
 
@@ -826,6 +900,23 @@ function SpaceSettings({ detail, token, run, back }: {
         {space.coverRef === 'upload' && <option value="upload">Uploaded image (current)</option>}
       </select></label>
       <button className="primary">Save settings</button>
+    </form>
+    <form className="stack" onSubmit={(event) => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      void run(async () => {
+        const result = await api<{ skippedApps: { name: string }[] }>('/space-templates', token,
+          json('POST', { spaceId: space.id, name: data.get('templateName') }));
+        if (result.skippedApps.length) {
+          throw new Error('Template saved, but these applications have no published version and were skipped: '
+            + result.skippedApps.map((entry) => entry.name).join(', '));
+        }
+      }, 'Space template saved.');
+    }}>
+      <label>Save this space as a template <input name="templateName" required maxLength={120} placeholder="Template name" /></label>
+      <p className="muted">The template captures the space settings and the published structure of its
+        applications. Records, members, guests and user/group assignments are not included.</p>
+      <button>Create template</button>
     </form>
     <label>Upload cover image (max 5MB)
       <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {

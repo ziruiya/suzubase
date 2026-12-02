@@ -8,6 +8,7 @@ import { notificationHttp, systemNotificationHttp } from './notifications';
 import { commentHttp } from './comments';
 import { csvHttp } from './csv';
 import { appCreationHttp } from './app-creation';
+import { spaceTemplatesHttp } from './space-templates';
 import { fileHttp } from './files';
 import { recordHttp } from './records';
 import { indexHttp } from './runtime-indexes';
@@ -107,6 +108,28 @@ const creationResult = z.object({
     importedRows: integer,
     errorReport: z.array(z.object({ line: integer, issues: z.array(z.looseObject({})) })),
   }),
+});
+const spaceTemplateSummary = z.object({
+  id, name: text, sourceSpaceId: id.nullable(), createdBy: id,
+  createdAt: timestamp, updatedAt: timestamp, appCount: integer,
+  apps: z.array(z.object({ sourceAppId: id, code: text, name: text })),
+  space: z.object({
+    name: text, visibility: text, coverRef: text.nullable(),
+    portalMultiTopic: flag, lockMembership: flag, onlyAdminsCreateApps: flag,
+  }),
+});
+const spaceTemplateCreateResult = z.object({
+  template: spaceTemplateSummary,
+  skippedApps: z.array(z.object({ appId: id, name: text, reason: text })),
+});
+const spaceTemplateBuildResult = z.object({
+  space: z.object({ id, name: text }),
+  apps: z.array(z.object({ sourceAppId: id, appId: id, code: text, name: text })),
+  convertedFields: z.array(z.object({ appCode: text, fieldCode: text, fieldName: text, reason: text })),
+  droppedActions: z.array(z.object({ appCode: text, actionName: text, reason: text })),
+  strippedAssignees: z.array(z.object({ appCode: text, count: integer })),
+  resetSettings: z.array(text),
+  workflowNotes: z.array(text),
 });
 const referencedBy = z.object({
   references: z.array(z.object({
@@ -331,6 +354,18 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [applications + '/referenced-by']: { get: { reply: referencedBy } },
   '/app-creation/preview': { post: { body: appCreationHttp.sourceInput, reply: creationPreview } },
   '/app-creation': { post: { body: appCreationHttp.createInput, reply: creationResult, conflict: errorSchema } },
+  '/space-templates': {
+    post: { body: spaceTemplatesHttp.createInput, reply: spaceTemplateCreateResult },
+    get: { reply: z.array(spaceTemplateSummary) },
+  },
+  '/space-templates/{id}': {
+    get: { reply: spaceTemplateSummary },
+    patch: { body: spaceTemplatesHttp.renameInput, reply: spaceTemplateSummary },
+    delete: { reply: z.object({ deleted: flag }) },
+  },
+  '/space-templates/{id}/create-space': {
+    post: { body: spaceTemplatesHttp.createSpaceInput, reply: spaceTemplateBuildResult, conflict: errorSchema },
+  },
   [applications + '/lifecycle']: { post: { body: appHttp.lifecycleInput, reply: app, conflict: errorSchema } },
   [applications + '/copy']: { post: { body: appHttp.appInput, reply: app, conflict: errorSchema } },
   [applications + '/selector-options']: { get: { reply: selectors } },
