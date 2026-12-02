@@ -4,9 +4,9 @@
 
 ## Baseline and candidate lineage
 
-- GitHub `ziruiya/suzubase` `main` is `bd0acdffda73975dc125b8a45228650fe8553043`. Its migration journal has 83 entries, `0000` through `0082_r7_oauth`.
+- GitHub `ziruiya/suzubase` `main` is `bd0acdffda73975dc125b8a45228650fe8553043`. Its migration journal has 82 entries, `0000` through `0081`.
 - Baseline CI run [46823608876](https://github.com/ziruiya/suzubase/actions/runs/46823608876) is a completed failure for that exact SHA: 471 discovered, 465 passed, 5 failed, 0 cancelled, 1 skipped. The failures were `SG-A-11`, `SG-A-18`, `SG-A-20`, `SG-A-21`, and `SG-A-22`; the integration failure caused the browser job to skip.
-- The candidate starts from the carried T7 work and preserves migration `0082`; no migration was added, edited, removed, or skipped. The repository journal remains at 83 entries.
+- The carried T7 candidate `af8e2a2` already includes `0082_r7_oauth`; its journal has 83 entries, `0000` through `0082`. The current candidate preserves that migration unchanged. Relative to `main`, `0082` is the only migration addition; no later migration was added, edited, removed, or skipped.
 - Relevant implementation commits: T7 OAuth `3d7cfb7ad8851196cbff006bf519fd7e0c34e1e2`; IPv6 SSRF `51bd78657f1a1d614ba523fa69448d9a0f442915`; runtime/deployment hardening `12a41a7a4e2b1895df31d717c132026afdc7897a`; 2.0.0/version and code-splitting batch `28e9b66fa89428394f0f78e606b4c42b028f934`.
 - The candidate code snapshot at the end of those implementation batches is `28e9b66fa89428394f0f78e606b4c42b028f934` (tree `1dd97ff89faaf72603f67e9052752bc2b777071d`). This evidence document and the security register are documentation-only follow-ups.
 

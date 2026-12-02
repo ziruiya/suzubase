@@ -30,4 +30,4 @@ This is a code-candidate summary, not an acceptance or deployment statement. Ove
 
 ## Migration journal
 
-The candidate includes 83 journal entries, `0000` through `0082`. Migration `0082` is preserved; this remediation added no migration. Historical migrations must remain immutable and be applied in forward order.
+The `main` baseline has 82 journal entries, `0000` through `0081`. The carried T7 candidate adds `0082_r7_oauth`, bringing the candidate to 83 entries; this remediation adds no further migration. Migration `0082` is preserved unchanged, and historical migrations must remain immutable and be applied in forward order.

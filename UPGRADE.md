@@ -11,7 +11,7 @@
 
 ## Forward migration and verification
 
-The candidate journal contains 83 ordered entries, from `0000` through `0082`. Inspect the rehearsal database's migration ledger before running anything; apply only the missing migrations in order, without editing, deleting, or skipping historical files. This code change adds no migration. Verify the final ledger and RLS state on the isolated copy, then run build, type-check, integration, and browser checks there.
+The `main` baseline journal contains 82 entries, from `0000` through `0081`. The carried T7 candidate adds `0082_r7_oauth`, so the candidate journal contains 83 ordered entries, from `0000` through `0082`; the subsequent hardening and release batches add no migration. Inspect the rehearsal database's migration ledger before running anything; apply only the missing migrations in order, without editing, deleting, or skipping historical files. Verify the final ledger and RLS state on the isolated copy, then run build, type-check, integration, and browser checks there.
 
 Do not treat the repository journal as evidence of the production database state. Downgrade by restoring the verified backup; no destructive reverse migration is provided.
 
