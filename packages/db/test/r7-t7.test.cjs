@@ -360,6 +360,82 @@ describe('R7 T7 OAuth authorization server', () => {
     assert.equal(dead.status, 401);
   });
 
+  it('T7-18 a foreign client cannot replay a consumed refresh token to revoke its family', async () => {
+    const owner = await registerClient();
+    const other = await registerClient();
+    const tokens = await fullFlow(adminToken, owner, { apps: [appId] });
+    const rotated = await refresh(owner, tokens.refresh_token);
+    assert.equal(rotated.status, 200);
+
+    const foreignReplay = await refresh(other, tokens.refresh_token);
+    assert.equal(foreignReplay.status, 400);
+    assert.equal((await request('/apps/' + appId + '/records', { token: rotated.body.access_token })).status, 200);
+    assert.equal((await refresh(owner, rotated.body.refresh_token)).status, 200);
+  });
+
+  it('T7-19 a foreign client cannot replay a consumed authorization code to revoke its tokens', async () => {
+    const owner = await registerClient();
+    const other = await registerClient();
+    const { code, verifier } = await approveFlow(adminToken, owner, { apps: [appId] });
+    const issued = await exchange(owner, code, verifier);
+    assert.equal(issued.status, 200);
+
+    const foreignReplay = await exchange(other, code, verifier);
+    assert.equal(foreignReplay.status, 400);
+    assert.equal((await request('/apps/' + appId + '/records', { token: issued.body.access_token })).status, 200);
+  });
+
+  it('T7-20 concurrent refresh replay commits family revocation before returning invalid_grant', async () => {
+    const client = await registerClient();
+    const tokens = await fullFlow(adminToken, client, { apps: [appId] });
+    const auditBefore = await adminQuery(
+      "SELECT COUNT(*)::int AS count FROM tenant_audit_events WHERE tenant_id = $1 AND action = 'oauth.refresh.replay'",
+      [admin.tenantId]);
+    const results = await Promise.all([
+      refresh(client, tokens.refresh_token),
+      refresh(client, tokens.refresh_token),
+    ]);
+    const success = results.find((result) => result.status === 200);
+    const failure = results.find((result) => result.status !== 200);
+    assert.ok(success, JSON.stringify(results.map((result) => result.status)));
+    assert.equal(failure.status, 400, JSON.stringify(failure.body));
+    assert.equal((await request('/apps/' + appId + '/records', { token: success.body.access_token })).status, 401);
+    const auditAfter = await adminQuery(
+      "SELECT COUNT(*)::int AS count FROM tenant_audit_events WHERE tenant_id = $1 AND action = 'oauth.refresh.replay'",
+      [admin.tenantId]);
+    assert.equal(auditAfter[0].count, auditBefore[0].count + 1);
+    assert.equal((await refresh(client, success.body.refresh_token)).status, 400);
+  });
+
+  it('T7-21 client authentication failures return 429 with Retry-After after the limit', async () => {
+    const unknown = { clientId: 'sboc_t7_unknown_rate_limit_' + randomBytes(8).toString('hex'), clientSecret: 'wrong' };
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      assert.equal((await exchange(unknown, 'unused', 'v'.repeat(43))).status, 401);
+    }
+    const unknownLimited = await exchange(unknown, 'unused', 'v'.repeat(43));
+    assert.equal(unknownLimited.status, 429);
+    assert.ok(Number(unknownLimited.headers.get('retry-after')) > 0);
+
+    const known = await registerClient();
+    const wrongSecret = { ...known, clientSecret: 'wrong-secret' };
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      assert.equal((await exchange(wrongSecret, 'unused', 'v'.repeat(43))).status, 401);
+    }
+    const knownLimited = await exchange(wrongSecret, 'unused', 'v'.repeat(43));
+    assert.equal(knownLimited.status, 429);
+    assert.ok(Number(knownLimited.headers.get('retry-after')) > 0);
+  });
+
+  it('T7-22 invalid authorization codes return 429 with Retry-After after the limit', async () => {
+    const client = await registerClient();
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      assert.equal((await exchange(client, 'sbac_t7_invalid_rate_limit', 'v'.repeat(43))).status, 400);
+    }
+    const limited = await exchange(client, 'sbac_t7_invalid_rate_limit', 'v'.repeat(43));
+    assert.equal(limited.status, 429);
+    assert.ok(Number(limited.headers.get('retry-after')) > 0);
+  });
+
   after(async () => {
     // Leave the shared test database as found for other suites.
     await adminQuery('GRANT INSERT ON tenant_audit_events TO suzubase_runtime').catch(() => {});

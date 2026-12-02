@@ -101,14 +101,29 @@ class WindowLimiter {
   exceeded(key: string, limit: number): boolean {
     const now = Date.now();
     const fresh = (this.windows.get(key) ?? []).filter((at) => now - at < 60_000);
+    if (fresh.length >= limit) {
+      this.windows.set(key, fresh);
+      return true;
+    }
+    if (!this.windows.has(key) && this.windows.size >= 20_000) {
+      for (const [oldKey, entries] of this.windows) {
+        if (!entries.length || now - entries[entries.length - 1] >= 60_000) this.windows.delete(oldKey);
+        if (this.windows.size < 20_000) break;
+      }
+      if (this.windows.size >= 20_000) this.windows.delete(this.windows.keys().next().value!);
+    }
     fresh.push(now);
     this.windows.set(key, fresh);
-    return fresh.length > limit;
+    return false;
   }
 }
 const limiter = new WindowLimiter();
 function tooManyRequests(): HttpException {
   return new HttpException({ error: 'temporarily_unavailable', error_description: 'Rate limit exceeded' }, 429);
+}
+function rejectClientAuthentication(clientId: string): never {
+  if (limiter.exceeded('oauth-auth-fail:' + clientId, 10)) throw tooManyRequests();
+  throw oauthError('invalid_client', 'Client authentication failed', 401);
 }
 function oauthError(error: string, description: string, status = 400): HttpException {
   return new HttpException({ error, error_description: description }, status);
@@ -132,6 +147,11 @@ function requireMember(context: TenantContext): Sessionish {
 
 interface ClientAuth {
   tenantId: string; clientRowId: string; clientType: string; enabled: boolean;
+}
+
+function rejectAuthorizationCode(client: ClientAuth, description: string): never {
+  if (limiter.exceeded('oauth-code-fail:' + client.clientRowId, 20)) throw tooManyRequests();
+  throw oauthError('invalid_grant', description);
 }
 
 @Injectable()
@@ -254,18 +274,12 @@ export class OAuthService {
       if (colon > 0) { basicId = decoded.slice(0, colon); basicSecret = decoded.slice(colon + 1); }
     }
     const clientId = basicId ?? bodyClientId;
-    if (!clientId) throw oauthError('invalid_client', 'Client authentication is required', 401);
+    if (!clientId) rejectClientAuthentication('missing:' + clientIp(request as never));
     const known = await findOAuthClient(clientId);
-    if (!known) {
-      limiter.exceeded('oauth-auth-fail:' + clientId, 10);
-      throw oauthError('invalid_client', 'Client authentication failed', 401);
-    }
+    if (!known) rejectClientAuthentication(clientId);
     if (known.clientType === 'confidential') {
       const verified = basicSecret !== undefined ? await verifyOAuthClient(clientId, basicSecret) : undefined;
-      if (!verified) {
-        if (limiter.exceeded('oauth-auth-fail:' + clientId, 10)) throw tooManyRequests();
-        throw oauthError('invalid_client', 'Client authentication failed', 401);
-      }
+      if (!verified) rejectClientAuthentication(clientId);
       return verified;
     }
     return known;
@@ -336,12 +350,14 @@ export class OAuthService {
     }
     const codeContext = await oauthCodeContext(input.code);
     if (!codeContext || codeContext.tenantId !== client.tenantId) {
-      limiter.exceeded('oauth-code-fail:' + client.clientRowId, 20);
-      throw oauthError('invalid_grant', 'Authorization code is invalid');
+      rejectAuthorizationCode(client, 'Authorization code is invalid');
+    }
+    if (codeContext.clientRowId !== client.clientRowId) {
+      rejectAuthorizationCode(client, 'Authorization code is invalid');
     }
     const tenant: TenantContext = { tenantId: codeContext.tenantId, userId: codeContext.userId };
     if (codeContext.redirectUri !== input.redirect_uri) {
-      throw oauthError('invalid_grant', 'redirect_uri does not match the authorization request');
+      rejectAuthorizationCode(client, 'redirect_uri does not match the authorization request');
     }
     if (!hashEquals(pkceS256(input.code_verifier), codeContext.pkceChallenge)) {
       // A wrong verifier never consumes the code, but the attempt is
@@ -358,38 +374,53 @@ export class OAuthService {
       // Replay of a consumed code: revoke everything it issued, with an
       // audit trail, in its own committed transaction (spec T7-04).
       await withTenantTransaction(tenant, async (tx) => {
+        const [grant] = await tx.select({ clientRowId: oauthGrants.clientRowId }).from(oauthGrants)
+          .where(and(eq(oauthGrants.tenantId, tenant.tenantId), eq(oauthGrants.id, codeContext.grantId)));
+        if (!grant || grant.clientRowId !== client.clientRowId) return;
         await tx.update(oauthTokens).set({ revokedAt: new Date().toISOString() })
           .where(and(eq(oauthTokens.tenantId, tenant.tenantId), eq(oauthTokens.codeId, codeContext.codeId), isNull(oauthTokens.revokedAt)));
         await writeTenantAudit(tx, tenant, 'oauth.code.replay', 'oauth-grant', codeContext.grantId, { clientRowId: client.clientRowId });
       });
-      throw oauthError('invalid_grant', 'Authorization code has already been used');
+      rejectAuthorizationCode(client, 'Authorization code has already been used');
     }
-    return withTenantTransaction(tenant, async (tx) => {
+    const outcome = await withTenantTransaction(tenant, async (tx) => {
       const [code] = await tx.select().from(oauthAuthorizationCodes)
         .where(and(eq(oauthAuthorizationCodes.tenantId, tenant.tenantId), eq(oauthAuthorizationCodes.id, codeContext.codeId)))
         .for('update');
-      if (!code || code.consumedAt) throw oauthError('invalid_grant', 'Authorization code is invalid');
-      if (new Date(code.expiresAt).getTime() <= Date.now()) throw oauthError('invalid_grant', 'Authorization code has expired');
+      if (!code) return { status: 'invalid', message: 'Authorization code is invalid' } as const;
       const [grantRow] = await tx.select({ clientRowId: oauthGrants.clientRowId }).from(oauthGrants)
         .where(and(eq(oauthGrants.tenantId, tenant.tenantId), eq(oauthGrants.id, code.grantId)));
       if (!grantRow || grantRow.clientRowId !== client.clientRowId) {
-        throw oauthError('invalid_grant', 'Authorization code was not issued to this client');
+        return { status: 'invalid', message: 'Authorization code is invalid' } as const;
+      }
+      if (code.consumedAt) {
+        await tx.update(oauthTokens).set({ revokedAt: new Date().toISOString() })
+          .where(and(eq(oauthTokens.tenantId, tenant.tenantId), eq(oauthTokens.codeId, code.id), isNull(oauthTokens.revokedAt)));
+        await writeTenantAudit(tx, tenant, 'oauth.code.replay', 'oauth-grant', code.grantId, { clientRowId: client.clientRowId });
+        return { status: 'invalid', message: 'Authorization code has already been used' } as const;
+      }
+      if (new Date(code.expiresAt).getTime() <= Date.now()) {
+        return { status: 'invalid', message: 'Authorization code has expired' } as const;
       }
       // redirect_uri and the PKCE verifier were already verified against
       // the pre-tenant code context before this transaction opened.
       const grant = await this.memberGate(tx, tenant, code.grantId);
-      if (!grant) throw oauthError('invalid_grant', 'Authorization is no longer valid');
+      if (!grant) return { status: 'invalid', message: 'Authorization is no longer valid' } as const;
       // Atomic consumption: exactly one concurrent exchange can win.
       const consumed = await tx.update(oauthAuthorizationCodes).set({ consumedAt: new Date().toISOString() })
         .where(and(eq(oauthAuthorizationCodes.tenantId, tenant.tenantId), eq(oauthAuthorizationCodes.id, code.id), isNull(oauthAuthorizationCodes.consumedAt)))
         .returning();
-      if (!consumed.length) throw oauthError('invalid_grant', 'Authorization code has already been used');
+      if (!consumed.length) {
+        return { status: 'invalid', message: 'Authorization code has already been used' } as const;
+      }
       const familyId = randomUUID();
       const pair = await this.issuePair(tx, tenant, grant, familyId,
         new Date(Date.now() + FAMILY_ABSOLUTE_MS).toISOString(), code.id);
       await writeTenantAudit(tx, tenant, 'oauth.code.consumed', 'oauth-grant', grant.id, { clientRowId: client.clientRowId });
-      return pair;
+      return { status: 'issued', pair } as const;
     });
+    if (outcome.status === 'invalid') rejectAuthorizationCode(client, outcome.message);
+    return outcome.pair;
   }
 
   private async rotateRefresh(client: ClientAuth, input: z.infer<typeof tokenInput>) {
@@ -398,11 +429,17 @@ export class OAuthService {
     if (!lookup || lookup.kind !== 'refresh' || lookup.tenantId !== client.tenantId) {
       throw oauthError('invalid_grant', 'Refresh token is invalid');
     }
+    if (lookup.clientRowId !== client.clientRowId) {
+      throw oauthError('invalid_grant', 'Refresh token is invalid');
+    }
     const tenant: TenantContext = { tenantId: lookup.tenantId, userId: lookup.userId };
     if (lookup.consumedAt || lookup.revokedAt) {
       // Reuse of a rotated or revoked refresh token revokes the whole
       // family (spec T7-05), committed before the error is returned.
       await withTenantTransaction(tenant, async (tx) => {
+        const [grant] = await tx.select({ clientRowId: oauthGrants.clientRowId }).from(oauthGrants)
+          .where(and(eq(oauthGrants.tenantId, tenant.tenantId), eq(oauthGrants.id, lookup.grantId)));
+        if (!grant || grant.clientRowId !== client.clientRowId) return;
         const [row] = await tx.select({ familyId: oauthTokens.familyId }).from(oauthTokens)
           .where(and(eq(oauthTokens.tenantId, tenant.tenantId), eq(oauthTokens.id, lookup.tokenId)));
         if (row) {
@@ -413,19 +450,25 @@ export class OAuthService {
       });
       throw oauthError('invalid_grant', 'Refresh token has already been used');
     }
-    return withTenantTransaction(tenant, async (tx) => {
+    const outcome = await withTenantTransaction(tenant, async (tx) => {
       const [token] = await tx.select().from(oauthTokens)
         .where(and(eq(oauthTokens.tenantId, tenant.tenantId), eq(oauthTokens.id, lookup.tokenId)))
         .for('update');
-      if (!token || token.consumedAt || token.revokedAt) throw oauthError('invalid_grant', 'Refresh token is invalid');
-      if (new Date(token.expiresAt).getTime() <= Date.now()) throw oauthError('invalid_grant', 'Refresh token has expired');
-      if (new Date(token.createdAt).getTime() <= Date.now() - REFRESH_IDLE_MS) {
-        throw oauthError('invalid_grant', 'Refresh token has been idle too long');
-      }
+      if (!token) return { replay: false, pair: null } as const;
       const [grantRow] = await tx.select({ clientRowId: oauthGrants.clientRowId }).from(oauthGrants)
         .where(and(eq(oauthGrants.tenantId, tenant.tenantId), eq(oauthGrants.id, token.grantId)));
       if (!grantRow || grantRow.clientRowId !== client.clientRowId) {
-        throw oauthError('invalid_grant', 'Refresh token was not issued to this client');
+        return { replay: false, pair: null } as const;
+      }
+      if (token.consumedAt || token.revokedAt) {
+        await tx.update(oauthTokens).set({ revokedAt: new Date().toISOString() })
+          .where(and(eq(oauthTokens.tenantId, tenant.tenantId), eq(oauthTokens.familyId, token.familyId), isNull(oauthTokens.revokedAt)));
+        await writeTenantAudit(tx, tenant, 'oauth.refresh.replay', 'oauth-grant', token.grantId, { clientRowId: client.clientRowId });
+        return { replay: true, pair: null } as const;
+      }
+      if (new Date(token.expiresAt).getTime() <= Date.now()) throw oauthError('invalid_grant', 'Refresh token has expired');
+      if (new Date(token.createdAt).getTime() <= Date.now() - REFRESH_IDLE_MS) {
+        throw oauthError('invalid_grant', 'Refresh token has been idle too long');
       }
       const grant = await this.memberGate(tx, tenant, token.grantId);
       if (!grant) throw oauthError('invalid_grant', 'Authorization is no longer valid');
@@ -435,8 +478,11 @@ export class OAuthService {
       // inherits the presented token's expiry instant.
       const pair = await this.issuePair(tx, tenant, grant, token.familyId, token.expiresAt, token.codeId ?? undefined);
       await writeTenantAudit(tx, tenant, 'oauth.token.refreshed', 'oauth-grant', grant.id, { clientRowId: client.clientRowId });
-      return pair;
+      return { replay: false, pair } as const;
     });
+    if (outcome.replay) throw oauthError('invalid_grant', 'Refresh token has already been used');
+    if (!outcome.pair) throw oauthError('invalid_grant', 'Refresh token is invalid');
+    return outcome.pair;
   }
 
   // ---- Revocation -----------------------------------------------------------

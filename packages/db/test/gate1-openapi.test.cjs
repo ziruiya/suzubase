@@ -51,5 +51,13 @@ test('GF-11 Gate 1 OpenAPI documents live request, query, and response contracts
   assert.ok(getSchema(paths['/workflow/tasks'].get, '200').properties.items);
   const preflightSchema = getSchema(paths[root + '/csv/preflight'].post, '201');
   assert.ok(preflightSchema.properties.eligibleRows && preflightSchema.properties.importedRows);
+  for (const oauthPath of ['/tenant/oauth-clients', '/tenant/oauth-clients/{id}/rotate-secret',
+    '/tenant/oauth-clients/{id}/disable', '/oauth/authorize', '/oauth/authorize/decision',
+    '/oauth/token', '/oauth/revoke', '/oauth/grants', '/oauth/grants/{id}/revoke']) {
+    assert.ok(paths[oauthPath], oauthPath);
+  }
+  assert.ok(paths['/oauth/authorize'].get.parameters.some(({ name }) => name === 'code_challenge'));
+  assert.ok(paths['/oauth/token'].post.requestBody.content['application/json'].schema.properties.grant_type);
+  assert.ok(getSchema(paths['/oauth/token'].post, '200').properties.access_token);
   t.diagnostic(operations.length + ' live operations with response schemas');
 });

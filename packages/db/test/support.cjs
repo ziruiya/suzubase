@@ -57,7 +57,7 @@ async function request(path, { method = 'GET', token, body, headers = {} } = {})
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(10000),
   });
-  return { status: response.status, body: await response.json() };
+  return { status: response.status, body: await response.json(), headers: response.headers };
 }
 
 async function expectRequest(status, path, options) {
