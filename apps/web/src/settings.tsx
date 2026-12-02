@@ -109,7 +109,98 @@ export function attributesFromForm(input: FormData, type: FieldType): FieldAttri
   }
   return Object.keys(attributes).length ? attributes : undefined;
 }
-const tabs = ['Form', 'Views', 'Charts', 'Categories', 'Workflow', 'Automation', 'Notifications', 'Permissions', 'General', 'Actions', 'Integrations', 'Import / export', 'Indexes'] as const;
+const tabs = ['Form', 'Views', 'Charts', 'Categories', 'Workflow', 'Automation', 'Notifications', 'Permissions', 'Customization', 'General', 'Actions', 'Integrations', 'Import / export', 'Indexes'] as const;
+
+type CustomizationResource = {
+  id: string;
+  name: string;
+  kind: 'javascript' | 'css';
+  sha256: string;
+  version: number;
+  sortOrder: number;
+  enabled: boolean;
+};
+
+function CustomizationSettings({ app, session }: { app: App; session: Session }) {
+  const path = appPath(app.id) + '/customization/resources';
+  const [items, setItems] = useState<CustomizationResource[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const refresh = async () => setItems(await api<CustomizationResource[]>(path, session.token));
+  useEffect(() => { void refresh().catch((entry) => setError(message(entry))); }, [app.id]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true); setError('');
+    const form = event.currentTarget;
+    const input = new FormData(form);
+    try {
+      await api(path, session.token, json('POST', {
+        name: input.get('name'),
+        kind: input.get('kind'),
+        content: input.get('content'),
+        sortOrder: Number(input.get('sortOrder') || 0),
+        enabled: input.has('enabled'),
+      }));
+      form.reset();
+      await refresh();
+    } catch (entry) { setError(message(entry)); } finally { setBusy(false); }
+  }
+
+  async function patch(id: string, body: Record<string, unknown>) {
+    setBusy(true); setError('');
+    try {
+      await api(path + '/' + id, session.token, json('PATCH', body));
+      await refresh();
+    } catch (entry) { setError(message(entry)); } finally { setBusy(false); }
+  }
+
+  async function remove(id: string) {
+    if (!window.confirm('Delete this customization resource?')) return;
+    setBusy(true); setError('');
+    try {
+      await api(path + '/' + id, session.token, { method: 'DELETE' });
+      await refresh();
+    } catch (entry) { setError(message(entry)); } finally { setBusy(false); }
+  }
+
+  async function reorder(index: number, direction: -1 | 1) {
+    const next = index + direction;
+    if (next < 0 || next >= items.length) return;
+    const reordered = [...items];
+    [reordered[index], reordered[next]] = [reordered[next], reordered[index]];
+    const updates = reordered.map((item, position) => ({ id: item.id, sortOrder: position }));
+    setBusy(true); setError('');
+    try {
+      await api(path + '/reorder', session.token, json('POST', { items: updates }));
+      await refresh();
+    } catch (entry) { setError(message(entry)); } finally { setBusy(false); }
+  }
+
+  return <section className="stack">
+    <h3>Desktop customization</h3>
+    <p className="muted">Desktop-only. JavaScript runs in an isolated sandbox and cannot access SuzuBase credentials or APIs directly. This is not kintone JS API compatibility.</p>
+    {error && <p role="alert" className="error">{error}</p>}
+    <ul className="plain">{items.map((item, index) => <li className="stack" key={item.id}>
+      <div className="inline spread"><strong>{item.name}</strong><span className="muted">{item.kind} · v{item.version}</span></div>
+      <code>{item.sha256}</code>
+      <div className="inline">
+        <button type="button" disabled={busy} onClick={() => void patch(item.id, { enabled: !item.enabled })}>{item.enabled ? 'Disable' : 'Enable'}</button>
+        <button type="button" disabled={busy || index === 0} onClick={() => void reorder(index, -1)}>Move up</button>
+        <button type="button" disabled={busy || index === items.length - 1} onClick={() => void reorder(index, 1)}>Move down</button>
+        <button type="button" disabled={busy} onClick={() => void remove(item.id)}>Delete</button>
+      </div>
+    </li>)}</ul>
+    <form className="stack" onSubmit={submit}>
+      <label>Name <input name="name" required maxLength={120} /></label>
+      <label>Type <select name="kind"><option value="javascript">JavaScript</option><option value="css">CSS</option></select></label>
+      <label>Content <textarea name="content" required maxLength={2097152} rows={12} /></label>
+      <label>Sort order <input name="sortOrder" type="number" min={0} max={100000} defaultValue={0} /></label>
+      <label className="option"><input name="enabled" type="checkbox" defaultChecked /> Enabled</label>
+      <button className="primary" type="submit" disabled={busy}>Upload</button>
+    </form>
+  </section>;
+}
 
 export function Settings({ app, session, narrow, onClose, reload, initialTab }: {
   app: App; session: Session; narrow: boolean; onClose: () => void; reload: () => Promise<void>;
@@ -251,6 +342,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
     {active === 'Automation' && <AutomationSettings app={app} token={token} />}
     {active === 'Notifications' && <NotificationSettings appId={app.id} token={token} fields={definitions} onSaved={refreshDraft} />}
     {active === 'Permissions' && <PermissionsSettings app={app} fields={definitions} session={session} refresh={refreshDraft} />}
+    {active === 'Customization' && <CustomizationSettings app={app} session={session} />}
     {active === 'General' && <form className="stack" onSubmit={(event) => {
       event.preventDefault(); const data = new FormData(event.currentTarget);
       void run(async () => {

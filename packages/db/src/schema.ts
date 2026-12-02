@@ -2002,6 +2002,43 @@ export const tenantAuditEvents = pgTable('tenant_audit_events', {
   primaryKey({ columns: [t.tenantId, t.id] }),
 ]);
 
+// R2: isolated desktop customization resources. Content is immutable per
+// version and addressed by a tenant/app/resource hash binding. Runtime
+// loading is mediated by short-lived server-issued capability tokens.
+export const appCustomizationResources = pgTable('app_customization_resources', {
+  tenantId: tenantId(),
+  appId: uuid('app_id').notNull(),
+  id: uuid().notNull().defaultRandom(),
+  name: text().notNull(),
+  kind: text().notNull(),
+  mimeType: text('mime_type').notNull(),
+  content: text().notNull(),
+  sha256: text().notNull(),
+  version: integer().notNull().default(1),
+  sortOrder: integer('sort_order').notNull().default(0),
+  enabled: boolean().notNull().default(true),
+  createdBy: uuid('created_by').notNull(),
+  updatedBy: uuid('updated_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+  deletedAt: time('deleted_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.appId, t.id] }),
+  unique().on(t.tenantId, t.appId, t.id, t.sha256),
+  check('app_customization_kind_check', sql`${t.kind} IN ('javascript','css')`),
+  check('app_customization_mime_check', sql`${t.mimeType} IN ('text/javascript','text/css')`),
+  check('app_customization_version_check', sql`${t.version} >= 1`),
+  check('app_customization_sort_check', sql`${t.sortOrder} >= 0 AND ${t.sortOrder} <= 100000`),
+  foreignKey({
+    columns: [t.tenantId, t.appId],
+    foreignColumns: [apps.tenantId, apps.id],
+  }),
+  foreignKey({
+    columns: [t.tenantId, t.createdBy],
+    foreignColumns: [tenantMembers.tenantId, tenantMembers.userId],
+  }),
+]);
+
 // R6B: app-level webhook configuration (T8) over the automation engine.
 export const appWebhookConfigs = pgTable('app_webhook_configs', {
   tenantId: tenantId(),

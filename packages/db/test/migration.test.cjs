@@ -41,7 +41,7 @@ test('all Drizzle migrations run from an empty PostgreSQL database and can be re
       ORDER BY c.relname
     `);
     assert.deepEqual(rows.map(({ relname }) => relname), [
-      'api_tokens', 'app_counters', 'app_groups', 'app_purge_task_files', 'app_purge_tasks', 'app_versions', 'app_webhook_configs', 'apps', 'auto_number_counters',
+      'api_tokens', 'app_counters', 'app_customization_resources', 'app_groups', 'app_purge_task_files', 'app_purge_tasks', 'app_versions', 'app_webhook_configs', 'apps', 'auto_number_counters',
       'automation_audit_events', 'automation_cadence_plans', 'automation_cadence_slots', 'automation_date_backfills', 'automation_grants', 'automation_problem_chains', 'automation_rule_versions', 'automation_rules',
       'automation_run_actions', 'automation_runs', 'automation_schedules', 'automation_webhook_attempts', 'automation_webhook_deliveries', 'automation_webhook_endpoints',
       'bulk_delete_tasks', 'chart_snapshots', 'comment_mentions', 'csv_jobs', 'deployment_instance', 'export_jobs',

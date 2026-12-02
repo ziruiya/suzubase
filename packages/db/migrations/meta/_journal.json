@@ -582,6 +582,13 @@
       "when": 1796100021000,
       "tag": "0082_r7_oauth",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1796100022000,
+      "tag": "0083_r2_customization_resources",
+      "breakpoints": true
     }
   ]
 }

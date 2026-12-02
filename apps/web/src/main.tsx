@@ -9,6 +9,7 @@ import { NotificationCenter, useDesktopNotifications, useUnread } from './notifi
 import { AttachmentThumbs } from './thumbs';
 import { Turnstile, sampleInfo, type SampleInfo } from './turnstile';
 import { SampleWatermark } from './watermark';
+import { CustomizationRuntime } from './customization-runtime';
 import './style.css';
 
 const BulkEdit = lazy(() => import('./bulk-edit.js').then(({ BulkEdit }) => ({ default: BulkEdit })));
@@ -390,6 +391,20 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   return <div className="stack">
     <nav aria-label="Page location" className="inline breadcrumb"><button onClick={leave}>Applications</button>
       {screen !== 'list' && <button onClick={back}>{app.name}</button>}</nav>
+    <CustomizationRuntime
+      appId={app.id}
+      session={session}
+      event={screen === 'list' ? 'record.list.show'
+        : screen === 'detail' ? 'record.detail.show'
+        : screen === 'edit' ? 'record.edit.show'
+        : screen === 'new' ? 'record.edit.show'
+        : 'record.detail.show'}
+      payload={screen === 'detail' && form
+        ? { recordId: form.record.id, recordNo: form.record.recordNo, revision: form.record.revision }
+        : screen === 'new' ? { mode: 'create' } : screen === 'edit' && form
+          ? { recordId: form.record.id, recordNo: form.record.recordNo, revision: form.record.revision }
+          : { mode: 'view' }}
+    />
     {feedback && <p className="banner" role="status">{feedback}</p>}
     {error && <p role="alert" className="error">{error}</p>}
     {screen === 'notifications' && <NotificationCenter session={session} appId={appId}
