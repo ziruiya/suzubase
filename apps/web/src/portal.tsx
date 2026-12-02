@@ -217,6 +217,104 @@ function SpaceListView({ session, data, openSpace, reload }: {
 
 interface TemplateInfo { id: string; name: string; category: string; description: string; creates: string[] }
 
+interface CreationPreviewColumn { header: string; name: string; type: string; mixed: boolean; note: string | null; samples: string[] }
+interface CreationPreview { kind: string; encoding: string | null; rowCount: number; columns: CreationPreviewColumn[] }
+
+function CreateFromFile({ token, navigate }: { token: string; navigate: Navigate }) {
+  const [payload, setPayload] = useState<{ kind: 'csv' | 'xlsx'; contentBase64: string } | null>(null);
+  const [preview, setPreview] = useState<CreationPreview | null>(null);
+  const [columns, setColumns] = useState<{ header: string; name: string; type: string }[]>([]);
+  const [encoding, setEncoding] = useState('utf-8');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState('');
+
+  async function runPreview(next: { kind: 'csv' | 'xlsx'; contentBase64: string }, nextEncoding?: string) {
+    setBusy(true); setError(''); setResult('');
+    try {
+      const body = { ...next, ...(next.kind === 'csv' ? { encoding: nextEncoding ?? encoding } : {}) };
+      const data = await api<CreationPreview>('/app-creation/preview', token, json('POST', body));
+      setPreview(data);
+      if (data.encoding) setEncoding(data.encoding);
+      setColumns(data.columns.map((column) => ({ header: column.header, name: column.name, type: column.type })));
+    } catch (caught) { setError(message(caught)); setPreview(null); }
+    setBusy(false);
+  }
+
+  async function onFile(file: File) {
+    const kind = file.name.toLowerCase().endsWith('.xlsx') ? 'xlsx' : 'csv';
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('Could not read the file'));
+      reader.readAsDataURL(file);
+    });
+    const next = { kind, contentBase64: dataUrl.split(',')[1] ?? '' } as { kind: 'csv' | 'xlsx'; contentBase64: string };
+    setPayload(next);
+    await runPreview(next, 'utf-8');
+  }
+
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!payload || !preview) return;
+    const formData = new FormData(event.currentTarget);
+    setBusy(true); setError('');
+    try {
+      const body = {
+        ...payload,
+        ...(payload.kind === 'csv' ? { encoding } : {}),
+        name: formData.get('name'), code: formData.get('code'), columns,
+      };
+      const created = await api<{ app: { id: string }; import: { imported: number; failed: number; errorReport: { line: number }[] } }>('/app-creation', token, json('POST', body));
+      setResult(`Imported ${created.import.imported} rows${created.import.failed ? `, ${created.import.failed} rows failed (first at line ${created.import.errorReport[0]?.line ?? '?'})` : ''}.`);
+      navigate(created.app.id);
+    } catch (caught) { setError(message(caught)); }
+    setBusy(false);
+  }
+
+  return <div className="panel stack">
+    <strong>Create from an Excel or CSV file</strong>
+    <p className="muted">Upload a .xlsx (first worksheet) or .csv file. Column types are inferred from the
+      values; check them before creating — after creation, field types can only be changed within the
+      usual schema rules.</p>
+    <label>File <input type="file" accept=".csv,.xlsx" onChange={(event) => {
+      const file = event.target.files?.[0];
+      if (file) void onFile(file);
+    }} /></label>
+    {error && <p className="error" role="alert">{error}</p>}
+    {busy && <p className="muted">Working…</p>}
+    {preview && payload && <form className="stack" onSubmit={(event) => void create(event)}>
+      <p className="muted">{preview.rowCount} data rows detected.</p>
+      {payload.kind === 'csv' && <label>Text encoding <select value={encoding} onChange={(event) => {
+        setEncoding(event.target.value);
+        if (payload) void runPreview(payload, event.target.value);
+      }}>
+        <option value="utf-8">UTF-8</option>
+        <option value="shift_jis">Shift_JIS</option>
+      </select></label>}
+      <table className="data-table"><thead><tr><th>Column</th><th>Field name</th><th>Type</th><th>Samples</th></tr></thead>
+        <tbody>{preview.columns.map((column, index) => <tr key={column.header}>
+          <td>{column.header}{column.mixed && <> <span className="badge">mixed → text</span></>}{column.note && <><br /><small className="muted">{column.note}</small></>}</td>
+          <td><input value={columns[index]?.name ?? column.name} onChange={(event) => setColumns((current) =>
+            current.map((entry, at) => at === index ? { ...entry, name: event.target.value } : entry))} required /></td>
+          <td><select value={columns[index]?.type ?? column.type} onChange={(event) => setColumns((current) =>
+            current.map((entry, at) => at === index ? { ...entry, type: event.target.value } : entry))}>
+            <option value="text">Text</option>
+            <option value="multiline">Multi-line text</option>
+            <option value="number">Number</option>
+            <option value="date">Date</option>
+            <option value="datetime">Date &amp; time</option>
+          </select></td>
+          <td><small className="muted">{column.samples.join(' / ')}</small></td>
+        </tr>)}</tbody></table>
+      <label>Application name <input name="name" required /></label>
+      <label>App code <input name="code" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
+      <button className="primary" disabled={busy}>Create application and import</button>
+      {result && <p className="muted">{result}</p>}
+    </form>}
+  </div>;
+}
+
 function AppGridView({ session, widget, data, navigate }: {
   session: Session; widget: PortalWidgetInstance; data: unknown; navigate: Navigate;
 }) {
@@ -265,6 +363,7 @@ function AppGridView({ session, widget, data, navigate }: {
       </fieldset>
       <button className="primary">Create application</button>
     </form>}
+    {creating && canCreate && <CreateFromFile token={token} navigate={navigate} />}
     <div className="app-grid">{apps.map((app) =>
       <button className="app-card" key={app.id} onClick={() => navigate(app.id)}>
         <span className="app-icon" aria-hidden="true">{app.name.slice(0, 1)}</span>

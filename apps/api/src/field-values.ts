@@ -7,6 +7,15 @@ import { identifier } from './validation';
 const localDate = z.iso.date();
 const localTime = z.iso.time({ precision: 0 });
 const offsetDateTime = z.iso.datetime({ offset: true });
+
+/** R7-D: the record-write validators, reused by the creation wizard's type
+ * inference so an inferred type always passes the import pipeline. */
+export function isDateValue(value: string): boolean {
+  return localDate.safeParse(value).success;
+}
+export function isDateTimeValue(value: string): boolean {
+  return offsetDateTime.safeParse(value).success;
+}
 const email = z.email();
 
 /** The single length rule for field attributes (R1-00, GPT P1-03): Unicode code points, used by the publish gate, default validation and record writes alike. */
