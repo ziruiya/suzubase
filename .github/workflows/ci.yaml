@@ -35,6 +35,7 @@ jobs:
       # itself is started by packages/db/test/sample-guest.test.cjs).
       TURNSTILE_SECRET_KEY: sample-test-secret
       TURNSTILE_SITEVERIFY_URL: http://127.0.0.1:18777/siteverify
+      SUZUBASE_PREVIEW_ALLOWED_HOSTS: localhost,127.0.0.1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -48,8 +49,10 @@ jobs:
       - run: pnpm -r --workspace-concurrency=1 build
       - run: pnpm -r --workspace-concurrency=1 typecheck
       - run: pnpm exec playwright install --with-deps chromium
-      - name: Set integration system notification credential
-        run: printf 'SUZUBASE_SYSTEM_NOTIFICATION_SECRET=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - name: Set integration credentials
+        run: |
+          printf 'SESSION_SECRET=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          printf 'SUZUBASE_SYSTEM_NOTIFICATION_SECRET=%s\n' "$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       - name: Migrate and start API
         run: |
           pnpm --filter @suzubase/db migrate

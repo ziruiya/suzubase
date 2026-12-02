@@ -50,6 +50,8 @@ async function request(path, { method = 'GET', token, body, headers = {} } = {})
   const response = await fetch(new URL(path, apiUrl), {
     method,
     headers: {
+      // Keep client-IP assertions stable between direct and containerized test runners.
+      'x-forwarded-for': '127.0.0.1',
       ...(body && { 'Content-Type': 'application/json' }),
       ...(token && { Authorization: `Bearer ${token}` }),
       ...headers,

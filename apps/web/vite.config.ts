@@ -7,11 +7,27 @@ const proxy = {
     rewrite: (path: string) => path.replace(/^\/api(?=\/|$)/, ''),
   },
 };
-export default defineConfig({
-  resolve: { alias: { '@suzubase/shared-types': fileURLToPath(new URL('../../packages/shared-types/src/index.ts', import.meta.url)) } },
-  server: { proxy },
-  // The production site is served by vite preview behind the Cloudflare
-  // Tunnel under its public hostname; vite 7 blocks unknown Host headers
-  // unless they are allowlisted here (hotfix 1.3.1).
-  preview: { proxy, allowedHosts: ['suzubase.suzu.life'] },
+const previewAllowedHosts = [...new Set((process.env.SUZUBASE_PREVIEW_ALLOWED_HOSTS ?? '')
+  .split(',').map((host) => host.trim().toLowerCase()).filter(Boolean))];
+if (previewAllowedHosts.some((host) => host === '*' || host.includes('*') || host.startsWith('.'))) {
+  throw new Error('SUZUBASE_PREVIEW_ALLOWED_HOSTS must list exact hosts; wildcard hosts are not allowed');
+}
+export default defineConfig(({ isPreview }) => {
+  if (isPreview && previewAllowedHosts.length === 0) {
+    throw new Error('SUZUBASE_PREVIEW_ALLOWED_HOSTS must list the exact hosts permitted by Vite preview');
+  }
+  return {
+    resolve: { alias: { '@suzubase/shared-types': fileURLToPath(new URL('../../packages/shared-types/src/index.ts', import.meta.url)) } },
+    server: { proxy },
+    preview: { proxy, allowedHosts: previewAllowedHosts },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.replace(/\\/g, '/').match(/node_modules\/(react|react-dom|scheduler)\//)) return 'vendor-react';
+          },
+        },
+      },
+    },
+  };
 });

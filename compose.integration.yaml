@@ -1,0 +1,119 @@
+x-workspace: &workspace
+  image: suzubase-test:local
+  pull_policy: never
+  build:
+    context: .
+    target: integration-test
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: suzubase
+      POSTGRES_PASSWORD: ${TEST_POSTGRES_PASSWORD:?Set TEST_POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: suzubase_test
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U suzubase -d suzubase_test -h 127.0.0.1"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    networks:
+      integration:
+        ipv4_address: 172.30.250.5
+
+  migrate:
+    <<: *workspace
+    command: pnpm --filter @suzubase/db migrate
+    environment:
+      ADMIN_DATABASE_URL: postgres://suzubase:${TEST_POSTGRES_PASSWORD:?Set TEST_POSTGRES_PASSWORD in .env}@postgres:5432/suzubase_test
+      MIGRATION_DATABASE_URL: postgres://suzubase_migration:${TEST_MIGRATION_DATABASE_PASSWORD:?Set TEST_MIGRATION_DATABASE_PASSWORD in .env}@postgres:5432/suzubase_test
+      RUNTIME_DATABASE_PASSWORD: ${TEST_RUNTIME_DATABASE_PASSWORD:?Set TEST_RUNTIME_DATABASE_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [integration]
+
+  api:
+    <<: *workspace
+    command: pnpm --filter @suzubase/api start
+    environment:
+      ATTACHMENT_DIRECTORY: /workspace/attachments
+      DATABASE_URL: postgres://suzubase_runtime:${TEST_RUNTIME_DATABASE_PASSWORD:?Set TEST_RUNTIME_DATABASE_PASSWORD in .env}@postgres:5432/suzubase_test
+      SESSION_SECRET: ${TEST_SESSION_SECRET:?Set TEST_SESSION_SECRET in .env}
+      SUZUBASE_SYSTEM_NOTIFICATION_SECRET: ${TEST_SYSTEM_NOTIFICATION_SECRET:?Set TEST_SYSTEM_NOTIFICATION_SECRET in .env}
+      TURNSTILE_SECRET_KEY: ${TEST_TURNSTILE_SECRET_KEY:?Set TEST_TURNSTILE_SECRET_KEY in .env}
+      TURNSTILE_SITEVERIFY_URL: http://172.30.250.3:18777/siteverify
+      TRUSTED_PROXY_IPS: 172.30.250.3,172.30.250.4
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    extra_hosts:
+      - "example.com:93.184.216.34"
+      - "private.example.com:10.0.0.9"
+    volumes:
+      - integration-attachments:/workspace/attachments
+    networks:
+      integration:
+        ipv4_address: 172.30.250.2
+
+  web:
+    <<: *workspace
+    command: pnpm --filter @suzubase/web exec vite preview --host 0.0.0.0 --port 5173
+    environment:
+      SUZUBASE_API_ORIGIN: http://api:3000
+      SUZUBASE_PREVIEW_ALLOWED_HOSTS: web,localhost,127.0.0.1
+    ports:
+      - "127.0.0.1:${TEST_WEB_PORT:-15173}:5173"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    networks:
+      integration:
+        ipv4_address: 172.30.250.4
+
+  integration:
+    <<: *workspace
+    command: pnpm test
+    environment:
+      ADMIN_DATABASE_URL: postgres://suzubase:${TEST_POSTGRES_PASSWORD:?Set TEST_POSTGRES_PASSWORD in .env}@postgres:5432/suzubase_test
+      MIGRATION_DATABASE_URL: postgres://suzubase_migration:${TEST_MIGRATION_DATABASE_PASSWORD:?Set TEST_MIGRATION_DATABASE_PASSWORD in .env}@postgres:5432/suzubase_test
+      RUNTIME_DATABASE_PASSWORD: ${TEST_RUNTIME_DATABASE_PASSWORD:?Set TEST_RUNTIME_DATABASE_PASSWORD in .env}
+      DATABASE_URL: postgres://suzubase_runtime:${TEST_RUNTIME_DATABASE_PASSWORD:?Set TEST_RUNTIME_DATABASE_PASSWORD in .env}@postgres:5432/suzubase_test
+      SESSION_SECRET: ${TEST_SESSION_SECRET:?Set TEST_SESSION_SECRET in .env}
+      SUZUBASE_SYSTEM_NOTIFICATION_SECRET: ${TEST_SYSTEM_NOTIFICATION_SECRET:?Set TEST_SYSTEM_NOTIFICATION_SECRET in .env}
+      TURNSTILE_SECRET_KEY: ${TEST_TURNSTILE_SECRET_KEY:?Set TEST_TURNSTILE_SECRET_KEY in .env}
+      PLAYWRIGHT_CHROMIUM_EXECUTABLE: /usr/bin/chromium
+      TURNSTILE_STUB_BIND_HOST: 0.0.0.0
+      TEST_API_URL: http://api:3000
+      TEST_WEB_URL: http://web:5173
+      NODE_OPTIONS: --require=/workspace/test/browser/secure-context.cjs
+    volumes:
+      - integration-attachments:/workspace/attachments
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    networks:
+      integration:
+        ipv4_address: 172.30.250.3
+
+networks:
+  integration:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.250.0/24
+
+volumes:
+  integration-attachments:

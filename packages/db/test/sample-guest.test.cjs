@@ -30,7 +30,7 @@ before(async () => {
       res.end(JSON.stringify({ success: token === 'good-token' }));
     });
   });
-  await new Promise((resolve) => stub.listen(18777, '127.0.0.1', resolve));
+  await new Promise((resolve) => stub.listen(18777, process.env.TURNSTILE_STUB_BIND_HOST ?? '127.0.0.1', resolve));
 
   admin = await provision({ isAdmin: true, canCreateApps: true });
   adminToken = await login(admin);

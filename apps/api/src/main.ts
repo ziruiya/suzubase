@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { JwtModule } from '@nestjs/jwt';
 import { SessionController, SessionProfileController, SessionGuard } from './identity';
 import { TenantAdminController, TenantAdminService } from './tenant-admin';
@@ -44,6 +44,14 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { completeOpenApi } from './openapi';
 import { checkDatabase, tenantAuditEvents, withTenantTransaction } from '@suzubase/db';
 
+function requiredSessionSecret(): string {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret?.trim()) throw new Error('SESSION_SECRET must be configured with a non-empty value before the API can start');
+  return secret;
+}
+
+const sessionSecret = requiredSessionSecret();
+
 @Controller()
 class HealthController {
 
@@ -60,7 +68,7 @@ class HealthController {
 
 @Module({
   imports: [JwtModule.register({
-    secret: process.env.SESSION_SECRET ?? randomBytes(32).toString('hex'),
+    secret: sessionSecret,
     signOptions: { algorithm: 'HS256', expiresIn: '1h', issuer: 'suzubase', audience: 'suzubase-session' },
     verifyOptions: { algorithms: ['HS256'], issuer: 'suzubase', audience: 'suzubase-session' },
   })],
@@ -139,7 +147,6 @@ function installRateLimit(adapter: FastifyAdapter) {
     windows.set(key, fresh);
     return undefined;
   };
-  const sessionSecret = process.env.SESSION_SECRET;
   const principalOf = (request: { headers: Record<string, unknown> }):
     { key: string; tenantId?: string; userId?: string } | undefined => {
     const header = String(request.headers.authorization ?? '');
@@ -246,7 +253,7 @@ async function main() {
         if (!finished) { finished = true; done(error); }
       });
     });
-  const config = new DocumentBuilder().setTitle('SuzuBase').setVersion('1')
+  const config = new DocumentBuilder().setTitle('SuzuBase').setVersion('2.0.0')
     .addBearerAuth({ type: 'http', scheme: 'bearer', description: 'Send a session JWT or an app token on supported app routes. Token administration requires a session.' }).build();
   SwaggerModule.setup('docs', app, () => completeOpenApi(SwaggerModule.createDocument(app, config)));
   await app.listen(Number(process.env.PORT ?? 3000), '0.0.0.0');

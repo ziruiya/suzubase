@@ -64,7 +64,7 @@ test('P3-D resolvePublicIps rejects the whole DNS result set when any answer is 
   assert.equal(mixedResult.error.code, 'WEBHOOK_SSRF_BLOCKED');
 });
 
-test('P3-D default transport pins the validated IP, verifies TLS, and never follows redirects', async () => {
+test('P3-D default transport pins the IP, verifies TLS, and never follows redirects', async () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'suzubase-webhook-tls-'));
   const keyPath = path.join(directory, 'key.pem');
   const certificatePath = path.join(directory, 'certificate.pem');
@@ -104,16 +104,24 @@ test('P3-D default transport pins the validated IP, verifies TLS, and never foll
       }).then((result) => process.stdout.write(JSON.stringify(result)))
         .catch((error) => { console.error(error); process.exitCode = 1; });
     `;
-    const { stdout } = await run(process.execPath, ['-e', script], {
-      windowsHide: true,
-      timeout: 5000,
-      env: { ...process.env, NODE_EXTRA_CA_CERTS: certificatePath, WEBHOOK_TEST_URL: url },
-    });
-    const result = JSON.parse(stdout);
+    const request = async (trustFixtureCertificate) => {
+      const env = { ...process.env, WEBHOOK_TEST_URL: url };
+      delete env.NODE_EXTRA_CA_CERTS;
+      if (trustFixtureCertificate) env.NODE_EXTRA_CA_CERTS = certificatePath;
+      const { stdout } = await run(process.execPath, ['-e', script], {
+        windowsHide: true, timeout: 5000, env,
+      });
+      return JSON.parse(stdout);
+    };
+    const untrustedResult = await request(false);
+    assert.equal(untrustedResult.type, 'error');
+    assert.equal(hits.length, 0, 'an untrusted TLS certificate must prevent the HTTP request');
+
+    const result = await request(true);
     assert.equal(result.type, 'response');
     assert.equal(result.status, 302);
     assert.deepEqual(hits, ['/redirect']);
-    assert.deepEqual(serverNames, [host]);
+    assert.ok(serverNames.includes(host), 'the URL hostname must be used for TLS SNI');
   } finally {
     if (server) await new Promise((resolve) => server.close(resolve));
     rmSync(directory, { recursive: true, force: true });

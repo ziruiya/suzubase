@@ -1,7 +1,9 @@
 x-workspace: &workspace
   image: suzubase-dev:local
   pull_policy: never
-  build: .
+  build:
+    context: .
+    target: app
 
 services:
   postgres:
@@ -9,7 +11,7 @@ services:
     pull_policy: never
     environment:
       POSTGRES_USER: suzubase
-      POSTGRES_PASSWORD: suzubase-dev
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: suzubase
     volumes:
       - postgres-data:/var/lib/postgresql/data
@@ -22,10 +24,9 @@ services:
     <<: *workspace
     command: pnpm --filter @suzubase/db migrate
     environment:
-      ADMIN_DATABASE_URL: postgres://suzubase:suzubase-dev@postgres:5432/suzubase
-      MIGRATION_DATABASE_URL: postgres://suzubase_migration:suzubase-migration-dev@postgres:5432/suzubase
-      RUNTIME_DATABASE_PASSWORD: suzubase-runtime-dev
-      SUZUBASE_SYSTEM_NOTIFICATION_SECRET: ${SUZUBASE_SYSTEM_NOTIFICATION_SECRET:-}
+      ADMIN_DATABASE_URL: postgres://suzubase:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/suzubase
+      MIGRATION_DATABASE_URL: postgres://suzubase_migration:${MIGRATION_DATABASE_PASSWORD:?Set MIGRATION_DATABASE_PASSWORD in .env}@postgres:5432/suzubase
+      RUNTIME_DATABASE_PASSWORD: ${RUNTIME_DATABASE_PASSWORD:?Set RUNTIME_DATABASE_PASSWORD in .env}
     depends_on:
       postgres:
         condition: service_healthy
@@ -35,8 +36,11 @@ services:
     environment:
       ATTACHMENT_DIRECTORY: /workspace/attachments
       SEARCH_TIMING: ${SEARCH_TIMING:-0}
-      DATABASE_URL: postgres://suzubase_runtime:suzubase-runtime-dev@postgres:5432/suzubase
-      SUZUBASE_SYSTEM_NOTIFICATION_SECRET: ${SUZUBASE_SYSTEM_NOTIFICATION_SECRET:-}
+      DATABASE_URL: postgres://suzubase_runtime:${RUNTIME_DATABASE_PASSWORD:?Set RUNTIME_DATABASE_PASSWORD in .env}@postgres:5432/suzubase
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+      SUZUBASE_SYSTEM_NOTIFICATION_SECRET: ${SUZUBASE_SYSTEM_NOTIFICATION_SECRET:?Set SUZUBASE_SYSTEM_NOTIFICATION_SECRET in .env}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      TURNSTILE_SITEVERIFY_URL: ${TURNSTILE_SITEVERIFY_URL:-https://challenges.cloudflare.com/turnstile/v0/siteverify}
     volumes:
       - attachment-data:/workspace/attachments
     depends_on:
@@ -53,9 +57,10 @@ services:
     <<: *workspace
     command: node apps/api/dist/worker.js
     environment:
-      DATABASE_URL: postgres://suzubase_runtime:suzubase-runtime-dev@postgres:5432/suzubase
+      DATABASE_URL: postgres://suzubase_runtime:${RUNTIME_DATABASE_PASSWORD:?Set RUNTIME_DATABASE_PASSWORD in .env}@postgres:5432/suzubase
+      INDEX_DATABASE_URL: postgres://suzubase_migration:${MIGRATION_DATABASE_PASSWORD:?Set MIGRATION_DATABASE_PASSWORD in .env}@postgres:5432/suzubase
+      SUZUBASE_SYSTEM_NOTIFICATION_SECRET: ${SUZUBASE_SYSTEM_NOTIFICATION_SECRET:?Set SUZUBASE_SYSTEM_NOTIFICATION_SECRET in .env}
       ATTACHMENT_DIRECTORY: /workspace/attachments
-      INDEX_DATABASE_URL: postgres://suzubase_migration:suzubase-migration-dev@postgres:5432/suzubase
       ATTACHMENT_RETENTION_HOURS: ${ATTACHMENT_RETENTION_HOURS:-720}
       ATTACHMENT_TEMPORARY_EXPIRY_HOURS: ${ATTACHMENT_TEMPORARY_EXPIRY_HOURS:-24}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -74,6 +79,7 @@ services:
     command: pnpm --filter @suzubase/web exec vite preview --host 0.0.0.0 --port 5173
     environment:
       SUZUBASE_API_ORIGIN: http://api:3000
+      SUZUBASE_PREVIEW_ALLOWED_HOSTS: ${SUZUBASE_PREVIEW_ALLOWED_HOSTS:?Set SUZUBASE_PREVIEW_ALLOWED_HOSTS in .env}
     ports:
       - "127.0.0.1:${WEB_PORT:-5173}:5173"
 
