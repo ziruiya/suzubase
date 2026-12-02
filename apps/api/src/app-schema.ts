@@ -5,9 +5,9 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, appPurgeTasks, apps, appCounters, appVersions, eq, records, fields, isNull, lte, memberGroups, organizations, or, recordReferences, recordUniqueValues, spaceAuditEvents, spaces, sql, tenantMembers, users, TenantContext, TenantTransaction, withTenantTransaction,
+  and, appPurgeTasks, apps, appCounters, appVersions, eq, records, fields, isNull, lte, memberGroups, organizations, or, recordReferences, recordUniqueValues, spaceAuditEvents, spaces, sql, tenantMembers, users, workflowDefinitions, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
-import { AclConfiguration, AppAction, autoNumberHelp, calculationDisplayFormats, defaultNowSentinel, fieldContract, fieldTypes, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, optionFieldTypes, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, SavedView, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
+import { AclConfiguration, AppAction, autoNumberHelp, calculationDisplayFormats, defaultNowSentinel, fieldContract, fieldTypes, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, optionFieldTypes, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, SavedView, type AssigneeSource, type WorkflowAction, type WorkflowState, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { AuthorizationService, formulaReferences, RecordAccess } from './authorization';
 import { AllowApiToken, AuthenticatedTenant, SessionGuard } from './identity';
@@ -33,7 +33,7 @@ import { fieldChanges, serializeRecord, writeRecordEvent } from './record-events
 import { enqueueSearchEvent, projectSearchValues, searchableKinds } from './search-projection';
 import { recordReprojectionTask } from './search-reprojection';
 import { normalizeReferencePresentation, referencePresentation } from './reference-config';
-import { copyWorkflow, publishedWorkflowStates } from './workflow-graph';
+import { copyWorkflow, currentWorkflow, publishedWorkflowStates, readWorkflowGraph, replaceGraph } from './workflow-graph';
 import { conditions, viewInput } from './view-input';
 import { chartInput } from './chart-input';
 import { categoryConfigurationInput, categoryRemovalProblems, validateCategoryTree } from './categories';
@@ -236,6 +236,29 @@ export const appHttp = {
   takeoverInput,
 };
 
+
+type AppVersionRow = typeof appVersions.$inferSelect;
+
+export interface AppStructureSnapshot {
+  sourceAppId: string;
+  code: string;
+  name: string;
+  titleFieldId: string | null;
+  settings: Record<string, unknown>;
+  fields: FieldDefinition[];
+  views: ViewConfiguration;
+  formLayout: AppVersionRow['formLayout'];
+  categories: AppVersionRow['categoryConfiguration'];
+  actions: AppVersionRow['actions'];
+  workflow: { states: WorkflowState[]; actions: WorkflowAction[] } | null;
+}
+
+export interface SpaceTemplateBuildOutcome {
+  apps: { sourceAppId: string; appId: string; code: string; name: string }[];
+  convertedFields: { appCode: string; fieldCode: string; fieldName: string; reason: string }[];
+  droppedActions: { appCode: string; actionName: string; reason: string }[];
+  strippedAssignees: { appCode: string; count: number }[];
+}
 
 @Injectable()
 export class AppSchemaService {
@@ -600,6 +623,270 @@ export class AppSchemaService {
       if (postgresErrorCode(error) === '23505') throw new ConflictException('App code already in use');
       throw error;
     }
+  }
+
+  /**
+   * R7-E (B7): read one app's published structure as a self-contained
+   * snapshot for a space template. Returns null when the app has never
+   * been published (callers record it as skipped). Mirrors exactly what
+   * copy() reads: fields, views, layout, categories, actions, workflow.
+   */
+  async readPublishedStructure(
+    tx: TenantTransaction, context: TenantContext, appId: string,
+  ): Promise<AppStructureSnapshot | null> {
+    const [app] = await tx.select().from(apps).where(and(
+      eq(apps.tenantId, context.tenantId), eq(apps.id, appId), isNull(apps.deletedAt),
+    ));
+    if (!app || !app.publishedSchemaVersion) return null;
+    const version = app.publishedSchemaVersion;
+    const fields = await this.getFields(tx, context, appId, version);
+    const views = await this.getViews(tx, context, appId, version);
+    const formLayout = await this.layout(tx, context, appId, version);
+    const versionRow = await this.getVersion(tx, context, appId, version);
+    const definition = await currentWorkflow(tx, { tenantId: context.tenantId, appId });
+    const workflow = definition ? await readWorkflowGraph(tx, definition) : null;
+    const { description, icon, themeColor, duplicateHint, numericPrecision, adminMemo,
+      attachmentMaxBytes, attachmentMaxCount, attachmentTypes, localDrafts,
+      commentsEnabled, inlineEditEnabled, thumbnailsEnabled, fiscalYearStartMonth, workflowEnabled } = app;
+    return {
+      sourceAppId: appId, code: app.code, name: app.name, titleFieldId: app.titleFieldId,
+      settings: {
+        description, icon, themeColor, duplicateHint, numericPrecision, adminMemo,
+        attachmentMaxBytes, attachmentMaxCount, attachmentTypes, localDrafts,
+        commentsEnabled, inlineEditEnabled, thumbnailsEnabled, fiscalYearStartMonth, workflowEnabled,
+      },
+      fields, views, formLayout,
+      categories: versionRow.categoryConfiguration,
+      actions: versionRow.actions,
+      workflow: workflow ? { states: workflow.states, actions: workflow.actions } : null,
+    };
+  }
+
+  /**
+   * R7-E (B7): build every app of a space template inside the caller's
+   * transaction, in two passes. Pass 1 creates the apps and fields;
+   * references whose target app is part of the same template are left
+   * pointing at the source ids and resolved in pass 2, once every app's
+   * field mapping exists. References pointing OUTSIDE the template follow
+   * the frozen policy: lookup/related fields are converted to plain text
+   * fields, record actions are dropped, and workflow assignees bound to
+   * concrete users/organizations/groups are stripped (creator/previous
+   * and user-field sources survive). Every loss is reported.
+   */
+  async buildAppsFromStructure(
+    tx: TenantTransaction, context: TenantContext, spaceId: string,
+    structures: AppStructureSnapshot[],
+  ): Promise<SpaceTemplateBuildOutcome> {
+    const remapPresentation = <T extends {
+      displayFieldIds?: string[];
+      conditions?: { fieldId: string }[];
+      sort?: { fieldId: string } | null;
+    }>(config: T, mapping: Map<string, string>): T => ({
+      ...config,
+      displayFieldIds: config.displayFieldIds?.map((id) => mapping.get(id)!),
+      conditions: config.conditions?.map((condition) => ({ ...condition, fieldId: mapping.get(condition.fieldId)! })),
+      sort: config.sort ? { ...config.sort, fieldId: mapping.get(config.sort.fieldId)! } : config.sort,
+    });
+    const sourceIds = new Set(structures.map((structure) => structure.sourceAppId));
+    const takenCodes = new Set((await tx.select({ code: apps.code }).from(apps)
+      .where(eq(apps.tenantId, context.tenantId))).map((row) => row.code));
+    const outcome: SpaceTemplateBuildOutcome = {
+      apps: [], convertedFields: [], droppedActions: [], strippedAssignees: [],
+    };
+    // Field ids are pre-generated, so every app's field mapping exists
+    // before any row is written: cross-app references resolve at insert
+    // time and no post-insert UPDATE of the fields table is ever needed
+    // (its runtime grant is column-scoped by design).
+    const fieldMappings = new Map(structures.map((structure) => [
+      structure.sourceAppId,
+      new Map(structure.fields.map(({ fieldId }) => [fieldId, randomUUID()])),
+    ]));
+    const appMapping = new Map<string, string>();
+    const shells = new Map<string, { appId: string; code: string }>();
+
+    // Shells first: every app row exists before any field is written, so
+    // references resolve regardless of the order apps are processed in.
+    for (const structure of structures) {
+      let code = structure.code;
+      for (let n = 2; takenCodes.has(code); n++) {
+        const suffix = '-' + n;
+        code = structure.code.slice(0, 64 - suffix.length) + suffix;
+      }
+      takenCodes.add(code);
+      const [created] = await tx.insert(apps).values({
+        tenantId: context.tenantId, code, name: structure.name, spaceId,
+        createdBy: context.userId, ...structure.settings,
+      }).returning();
+      const identity = { tenantId: context.tenantId, appId: created.id };
+      await tx.insert(appVersions).values({ ...identity, version: 1 });
+      await tx.insert(appCounters).values(identity);
+      appMapping.set(structure.sourceAppId, created.id);
+      shells.set(structure.sourceAppId, { appId: created.id, code });
+    }
+
+    for (const structure of structures) {
+      const fieldMapping = fieldMappings.get(structure.sourceAppId)!;
+      const { appId: createdId, code } = shells.get(structure.sourceAppId)!;
+      const created = { id: createdId };
+      const identity = { tenantId: context.tenantId, appId: created.id };
+
+      for (const field of structure.fields) {
+        const { fieldId, code: fieldCode, name, required, uniqueValue, options, autoNumber,
+          searchMode, formula, layoutElement, attributes, table } = field;
+        let type: FieldDefinition['type'] = field.type;
+        let lookup = field.lookup ?? null;
+        let related = field.related ?? null;
+        if (lookup) {
+          if (sourceIds.has(lookup.appId)) {
+            const targetMapping = fieldMappings.get(lookup.appId)!;
+            lookup = remapPresentation({
+              ...lookup,
+              appId: appMapping.get(lookup.appId)!,
+              keyFieldId: targetMapping.get(lookup.keyFieldId)!,
+              copies: lookup.copies.map((entry) => ({
+                ...entry, sourceFieldId: targetMapping.get(entry.sourceFieldId)!,
+              })),
+            }, targetMapping);
+          } else {
+            outcome.convertedFields.push({
+              appCode: code, fieldCode, fieldName: name,
+              reason: 'Lookup target application is outside the template; converted to a text field',
+            });
+            type = 'text'; lookup = null;
+          }
+        }
+        if (related) {
+          if (sourceIds.has(related.appId)) {
+            const targetMapping = fieldMappings.get(related.appId)!;
+            related = remapPresentation({
+              ...related,
+              appId: appMapping.get(related.appId)!,
+              matchFieldId: targetMapping.get(related.matchFieldId)!,
+            }, targetMapping);
+          } else {
+            outcome.convertedFields.push({
+              appCode: code, fieldCode, fieldName: name,
+              reason: 'Related-records target application is outside the template; converted to a text field',
+            });
+            type = 'text'; related = null;
+          }
+        }
+        const rowFields = new Map(table?.fields.map((child) => [child.fieldId, randomUUID()]));
+        await tx.insert(fields).values({
+          ...identity, fieldId: fieldMapping.get(fieldId)!, code: fieldCode, name, type,
+          required, uniqueValue, options, searchMode, layoutElement, attributes, introducedIn: 1,
+          table: table && { ...table, fields: table.fields.map((child) => ({
+            ...child, fieldId: rowFields.get(child.fieldId)!,
+            formula: child.formula?.map((part) => part.kind === 'field' ? { ...part, fieldId: rowFields.get(part.fieldId)! } : part) ?? null,
+          })) },
+          related: related && { ...related, localFieldId: fieldMapping.get(related.localFieldId)! },
+          lookup: lookup && {
+            ...lookup,
+            localKeyFieldId: fieldMapping.get(lookup.localKeyFieldId)!,
+            copies: lookup.copies.map((entry) => ({ ...entry, targetFieldId: fieldMapping.get(entry.targetFieldId)! })),
+          },
+          formula: formula?.map((token) => token.kind === 'field' ? { ...token, fieldId: fieldMapping.get(token.fieldId)! } : token),
+          autoNumber: autoNumber && {
+            ...autoNumber, scopeFieldId: autoNumber.scopeFieldId && fieldMapping.get(autoNumber.scopeFieldId)!,
+          },
+        });
+        if (structure.titleFieldId === fieldId) {
+          await tx.update(apps).set({ titleFieldId: fieldMapping.get(fieldId)! })
+            .where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, created.id)));
+        }
+      }
+
+      const viewMapping = new Map(structure.views.views.map(({ id }) => [id, randomUUID()]));
+      const remap = <T extends { fieldId: string }>(value: T): T => ({
+        ...value, fieldId: fieldMapping.get(value.fieldId)!,
+      });
+      const viewConfiguration: ViewConfiguration = {
+        defaultId: structure.views.defaultId ? viewMapping.get(structure.views.defaultId)! : null,
+        views: structure.views.views.map((view) => ({
+          ...view, id: viewMapping.get(view.id)!,
+          columns: view.columns.map(remap), conditions: view.conditions.map(remap),
+          aggregateFields: view.aggregateFields?.map((id) => fieldMapping.get(id)!),
+          sort: view.sort && remap(view.sort),
+          pastDateFieldId: view.pastDateFieldId && fieldMapping.get(view.pastDateFieldId),
+        })),
+      };
+      const formLayout = structure.formLayout.map((row) => ({
+        ...row, id: randomUUID(), cells: row.cells.map(remap),
+        ...(row.groupFieldId && { groupFieldId: fieldMapping.get(row.groupFieldId)! }),
+      }));
+      await tx.update(appVersions).set({ viewConfiguration, formLayout })
+        .where(this.versionScope(context, created.id, 1));
+      if (structure.categories.nodes.length) {
+        const categoryMapping = new Map(structure.categories.nodes.map(({ id }) => [id, randomUUID()]));
+        await tx.update(appVersions).set({
+          categoryConfiguration: {
+            enabled: structure.categories.enabled,
+            nodes: structure.categories.nodes.map((node) => ({
+              ...node, id: categoryMapping.get(node.id)!,
+              parentId: node.parentId ? categoryMapping.get(node.parentId)! : null,
+            })),
+          },
+        }).where(this.versionScope(context, created.id, 1));
+      }
+      const keptActions: typeof structure.actions = [];
+      for (const action of structure.actions) {
+        if (sourceIds.has(action.targetAppId)) {
+          const targetMapping = fieldMappings.get(action.targetAppId)!;
+          keptActions.push({
+            ...action, id: randomUUID(), targetAppId: appMapping.get(action.targetAppId)!,
+            mappings: action.mappings.map((mapping) => ({
+              targetFieldId: targetMapping.get(mapping.targetFieldId)!,
+              source: mapping.source.kind === 'field'
+                ? { kind: 'field' as const, fieldId: fieldMapping.get(mapping.source.fieldId)! }
+                : mapping.source,
+            })),
+          });
+        } else {
+          outcome.droppedActions.push({
+            appCode: code, actionName: action.name,
+            reason: 'Record action target application is outside the template',
+          });
+        }
+      }
+      if (keptActions.length) {
+        await tx.update(appVersions).set({ actions: keptActions })
+          .where(this.versionScope(context, created.id, 1));
+      }
+
+      if (structure.workflow) {
+        let stripped = 0;
+        const sources = (rules: AssigneeSource[]): AssigneeSource[] => {
+          const kept: AssigneeSource[] = [];
+          for (const rule of rules) {
+            if (rule.kind === 'user-field') kept.push({ kind: 'user-field', id: fieldMapping.get(rule.id)! });
+            else if (rule.kind === 'creator' || rule.kind === 'previous') kept.push(rule);
+            else stripped += 1;
+          }
+          return kept;
+        };
+        const stateIdMap = new Map(structure.workflow.states.map((state) => [state.id, randomUUID()]));
+        const [definition] = await tx.insert(workflowDefinitions).values({
+          ...identity, version: 1, status: 'draft',
+        }).returning();
+        await replaceGraph(tx, definition, {
+          states: structure.workflow.states.map((state) => ({
+            ...state, id: stateIdMap.get(state.id)!, assignees: sources(state.assignees),
+          })),
+          actions: structure.workflow.actions.map((action) => ({
+            ...action, id: randomUUID(),
+            fromStateId: stateIdMap.get(action.fromStateId)!,
+            toStateId: stateIdMap.get(action.toStateId)!,
+            assignees: sources(action.assignees),
+            conditions: action.conditions.map((condition) => ({
+              ...condition, fieldId: fieldMapping.get(condition.fieldId)!,
+            })),
+          })),
+        });
+        if (stripped) outcome.strippedAssignees.push({ appCode: code, count: stripped });
+      }
+      outcome.apps.push({ sourceAppId: structure.sourceAppId, appId: created.id, code, name: structure.name });
+    }
+    return outcome;
   }
 
   async access(

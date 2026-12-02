@@ -1,0 +1,253 @@
+import {
+  BadRequestException, Body, Controller, Delete, ForbiddenException, Injectable,
+  NotFoundException, Param, Patch, Post, Get, UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import {
+  and, apps, eq, isNull, spaceMembers, spaceTemplates, spaceTopics, spaces,
+  tenantMembers, withTenantTransaction,
+} from '@suzubase/db';
+import type { TenantContext, TenantTransaction } from '@suzubase/db';
+import { sql } from '@suzubase/db';
+import { z } from 'zod';
+import { AppSchemaService, type AppStructureSnapshot } from './app-schema';
+import { AuthorizationService } from './authorization';
+import { AuthenticatedTenant, SessionGuard } from './identity';
+import { writeTenantAudit } from './tenant-audit';
+import { parseInput } from './validation';
+
+/**
+ * R7-E (B7): space templates. A template is a self-contained snapshot of a
+ * space's structure — space settings plus every app's published structure
+ * (fields, views, layout, categories, actions, workflow). It never carries
+ * records, members, guests, or principal bindings: workflow assignees bound
+ * to concrete users/organizations/groups are stripped at build time, and
+ * references pointing outside the template follow the disclosed policy in
+ * AppSchemaService.buildAppsFromStructure.
+ */
+
+const MAX_SNAPSHOT_BYTES = 1024 * 1024;
+
+const createInput = z.strictObject({
+  spaceId: z.uuid(),
+  name: z.string().trim().min(1).max(120),
+});
+const renameInput = z.strictObject({ name: z.string().trim().min(1).max(120) });
+const createSpaceInput = z.strictObject({ name: z.string().trim().min(1).max(120) });
+export const spaceTemplatesHttp = { createInput, renameInput, createSpaceInput };
+
+interface SpaceTemplateSnapshot {
+  version: 1;
+  space: {
+    name: string;
+    visibility: 'public' | 'members-only';
+    coverRef: string | null;
+    portalMultiTopic: boolean;
+    lockMembership: boolean;
+    onlyAdminsCreateApps: boolean;
+  };
+  apps: AppStructureSnapshot[];
+}
+
+type TemplateRow = typeof spaceTemplates.$inferSelect;
+
+function summarize(row: TemplateRow) {
+  const snapshot = row.snapshot as unknown as SpaceTemplateSnapshot;
+  return {
+    id: row.id, name: row.name, sourceSpaceId: row.sourceSpaceId,
+    createdBy: row.createdBy, createdAt: row.createdAt, updatedAt: row.updatedAt,
+    appCount: snapshot.apps?.length ?? 0,
+    apps: (snapshot.apps ?? []).map((app) => ({ sourceAppId: app.sourceAppId, code: app.code, name: app.name })),
+    space: snapshot.space,
+  };
+}
+
+@Injectable()
+export class SpaceTemplatesService {
+  constructor(
+    private readonly authorization: AuthorizationService,
+    private readonly schemas: AppSchemaService,
+  ) {}
+
+  private async template(tx: TenantTransaction, context: TenantContext, id: string): Promise<TemplateRow> {
+    const [row] = await tx.select().from(spaceTemplates).where(and(
+      eq(spaceTemplates.tenantId, context.tenantId), eq(spaceTemplates.id, id),
+    ));
+    if (!row) throw new NotFoundException('Space template not found');
+    return row;
+  }
+
+  private async requireManageable(tx: TenantTransaction, context: TenantContext, row: TemplateRow) {
+    if (row.createdBy === context.userId) return;
+    const [member] = await tx.select({ isAdmin: tenantMembers.isAdmin }).from(tenantMembers).where(and(
+      eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId),
+      isNull(tenantMembers.disabledAt),
+    ));
+    if (!member?.isAdmin) throw new ForbiddenException('Permission denied');
+  }
+
+  async create(context: TenantContext, input: z.infer<typeof createInput>) {
+    return withTenantTransaction(context, async (tx) => {
+      const access = await this.authorization.spaceAccess(tx, context, input.spaceId);
+      if (!access.canManageMetadata || access.space.status !== 'active') {
+        throw new NotFoundException('无权限');
+      }
+      const space = access.space;
+      const appRows = await tx.select({ id: apps.id, name: apps.name }).from(apps).where(and(
+        eq(apps.tenantId, context.tenantId), eq(apps.spaceId, space.id), isNull(apps.deletedAt),
+      )).orderBy(apps.code, apps.id);
+      const structures: AppStructureSnapshot[] = [];
+      const skippedApps: { appId: string; name: string; reason: string }[] = [];
+      for (const appRow of appRows) {
+        const structure = await this.schemas.readPublishedStructure(tx, context, appRow.id);
+        // Applications are born with an empty published version 1, so an
+        // application whose fields were never published carries an empty
+        // structure: skip and report it rather than templating a shell.
+        if (!structure || structure.fields.length === 0) {
+          skippedApps.push({
+            appId: appRow.id, name: appRow.name,
+            reason: structure
+              ? 'Application has no published fields (never published)'
+              : 'Application has no published version',
+          });
+        } else structures.push(structure);
+      }
+      const snapshot: SpaceTemplateSnapshot = {
+        version: 1,
+        space: {
+          name: space.name,
+          visibility: space.visibility,
+          coverRef: space.coverRef?.startsWith('preset:') ? space.coverRef : null,
+          portalMultiTopic: space.portalMultiTopic,
+          lockMembership: space.lockMembership,
+          onlyAdminsCreateApps: space.onlyAdminsCreateApps,
+        },
+        apps: structures,
+      };
+      if (Buffer.byteLength(JSON.stringify(snapshot), 'utf8') > MAX_SNAPSHOT_BYTES) {
+        throw new BadRequestException('The space structure is too large for a template');
+      }
+      const [row] = await tx.insert(spaceTemplates).values({
+        tenantId: context.tenantId, name: input.name, snapshot: snapshot as never,
+        sourceSpaceId: space.id, createdBy: context.userId,
+      }).returning();
+      await writeTenantAudit(tx, context, 'space-template.create', 'space-template', row.id, {
+        name: input.name, sourceSpaceId: space.id, appCount: structures.length,
+        skippedApps: skippedApps.map((entry) => entry.name),
+      });
+      return { template: summarize(row), skippedApps };
+    });
+  }
+
+  async list(context: TenantContext) {
+    return withTenantTransaction(context, async (tx) => {
+      const rows = await tx.select().from(spaceTemplates)
+        .where(eq(spaceTemplates.tenantId, context.tenantId))
+        .orderBy(spaceTemplates.createdAt, spaceTemplates.id);
+      return rows.map(summarize);
+    });
+  }
+
+  async get(context: TenantContext, id: string) {
+    return withTenantTransaction(context, async (tx) => summarize(await this.template(tx, context, id)));
+  }
+
+  async rename(context: TenantContext, id: string, input: z.infer<typeof renameInput>) {
+    return withTenantTransaction(context, async (tx) => {
+      const row = await this.template(tx, context, id);
+      await this.requireManageable(tx, context, row);
+      const [updated] = await tx.update(spaceTemplates)
+        .set({ name: input.name, updatedAt: sql`clock_timestamp()` })
+        .where(and(eq(spaceTemplates.tenantId, context.tenantId), eq(spaceTemplates.id, id)))
+        .returning();
+      await writeTenantAudit(tx, context, 'space-template.rename', 'space-template', id, { name: input.name });
+      return summarize(updated);
+    });
+  }
+
+  async remove(context: TenantContext, id: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const row = await this.template(tx, context, id);
+      await this.requireManageable(tx, context, row);
+      await tx.delete(spaceTemplates).where(and(
+        eq(spaceTemplates.tenantId, context.tenantId), eq(spaceTemplates.id, id),
+      ));
+      await writeTenantAudit(tx, context, 'space-template.delete', 'space-template', id, { name: row.name });
+      return { deleted: true };
+    });
+  }
+
+  async createSpace(context: TenantContext, id: string, input: z.infer<typeof createSpaceInput>) {
+    const built = await withTenantTransaction(context, async (tx) => {
+      if (!await this.authorization.canCreateApp(tx, context)) {
+        throw new ForbiddenException('Permission denied');
+      }
+      const row = await this.template(tx, context, id);
+      const snapshot = row.snapshot as unknown as SpaceTemplateSnapshot;
+      const [space] = await tx.insert(spaces).values({
+        tenantId: context.tenantId, name: input.name, visibility: snapshot.space.visibility,
+        coverRef: snapshot.space.coverRef, portalMultiTopic: snapshot.space.portalMultiTopic,
+        lockMembership: snapshot.space.lockMembership,
+        onlyAdminsCreateApps: snapshot.space.onlyAdminsCreateApps,
+        createdBy: context.userId,
+      }).returning();
+      await tx.insert(spaceMembers).values({
+        tenantId: context.tenantId, spaceId: space.id, subjectKind: 'user',
+        subjectId: context.userId, role: 'admin',
+      });
+      await tx.insert(spaceTopics).values({
+        tenantId: context.tenantId, spaceId: space.id, title: 'General', isDefault: true,
+        createdBy: context.userId,
+      });
+      const outcome = await this.schemas.buildAppsFromStructure(tx, context, space.id, snapshot.apps);
+      await writeTenantAudit(tx, context, 'space-template.instantiate', 'space-template', id, {
+        spaceId: space.id, spaceName: input.name, appCount: outcome.apps.length,
+      });
+      const resetSettings: string[] = ['Guest access is not carried over to the new space'];
+      if (!snapshot.space.coverRef) resetSettings.push('An uploaded cover image is not carried over');
+      return { space: { id: space.id, name: space.name }, ...outcome, resetSettings };
+    });
+    // No publish step: applications are born with publishedSchemaVersion 1
+    // and the builder writes the full structure into version 1, exactly
+    // like the platform's own app-copy path.
+    return built;
+  }
+}
+
+@ApiTags('space-templates')
+@ApiBearerAuth()
+@UseGuards(SessionGuard)
+@Controller('space-templates')
+export class SpaceTemplatesController {
+  constructor(private readonly service: SpaceTemplatesService) {}
+
+  @Post()
+  create(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
+    return this.service.create(context, parseInput(createInput, body));
+  }
+
+  @Get()
+  list(@AuthenticatedTenant() context: TenantContext) {
+    return this.service.list(context);
+  }
+
+  @Get(':id')
+  get(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.service.get(context, id);
+  }
+
+  @Patch(':id')
+  rename(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
+    return this.service.rename(context, id, parseInput(renameInput, body));
+  }
+
+  @Delete(':id')
+  remove(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.service.remove(context, id);
+  }
+
+  @Post(':id/create-space')
+  createSpace(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
+    return this.service.createSpace(context, id, parseInput(createSpaceInput, body));
+  }
+}

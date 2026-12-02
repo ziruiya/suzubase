@@ -1828,6 +1828,19 @@ export const searchIndexState = pgTable('search_index_state', {
 // once its consumed watermark passes targetSeq, so a task is never
 // reported complete before the reprojection has actually been applied.
 // One live (PENDING) task per app: a newer trigger raises targetSeq.
+export const spaceTemplates = pgTable('space_templates', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  name: text().notNull(),
+  snapshot: jsonb().notNull(),
+  sourceSpaceId: uuid('source_space_id'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+]);
+
 export const searchReprojectionTasks = pgTable('search_reprojection_tasks', {
   tenantId: tenantId(),
   id: uuid().notNull().defaultRandom(),

@@ -14,7 +14,7 @@ export {
   spaces, spaceMembers, spaceCovers, spaceTopics, spaceTopicPosts, spaceTopicReactions, spaceAuditEvents,
   spaceFiles, spacePostAttachments, spaceFileCleanupTasks,
   portals, portalVersions, portalAuditEvents, type PortalPage, type PortalWidgetInstance, type TopicEmbed,
-  searchDocuments, searchIndexOutbox, searchIndexState, searchReprojectionTasks, fileExtractions,
+  searchDocuments, searchIndexOutbox, searchIndexState, searchReprojectionTasks, spaceTemplates, fileExtractions,
   workflowDefinitions, workflowStates, workflowActions, recordWorkflowState, workflowAssignments, workflowEvents,
   workflowCountersignInstances, workflowCountersignDecisions, appGroups, bulkDeleteTasks, appPurgeTasks, appPurgeTaskFiles, type AppPurgeTaskStatus, type AppPurgeTaskStep, loginEvents, tenantAuditEvents, appWebhookConfigs, workerHealth,
   groupMembers, guestFileBindings, guestInvitations, guestMemberships, loginCredentials, memberGroups, organizations, sampleSite, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users,
