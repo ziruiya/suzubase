@@ -13,6 +13,7 @@ import { fileHttp } from './files';
 import { recordHttp } from './records';
 import { indexHttp } from './runtime-indexes';
 import { tenantHttp } from './tenant-admin';
+import { oauthHttp } from './oauth';
 import { appWebhookHttp, bulkDeleteHttp } from './admin-collab';
 import { workflowRuntimeHttp } from './workflow-runtime';
 import { workflowHttp } from './workflow-definitions';
@@ -691,6 +692,34 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
       rules: z.array(z.object({ cidr: text, note: text.nullable() })),
     }), conflict: errorSchema,
       description: 'Replaces the whole rule set under an expectedVersion check. A save that would lock out the caller requires acknowledgeLockoutRisk.' },
+  },
+  [tenant + '/oauth-clients']: {
+    get: { reply: tenantHttp.oauthClientsReply, description: 'R7 T7: OAuth clients registered for this tenant (admin only; secrets are never returned).' },
+    post: { body: tenantHttp.oauthClientCreateInput, reply: tenantHttp.oauthClientCreated, description: 'Registers an OAuth client. A confidential client secret is returned exactly once, at creation.' },
+  },
+  [tenant + '/oauth-clients/{id}/rotate-secret']: {
+    post: { reply: tenantHttp.oauthClientRotated, description: 'Rotates the client secret and revokes every grant and token of the client in the same transaction.' },
+  },
+  [tenant + '/oauth-clients/{id}/disable']: {
+    post: { reply: tenantHttp.oauthClientSummary, description: 'Disables the client and revokes every grant and token immediately.' },
+  },
+  '/oauth/authorize': {
+    get: { query: oauthHttp.authorizeQuery, reply: oauthHttp.consentReply, description: 'Begins an authorization-code + PKCE consent transaction for the signed-in member. Errors never redirect.' },
+  },
+  '/oauth/authorize/decision': {
+    post: { body: oauthHttp.decisionInput, reply: z.object({ location: text }), description: 'Records the consent decision and redirects (302) to the verified redirect_uri with a code or access_denied.' },
+  },
+  '/oauth/token': {
+    post: { status: 200, body: oauthHttp.tokenInput, reply: oauthHttp.tokenReply, description: 'Exchanges an authorization code (PKCE S256) or rotates a refresh token. Client authentication: client_secret_basic for confidential clients.' },
+  },
+  '/oauth/revoke': {
+    post: { status: 200, body: oauthHttp.revokeInput, reply: oauthHttp.revokedReply, description: 'RFC 7009 revocation. Unknown or foreign tokens still return success.' },
+  },
+  '/oauth/grants': {
+    get: { reply: oauthHttp.grantsReply, description: 'The signed-in member lists their active OAuth authorizations.' },
+  },
+  '/oauth/grants/{id}/revoke': {
+    post: { reply: oauthHttp.revokedReply, description: 'Revokes one of the member own grants and all of its tokens.' },
   },
   [tenant + '/usage']: { get: { reply: z.object({
     generatedAt: text, records: z.object({ total: integer, byApp: z.array(z.object({ appId: id, name: text, count: integer })) }),

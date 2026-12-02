@@ -10,7 +10,7 @@ import type { ViewCondition, WorkflowCondition } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { AuthorizationService, type RecordAccess } from './authorization';
-import { AllowApiToken, AuthenticatedTenant, SessionGuard } from './identity';
+import { AllowApiToken, AllowOAuth, AuthenticatedTenant, SessionGuard } from './identity';
 import { NotificationPlanner } from './notification-planner';
 import { serializeRecord, writeRecordEvent, type EventCausation } from './record-events';
 import { assignmentScope, resolveAssignees, setAssignees, workStateScope } from './workflow-data';
@@ -666,12 +666,14 @@ export class WorkflowRuntimeController {
   constructor(private readonly workflows: WorkflowRuntimeService) {}
 
   @Get('apps/:appId/records/:recordId/workflow')
+  @AllowOAuth('workflow:execute')
   detail(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') recordId: string) {
     return this.workflows.detail(context, parseInput(identifier, appId), parseInput(identifier, recordId));
   }
 
   @Post('apps/:appId/records/:recordId/workflow/actions')
   @AllowApiToken('workflow:execute')
+  @AllowOAuth('workflow:execute')
   execute(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Param('recordId') recordId: string, @Body() body: unknown,
   ) {

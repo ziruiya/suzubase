@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { and, eq, findLoginAccount, getMemberKind, isSystemPrincipal, loginEvents, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyLogin, withTenantTransaction } from '@suzubase/db';
+import { and, eq, findLoginAccount, getMemberKind, isSystemPrincipal, loginEvents, oauthClients, oauthGrants, oauthTokens, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyLogin, verifyOAuthToken, withTenantTransaction } from '@suzubase/db';
 import { z } from 'zod';
 import { ApiTokenAction } from '@suzubase/shared-types';
 import { identifier, parseInput } from './validation';
@@ -39,6 +39,15 @@ interface AuthenticatedRequest {
 
 const tokenAction = Symbol('API token action');
 export const AllowApiToken = (action: ApiTokenAction) => SetMetadata(tokenAction, action);
+
+// R7-J T7: OAuth credentials (sbo1_) may only enter routes explicitly
+// mapped to an OAuth scope; every other route refuses them by default.
+const oauthScope = Symbol('OAuth scope');
+export const AllowOAuth = (scope: string) => SetMetadata(oauthScope, scope);
+export type OAuthContext = TenantContext & {
+  readonly credentialKind?: string; readonly oauthClientId?: string;
+  readonly oauthGrantId?: string; readonly oauthTokenId?: string;
+};
 
 // R7 sub-gate B: guest sessions are default-deny at the capability layer.
 // Only handlers (or controllers) carrying this marker are reachable by a
@@ -136,6 +145,54 @@ export class SessionGuard implements CanActivate {
     const request = executionContext.switchToHttp().getRequest<AuthenticatedRequest>();
     const match = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? '');
     if (!match) throw new UnauthorizedException();
+    if (/^sbo1_[A-Za-z0-9_-]{43}$/.test(match[1])) {
+      // R7-J T7: OAuth access tokens. Closed route mapping: the handler
+      // must declare the exact OAuth scope it serves, and the route must
+      // be application-scoped. Every check below reads current database
+      // state (no cached authorization conclusions).
+      const requiredScope: string | undefined = Reflect.getMetadata(oauthScope, executionContext.getHandler());
+      const appId = request.params?.appId;
+      if (!requiredScope || !appId) throw new UnauthorizedException('无权限');
+      const verified = await verifyOAuthToken(match[1]);
+      if (!verified || verified.kind !== 'access') throw new UnauthorizedException('无权限');
+      const base: TenantContext = { tenantId: verified.tenantId, userId: verified.userId };
+      const verdict = await withTenantTransaction(base, async (tx) => {
+        const [token] = await tx.select().from(oauthTokens)
+          .where(and(eq(oauthTokens.tenantId, base.tenantId), eq(oauthTokens.id, verified.tokenId)));
+        if (!token || token.revokedAt || token.consumedAt || new Date(token.expiresAt).getTime() <= Date.now()) return null;
+        const [grant] = await tx.select().from(oauthGrants)
+          .where(and(eq(oauthGrants.tenantId, base.tenantId), eq(oauthGrants.id, verified.grantId)));
+        if (!grant || grant.status !== 'active') return null;
+        const [client] = await tx.select().from(oauthClients)
+          .where(and(eq(oauthClients.tenantId, base.tenantId), eq(oauthClients.id, verified.clientRowId)));
+        if (!client || !client.enabled) return null;
+        const [member] = await tx.select().from(tenantMembers)
+          .where(and(eq(tenantMembers.tenantId, base.tenantId), eq(tenantMembers.userId, base.userId)));
+        if (!member || member.disabledAt !== null || member.memberKind !== 'member') return null;
+        if (member.sessionVersion !== grant.sessionVersionAtIssue) {
+          // The session version moved since consent: the whole grant
+          // dies here, not just this request (frozen spec T7-06).
+          await tx.update(oauthGrants).set({ status: 'revoked', revokedAt: new Date().toISOString() })
+            .where(and(eq(oauthGrants.tenantId, base.tenantId), eq(oauthGrants.id, grant.id)));
+          return null;
+        }
+        if (!token.scopes.includes(requiredScope) || !client.allowedScopes.includes(requiredScope)) return null;
+        if (!token.appIds.includes(appId.toLowerCase())) return null;
+        return { grantId: grant.id, clientId: client.clientId };
+      });
+      if (!verdict) throw new UnauthorizedException('无权限');
+      const oauthContext: TenantContext = { tenantId: verified.tenantId, userId: verified.userId };
+      Object.defineProperty(oauthContext, 'credentialKind', { value: 'oauth' });
+      Object.defineProperty(oauthContext, 'oauthClientId', { value: verdict.clientId });
+      Object.defineProperty(oauthContext, 'oauthGrantId', { value: verdict.grantId });
+      Object.defineProperty(oauthContext, 'oauthTokenId', { value: verified.tokenId });
+      request.tenantContext = Object.freeze(oauthContext);
+      // Sub-gate A IP policy covers OAuth resource requests identically.
+      if (!await this.ipPolicy.decide(base.tenantId, clientIp(request))) {
+        throw new ForbiddenException('Access denied');
+      }
+      return true;
+    }
     if (/^sb1_[A-Za-z0-9_-]{43}$/.test(match[1])) {
       const action: ApiTokenAction | undefined = Reflect.getMetadata(tokenAction, executionContext.getHandler());
       const appId = request.params?.appId ?? request.params?.id;

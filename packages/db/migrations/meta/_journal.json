@@ -575,6 +575,13 @@
       "when": 1796100020000,
       "tag": "0081_r7_notifications_read_later_desktop",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796100021000,
+      "tag": "0082_r7_oauth",
+      "breakpoints": true
     }
   ]
 }

@@ -19,6 +19,7 @@ import { NotificationAdmin } from './notification-admin';
 import { Comments } from './comments';
 import { Tasks, WorkflowDetail } from './workflow-runtime';
 import { AccountSecurity } from './account-security';
+import { OAuthConsent } from './oauth-consent';
 import { Turnstile, sampleInfo, type SampleInfo } from './turnstile';
 import { SampleWatermark } from './watermark';
 import { GlobalSearchPage } from './search';
@@ -644,6 +645,7 @@ function Root() {
   const [spaceId, setSpaceId] = useState<string>();
   const [security, setSecurity] = useState(false);
   const [directory, setDirectory] = useState(false);
+  const [oauthSearch] = useState(() => location.pathname === '/oauth/authorize' ? location.search : '');
   const [portalAdmin, setPortalAdmin] = useState(false);
   const [notifyAdmin, setNotifyAdmin] = useState(false);
   const [globalSearch, setGlobalSearch] = useState<{ q: string; appId?: string }>();
@@ -718,7 +720,7 @@ function Root() {
         setCurrent({ appId, recordId });
         setSpaceId(undefined);
         setNotificationOpen(false);
-      }} /> : directory ? <Directory session={session} back={() => setDirectory(false)} /> : security ? <AccountSecurity token={session.token} close={() => setSecurity(false)} signInAgain={() => {
+      }} /> : oauthSearch ? <OAuthConsent token={session.token} search={oauthSearch} /> : directory ? <Directory session={session} back={() => setDirectory(false)} /> : security ? <AccountSecurity token={session.token} close={() => setSecurity(false)} signInAgain={() => {
         setNotice('Two-factor settings changed. Sign in again to continue.');
         void logout();
       }} /> : spaceId ? <SpacePage session={session} spaceId={spaceId} back={() => setSpaceId(undefined)}

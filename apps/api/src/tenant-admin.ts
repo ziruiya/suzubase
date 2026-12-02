@@ -2,9 +2,10 @@ import {
   BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException,
   Get, Header, Injectable, NotFoundException, Param, Patch, Post, Put, Query, Req, UseGuards,
 } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, apiTokens, apps, appVersions, eq, files, groupMembers, guestInvitations, guestMemberships, isNull, loginCredentials, loginEvents, workerHealth, memberGroups, notifications, organizations, records,
+  and, apiTokens, apps, appVersions, eq, files, groupMembers, guestInvitations, guestMemberships, isNull, loginCredentials, loginEvents, workerHealth, memberGroups, notifications, oauthClients, oauthGrants, oauthHash, oauthTokens, organizations, records,
   spaceFiles, spaceMembers, spaceTemplates, spaceTopics, spaces, sql, tenantAuditEvents, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users, workflowAssignments, type TenantContext, type TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
 import { z } from 'zod';
@@ -13,6 +14,7 @@ import { requestDirectoryReprojection, requestFieldTypeReprojection } from './se
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { identifier, parseInput, postgresErrorCode } from './validation';
+import { OAUTH_SCOPES } from './oauth';
 import { writeTenantAudit } from './tenant-audit';
 import { clientIp } from './client-ip';
 import { cidrContains, normalizeCidr, parseIpLiteral, rulesDigest } from './ip-policy';
@@ -53,6 +55,23 @@ function cursorParts(after?: string) {
   const [at, id] = after.split('|');
   return { at: at!, id: id! };
 }
+const oauthRedirectUri = z.string().url().max(2000).refine((value) => {
+  const url = new URL(value);
+  return url.protocol === 'https:' || (url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1'));
+}, 'Redirect URIs must be https, or http on localhost');
+const oauthClientCreateInput = z.strictObject({
+  name: z.string().trim().min(1).max(200),
+  clientType: z.enum(['confidential', 'public']),
+  redirectUris: z.array(oauthRedirectUri).min(1).max(10),
+  allowedScopes: z.array(z.enum(OAUTH_SCOPES)).min(1),
+});
+const oauthClientSummary = z.object({
+  id: identifier, clientId: z.string(), name: z.string(), clientType: z.enum(['confidential', 'public']),
+  redirectUris: z.array(z.string()), allowedScopes: z.array(z.string()), enabled: z.boolean(), createdAt: z.string(),
+});
+const oauthClientCreated = oauthClientSummary.extend({ clientSecret: z.string().nullable() });
+const oauthClientRotated = z.object({ clientSecret: z.string() });
+
 const auditQuery = z.strictObject({
   action: z.string().max(120).optional(), actorId: identifier.optional(),
   from: z.iso.datetime().optional(), to: z.iso.datetime().optional(),
@@ -80,7 +99,9 @@ const ipPolicyInput = z.strictObject({
   rulesDigest: z.string().regex(/^[a-f0-9]{64}$/),
   acknowledgeLockoutRisk: z.boolean().optional(),
 });
-export const tenantHttp = { policy, newUser, userPatch, resetInput, organization, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput };
+export const tenantHttp = { policy, newUser, userPatch, resetInput, organization, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput,
+  oauthClientCreateInput, oauthClientSummary, oauthClientCreated, oauthClientRotated,
+  oauthClientsReply: z.object({ clients: z.array(oauthClientSummary) }) };
 
 @Injectable()
 export class TenantAdminService {
@@ -426,6 +447,84 @@ export class TenantAdminService {
       return {
         items: rows.slice(0, 100).map((row) => ({ ...row, actorName: actors.get(row.actorId) })),
         next: rows.length > 100 && last ? `${last.createdAt}|${last.id}` : null,
+      };
+    });
+  }
+
+  // R7-J T7: OAuth client administration. Registration, secret rotation
+  // and disable are tenant-admin only and audited; rotation and disable
+  // revoke every grant and token of the client in the same transaction
+  // (frozen spec T7-06).
+  private async revokeClientCredentials(tx: TenantTransaction, context: TenantContext, clientRowId: string) {
+    const grants = await tx.select({ id: oauthGrants.id }).from(oauthGrants)
+      .where(and(eq(oauthGrants.tenantId, context.tenantId), eq(oauthGrants.clientRowId, clientRowId), eq(oauthGrants.status, 'active')));
+    if (grants.length) {
+      await tx.update(oauthGrants).set({ status: 'revoked', revokedAt: new Date().toISOString() })
+        .where(and(eq(oauthGrants.tenantId, context.tenantId), eq(oauthGrants.clientRowId, clientRowId), eq(oauthGrants.status, 'active')));
+    }
+    await tx.update(oauthTokens).set({ revokedAt: new Date().toISOString() })
+      .where(and(eq(oauthTokens.tenantId, context.tenantId), eq(oauthTokens.grantId, sql`ANY(SELECT id FROM oauth_grants WHERE client_row_id = ${clientRowId})`), isNull(oauthTokens.revokedAt)));
+    return grants.length;
+  }
+
+  async listOAuthClients(context: TenantContext) {
+    return this.run(context, async (tx) => {
+      const rows = await tx.select().from(oauthClients)
+        .where(eq(oauthClients.tenantId, context.tenantId)).orderBy(oauthClients.createdAt);
+      return {
+        clients: rows.map((row) => ({
+          id: row.id, clientId: row.clientId, name: row.name, clientType: row.clientType as 'confidential' | 'public',
+          redirectUris: row.redirectUris, allowedScopes: row.allowedScopes, enabled: row.enabled, createdAt: row.createdAt,
+        })),
+      };
+    });
+  }
+
+  async createOAuthClient(context: TenantContext, input: z.infer<typeof oauthClientCreateInput>) {
+    return this.run(context, async (tx) => {
+      const clientId = 'sboc_' + randomBytes(18).toString('base64url');
+      const secret = input.clientType === 'confidential' ? 'sbcs_' + randomBytes(32).toString('base64url') : null;
+      const [row] = await tx.insert(oauthClients).values({
+        tenantId: context.tenantId, clientId, name: input.name, clientType: input.clientType,
+        secretHash: secret ? oauthHash(secret) : null,
+        redirectUris: input.redirectUris, allowedScopes: input.allowedScopes, createdBy: context.userId,
+      }).returning();
+      await writeTenantAudit(tx, context, 'oauth.client.created', 'oauth-client', row.id, { clientId, clientType: input.clientType });
+      return {
+        id: row.id, clientId: row.clientId, name: row.name, clientType: row.clientType as 'confidential' | 'public',
+        redirectUris: row.redirectUris, allowedScopes: row.allowedScopes, enabled: row.enabled, createdAt: row.createdAt,
+        clientSecret: secret,
+      };
+    });
+  }
+
+  async rotateOAuthClientSecret(context: TenantContext, clientRowId: string) {
+    return this.run(context, async (tx) => {
+      const [row] = await tx.select().from(oauthClients)
+        .where(and(eq(oauthClients.tenantId, context.tenantId), eq(oauthClients.id, clientRowId)));
+      if (!row) throw new NotFoundException('OAuth client not found');
+      if (row.clientType !== 'confidential') throw new BadRequestException('Public clients have no secret');
+      const secret = 'sbcs_' + randomBytes(32).toString('base64url');
+      await tx.update(oauthClients).set({ secretHash: oauthHash(secret) })
+        .where(and(eq(oauthClients.tenantId, context.tenantId), eq(oauthClients.id, row.id)));
+      const revoked = await this.revokeClientCredentials(tx, context, row.id);
+      await writeTenantAudit(tx, context, 'oauth.client.secret_rotated', 'oauth-client', row.id, { revokedGrants: revoked });
+      return { clientSecret: secret };
+    });
+  }
+
+  async disableOAuthClient(context: TenantContext, clientRowId: string) {
+    return this.run(context, async (tx) => {
+      const [row] = await tx.select().from(oauthClients)
+        .where(and(eq(oauthClients.tenantId, context.tenantId), eq(oauthClients.id, clientRowId)));
+      if (!row) throw new NotFoundException('OAuth client not found');
+      await tx.update(oauthClients).set({ enabled: false })
+        .where(and(eq(oauthClients.tenantId, context.tenantId), eq(oauthClients.id, row.id)));
+      const revoked = await this.revokeClientCredentials(tx, context, row.id);
+      await writeTenantAudit(tx, context, 'oauth.client.disabled', 'oauth-client', row.id, { revokedGrants: revoked });
+      return {
+        id: row.id, clientId: row.clientId, name: row.name, clientType: row.clientType as 'confidential' | 'public',
+        redirectUris: row.redirectUris, allowedScopes: row.allowedScopes, enabled: false, createdAt: row.createdAt,
       };
     });
   }
@@ -851,6 +950,26 @@ export class TenantAdminController {
   @Get('inventory')
   inventory(@AuthenticatedTenant() context: TenantContext) {
     return this.admin.inventory(context);
+  }
+
+  @Get('oauth-clients')
+  oauthClients(@AuthenticatedTenant() context: TenantContext) {
+    return this.admin.listOAuthClients(context);
+  }
+
+  @Post('oauth-clients')
+  createOAuthClient(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
+    return this.admin.createOAuthClient(context, parseInput(oauthClientCreateInput, body));
+  }
+
+  @Post('oauth-clients/:id/rotate-secret')
+  rotateOAuthClientSecret(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.admin.rotateOAuthClientSecret(context, parseInput(identifier, id));
+  }
+
+  @Post('oauth-clients/:id/disable')
+  disableOAuthClient(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.admin.disableOAuthClient(context, parseInput(identifier, id));
   }
 
   @Get('audit-events')

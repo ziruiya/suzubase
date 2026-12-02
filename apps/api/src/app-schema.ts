@@ -10,7 +10,7 @@ import {
 import { AclConfiguration, AppAction, autoNumberHelp, calculationDisplayFormats, defaultNowSentinel, fieldContract, fieldTypes, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, optionFieldTypes, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, SavedView, type AssigneeSource, type WorkflowAction, type WorkflowState, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { AuthorizationService, formulaReferences, RecordAccess } from './authorization';
-import { AllowApiToken, AuthenticatedTenant, SessionGuard } from './identity';
+import { AllowApiToken, AllowOAuth, AuthenticatedTenant, SessionGuard } from './identity';
 import { inboundReferences, inspectWorkflowChanges, lockSchemaChanges, moveToAdministratorPool, outgoingReferences } from './collaboration-preflight';
 import { writeTenantAudit } from './tenant-audit';
 
@@ -1905,6 +1905,7 @@ export class AppSchemaController {
 
   @Get(':appId')
   @AllowApiToken('view')
+  @AllowOAuth('schema:view')
   get(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string) {
     return this.schemas.getPublished(context, parseInput(identifier, id));
   }

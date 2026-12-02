@@ -9,7 +9,7 @@ import {
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { AuthorizationService } from './authorization';
-import { AllowApiToken, AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
+import { AllowApiToken, AllowOAuth, AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { attachmentKey, localAttachmentStorage } from './storage';
 import { makeThumbnail, thumbnailCache } from './thumbnails';
 import { SamplePolicy } from './sample';
@@ -435,6 +435,7 @@ export class FileController {
 
   @Get(':id')
   @AllowApiToken('view')
+  @AllowOAuth('files:view')
   @GuestAccessible()
   download(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('id') id: string) {
     return this.files.download(context, parseInput(identifier, appId), parseInput(identifier, id));

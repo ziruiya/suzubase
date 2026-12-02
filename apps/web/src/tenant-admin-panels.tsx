@@ -485,3 +485,126 @@ export function AdminInventoryPanel({ session }: PanelProps) {
     </>}
   </section>;
 }
+
+// R7 T7: OAuth client administration (tenant admins) and the member's
+// own connected applications.
+interface OAuthClientRow {
+  id: string; clientId: string; name: string; clientType: 'confidential' | 'public';
+  redirectUris: string[]; allowedScopes: string[]; enabled: boolean; createdAt: string;
+}
+const OAUTH_SCOPE_OPTIONS = [
+  'records:view', 'records:add', 'records:edit', 'records:delete',
+  'comments:view', 'comments:add', 'files:view', 'schema:view', 'workflow:execute',
+];
+
+export function OAuthClientsPanel({ session }: PanelProps) {
+  const [clients, setClients] = useState<OAuthClientRow[]>();
+  const [secret, setSecret] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = () => {
+    void api<{ clients: OAuthClientRow[] }>('/tenant/oauth-clients', session.token)
+      .then((result) => setClients(result.clients))
+      .catch((caught) => setError(message(caught)));
+  };
+  useEffect(load, [session.token]);
+
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    setBusy(true); setError(''); setSecret('');
+    try {
+      const result = await api<OAuthClientRow & { clientSecret: string | null }>('/tenant/oauth-clients', session.token, json('POST', {
+        name: String(values.get('name') ?? ''),
+        clientType: String(values.get('clientType') ?? 'confidential'),
+        redirectUris: String(values.get('redirectUris') ?? '').split('\n').map((line) => line.trim()).filter(Boolean),
+        allowedScopes: OAUTH_SCOPE_OPTIONS.filter((scope) => values.get('scope:' + scope)),
+      }));
+      if (result.clientSecret) setSecret(result.clientSecret);
+      event.currentTarget.reset();
+      load();
+    } catch (caught) { setError(message(caught)); } finally { setBusy(false); }
+  }
+
+  async function act(client: OAuthClientRow, action: 'rotate-secret' | 'disable') {
+    setBusy(true); setError(''); setSecret('');
+    try {
+      if (action === 'rotate-secret') {
+        const result = await api<{ clientSecret: string }>('/tenant/oauth-clients/' + client.id + '/rotate-secret', session.token, json('POST', {}));
+        setSecret(result.clientSecret);
+      } else {
+        await api('/tenant/oauth-clients/' + client.id + '/disable', session.token, json('POST', {}));
+      }
+      load();
+    } catch (caught) { setError(message(caught)); } finally { setBusy(false); }
+  }
+
+  return <section className="stack">
+    <h2>OAuth clients</h2>
+    <p>External applications connect through the authorization-code flow with PKCE. A confidential client secret is shown exactly once; rotating a secret or disabling a client revokes all of its grants and tokens immediately.</p>
+    {error && <p role="alert">{error}</p>}
+    {secret && <p>New client secret (shown once): <code>{secret}</code></p>}
+    {clients === undefined ? <p>Loading…</p> : <ul className="stack">
+      {clients.map((client) => <li key={client.id}>
+        <strong>{client.name}</strong> <code>{client.clientId}</code> ({client.clientType}, {client.enabled ? 'enabled' : 'disabled'})
+        <br />Redirect URIs: {client.redirectUris.join(', ')}
+        <br />Scopes: {client.allowedScopes.join(', ')}
+        {client.enabled && <div>
+          {client.clientType === 'confidential' && <button disabled={busy} onClick={() => void act(client, 'rotate-secret')}>Rotate secret</button>}{' '}
+          <button disabled={busy} onClick={() => void act(client, 'disable')}>Disable</button>
+        </div>}
+      </li>)}
+    </ul>}
+    <form className="stack" onSubmit={(event) => void create(event)}>
+      <h3>Register a client</h3>
+      <label>Name <input name="name" required maxLength={200} /></label>
+      <label>Type <select name="clientType">
+        <option value="confidential">Confidential (server-side, has a secret)</option>
+        <option value="public">Public (no secret)</option>
+      </select></label>
+      <label>Redirect URIs (one per line, exact match)
+        <textarea name="redirectUris" required rows={3} /></label>
+      <fieldset>
+        <legend>Allowed scopes</legend>
+        {OAUTH_SCOPE_OPTIONS.map((scope) => <label key={scope}>
+          <input type="checkbox" name={'scope:' + scope} defaultChecked={scope === 'records:view'} /> {scope}
+        </label>)}
+      </fieldset>
+      <button disabled={busy}>Register</button>
+    </form>
+  </section>;
+}
+
+interface OAuthGrantRow {
+  id: string; clientName: string; clientId: string; scopes: string[]; appIds: string[]; createdAt: string;
+}
+
+export function OAuthGrantsPanel({ session }: PanelProps) {
+  const [grants, setGrants] = useState<OAuthGrantRow[]>();
+  const [error, setError] = useState('');
+  const load = () => {
+    void api<{ grants: OAuthGrantRow[] }>('/oauth/grants', session.token)
+      .then((result) => setGrants(result.grants))
+      .catch((caught) => setError(message(caught)));
+  };
+  useEffect(load, [session.token]);
+  async function revoke(grant: OAuthGrantRow) {
+    setError('');
+    try {
+      await api('/oauth/grants/' + grant.id + '/revoke', session.token, json('POST', {}));
+      load();
+    } catch (caught) { setError(message(caught)); }
+  }
+  return <section className="stack">
+    <h2>Connected applications</h2>
+    <p>These external applications currently hold your authorization. Revoking takes effect immediately.</p>
+    {error && <p role="alert">{error}</p>}
+    {grants === undefined ? <p>Loading…</p> : grants.length === 0 ? <p>No connected applications.</p> : <ul className="stack">
+      {grants.map((grant) => <li key={grant.id}>
+        <strong>{grant.clientName}</strong> <code>{grant.clientId}</code>
+        <br />Scopes: {grant.scopes.join(', ')} · Applications: {grant.appIds.length}
+        <div><button onClick={() => void revoke(grant)}>Revoke</button></div>
+      </li>)}
+    </ul>}
+  </section>;
+}

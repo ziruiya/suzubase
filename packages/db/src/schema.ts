@@ -2071,3 +2071,90 @@ export const appPurgeTaskFiles = pgTable('app_purge_task_files', {
   foreignKey({ columns: [t.tenantId, t.taskId], foreignColumns: [appPurgeTasks.tenantId, appPurgeTasks.id] }),
   check('app_purge_task_files_status_check', sql`${t.status} IN ('PENDING','DELETED')`),
 ]);
+
+// R7-J T7: OAuth 2.0 authorization server (authorization code + PKCE).
+export const oauthClients = pgTable('oauth_clients', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  clientId: text('client_id').notNull(),
+  name: text().notNull(),
+  clientType: text('client_type').$type<'public' | 'confidential'>().notNull(),
+  secretHash: text('secret_hash'),
+  redirectUris: jsonb('redirect_uris').$type<string[]>().notNull(),
+  allowedScopes: jsonb('allowed_scopes').$type<string[]>().notNull(),
+  enabled: boolean().notNull().default(true),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique().on(t.tenantId, t.clientId),
+]);
+
+export const oauthGrants = pgTable('oauth_grants', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  userId: uuid('user_id').notNull(),
+  clientRowId: uuid('client_row_id').notNull(),
+  scopes: jsonb().$type<string[]>().notNull(),
+  appIds: jsonb('app_ids').$type<string[]>().notNull(),
+  sessionVersionAtIssue: integer('session_version_at_issue').notNull(),
+  status: text().$type<'active' | 'revoked'>().notNull().default('active'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  revokedAt: time('revoked_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+]);
+
+export const oauthAuthorizationCodes = pgTable('oauth_authorization_codes', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  codeHash: text('code_hash').notNull(),
+  grantId: uuid('grant_id').notNull(),
+  redirectUri: text('redirect_uri').notNull(),
+  pkceChallenge: text('pkce_challenge').notNull(),
+  expiresAt: time('expires_at').notNull(),
+  consumedAt: time('consumed_at'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique().on(t.codeHash),
+]);
+
+export const oauthTokens = pgTable('oauth_tokens', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  familyId: uuid('family_id').notNull(),
+  grantId: uuid('grant_id').notNull(),
+  codeId: uuid('code_id'),
+  kind: text().$type<'access' | 'refresh'>().notNull(),
+  tokenHash: text('token_hash').notNull(),
+  scopes: jsonb().$type<string[]>().notNull(),
+  appIds: jsonb('app_ids').$type<string[]>().notNull(),
+  expiresAt: time('expires_at').notNull(),
+  consumedAt: time('consumed_at'),
+  revokedAt: time('revoked_at'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique().on(t.tokenHash),
+]);
+
+export const oauthConsentTransactions = pgTable('oauth_consent_transactions', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  userId: uuid('user_id').notNull(),
+  sessionVersion: integer('session_version').notNull(),
+  clientRowId: uuid('client_row_id').notNull(),
+  redirectUri: text('redirect_uri').notNull(),
+  scopes: jsonb().$type<string[]>().notNull(),
+  appIds: jsonb('app_ids').$type<string[]>().notNull(),
+  codeChallenge: text('code_challenge').notNull(),
+  state: text(),
+  csrfHash: text('csrf_hash').notNull(),
+  expiresAt: time('expires_at').notNull(),
+  decidedAt: time('decided_at'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+]);

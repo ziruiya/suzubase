@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { assignAutoNumber, numberScope } from './auto-number';
 import { AppSchemaService } from './app-schema';
 import { AuthorizationService, formulaReferences, RecordAccess } from './authorization';
-import { AllowApiToken, AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
+import { AllowApiToken, AllowOAuth, AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { NotificationPlanner } from './notification-planner';
 import { RecordQueryService } from './record-query';
 import { AggregationService } from './aggregation';
@@ -1306,6 +1306,7 @@ export class RecordsController {
 
   @Post()
   @AllowApiToken('create')
+  @AllowOAuth('records:add')
   @ApiHeader({
     name: 'Idempotency-Key',
     required: false,
@@ -1325,6 +1326,7 @@ export class RecordsController {
 
   @Get()
   @AllowApiToken('view')
+  @AllowOAuth('records:view')
   @GuestAccessible()
   list(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
     return this.service.list(context, parseInput(identifier, appId), parseInput(pageInput, query));
@@ -1428,6 +1430,7 @@ export class RecordsController {
   // recycle-bin management and purge stay member-only.
   @Delete(':recordId')
   @AllowApiToken('delete')
+  @AllowOAuth('records:delete')
   @GuestAccessible()
   async remove(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Param('recordId') id: string, @Body() body: unknown,
@@ -1479,6 +1482,7 @@ export class RecordsController {
 
   @Get(':recordId')
   @AllowApiToken('view')
+  @AllowOAuth('records:view')
   @GuestAccessible()
   get(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') id: string) {
     return this.service.get(context, parseInput(identifier, appId), parseInput(identifier, id));
@@ -1486,6 +1490,7 @@ export class RecordsController {
 
   @Put(':recordId')
   @AllowApiToken('edit')
+  @AllowOAuth('records:edit')
   @GuestAccessible()
   async update(
     @AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,

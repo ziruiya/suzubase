@@ -9,7 +9,7 @@ import {
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { AuthorizationService } from './authorization';
-import { AllowApiToken, AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
+import { AllowApiToken, AllowOAuth, AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { NotificationPlanner } from './notification-planner';
 import { serializeRecord, writeRecordEvent } from './record-events';
 import { enqueueSearchEvent } from './search-projection';
@@ -183,6 +183,7 @@ export class CommentController {
 
   @Get()
   @AllowApiToken('view')
+  @AllowOAuth('comments:view')
   @GuestAccessible()
   list(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') recordId: string, @Query() query: unknown) {
     return this.comments.list(context, parseInput(identifier, appId), parseInput(identifier, recordId), parseInput(listQuery, query).after);
@@ -193,6 +194,7 @@ export class CommentController {
     return this.comments.mentionOptions(context, parseInput(identifier, appId), parseInput(identifier, recordId));
   }
   @Post()
+  @AllowOAuth('comments:add')
   @GuestAccessible()
   async create(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') recordId: string, @Body() body: unknown) {
     await this.sample.assertNotGuest(context, 'コメントの投稿（コメントはテキスト入力のため）');

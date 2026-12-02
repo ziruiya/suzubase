@@ -14,7 +14,7 @@ export {
   spaces, spaceMembers, spaceCovers, spaceTopics, spaceTopicPosts, spaceTopicReactions, spaceAuditEvents,
   spaceFiles, spacePostAttachments, spaceFileCleanupTasks,
   portals, portalVersions, portalAuditEvents, type PortalPage, type PortalWidgetInstance, type TopicEmbed,
-  searchDocuments, searchIndexOutbox, searchIndexState, searchReprojectionTasks, spaceTemplates, fileExtractions,
+  searchDocuments, searchIndexOutbox, searchIndexState, searchReprojectionTasks, spaceTemplates, oauthClients, oauthGrants, oauthAuthorizationCodes, oauthTokens, oauthConsentTransactions, fileExtractions,
   workflowDefinitions, workflowStates, workflowActions, recordWorkflowState, workflowAssignments, workflowEvents,
   workflowCountersignInstances, workflowCountersignDecisions, appGroups, bulkDeleteTasks, appPurgeTasks, appPurgeTaskFiles, type AppPurgeTaskStatus, type AppPurgeTaskStep, loginEvents, tenantAuditEvents, appWebhookConfigs, workerHealth,
   groupMembers, guestFileBindings, guestInvitations, guestMemberships, loginCredentials, memberGroups, organizations, sampleSite, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users,
@@ -137,6 +137,61 @@ export async function verifyMigrationToken(token: string) {
   if (!identity) return undefined;
   if (await isSystemPrincipal(identity.tenantId, identity.userId)) return undefined;
   return identity;
+}
+
+// R7-J T7: OAuth credential hashes are domain-separated from every other
+// credential family before hashing.
+export function oauthHash(value: string) {
+  return createHash('sha256').update('suzubase-oauth-v1:' + value, 'ascii').digest('hex');
+}
+
+export interface OAuthTokenLookup {
+  tenantId: string; userId: string; tokenId: string; grantId: string; clientRowId: string;
+  kind: string; expiresAt: string; consumedAt: string | null; revokedAt: string | null;
+}
+
+export async function verifyOAuthToken(token: string): Promise<OAuthTokenLookup | undefined> {
+  const result = await pool.query<OAuthTokenLookup>(
+    'SELECT tenant_id AS "tenantId", user_id AS "userId", token_id AS "tokenId", grant_id AS "grantId", client_row_id AS "clientRowId", kind, expires_at AS "expiresAt", consumed_at AS "consumedAt", revoked_at AS "revokedAt" FROM authentication.verify_oauth_token($1)',
+    [oauthHash(token)],
+  );
+  const identity = result.rows[0];
+  if (!identity) return undefined;
+  if (await isSystemPrincipal(identity.tenantId, identity.userId)) return undefined;
+  return identity;
+}
+
+export interface OAuthClientLookup {
+  tenantId: string; clientRowId: string; clientType: string; enabled: boolean;
+}
+
+export async function verifyOAuthClient(clientId: string, secret: string | undefined): Promise<OAuthClientLookup | undefined> {
+  const result = await pool.query<OAuthClientLookup>(
+    'SELECT tenant_id AS "tenantId", client_row_id AS "clientRowId", client_type AS "clientType", enabled FROM authentication.verify_oauth_client($1, $2)',
+    [clientId, secret === undefined ? null : oauthHash(secret)],
+  );
+  return result.rows[0];
+}
+
+export async function findOAuthClient(clientId: string): Promise<OAuthClientLookup | undefined> {
+  const result = await pool.query<OAuthClientLookup>(
+    'SELECT tenant_id AS "tenantId", client_row_id AS "clientRowId", client_type AS "clientType", enabled FROM authentication.find_oauth_client($1)',
+    [clientId],
+  );
+  return result.rows[0];
+}
+
+export interface OAuthCodeLookup {
+  tenantId: string; codeId: string; grantId: string; clientRowId: string; userId: string;
+  redirectUri: string; pkceChallenge: string; expiresAt: string; consumedAt: string | null;
+}
+
+export async function oauthCodeContext(code: string): Promise<OAuthCodeLookup | undefined> {
+  const result = await pool.query<OAuthCodeLookup>(
+    'SELECT tenant_id AS "tenantId", code_id AS "codeId", grant_id AS "grantId", client_row_id AS "clientRowId", user_id AS "userId", redirect_uri AS "redirectUri", pkce_challenge AS "pkceChallenge", expires_at AS "expiresAt", consumed_at AS "consumedAt" FROM authentication.oauth_code_context($1)',
+    [oauthHash(code)],
+  );
+  return result.rows[0];
 }
 
 export async function verifyApiToken(token: string) {
