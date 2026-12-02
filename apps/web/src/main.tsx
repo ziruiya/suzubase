@@ -1,33 +1,59 @@
 import { categoryPath, fieldContract, isRecordInput, type FormLayout, type RecordData, type RecordResponse } from '@suzubase/shared-types';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useState, type ErrorInfo, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ApiError, appPath, download, json, message, type App, type AppSummary, type Field, type Profile, type Session } from './api';
 import { removeDrafts } from './drafts';
 import { displayValue, normalizeInForm, RecordEditor, RecordValues, RuntimeField } from './forms';
-import { BulkEdit } from './bulk-edit';
-import { WorkflowBatch } from './workflow-batch';
 import { useSelectorOptions } from './selector-options';
-import { RecycleBin } from './recycle-bin';
-import { DeletedApps, DeletedSpaces, SpacePage } from './spaces';
-import { PortalHome, PortalManager } from './portal';
-import { ChartsPanel } from './charts';
-import { Settings } from './settings';
-import { ImportWizard } from './import-export';
-import { Directory } from './directory';
 import { NotificationCenter, useDesktopNotifications, useUnread } from './notification-center';
-import { NotificationAdmin } from './notification-admin';
-import { Comments } from './comments';
-import { Tasks, WorkflowDetail } from './workflow-runtime';
-import { AccountSecurity } from './account-security';
-import { OAuthConsent } from './oauth-consent';
+import { AttachmentThumbs } from './thumbs';
 import { Turnstile, sampleInfo, type SampleInfo } from './turnstile';
 import { SampleWatermark } from './watermark';
-import { GlobalSearchPage } from './search';
-import { ConditionSearchPage } from './condition-search';
-import { ListPrint, RecordPrint } from './print';
-import { AttachmentThumbs } from './thumbs';
 import './style.css';
 
+const BulkEdit = lazy(() => import('./bulk-edit.js').then(({ BulkEdit }) => ({ default: BulkEdit })));
+const WorkflowBatch = lazy(() => import('./workflow-batch.js').then(({ WorkflowBatch }) => ({ default: WorkflowBatch })));
+const RecycleBin = lazy(() => import('./recycle-bin.js').then(({ RecycleBin }) => ({ default: RecycleBin })));
+const DeletedApps = lazy(() => import('./spaces.js').then(({ DeletedApps }) => ({ default: DeletedApps })));
+const DeletedSpaces = lazy(() => import('./spaces.js').then(({ DeletedSpaces }) => ({ default: DeletedSpaces })));
+const SpacePage = lazy(() => import('./spaces.js').then(({ SpacePage }) => ({ default: SpacePage })));
+const PortalHome = lazy(() => import('./portal.js').then(({ PortalHome }) => ({ default: PortalHome })));
+const PortalManager = lazy(() => import('./portal.js').then(({ PortalManager }) => ({ default: PortalManager })));
+const ChartsPanel = lazy(() => import('./charts.js').then(({ ChartsPanel }) => ({ default: ChartsPanel })));
+const Settings = lazy(() => import('./settings.js').then(({ Settings }) => ({ default: Settings })));
+const ImportWizard = lazy(() => import('./import-export.js').then(({ ImportWizard }) => ({ default: ImportWizard })));
+const Directory = lazy(() => import('./directory.js').then(({ Directory }) => ({ default: Directory })));
+const NotificationAdmin = lazy(() => import('./notification-admin.js').then(({ NotificationAdmin }) => ({ default: NotificationAdmin })));
+const Comments = lazy(() => import('./comments.js').then(({ Comments }) => ({ default: Comments })));
+const Tasks = lazy(() => import('./workflow-runtime.js').then(({ Tasks }) => ({ default: Tasks })));
+const WorkflowDetail = lazy(() => import('./workflow-runtime.js').then(({ WorkflowDetail }) => ({ default: WorkflowDetail })));
+const AccountSecurity = lazy(() => import('./account-security.js').then(({ AccountSecurity }) => ({ default: AccountSecurity })));
+const OAuthConsent = lazy(() => import('./oauth-consent.js').then(({ OAuthConsent }) => ({ default: OAuthConsent })));
+const GlobalSearchPage = lazy(() => import('./search.js').then(({ GlobalSearchPage }) => ({ default: GlobalSearchPage })));
+const ConditionSearchPage = lazy(() => import('./condition-search.js').then(({ ConditionSearchPage }) => ({ default: ConditionSearchPage })));
+const ListPrint = lazy(() => import('./print.js').then(({ ListPrint }) => ({ default: ListPrint })));
+const RecordPrint = lazy(() => import('./print.js').then(({ RecordPrint }) => ({ default: RecordPrint })));
+class PageLoadBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.error('Page rendering failed', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return <div role="alert" className="stack">
+        <p>The page could not be loaded.</p>
+        <button onClick={() => window.location.reload()}>Reload</button>
+      </div>;
+    }
+    return this.props.children;
+  }
+}
 type Item = Pick<RecordResponse, 'id' | 'recordNo' | 'data' | 'revision' | 'schemaVersion'> & { status?: string };
 type RecordForm = { record: RecordResponse; fields: Field[]; formLayout: FormLayout; can: { edit: boolean; delete: boolean } };
 type Search = { field: string; mode: string; query: string };
@@ -750,4 +776,10 @@ function Root() {
     </>;
 }
 
-createRoot(document.getElementById('root')!).render(<Root />);
+createRoot(document.getElementById('root')!).render(
+  <PageLoadBoundary>
+    <Suspense fallback={<div role="status">Loading…</div>}>
+      <Root />
+    </Suspense>
+  </PageLoadBoundary>,
+);

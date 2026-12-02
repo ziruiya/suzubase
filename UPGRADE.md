@@ -1,0 +1,23 @@
+# Upgrade procedure for the 2.0.0 candidate
+
+> **Do not use this document as production deployment authorization.** The candidate is pending independent review, Muse acceptance, Matrix reconciliation, and confirmation of the actual production migration level.
+
+## Before upgrading
+
+1. Confirm the deployed code SHA and actual migration level from the production owner and a read-only database query. A prior handoff mentioned migration 74, but that is not verified production state.
+2. Take and verify a restorable backup. Rehearse on an isolated, authorized copy of the exact source database; never use the public sample/demo database as a test target.
+3. Configure distinct, randomly generated values for `POSTGRES_PASSWORD`, `MIGRATION_DATABASE_PASSWORD`, `RUNTIME_DATABASE_PASSWORD`, `SESSION_SECRET`, and `SUZUBASE_SYSTEM_NOTIFICATION_SECRET`. Set `SUZUBASE_PREVIEW_ALLOWED_HOSTS` to the exact hostnames that Vite Preview should accept. Do not reuse production credentials in local or integration environments.
+4. For integration testing, set the separate `TEST_*` variables in `.env`; `compose.integration.yaml` uses the `suzubase_test` database on an internal network, publishes neither PostgreSQL nor the API, and exposes only the browser preview on loopback.
+
+## Forward migration and verification
+
+The candidate journal contains 83 ordered entries, from `0000` through `0082`. Inspect the rehearsal database's migration ledger before running anything; apply only the missing migrations in order, without editing, deleting, or skipping historical files. This code change adds no migration. Verify the final ledger and RLS state on the isolated copy, then run build, type-check, integration, and browser checks there.
+
+Do not treat the repository journal as evidence of the production database state. Downgrade by restoring the verified backup; no destructive reverse migration is provided.
+
+## Runtime compatibility
+
+- The API now refuses to start if `SESSION_SECRET` is missing or blank; configure a stable value before the first start.
+- Compose no longer supplies fixed development database passwords. Supply all required environment values.
+- Vite Preview refuses to start without `SUZUBASE_PREVIEW_ALLOWED_HOSTS`, and accepts only exact host entries.
+- Desktop custom JS/CSS and mobile custom scripts are unsupported in this candidate. The SuzuBase-specific APIs do not implement the kintone JS API.

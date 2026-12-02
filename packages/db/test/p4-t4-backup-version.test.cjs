@@ -64,11 +64,7 @@ async function createAndReadManifest(env) {
 }
 
 test('P4-T4 root package.json version stays compatible with PROGRAM_VERSION', () => {
-  // PROGRAM_VERSION is the import-package format generation (pinned at
-  // 1.2.0 by p4-merge-version, error text included); the product version
-  // in package.json moves with releases (1.3.x, 1.4.x, ...). The restore
-  // gate hazard is a backup stamped by a newer major than the deployment
-  // understands, so the invariant is: same major, product not behind.
+  // The restore gate must reject a backup from a newer product major.
   const importTs = readFileSync(join(repoRoot, 'apps/api/src/import.ts'), 'utf8');
   const match = importTs.match(/PROGRAM_VERSION = '([0-9]+\.[0-9]+\.[0-9]+)'/);
   assert.ok(match, 'PROGRAM_VERSION not found in import.ts');

@@ -39,7 +39,9 @@ test('FGJ browser (L7 / FGJ-CODE-01-R1-R1): a stale preference response cannot r
     const enabledPrefs = { ...prefs, desktopEnabled: true };
     await expectRequest(200, '/notification-preferences', { token, method: 'PUT', body: enabledPrefs });
 
-    const browser = await chromium.launch();
+    const browser = await chromium.launch({
+      executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
+    });
     try {
       const page = await browser.newPage();
       await page.addInitScript(() => {
@@ -129,7 +131,9 @@ test('FGJ browser (L7 / FGJ-CODE-01): unread rise fires exactly one desktop noti
     await createRecord('one');
     await createRecord('two');
 
-    const browser = await chromium.launch();
+    const browser = await chromium.launch({
+      executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
+    });
     try {
       const page = await browser.newPage();
       await page.addInitScript(() => {

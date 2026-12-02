@@ -158,18 +158,15 @@ test('P4 merge: new packages carry the raised floor and import whole (categories
 
 test('P4 merge: a package whose floor exceeds the deployment is rejected explicitly, never partially imported', async () => {
   const archive = await buildP4Package();
-  // The pre-P4 deployment differs from this one only in its gate constant
-  // (PROGRAM_VERSION '1.0.0' at main @7dbc9ac vs '1.1.0' here; the gate
-  // code is unchanged). The new floor already exceeds the old constant:
+  // The package-format floor remains separate from the product version:
   assert.ok(compareDotted(MINIMUM_PROGRAM_VERSION, '1.0.0') > 0,
-    'P4 floor must exceed the pre-P4 PROGRAM_VERSION 1.0.0');
+    'P4 floor must exceed package format 1.0.0');
   // Exercise the same gate live in the other direction: raise the floor
   // above this deployment and expect the explicit version error at
-  // validate time (status failed + object-level error report), which is
-  // exactly what a 1.0.0 deployment returns for a genuine P4 package.
+  // validate time (status failed + object-level error report).
   const files = unzipSync(new Uint8Array(archive));
   const manifest = JSON.parse(strFromU8(files['manifest.json']));
-  manifest.minimumProgramVersion = '2.0.0';
+  manifest.minimumProgramVersion = '2.1.0';
   files['manifest.json'] = strToU8(JSON.stringify(manifest));
   const tampered = Buffer.from(zipSync(files));
 
@@ -179,7 +176,7 @@ test('P4 merge: a package whose floor exceeds the deployment is rejected explici
   const validated = await expectRequest(201, `/imports/${job.id}/validate`, { token: targetToken, method: 'POST' });
   assert.equal(validated.status, 'failed', JSON.stringify(validated));
   assert.match(JSON.stringify(validated.errorReport ?? {}),
-    /requires program version 2\.0\.0 or newer; this deployment runs 1\.2\.0/);
+    /requires program version 2\.1\.0 or newer; this deployment runs 2\.0\.0/);
   const leftovers = await dbQuery(
     'SELECT count(*)::int AS n FROM apps WHERE tenant_id = $1', [target.tenantId]);
   assert.equal(leftovers[0].n, 0, 'rejected package must leave no application behind');

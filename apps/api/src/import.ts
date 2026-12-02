@@ -34,11 +34,9 @@ import {
  * authenticated by a single-job migration token (MigrationGuard). The staging
  * executor therefore never runs under a bare session.
  */
-// Deployment program version for the M1 import gate. Raised to 1.1.0 at
-// the P4 merge finalization together with MINIMUM_PROGRAM_VERSION (see
-// export-package.ts): this deployment understands P4 packages; pre-P4
-// deployments stay at 1.0.0 and reject them explicitly.
-export const PROGRAM_VERSION = '1.2.0';
+// Deployment version used by the M1 import compatibility gate. Keep this
+// aligned with the product version so backups from a newer major are rejected.
+export const PROGRAM_VERSION = '2.0.0';
 /** Route-scoped body limit for POST /imports/upload (Wave C gap fix).
  * Import packages are tenant-admin-only whole-application archives and can
  * legitimately exceed the 8 MB single-attachment limit; the parser in
