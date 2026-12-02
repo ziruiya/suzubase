@@ -13,6 +13,7 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, 
 import { lookup } from 'node:dns/promises';
 import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
+import { normalizeCidr, parseIpLiteral, type ParsedCidr, type ParsedIp } from './ip-policy';
 
 export const WEBHOOK_MAX_ATTEMPTS = 6; // first attempt + at most 5 retries
 export const WEBHOOK_BACKOFF_MINUTES = [1, 2, 4, 8, 16] as const;
@@ -30,61 +31,70 @@ export const AUTO_POLICY_RISK_TEXT = '可能重复投递、接收方应按投递
 // IP classification: only globally routable addresses may be dialled.
 // ---------------------------------------------------------------------------
 
-function ipv4ToInt(ip: string): number | null {
-  const parts = ip.split('.');
-  if (parts.length !== 4) return null;
-  let value = 0;
-  for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) return null;
-    const octet = Number(part);
-    if (octet > 255) return null;
-    value = value * 256 + octet;
-  }
-  return value >>> 0;
+const BLOCKED_V4 = [
+  '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16',
+  '172.16.0.0/12', '192.0.0.0/24', '192.0.2.0/24', '192.88.99.0/24', '192.168.0.0/16',
+  '198.18.0.0/15', '198.51.100.0/24', '203.0.113.0/24', '224.0.0.0/4', '240.0.0.0/4',
+] as const;
+
+const BLOCKED_V6 = [
+  '::/96', '64:ff9b::/96', '64:ff9b:1::/48', '100::/64', '100:0:0:1::/64',
+  '2001:2::/48', '2001:10::/28', '2001:db8::/32', '2002::/16', '3fff::/20',
+  '5f00::/16', 'fc00::/7', 'fe80::/10', 'ff00::/8',
+] as const;
+
+// IANA IPv6 Special-Purpose Address Registry: these 2001::/23 allocations
+// are explicitly marked globally reachable; all other parts of the parent
+// protocol-assignment block fail closed.
+const GLOBALLY_REACHABLE_2001 = [
+  '2001:1::1/128', '2001:1::2/128', '2001:1::3/128', '2001:3::/32',
+  '2001:4:112::/48', '2001:20::/28', '2001:30::/28',
+] as const;
+
+function parseRanges(ranges: readonly string[]): ParsedCidr[] {
+  return ranges.map((range) => {
+    const parsed = normalizeCidr(range);
+    if (!parsed) throw new Error(`Invalid IP policy CIDR: ${range}`);
+    return parsed;
+  });
 }
 
-function inV4Range(ipInt: number, base: string, prefix: number) {
-  const baseInt = ipv4ToInt(base)!;
-  const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
-  return (ipInt & mask) === (baseInt & mask);
+function inRange(ip: ParsedIp, range: ParsedCidr): boolean {
+  if (ip.version !== range.version) return false;
+  const bits = ip.version === 4 ? 32n : 128n;
+  const mask = range.prefix === 0 ? 0n : ((1n << BigInt(range.prefix)) - 1n) << (bits - BigInt(range.prefix));
+  return (ip.value & mask) === range.network;
 }
 
-const BLOCKED_V4: [string, number][] = [
-  ['0.0.0.0', 8],        // "this network"
-  ['10.0.0.0', 8],       // private
-  ['100.64.0.0', 10],    // CGNAT shared address space
-  ['127.0.0.0', 8],      // loopback
-  ['169.254.0.0', 16],   // link-local (incl. cloud metadata 169.254.169.254)
-  ['172.16.0.0', 12],    // private
-  ['192.0.0.0', 24],     // IETF protocol assignments
-  ['192.0.2.0', 24],     // TEST-NET-1 documentation
-  ['192.88.99.0', 24],   // 6to4 relay (deprecated)
-  ['192.168.0.0', 16],   // private
-  ['198.18.0.0', 15],    // benchmarking
-  ['198.51.100.0', 24],  // TEST-NET-2 documentation
-  ['203.0.113.0', 24],   // TEST-NET-3 documentation
-  ['224.0.0.0', 4],      // multicast
-  ['240.0.0.0', 4],      // reserved / broadcast
-];
+function inRanges(ip: ParsedIp, ranges: readonly ParsedCidr[]): boolean {
+  return ranges.some((range) => inRange(ip, range));
+}
+
+const BLOCKED_V4_RANGES = parseRanges(BLOCKED_V4);
+const BLOCKED_V6_RANGES = parseRanges(BLOCKED_V6);
+const IPV6_GLOBAL_UNICAST = normalizeCidr('2000::/3')!;
+const IPV6_IETF_ASSIGNMENTS = normalizeCidr('2001::/23')!;
+const GLOBALLY_REACHABLE_2001_RANGES = parseRanges(GLOBALLY_REACHABLE_2001);
 
 export function isPublicIp(ip: string): boolean {
   const version = isIP(ip);
+  const parsed = parseIpLiteral(ip);
+  if (!version || !parsed) return false;
   if (version === 4) {
-    const value = ipv4ToInt(ip);
-    if (value === null) return false;
-    return !BLOCKED_V4.some(([base, prefix]) => inV4Range(value, base, prefix));
+    return parsed.version === 4 && !inRanges(parsed, BLOCKED_V4_RANGES);
   }
   if (version === 6) {
-    const normalized = ip.toLowerCase();
-    // IPv4-mapped / translated forms are judged by their embedded IPv4.
-    const mapped = normalized.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isPublicIp(mapped[1]);
-    if (normalized === '::' || normalized === '::1') return false; // unspecified / loopback
-    if (/^fe[89ab]/.test(normalized)) return false;                 // fe80::/10 link-local
-    if (/^f[cd]/.test(normalized)) return false;                    // fc00::/7 unique local
-    if (/^ff/.test(normalized)) return false;                       // ff00::/8 multicast
-    if (normalized.startsWith('2001:db8:') || normalized === '2001:db8::') return false; // documentation
-    if (normalized.startsWith('64:ff9b:')) return false;            // NAT64 well-known prefix
+    // IPv4-mapped literals are normalized to IPv4 by parseIpLiteral; they
+    // are not public IPv6 destinations, even when the embedded IPv4 is public.
+    if (parsed.version !== 6) return false;
+    if (!inRange(parsed, IPV6_GLOBAL_UNICAST) || inRanges(parsed, BLOCKED_V6_RANGES)) return false;
+    // ISATAP embeds an IPv4 address in the interface identifier. Reject
+    // the tunnel form itself so private embedded IPv4 cannot bypass policy.
+    const interfaceProtocol = (parsed.value & ((1n << 64n) - 1n)) >> 32n;
+    if (interfaceProtocol === 0x00005efen || interfaceProtocol === 0x02005efen) return false;
+    if (inRange(parsed, IPV6_IETF_ASSIGNMENTS)) {
+      return inRanges(parsed, GLOBALLY_REACHABLE_2001_RANGES);
+    }
     return true;
   }
   return false;
