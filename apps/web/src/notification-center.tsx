@@ -210,23 +210,34 @@ export function useDesktopNotifications(token: string | undefined, onNotify: () 
     let timer: ReturnType<typeof setInterval> | undefined;
     let lastCount: number | null = null;
     let enabled = false;
+    // Bumped on every preference reload: a check that started under an
+    // older preference generation must not fire (FGJ-CODE-01-R1).
+    let generation = 0;
     async function loadPreferences() {
+      generation += 1;
       try {
         const prefs = await api<EmailPrefs>('/notification-preferences', token!);
-        if (active) enabled = prefs.desktopEnabled;
+        if (!active) return;
+        // Disabled -> enabled transition: reset the baseline so the first
+        // check under the new generation only re-baselines silently and
+        // never catch-up fires notifications that arrived while disabled.
+        if (prefs.desktopEnabled && !enabled) lastCount = null;
+        enabled = prefs.desktopEnabled;
       } catch { enabled = false; }
     }
     async function check() {
       if (!enabled || !('Notification' in window) || Notification.permission !== 'granted') return;
+      const started = generation;
       try {
         const { count } = await api<{ count: string }>('/notifications/unread', token!);
+        if (!active || started !== generation) return;
         const current = Number(count);
         const previous = lastCount;
         lastCount = current;
         if (previous === null || current <= previous) return;
         const page = await api<Page>('/notifications?read=unread', token!);
         const latest = page.items[0];
-        if (!latest || !active) return;
+        if (!latest || !active || started !== generation) return;
         const notice = new Notification(latest.title || 'SuzuBase', { body: latest.body || '' });
         notice.onclick = () => { window.focus(); notifyRef.current(); notice.close(); };
       } catch { /* silent degradation */ }

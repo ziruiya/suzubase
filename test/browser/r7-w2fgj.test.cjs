@@ -90,9 +90,16 @@ test('FGJ browser (L7 / FGJ-CODE-01): unread rise fires exactly one desktop noti
       await page.waitForTimeout(35000);
       assert.equal(await desktopCount(page), 1, 'disabled preference stops desktop notifications immediately');
       await toggle.check();
-      await page.waitForTimeout(1000);
+      // FGJ-CODE-01-R1: across a full polling cycle after re-enabling, the
+      // notification that arrived while disabled ('four') must NOT be
+      // catch-up fired — the watcher re-baselines silently.
+      await page.waitForTimeout(35000);
+      assert.equal(await desktopCount(page), 1, 're-enabling does not catch-up fire notifications from the disabled window');
       await createRecord('five');
       await waitForDesktop(page, 2, 60000);
+      // And no third, spurious notification across another full cycle.
+      await page.waitForTimeout(35000);
+      assert.equal(await desktopCount(page), 2, 'no spurious third notification');
     } finally {
       await browser.close();
     }
