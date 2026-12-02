@@ -16,6 +16,82 @@ async function signIn(page, identity) {
   await page.getByRole('button', { name: 'Sign out' }).waitFor();
 }
 
+test('FGJ browser (L7 / FGJ-CODE-01-R1-R1): a stale preference response cannot resurrect a disabled state',
+  { timeout: 240000 }, async () => {
+    const owner = await provision({ isAdmin: true });
+    const token = await login(owner);
+    const app = await expectRequest(201, '/apps', {
+      method: 'POST', token, body: { code: 'fgj-race-' + randomUUID().slice(0, 8), name: 'FGJ Race' },
+    });
+    const title = await addField(token, app.id, 'title', 'text');
+    await publish(token, app.id);
+    const rules = [{ id: randomUUID(), enabled: true, trigger: 'created',
+      recipients: [{ kind: 'user', id: owner.userId }], conditions: [], title: 'CREATED', body: 'a record was created' }];
+    await expectRequest(200, '/apps/' + app.id + '/notification-rules', { token, method: 'PUT', body: { rules } });
+    await publish(token, app.id);
+    const createRecord = async (value) => {
+      await expectRequest(201, '/apps/' + app.id + '/records', {
+        token, method: 'POST', body: { data: { [title.fieldId]: value } },
+      });
+      await deliverNotifications(owner, false);
+    };
+    const prefs = await expectRequest(200, '/notification-preferences', { token });
+    const enabledPrefs = { ...prefs, desktopEnabled: true };
+    await expectRequest(200, '/notification-preferences', { token, method: 'PUT', body: enabledPrefs });
+
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.addInitScript(() => {
+        window.__desktop = [];
+        class StubNotification {
+          static permission = 'granted';
+          static async requestPermission() { return 'granted'; }
+          constructor(title, options) { window.__desktop.push({ title, body: (options && options.body) || '' }); }
+          close() {}
+        }
+        window.Notification = StubNotification;
+      });
+      // Hold the FIRST preference GET (the watcher's initial load, request
+      // A); every later request goes to the real server. A is eventually
+      // fulfilled with a STALE body claiming desktopEnabled=true.
+      let releaseA;
+      const aHeld = new Promise((resolve) => { releaseA = resolve; });
+      let getCount = 0;
+      await page.route('**/notification-preferences', async (route) => {
+        if (route.request().method() === 'GET') {
+          getCount += 1;
+          if (getCount === 1) {
+            await aHeld;
+            await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(enabledPrefs) });
+            return;
+          }
+        }
+        await route.continue();
+      });
+      await signIn(page, owner);
+      // While A is still in flight, the user disables desktop
+      // notifications in the UI: the PUT lands and the preference-changed
+      // event starts request B, which returns the real (disabled) state.
+      await page.getByRole('button', { name: /Notifications,/ }).click();
+      const toggle = page.getByLabel(/Desktop notifications/);
+      await toggle.waitFor();
+      await toggle.uncheck();
+      await page.waitForTimeout(1500);
+      // Now the stale A response lands. A correct watcher discards it.
+      releaseA();
+      await page.waitForTimeout(1500);
+      await createRecord('one');
+      await page.waitForTimeout(35000);
+      await createRecord('two');
+      await page.waitForTimeout(40000);
+      assert.equal(await page.evaluate(() => window.__desktop.length), 0,
+        'stale preference response must not re-enable the watcher');
+    } finally {
+      await browser.close();
+    }
+  });
+
 const desktopCount = (page) => page.evaluate(() => window.__desktop.length);
 async function waitForDesktop(page, expected, timeoutMs) {
   const deadline = Date.now() + timeoutMs;

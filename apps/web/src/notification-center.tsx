@@ -214,16 +214,23 @@ export function useDesktopNotifications(token: string | undefined, onNotify: () 
     // older preference generation must not fire (FGJ-CODE-01-R1).
     let generation = 0;
     async function loadPreferences() {
-      generation += 1;
+      // The preference response itself is generation-guarded
+      // (FGJ-CODE-01-R1-R1): two overlapping preference reads may complete
+      // out of order, and a stale response must neither resurrect an old
+      // enabled state nor let a stale failure disable a newer state.
+      const started = ++generation;
       try {
         const prefs = await api<EmailPrefs>('/notification-preferences', token!);
-        if (!active) return;
+        if (!active || started !== generation) return;
         // Disabled -> enabled transition: reset the baseline so the first
         // check under the new generation only re-baselines silently and
         // never catch-up fires notifications that arrived while disabled.
         if (prefs.desktopEnabled && !enabled) lastCount = null;
         enabled = prefs.desktopEnabled;
-      } catch { enabled = false; }
+      } catch {
+        if (!active || started !== generation) return;
+        enabled = false;
+      }
     }
     async function check() {
       if (!enabled || !('Notification' in window) || Notification.permission !== 'granted') return;
