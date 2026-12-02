@@ -1,5 +1,5 @@
 import { categoryPath, fieldContract, isRecordInput, type FormLayout, type RecordData, type RecordResponse } from '@suzubase/shared-types';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ApiError, appPath, download, json, message, type App, type AppSummary, type Field, type Profile, type Session } from './api';
 import { removeDrafts } from './drafts';
@@ -651,8 +651,9 @@ function Root() {
   const [importsOpen, setImportsOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const narrow = useNarrow();
+  const openNotificationCenter = useCallback(() => setNotificationOpen(true), []);
   const unread = useUnread(session?.token);
-  useDesktopNotifications(session?.token, () => setNotificationOpen(true));
+  useDesktopNotifications(session?.token, openNotificationCenter);
   useEffect(() => {
     if (!session) void sampleInfo().then(setSample).catch(() => undefined);
   }, [session]);

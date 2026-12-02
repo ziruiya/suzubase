@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, json, message, type AppSummary, type Session } from './api';
 
 type Notice = { id: string; appName: string; title: string; body: string; createdAt: string; readAt: string | null; readLaterAt: string | null };
@@ -62,6 +62,9 @@ export function EmailPreferences({ token }: { token: string }) {
     try {
       const saved = await api<EmailPrefs>('/notification-preferences', token, json('PUT', next));
       setPrefs(saved);
+      // L7 immediacy (FGJ-CODE-01): running desktop-notification watchers
+      // reload preferences at once instead of waiting for a remount.
+      window.dispatchEvent(new Event('suzubase:notification-preferences-changed'));
       setNotice('Email preferences saved.');
     } catch (error) { setError(message(error)); }
   }
@@ -195,6 +198,12 @@ export function NotificationCenter({ session, appId, onOpen, onRead }: {
 // as a desktop notification. Every unsupported or denied path degrades
 // silently to in-app presentation.
 export function useDesktopNotifications(token: string | undefined, onNotify: () => void) {
+  // The latest callback lives in a ref: the polling effect below is keyed
+  // on the token ONLY, so ordinary parent re-renders (including the one
+  // triggered by the unread-count update itself) can never reset the
+  // watcher's baseline (FGJ-CODE-01).
+  const notifyRef = useRef(onNotify);
+  notifyRef.current = onNotify;
   useEffect(() => {
     if (!token) return;
     let active = true;
@@ -219,7 +228,7 @@ export function useDesktopNotifications(token: string | undefined, onNotify: () 
         const latest = page.items[0];
         if (!latest || !active) return;
         const notice = new Notification(latest.title || 'SuzuBase', { body: latest.body || '' });
-        notice.onclick = () => { window.focus(); onNotify(); notice.close(); };
+        notice.onclick = () => { window.focus(); notifyRef.current(); notice.close(); };
       } catch { /* silent degradation */ }
     }
     function visibility() {
@@ -230,11 +239,13 @@ export function useDesktopNotifications(token: string | undefined, onNotify: () 
       }
     }
     document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('suzubase:notification-preferences-changed', visibility);
     visibility();
     return () => {
       active = false;
       clearInterval(timer);
       document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('suzubase:notification-preferences-changed', visibility);
     };
-  }, [token, onNotify]);
+  }, [token]);
 }
