@@ -1,6 +1,6 @@
 # SuzuBase 2.0.0 candidate
 
-SuzuBase is a tenant-scoped business application platform. This branch is a **2.0.0 code candidate**, not a review-approved, Muse-accepted, or deployed release. The 177-item parity matrix is not available in this workspace, so this candidate makes no claim of complete feature parity. See [CHANGELOG.md](CHANGELOG.md) for implemented changes and known differences, and [UPGRADE.md](UPGRADE.md) for the guarded upgrade procedure.
+SuzuBase is a tenant-scoped business application platform. This branch is a **2.0.0 code candidate**, not a review-approved, Muse-accepted, or deployed release. The 177-item parity matrix is not available in this workspace, so this candidate makes no claim of complete feature parity. See [CHANGELOG.md](CHANGELOG.md) for implemented changes and known differences, [CANDIDATE_STATUS.md](CANDIDATE_STATUS.md) for evidence and remaining acceptance gates, [SECURITY_REMEDIATION_REGISTER.md](SECURITY_REMEDIATION_REGISTER.md) for security dispositions, and [UPGRADE.md](UPGRADE.md) for the guarded upgrade procedure.
 
 ## Local development
 
