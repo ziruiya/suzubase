@@ -1838,7 +1838,13 @@ export class AppSchemaService {
       for (const { subject } of [...input.app, ...input.field, ...input.record]) {
         if (subject.kind === 'user' || subject.kind === 'group' || subject.kind === 'organization') {
           await this.authorization.validateDirectorySubject(tx, context, subject);
-        } else if (definitions.get(subject.id)?.type !== subject.kind.replace('-field', '')) {
+        } else if (subject.kind === 'user-field' || subject.kind === 'group-field' || subject.kind === 'organization-field') {
+          if (definitions.get(subject.id)?.type !== subject.kind.replace('-field', '')) {
+            throw new BadRequestException('Invalid record subject field');
+          }
+        } else if (subject.kind === 'creator' || subject.kind === 'everyone') {
+          continue;
+        } else {
           throw new BadRequestException('Invalid record subject field');
         }
       }

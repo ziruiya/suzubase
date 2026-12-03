@@ -6,7 +6,7 @@ import {
   permissionAudit, records, spaceMembers, spaces, sql, tenantMembers, tenants, TenantContext, TenantTransaction,
 } from '@suzubase/db';
 import {
-  AclConfiguration, AppAction, appActions, DirectorySubject, fieldActions, FieldAction,
+  AclConfiguration, AclSubject, AppAction, appActions, DirectorySubject, fieldActions, FieldAction,
   RecordAction, recordActions, RecordSubject, ViewCondition, multiOptionFieldTypes, FieldType, type FieldDefinition,
 } from '@suzubase/shared-types';
 
@@ -40,6 +40,10 @@ export class AuthorizationService {
           OR (grant_rule.rule->'subject'->>'kind' = 'organization' AND EXISTS (
             SELECT 1 FROM ${tenantMembers} WHERE ${this.membership(context)}
               AND ${tenantMembers.organizationId}::text = grant_rule.rule->'subject'->>'id'
+          ))
+          OR (grant_rule.rule->'subject'->>'kind' = 'everyone' AND EXISTS (
+            SELECT 1 FROM ${tenantMembers} WHERE ${this.membership(context)}
+              AND ${tenantMembers.memberKind} = 'member'
           ))
         )
     )`;
@@ -174,15 +178,16 @@ export class AuthorizationService {
   async principal(tx: TenantTransaction, context: TenantContext) {
     const [member] = await tx.select().from(tenantMembers).where(this.membership(context));
     if (!member) throw new NotFoundException('无权限');
+    const identity = { ...context, principalKind: member.memberKind };
     if (member.memberKind === 'guest') {
       // R7 sub-gate B: forced regardless of stored columns (the row CHECK
       // already forbids them; this is the evaluation-time guarantee).
-      return { ...context, organizationId: null, groups: [] as string[] };
+      return { ...identity, organizationId: null, groups: [] as string[] };
     }
     const groups = await tx.select({ id: groupMembers.groupId }).from(groupMembers).where(and(
       eq(groupMembers.tenantId, context.tenantId), eq(groupMembers.userId, context.userId),
     ));
-    return { ...context, organizationId: member.organizationId, groups: groups.map(({ id }) => id) };
+    return { ...identity, organizationId: member.organizationId, groups: groups.map(({ id }) => id) };
   }
 
   /** Organization ids on the path from `organizationId` up to the root (inclusive). */
@@ -261,8 +266,10 @@ export class AuthorizationService {
     };
   }
 
-  private matches(principal: Principal, subject: RecordSubject) {
+  private matches(principal: Principal, subject: AclSubject | RecordSubject) {
     switch (subject.kind) {
+      case 'everyone': return principal.principalKind === 'member';
+      case 'creator': return eq(records.createdBy, principal.userId);
       case 'user': return subject.id === principal.userId;
       case 'organization': return subject.id === principal.organizationId;
       case 'group': return principal.groups.includes(subject.id);

@@ -1,5 +1,5 @@
 import { appActions, fieldActions, recordActions, type AclConfiguration, type RecordSubject,
-  type DirectorySubject, type ViewCondition } from '@suzubase/shared-types';
+  type AclSubject, type ViewCondition } from '@suzubase/shared-types';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, appPath, json, message, type App, type Field, type Session } from './api';
 import type { DirectoryData } from './directory';
@@ -14,24 +14,31 @@ type Preview = {
   fields: Record<string, Record<string, Decision>>; matchedRecords?: string;
 };
 const empty: DraftAcl = { app: [], record: [], field: [] };
-const subjects = ['user', 'organization', 'group'] as const;
+const subjects = ['user', 'organization', 'group', 'everyone'] as const;
+
+function subjectForKind(kind: RecordSubject['kind']): RecordSubject {
+  if (kind === 'creator' || kind === 'everyone') return { kind };
+  return { kind, id: '' };
+}
 
 function Subject({ subject, fields, directory, allowField, onChange }: {
   subject: RecordSubject; fields: Field[]; directory?: DirectoryData; allowField: boolean;
   onChange: (subject: RecordSubject) => void;
 }) {
-  const choices = [...subjects, ...(allowField ? ['user-field', 'organization-field', 'group-field'] as const : [])];
+  const choices = [...subjects, ...(allowField ? ['creator', 'user-field', 'organization-field', 'group-field'] as const : [])];
   const directoryOptions = subject.kind === 'user' ? directory?.members.map(({ id, label }) => ({ id, name: label }))
     : subject.kind === 'organization' ? directory?.organizations : subject.kind === 'group' ? directory?.groups
-      : fields.filter(({ type }) => type === subject.kind.replace('-field', '')).map(({ fieldId, name }) => ({ id: fieldId, name }));
+      : subject.kind.endsWith('-field') ? fields.filter(({ type }) => type === subject.kind.replace('-field', '')).map(({ fieldId, name }) => ({ id: fieldId, name }))
+        : undefined;
+  const needsId = subject.kind !== 'everyone' && subject.kind !== 'creator';
   return <>
     <label>Subject type <select value={subject.kind} onChange={(event) =>
-      onChange({ kind: event.target.value as RecordSubject['kind'], id: '' } as RecordSubject)}>
+      onChange(subjectForKind(event.target.value as RecordSubject['kind']))}>
       {choices.map((kind) => <option key={kind} value={kind}>{kind}</option>)}
     </select></label>
-    {directoryOptions ? <label>Subject <select aria-label="Subject" value={subject.id} required onChange={(event) => onChange({ ...subject, id: event.target.value })}>
+    {!needsId ? null : directoryOptions ? <label>Subject <select aria-label="Subject" value={'id' in subject ? subject.id : ''} required onChange={(event) => onChange({ ...subject, id: event.target.value } as RecordSubject)}>
       <option value="">Select subject</option>
-      {subject.id && !directoryOptions.some(({ id }) => id === subject.id) && <option value={subject.id}>{subject.id}</option>}
+      {'id' in subject && subject.id && !directoryOptions.some(({ id }) => id === subject.id) && <option value={subject.id}>{subject.id}</option>}
       {directoryOptions.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
     </select></label> : <label>Subject ID <input value={subject.id} required onChange={(event) => onChange({ ...subject, id: event.target.value })} /></label>}
   </>;
@@ -107,7 +114,7 @@ export function PermissionsSettings({ app, fields, session, refresh }: {
         {acl.app.map((rule, i) => <div className="inline" key={i}>
           <Actions actions={appActions} value={rule.action} onChange={(action) => change('app', i, { ...rule, action })} />
           <Subject subject={rule.subject} fields={fields} directory={directory} allowField={false}
-            onChange={(subject) => change('app', i, { ...rule, subject: subject as DirectorySubject })} />
+            onChange={(subject) => change('app', i, { ...rule, subject: subject as AclSubject })} />
           <button type="button" onClick={() => change('app', i, null)}>Remove application rule</button>
         </div>)}
         <button type="button" onClick={() => change('app', acl.app.length, { action: 'view', subject: { kind: 'user', id: '' } })}>Add application rule</button>
@@ -135,7 +142,7 @@ export function PermissionsSettings({ app, fields, session, refresh }: {
           </select></label>
           <Actions actions={fieldActions} value={rule.action} onChange={(action) => change('field', i, { ...rule, action })} />
           <Subject subject={rule.subject} fields={fields} directory={directory} allowField={false}
-            onChange={(subject) => change('field', i, { ...rule, subject: subject as DirectorySubject })} />
+            onChange={(subject) => change('field', i, { ...rule, subject: subject as AclSubject })} />
           <button type="button" onClick={() => change('field', i, null)}>Remove field rule</button>
         </div>)}
         <button type="button" disabled={!fields.length} onClick={() => change('field', acl.field.length, {

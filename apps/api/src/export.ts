@@ -441,15 +441,17 @@ export class ExportService {
     const userIds = new Set<string>();
     const groupIds = new Set<string>();
     const organizationIds = new Set<string>();
-    const addSubject = (subject: { kind: string; id: string }) => {
+    const addSubject = (subject: { kind: string; id?: string }) => {
+      if (!subject.id) return;
       if (subject.kind === 'user') userIds.add(subject.id);
       if (subject.kind === 'group') groupIds.add(subject.id);
       if (subject.kind === 'organization') organizationIds.add(subject.id);
     };
     for (const rule of [...acl.app, ...acl.field]) addSubject(rule.subject);
-    for (const rule of acl.record) if ('kind' in rule.subject && rule.subject.kind !== 'user-field' &&
+    for (const rule of acl.record) if (rule.subject.kind !== 'creator' && rule.subject.kind !== 'everyone' &&
+      rule.subject.kind !== 'user-field' &&
       rule.subject.kind !== 'group-field' && rule.subject.kind !== 'organization-field') {
-      addSubject(rule.subject as { kind: string; id: string });
+      addSubject(rule.subject);
     }
     for (const row of recordRows) { userIds.add(row.createdBy); userIds.add(row.updatedBy); if (row.deletedBy) userIds.add(row.deletedBy); }
     for (const row of commentRows) userIds.add(row.authorId);

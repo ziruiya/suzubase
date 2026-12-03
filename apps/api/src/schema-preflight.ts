@@ -58,7 +58,10 @@ export function referencesPreflight(published: FieldDefinition[], draft: FieldDe
     if (changed(rule.fieldId)) add(rule.fieldId, 'field-acl', rule.id);
   }
   for (const rule of acl.record) {
-    if (rule.subject.kind.endsWith('-field') && changed(rule.subject.id)) add(rule.subject.id, 'record-acl-subject', rule.id);
+    if ((rule.subject.kind === 'user-field' || rule.subject.kind === 'group-field' ||
+      rule.subject.kind === 'organization-field') && changed(rule.subject.id)) {
+      add(rule.subject.id, 'record-acl-subject', rule.id);
+    }
     for (const condition of rule.conditions) {
       if (invalidCondition(condition)) add(condition.fieldId, 'record-acl-condition', rule.id);
     }

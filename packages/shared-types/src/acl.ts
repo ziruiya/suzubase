@@ -12,12 +12,13 @@ export interface DirectorySubject {
   kind: 'user' | 'group' | 'organization';
   id: string;
 }
-export type RecordSubject = DirectorySubject | { kind: 'user-field' | 'group-field' | 'organization-field'; id: string };
+export type AclSubject = DirectorySubject | { kind: 'everyone' };
+export type RecordSubject = AclSubject | { kind: 'creator' } | { kind: 'user-field' | 'group-field' | 'organization-field'; id: string };
 
 export interface AclConfiguration {
-  app: { id: string; action: AppAction; subject: DirectorySubject }[];
+  app: { id: string; action: AppAction; subject: AclSubject }[];
   record: { id: string; action: RecordAction; subject: RecordSubject; conditions: ViewCondition[] }[];
-  field: { id: string; action: FieldAction; subject: DirectorySubject; fieldId: string }[];
+  field: { id: string; action: FieldAction; subject: AclSubject; fieldId: string }[];
 }
 
 export const apiTokenActions = ['view', 'create', 'edit', 'delete', 'manage', 'workflow:execute'] as const;
