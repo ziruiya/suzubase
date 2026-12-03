@@ -90,8 +90,8 @@ export function Comments({ appId, recordId, session, archived, refresh }: {
     }
   }
 
-  return <section className="stack" aria-label="Comments">
-    <h2>Comments</h2>
+  return <section className="stack" aria-label="コメント">
+    <h2>コメント</h2>
     {error && <p role="alert">{error}</p>}
     {!archived && !session.profile.sampleGuest && <form className="stack" onSubmit={(event) => {
       event.preventDefault();
@@ -107,13 +107,13 @@ export function Comments({ appId, recordId, session, archived, refresh }: {
         <div className="comment-body"><CommentParts parts={parts} /></div>
         <button type="button" onClick={() => {
           setParts(parts.map((part) => part.kind === 'mention' ? { kind: 'text', text: '@' + part.name } : part));
-        }} disabled={!parts.some(({ kind }) => kind === 'mention')}>Convert mentions to text</button>
+        }} disabled={!parts.some(({ kind }) => kind === 'mention')}>メンションをテキストに変換</button>
       </div>}
-      <span id={editorId + '-label'}>{replyTo ? 'Reply' : 'Comment'}</span>
+      <span id={editorId + '-label'}>{replyTo ? '返信' : 'コメント'}</span>
       <RichTextEditor id={editorId} html={html} disabled={busy} onChange={setHtml} />
       {mentions ? <div className="inline">
-        <label>Mention member <select value={selected} onChange={(event) => setSelected(event.target.value)}>
-          <option value="">Choose a member</option>{mentions.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        <label>メンションするメンバー <select value={selected} onChange={(event) => setSelected(event.target.value)}>
+          <option value="">メンバーを選択</option>{mentions.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </select></label>
         <button type="button" disabled={!selected || busy} onClick={() => {
           const member = mentions.find(({ id }) => id === selected);
@@ -122,31 +122,31 @@ export function Comments({ appId, recordId, session, archived, refresh }: {
           setHtml('');
           setSelected('');
           setMentions(undefined);
-        }}>Insert mention</button>
-        <button type="button" onClick={() => setMentions(undefined)}>Cancel mention</button>
+        }}>メンションを挿入</button>
+        <button type="button" onClick={() => setMentions(undefined)}>メンションをキャンセル</button>
       </div> : <button type="button" disabled={busy} onClick={() => void api<{ id: string; name: string }[]>(path + '/mention-options', token)
-        .then(setMentions).catch((error) => setError(message(error)))}>Mention a member</button>}
-      <button type="submit" className="primary" disabled={busy || !(parts.length || hasText)}>{replyTo ? 'Post reply' : 'Post comment'}</button>
+        .then(setMentions).catch((error) => setError(message(error)))}>メンバーをメンション</button>}
+      <button type="submit" className="primary" disabled={busy || !(parts.length || hasText)}>{replyTo ? '返信を投稿' : 'コメントを投稿'}</button>
     </form>}
     {page && <>
-      {!page.items.length && <p>No comments</p>}
+      {!page.items.length && <p>コメントはありません</p>}
       <ol className="plain stack">{threadComments(page.items).map(({ item, depth }) => <li key={item.id} className="panel"
         style={{ marginInlineStart: Math.min(depth, 4) * 1.25 + 'rem' }}>
         <strong>{item.author}</strong> · <time>{new Date(item.createdAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</time>
-        {item.migration && <span> · Migrated comment (original author and time preserved)</span>}
-        <div className="comment-body">{item.deleted ? 'Comment deleted' : <CommentParts parts={item.parts} />}</div>
+        {item.migration && <span> · 移行されたコメント（元の投稿者と日時を保持）</span>}
+        <div className="comment-body">{item.deleted ? 'このコメントは削除されました' : <CommentParts parts={item.parts} />}</div>
         {!item.deleted && !archived && !session.profile.sampleGuest && <button type="button" disabled={busy} onClick={() => {
           setReplyTo(item);
           document.getElementById(editorId)?.focus();
-        }}>Reply</button>}
+        }}>返信</button>}
         {item.canDelete && (deleting === item.id ? <div className="inline">
-          <button className="danger" type="button" disabled={busy} onClick={() => void mutate('/' + item.id, 'DELETE')}>Confirm delete comment</button>
-          <button type="button" onClick={() => setDeleting(undefined)}>Cancel</button>
-        </div> : <button type="button" onClick={() => setDeleting(item.id)}>Delete comment</button>)}
+          <button className="danger" type="button" disabled={busy} onClick={() => void mutate('/' + item.id, 'DELETE')}>コメント削除の確認</button>
+          <button type="button" onClick={() => setDeleting(undefined)}>キャンセル</button>
+        </div> : <button type="button" onClick={() => setDeleting(item.id)}>コメントを削除</button>)}
       </li>)}</ol>
       <div className="inline">
-        {after && <button type="button" onClick={() => setAfter(undefined)}>Latest comments</button>}
-        {page.next && <button type="button" onClick={() => setAfter(page.next!)}>Load older comments</button>}
+        {after && <button type="button" onClick={() => setAfter(undefined)}>最新のコメント</button>}
+        {page.next && <button type="button" onClick={() => setAfter(page.next!)}>以前のコメント</button>}
       </div>
     </>}
   </section>;

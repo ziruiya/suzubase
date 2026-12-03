@@ -77,7 +77,7 @@ export function ChartWidgetView({ session, data }: { session: Session; data: unk
     kind: 'aggregate' | 'crosstab'; chart: ChartDefinition | null;
     result?: AggregateResult; fields: Field[];
   } & Partial<CrosstabBundle>;
-  if (!payload.chart) return <p className="muted">Chart is not available.</p>;
+  if (!payload.chart) return <p className="muted">グラフを表示できません。</p>;
   const chart = payload.chart;
   return <ChartRenderer fields={payload.fields} type={chart.type} style={chart.style}
     groupBy={chart.groupBy} measures={chart.measures}
@@ -93,7 +93,7 @@ export function RecordListView({ session, data, openRecord }: {
   session: Session; data: unknown; openRecord: (recordId: string) => void;
 }) {
   const payload = data as { columns: RecordColumn[]; items: RecordRow[]; nextCursor: string | null };
-  if (!payload.items.length) return <p className="muted">No records.</p>;
+  if (!payload.items.length) return <p className="muted">レコードはありません。</p>;
   return <div className="portal-table-wrap"><table className="portal-table">
     <thead><tr><th>No.</th>{payload.columns.map((column) => <th key={column.fieldId}>{column.name}</th>)}</tr></thead>
     <tbody>{payload.items.map((row) => <tr key={row.id} onClick={() => openRecord(row.id)}>
@@ -130,15 +130,15 @@ function AnnouncementsView({ session, data, reload }: {
         {profile.isAdmin && <button type="button" onClick={() => {
           void api('/announcements/' + item.id, token, json('DELETE')).then(reload)
             .catch((error) => setError(message(error)));
-        }}>Delete</button>}</div>
+        }}>削除</button>}</div>
       <p className="comment-body">{item.body}</p>
-      <small className="muted">{new Date(item.createdAt).toLocaleString(undefined, { timeZone: profile.timeZone })}</small>
-    </li>)}</ul> : <p className="muted">No announcements.</p>}
+      <small className="muted">{new Date(item.createdAt).toLocaleString('ja-JP', { timeZone: profile.timeZone })}</small>
+    </li>)}</ul> : <p className="muted">お知らせはありません。</p>}
     {profile.isAdmin && <form className="panel stack" onSubmit={(event) => void add(event)}>
-      <label>Title <input name="title" required maxLength={200} /></label>
-      <label>Body <textarea name="body" required rows={3} maxLength={10000} /></label>
-      <label className="option"><input type="checkbox" name="pinned" /> Pin to top</label>
-      <button className="primary">Post announcement</button>
+      <label>タイトル<input name="title" required maxLength={200} /></label>
+      <label>本文<textarea name="body" required rows={3} maxLength={10000} /></label>
+      <label className="option"><input type="checkbox" name="pinned" /> トップに固定</label>
+      <button className="primary">お知らせを投稿</button>
     </form>}
   </div>;
 }
@@ -150,13 +150,13 @@ function ProcessInboxView({ data, navigate }: { data: unknown; navigate: Navigat
   return <div className="stack">
     <div className="inline" role="tablist" aria-label="Work inbox tabs">
       <button type="button" role="tab" aria-selected={tab === 'pending'} onClick={() => setTab('pending')}>
-        Pending{inbox.pending.length ? ` (${inbox.pending.length})` : ''}</button>
-      <button type="button" role="tab" aria-selected={tab === 'processed'} onClick={() => setTab('processed')}>Processed by me</button>
+        未処理{inbox.pending.length ? ` (${inbox.pending.length})` : ''}</button>
+      <button type="button" role="tab" aria-selected={tab === 'processed'} onClick={() => setTab('processed')}>自分が処理したもの</button>
     </div>
     {items.length ? <ul className="plain stack">{items.map((task) => <li key={task.appId + task.recordId}>
       <button type="button" onClick={() => navigate(task.appId, task.recordId)}>
-        {task.appName} · Record {task.recordNo}{task.stateName ? ' · ' + task.stateName : ''}</button></li>)}</ul>
-      : <p className="muted">{tab === 'pending' ? 'Nothing waiting for you.' : 'No processed items yet.'}</p>}
+        {task.appName} · レコード {task.recordNo}{task.stateName ? ' · ' + task.stateName : ''}</button></li>)}</ul>
+      : <p className="muted">{tab === 'pending' ? '未処理の項目はありません。' : '処理済みの項目はまだありません。'}</p>}
   </div>;
 }
 
@@ -165,13 +165,13 @@ function NotificationsView({ session, data, onOpen }: {
 }) {
   const payload = data as { items: NoticeItem[]; unread: number };
   return <div className="stack">
-    {payload.unread > 0 && <p><span className="badge">{payload.unread} unread</span></p>}
+    {payload.unread > 0 && <p><span className="badge">未読 {payload.unread} 件</span></p>}
     {payload.items.length ? <ul className="plain stack">{payload.items.map((item) => <li key={item.id}>
       <strong>{item.readAt ? '' : '● '}{item.title}</strong>
-      <small className="muted"> {item.appName} · {new Date(item.createdAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</small>
+      <small className="muted"> {item.appName} · {new Date(item.createdAt).toLocaleString('ja-JP', { timeZone: session.profile.timeZone })}</small>
       <p className="comment-body">{item.body}</p></li>)}</ul>
-      : <p className="muted">No notifications.</p>}
-    {onOpen && <button type="button" onClick={onOpen}>Open notification center</button>}
+      : <p className="muted">通知はありません。</p>}
+    {onOpen && <button type="button" onClick={onOpen}>通知センターを開く</button>}
   </div>;
 }
 
@@ -196,22 +196,22 @@ function SpaceListView({ session, data, openSpace, reload }: {
   }
   return <div className="stack">
     <div className="inline spread"><span />
-      <button type="button" className="primary" onClick={() => setCreating(!creating)}>{creating ? 'Cancel' : 'New space'}</button></div>
+      <button type="button" className="primary" onClick={() => setCreating(!creating)}>{creating ? 'キャンセル' : '新しいスペース'}</button></div>
     {error && <p className="error" role="alert">{error}</p>}
     {creating && <form className="panel stack" onSubmit={(event) => void create(event)}>
-      <label>Name <input name="name" required maxLength={120} /></label>
-      <label>Visibility <select name="visibility" defaultValue="public">
-        <option value="public">Public — everyone in the tenant can enter</option>
-        <option value="members-only">Members only — hidden from everyone else</option>
+      <label>名前<input name="name" required maxLength={120} /></label>
+      <label>公開範囲<select name="visibility" defaultValue="public">
+        <option value="public">公開 — テナント全員が参加できます</option>
+        <option value="members-only">メンバーのみ（他の人には表示されません）</option>
       </select></label>
-      <button className="primary">Create space</button>
+      <button className="primary">スペースを作成</button>
     </form>}
     <div className="app-grid">{spaces.map((space) => (
       <button className="app-card" key={space.id} onClick={() => openSpace(space.id)}>
         <span><strong>{space.name}</strong>
-          <small>{space.visibility === 'members-only' ? 'Members only' : 'Public'} · {space.appCount} apps · {space.memberSubjects} members</small></span>
+          <small>{space.visibility === 'members-only' ? 'メンバーのみ' : '公開'} · アプリ {space.appCount} 件 · メンバー {space.memberSubjects} 人</small></span>
       </button>))}</div>
-    {!spaces.length && <p className="muted">No spaces you can enter yet.</p>}
+    {!spaces.length && <p className="muted">参加できるスペースがまだありません。</p>}
   </div>;
 }
 
@@ -370,49 +370,49 @@ function AppGridView({ session, widget, data, navigate, favorites }: {
   return <div className="stack">
     <div className="toolbar">
       {canFavorite && <label className="option"><input type="checkbox" checked={favoritesOnly}
-        onChange={(event) => setFavoritesOnly(event.target.checked)} /> Favorites only</label>}
-      {!widget.config.groupId && groups.size > 0 && <label>Application group <select value={groupId}
+        onChange={(event) => setFavoritesOnly(event.target.checked)} /> お気に入りのみ</label>}
+      {!widget.config.groupId && groups.size > 0 && <label>アプリグループ <select value={groupId}
         onChange={(event) => setSelectedGroup(event.target.value)}>
-        <option value="">All groups</option>
+        <option value="">すべてのグループ</option>
         {[...groups].sort(([, a], [, b]) => a.localeCompare(b)).map(([id, name]) =>
           <option key={id} value={id}>{name}</option>)}
       </select></label>}
       {widget.config.showCreate !== false && canCreate &&
-        <button className="primary" onClick={() => setCreating(!creating)}>{creating ? 'Cancel' : 'New application'}</button>}
+        <button className="primary" onClick={() => setCreating(!creating)}>{creating ? 'キャンセル' : '新しいアプリ'}</button>}
     </div>
     {error && <p className="error" role="alert">{error}</p>}
     {creating && <form className="panel stack" onSubmit={(event) => void create(event)}>
-      <label>Name <input name="name" required /></label>
-      <label>App code <input name="code" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
-      {spaces.length > 0 && <label>Space <select name="spaceId">
-        <option value="">No space (tenant level)</option>
+      <label>名前<input name="name" required /></label>
+      <label>アプリコード<input name="code" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
+      {spaces.length > 0 && <label>スペース<select name="spaceId">
+        <option value="">スペースなし（テナント直下）</option>
         {spaces.map((space) => <option key={space.id} value={space.id}>{space.name}</option>)}
       </select></label>}
-      <fieldset className="stack"><legend>Template catalog</legend>
-        <label className="option"><input type="radio" name="template" value="" defaultChecked /> Blank application</label>
+      <fieldset className="stack"><legend>テンプレート</legend>
+        <label className="option"><input type="radio" name="template" value="" defaultChecked /> 空白のアプリ</label>
         {templates.map((template) => <label className="option" key={template.id}>
           <input type="radio" name="template" value={template.id} />
           <span><strong>{template.name}</strong> <small className="muted">{template.category} · {template.creates.join(' + ')}</small>
           <br /><small>{template.description}</small></span>
         </label>)}
       </fieldset>
-      <button className="primary">Create application</button>
+      <button className="primary">アプリを作成</button>
     </form>}
     {creating && canCreate && <CreateFromFile token={token} navigate={navigate} />}
     <div className="app-grid">{visible.map((app) =>
       <div className="app-grid-item" key={app.id}>
         <button type="button" className="app-card" onClick={() => navigate(app.id)}>
           <span className="app-icon" aria-hidden="true">{app.name.slice(0, 1)}</span>
-          <span><strong>{app.name}</strong><small>{app.description || app.code}</small>{app.archivedAt && <small>Archived</small>}</span>
+          <span><strong>{app.name}</strong><small>{app.description || app.code}</small>{app.archivedAt && <small>アーカイブ済み</small>}</span>
         </button>
         {canFavorite && <button type="button" className="app-favorite"
-          aria-label={'Favorite ' + app.name} aria-pressed={app.isFavorite} disabled={favorites.pending[app.id]}
+          aria-label={'お気に入り ' + app.name} aria-pressed={app.isFavorite} disabled={favorites.pending[app.id]}
           onClick={() => {
             setError('');
             void favorites.set(app.id, !app.isFavorite).catch((error) => setError(message(error)));
           }}>{app.isFavorite ? '★' : '☆'}</button>}
       </div>)}</div>
-    {!visible.length && <p className="muted">{favoritesOnly ? 'No favorite applications.' : 'No applications are available.'}</p>}
+    {!visible.length && <p className="muted">{favoritesOnly ? 'お気に入りのアプリがありません。' : '利用できるアプリがありません。'}</p>}
   </div>;
 }
 
@@ -536,8 +536,8 @@ export function EmbedBlock({ session, spaceId, embed, openApp }: {
   if (outcome.state === 'missing-target') {
     return <p className="muted panel">The embedded target no longer exists.</p>;
   }
-  if (outcome.state === 'timeout') return <p className="muted panel">Embedded view timed out.</p>;
-  if (outcome.state !== 'ok') return <p className="muted panel">Embedded view failed to load.</p>;
+  if (outcome.state === 'timeout') return <p className="muted panel">埋め込みビューの読み込みがタイムアウトしました。</p>;
+  if (outcome.state !== 'ok') return <p className="muted panel">埋め込みビューの読み込みに失敗しました。</p>;
   return <div className="panel stack">{embed.kind === 'chart'
     ? <ChartWidgetView session={session} data={outcome.data} />
     : <RecordListView session={session} data={outcome.data} openRecord={() => openApp(embed.appId)} />}
@@ -642,8 +642,8 @@ export function PortalManager({ session, back }: { session: Session; back: () =>
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <form className="panel stack" onSubmit={(event) => void create(event)}>
-      <label>New portal name <input name="name" required maxLength={120} /></label>
-      <button className="primary">Create portal</button>
+      <label>新しいポータル名<input name="name" required maxLength={120} /></label>
+      <button className="primary">ポータルを作成</button>
     </form>
     <ul className="plain stack">{portals.map((portal) => <li className="panel stack" key={portal.id}>
       <div className="inline spread">
@@ -665,7 +665,7 @@ export function PortalManager({ session, back }: { session: Session; back: () =>
             void api('/portals/' + portal.id, token, json('DELETE'))
               .then(async () => { setNotice('Portal archived.'); await load(); })
               .catch((error) => setError(message(error)));
-          }}>Archive</button>}
+          }}>アーカイブ</button>}
         </span>}
       </div>
     </li>)}</ul>
@@ -803,7 +803,7 @@ function PortalEditor({ session, portal, onPublished }: {
       <p className="muted">The published version moved (a publish or rollback landed after this
         draft was created), so it cannot be published. Discard it and restart from the
         published version.</p>
-      <div><button type="button" onClick={() => void discardDraft()}>Discard draft</button></div>
+      <div><button type="button" onClick={() => void discardDraft()}>下書きを破棄</button></div>
     </div>}
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
@@ -813,7 +813,7 @@ function PortalEditor({ session, portal, onPublished }: {
     {pages.map((page, pageIndex) => <fieldset className="stack panel" key={page.id}>
       <legend>Page {pageIndex + 1}</legend>
       <div className="inline">
-        <label>Title <input value={page.title} onChange={(event) => updatePages(pages.map((item, i) =>
+        <label>タイトル<input value={page.title} onChange={(event) => updatePages(pages.map((item, i) =>
           i === pageIndex ? { ...item, title: event.target.value } : item))} /></label>
         {pages.length > 1 && <button type="button" onClick={() =>
           updatePages(pages.filter((_, i) => i !== pageIndex))}>Remove page</button>}
@@ -853,9 +853,9 @@ function PortalEditor({ session, portal, onPublished }: {
     <div className="inline">
       <button type="button" onClick={() => updatePages([...pages, {
         id: 'page-' + newInstanceId(), title: 'Page ' + (pages.length + 1), widgets: [],
-      }])}>Add page</button>
+      }])}>ページを追加</button>
       <button type="button" onClick={() => void save()}>Save draft</button>
-      <button type="button" className="primary" onClick={() => void publish()}>Publish</button>
+      <button type="button" className="primary" onClick={() => void publish()}>公開</button>
     </div>
     <fieldset className="stack panel"><legend>Version history</legend>
       {versions.length ? <ul className="plain stack">{versions.map((row) => <li key={row.version} className="inline spread">
@@ -874,7 +874,7 @@ function AddWidget({ onAdd }: { onAdd: (typeId: string) => void }) {
     <select value={typeId} onChange={(event) => setTypeId(event.target.value)} aria-label="Widget type">
       {WIDGET_TYPE_META.map((meta) => <option key={meta.typeId} value={meta.typeId}>{meta.label}</option>)}
     </select>
-    <button type="button" onClick={() => onAdd(typeId)}>Add widget</button>
+    <button type="button" onClick={() => onAdd(typeId)}>ウィジェットを追加</button>
   </div>;
 }
 
@@ -894,16 +894,16 @@ function WidgetConfigForm({ session, widget, apps, spaces, groups, appDetails, e
   const detail = appId ? appDetails[appId] : undefined;
   const number = (value: unknown, fallback: number) => typeof value === 'number' ? value : fallback;
   return <div className="stack">
-    <label>Block title <input value={typeof config.title === 'string' ? config.title : ''}
+    <label>ブロック名<input value={typeof config.title === 'string' ? config.title : ''}
       onChange={(event) => set({ title: event.target.value })} maxLength={200} /></label>
     {(widget.typeId === 'announcements' || widget.typeId === 'process-inbox' || widget.typeId === 'notifications'
-      || widget.typeId === 'record-list') && <label>Items to show <input type="number" min={1} max={100}
+      || widget.typeId === 'record-list') && <label>表示件数<input type="number" min={1} max={100}
         value={number(config.limit, widget.typeId === 'process-inbox' ? 20 : 10)}
         onChange={(event) => set({ limit: Number(event.target.value) })} /></label>}
     {widget.typeId === 'app-grid' && <>
       <label>Space filter <select value={typeof config.spaceId === 'string' ? config.spaceId : ''}
         onChange={(event) => set({ spaceId: event.target.value || null })}>
-        <option value="">All applications</option>
+        <option value="">すべてのアプリ</option>
         {spaces.map((space) => <option key={space.id} value={space.id}>{space.name}</option>)}
       </select></label>
       <label>Application group filter <select value={groupId}
@@ -914,24 +914,24 @@ function WidgetConfigForm({ session, widget, apps, spaces, groups, appDetails, e
         {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
       </select></label>
       <label className="option"><input type="checkbox" checked={config.showCreate !== false}
-        onChange={(event) => set({ showCreate: event.target.checked })} /> Show “New application”</label>
+        onChange={(event) => set({ showCreate: event.target.checked })} /> 「新しいアプリ」ボタンを表示</label>
     </>}
     {(widget.typeId === 'chart' || widget.typeId === 'record-list') && <>
-      <label>Application <select value={appId} onChange={(event) => set({
+      <label>アプリ<select value={appId} onChange={(event) => set({
         appId: event.target.value, chartId: undefined, viewId: undefined, fieldIds: undefined,
       })}>
         <option value="">Select an application…</option>
         {apps.map((app) => <option key={app.id} value={app.id}>{app.name}</option>)}
       </select></label>
-      {widget.typeId === 'chart' && <label>Chart <select value={typeof config.chartId === 'string' ? config.chartId : ''}
+      {widget.typeId === 'chart' && <label>グラフ<select value={typeof config.chartId === 'string' ? config.chartId : ''}
         onChange={(event) => set({ chartId: event.target.value })}>
         <option value="">Select a chart…</option>
         {(detail?.charts ?? []).map((chart) => <option key={chart.id} value={chart.id}>{chart.name}</option>)}
       </select></label>}
       {widget.typeId === 'record-list' && <>
-        <label>View <select value={typeof config.viewId === 'string' ? config.viewId : ''}
+        <label>ビュー<select value={typeof config.viewId === 'string' ? config.viewId : ''}
           onChange={(event) => set({ viewId: event.target.value || undefined })}>
-          <option value="">Default view</option>
+          <option value="">既定のビュー</option>
           {(detail?.views ?? []).map((view) => <option key={view.id} value={view.id}>{view.name ?? view.id}</option>)}
         </select></label>
         <fieldset><legend>Columns (empty = all visible)</legend>

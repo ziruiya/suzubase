@@ -65,7 +65,7 @@ export interface App extends AppSummary, ViewConfiguration {
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly body: Record<string, unknown>) {
-    super([403, 404].includes(status) ? '无权限' : typeof body.message === 'string' ? body.message : 'Some values need attention.');
+    super([403, 404].includes(status) ? '権限がありません' : typeof body.message === 'string' ? body.message : '入力内容をご確認ください。');
   }
 }
 
@@ -108,4 +108,4 @@ export async function download(path: string, token: string, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export const message = (error: unknown) => error instanceof Error ? error.message : 'The request failed.';
+export const message = (error: unknown) => error instanceof Error ? error.message : 'リクエストに失敗しました。';

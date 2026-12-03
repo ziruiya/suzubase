@@ -55,8 +55,7 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
       if (result.countersign?.status === 'open') {
         // K6: this vote was recorded; the record advances only when every
         // frozen executor has agreed.
-        setNotice(`Countersign vote recorded (${result.countersign.agreed.length} agreed, ` +
-          `${result.countersign.pending.length} still pending). The record has not advanced yet.`);
+        setNotice(`合議の投票を記録しました（合意 ${result.countersign.agreed.length} 名、未回答 ${result.countersign.pending.length} 名）。全員の合意が揃うまでレコードは進みません。`);
         setReloadTick((value) => value + 1);
       } else {
         refresh();
@@ -69,25 +68,31 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
   }
 
   if (!workflow) return error ? <p role="alert">{error}</p> : null;
+  // When every action is blocked for the same reason, show it once above the
+  // buttons instead of repeating it under each button.
+  const sharedReason = workflow.actions.length > 1 && workflow.actions[0].reason
+    && workflow.actions.every((action) => action.reason === workflow.actions[0].reason)
+    ? workflow.actions[0].reason : null;
   return <section className="stack" aria-label="Workflow">
     <h2>{workflow.state.name}</h2>
     {workflow.state.instructions && <p style={{ whiteSpace: 'pre-wrap' }}>{workflow.state.instructions}</p>}
     {workflow.attentionReason && <p role="status" className="notice">{workflow.attentionReason}</p>}
-    <p>Assignees · {workflow.assignees.map(({ name, disabled }) => name + (disabled ? ' (disabled)' : '')).join(', ') || 'None'}</p>
+    <p>担当者：{workflow.assignees.map(({ name, disabled }) => name + (disabled ? '（利用停止）' : '')).join('、') || 'なし'}</p>
     {notice && <p role="status" className="notice">{notice}</p>}
     {workflow.countersign?.map((instance) => <div className="notice stack" key={instance.instanceId}>
-      <p><strong>Countersign in progress · {instance.actionName}</strong></p>
-      <p>Agreed · {instance.agreed.map(({ name }) => name).join(', ') || 'None yet'}</p>
-      <p>Waiting for · {instance.pending.map(({ name }) => name).join(', ') || '—'}</p>
+      <p><strong>合議中 · {instance.actionName}</strong></p>
+      <p>合意 · {instance.agreed.map(({ name }) => name).join('、') || 'まだいません'}</p>
+      <p>回答待ち · {instance.pending.map(({ name }) => name).join('、') || '—'}</p>
     </div>)}
     {error && !choice && <p role="alert">{error}</p>}
+    {sharedReason && <p className="notice">{sharedReason}</p>}
     {workflow.actions.length > 0 && <div className="workflow-actions inline">
       {workflow.actions.map((action) => <div key={action.id} className="stack">
         <button className="primary" type="button" disabled={!!action.reason || busy} onClick={() => {
           setError('');
           setChoice(action);
         }}>{action.name}</button>
-        {action.reason && <small>{action.reason}</small>}
+        {action.reason && action.reason !== sharedReason && <small>{action.reason}</small>}
       </div>)}
     </div>}
     {workflow.canReassign && assignees === undefined && <button type="button" disabled={busy} onClick={() => {
@@ -96,16 +101,16 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
         setDirectory(options);
         setAssignees(workflow.assignees.filter(({ disabled }) => !disabled).map(({ id }) => id));
       }).catch((error) => setError(message(error)));
-    }}>Reassign</button>}
+    }}>担当者を変更</button>}
     {assignees && <fieldset className="stack">
-      <legend>Reassign record {record.recordNo}</legend>
-      <label>Assignees <select multiple value={assignees} onChange={(event) =>
+      <legend>レコード {record.recordNo} の担当者変更</legend>
+      <label>担当者<select multiple value={assignees} onChange={(event) =>
         setAssignees(Array.from(event.target.selectedOptions, ({ value }) => value))}>
         {directory?.user.filter(({ disabled }) => !disabled).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
       </select></label>
       <div className="inline">
-        <button type="button" disabled={busy || !assignees.length} onClick={() => void submit('/reassign', { userIds: assignees })}>Save assignees</button>
-        <button type="button" disabled={busy} onClick={() => setAssignees(undefined)}>Cancel</button>
+        <button type="button" disabled={busy || !assignees.length} onClick={() => void submit('/reassign', { userIds: assignees })}>担当者を保存</button>
+        <button type="button" disabled={busy} onClick={() => setAssignees(undefined)}>キャンセル</button>
       </div>
     </fieldset>}
     {workflow.repairStates.length > 0 && !repairing && <button type="button" disabled={busy} onClick={() => {
@@ -114,7 +119,7 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
         setDirectory(options);
         setRepairing(true);
       }).catch((error) => setError(message(error)));
-    }}>Repair workflow</button>}
+    }}>プロセスを修復</button>}
     {repairing && <form className="notice stack" onSubmit={(event) => {
       event.preventDefault();
       const values = new FormData(event.currentTarget);
@@ -122,29 +127,29 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
       void submit('/repair', { stateId: values.get('state'), reason: values.get('reason'),
         ...(users.length > 0 && { userIds: users }) });
     }}>
-      <h3>Repair record {record.recordNo}</h3>
-      <p>Current state · {workflow.state.name}</p>
-      <label>Target state <select name="state" required defaultValue="">
-        <option value="">Choose a state</option>
+      <h3>レコード {record.recordNo} の修復</h3>
+      <p>現在のステータス：{workflow.state.name}</p>
+      <label>移動先のステータス<select name="state" required defaultValue="">
+        <option value="">ステータスを選択</option>
         {workflow.repairStates.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
       </select></label>
-      <label>Assignees (optional) <select name="assignees" multiple>
+      <label>担当者（任意） <select name="assignees" multiple>
         {directory?.user.filter(({ disabled }) => !disabled).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
       </select></label>
-      <p className="muted">Leave assignees empty to use the target state’s rules.</p>
-      <label>Reason <textarea name="reason" required maxLength={2000} /></label>
+      <p className="muted">担当者を空欄にすると、移動先ステータスのルールに従います。</p>
+      <label>理由<textarea name="reason" required maxLength={2000} /></label>
       <div className="inline">
-        <button type="submit" className="danger" disabled={busy}>Confirm repair</button>
-        <button type="button" disabled={busy} onClick={() => setRepairing(false)}>Cancel</button>
+        <button type="submit" className="danger" disabled={busy}>修復の確認</button>
+        <button type="button" disabled={busy} onClick={() => setRepairing(false)}>キャンセル</button>
       </div>
     </form>}
     <button type="button" aria-expanded={history !== undefined} onClick={() => {
       if (history) { setHistory(undefined); return; }
       void api<WorkflowEvent[]>(path + '/history', token).then(setHistory).catch((error) => setError(message(error)));
-    }}>{history ? 'Hide workflow history' : 'Show workflow history'}</button>
+    }}>{history ? 'ワークフロー履歴を隠す' : 'ワークフロー履歴を表示'}</button>
     {history && <ol className="history" aria-label="Workflow history">{history.map((event) => <li key={event.eventId}>
-      <strong>{event.kind === 'WORKFLOW_REPAIR' ? 'Workflow repair' : event.action ??
-        (event.kind === 'workflow-reassigned' ? 'Reassigned' : event.kind === 'workflow-pool' ? 'Administrator review' : 'Entered workflow')}</strong> · {event.actor}
+      <strong>{event.kind === 'WORKFLOW_REPAIR' ? 'ワークフロー修復' : event.action ??
+        (event.kind === 'workflow-reassigned' ? '担当者変更' : event.kind === 'workflow-pool' ? '管理者レビュー' : 'ワークフロー開始')}</strong> · {event.actor}
       <time>{new Date(event.occurredAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</time>
       <div>{event.from ? event.from + ' → ' : ''}{event.to}</div>
       {event.reason && <p>{event.reason}</p>}
@@ -156,12 +161,12 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
       <div className="stack">
         <h2>{choice.name}</h2>
         {choice.instructions && <p style={{ whiteSpace: 'pre-wrap' }}>{choice.instructions}</p>}
-        <p>Record {record.recordNo} · {workflow.state.name} → {choice.target.name}</p>
+        <p>レコード {record.recordNo} · {workflow.state.name} → {choice.target.name}</p>
         {error && <p role="alert">{error}</p>}
         <div className="inline">
-          <button type="button" disabled={busy} onClick={() => setChoice(undefined)}>Cancel</button>
+          <button type="button" disabled={busy} onClick={() => setChoice(undefined)}>キャンセル</button>
           <button type="button" className="primary" disabled={busy} onClick={() =>
-            void submit('/actions', { action_id: choice.id })}>Confirm {choice.name}</button>
+            void submit('/actions', { action_id: choice.id })}>{choice.name} を確定</button>
         </div>
       </div>
     </dialog>}
@@ -190,32 +195,32 @@ export function Tasks({ token, apps, appId, unassigned, open }: {
       .catch((error) => { if (!abort.signal.aborted) setError(message(error)); });
     return () => abort.abort();
   }, [token, appId, unassigned, filterApp, state, after]);
-  return <section className="stack" aria-label={unassigned ? 'Records without active assignees' : 'My tasks'}>
-    <h2>{unassigned ? 'Records without active assignees' : 'My tasks'}</h2>
+  return <section className="stack" aria-label={unassigned ? '担当者がいないレコード' : '自分のタスク'}>
+    <h2>{unassigned ? '担当者がいないレコード' : '自分のタスク'}</h2>
     <div className="inline">
-      {apps && <label>Application <select value={filterApp} onChange={(event) => {
+      {apps && <label>アプリ<select value={filterApp} onChange={(event) => {
         setAfter(undefined);
         setFilterApp(event.target.value);
-      }}><option value="">All applications</option>{apps.map(({ id, name }) =>
+      }}><option value="">すべてのアプリ</option>{apps.map(({ id, name }) =>
         <option value={id} key={id}>{name}</option>)}</select></label>}
       <form className="inline" onSubmit={(event) => {
         event.preventDefault();
         setAfter(undefined);
         setState(String(new FormData(event.currentTarget).get('state')));
       }}>
-        <label>State code <input name="state" pattern="[a-z][a-z0-9_\-]{0,63}" maxLength={64} /></label>
-        <button type="submit">Filter</button>
+        <label>ステータスコード<input name="state" pattern="[a-z][a-z0-9_\-]{0,63}" maxLength={64} /></label>
+        <button type="submit">絞り込み</button>
       </form>
     </div>
-    {error ? <p role="alert">{error}</p> : !page ? <p role="status">Loading…</p> : <>
-      {!page.items.length && <p>No records</p>}
+    {error ? <p role="alert">{error}</p>  : !page ? <p role="status">読み込み中…</p> : <>
+      {!page.items.length && <p>レコードはありません</p>}
       <ul className="plain stack">{page.items.map((item) => <li key={item.recordId}>
         <button type="button" onClick={() => open(item.appId, item.recordId)}>
-          {appId ? '' : item.appName + ' · '}Record {item.recordNo} · {item.stateName}
+          {appId ? '' : item.appName + ' · '}レコード {item.recordNo} · {item.stateName}
         </button>
       </li>)}</ul>
-      {after && <button type="button" onClick={() => setAfter(undefined)}>First page</button>}
-      {page.next && <button type="button" onClick={() => setAfter(page.next!)}>Next page</button>}
+      {after && <button type="button" onClick={() => setAfter(undefined)}>最初のページ</button>}
+      {page.next && <button type="button" onClick={() => setAfter(page.next!)}>次のページ</button>}
     </>}
   </section>;
 }

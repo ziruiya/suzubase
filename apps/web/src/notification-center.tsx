@@ -65,21 +65,21 @@ export function EmailPreferences({ token }: { token: string }) {
       // L7 immediacy (FGJ-CODE-01): running desktop-notification watchers
       // reload preferences at once instead of waiting for a remount.
       window.dispatchEvent(new Event('suzubase:notification-preferences-changed'));
-      setNotice('Email preferences saved.');
+      setNotice('メール配信設定を保存しました。');
     } catch (error) { setError(message(error)); }
   }
   return <fieldset className="stack">
-    <legend>Email delivery</legend>
+    <legend>メール配信</legend>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {prefs && <>
       <label className="option"><input type="checkbox" checked={prefs.emailEnabled}
         onChange={(event) => void save({ ...prefs, emailEnabled: event.target.checked })} />
-        Send my notifications by email as well</label>
-      <label>Which notifications <select value={prefs.emailScope} disabled={!prefs.emailEnabled}
+        通知をメールでも受け取る</label>
+      <label>通知の種類<select value={prefs.emailScope} disabled={!prefs.emailEnabled}
         onChange={(event) => void save({ ...prefs, emailScope: event.target.value as EmailPrefs['emailScope'] })}>
-        <option value="all">All notifications</option>
-        <option value="direct">Only ones addressed to me (mentions, workflow tasks)</option>
+        <option value="all">すべての通知</option>
+        <option value="direct">自分宛てのみ（メンション・ワークフロータスク）</option>
       </select></label>
       <label className="option"><input type="checkbox" checked={prefs.desktopEnabled}
         onChange={(event) => {
@@ -89,10 +89,10 @@ export function EmailPreferences({ token }: { token: string }) {
           }
           void save({ ...prefs, desktopEnabled: enabled });
         }} />
-        Desktop notifications (this browser)</label>
-      <label>Format <select value={prefs.emailFormat} disabled={!prefs.emailEnabled}
+        デスクトップ通知（このブラウザ）</label>
+      <label>形式<select value={prefs.emailFormat} disabled={!prefs.emailEnabled}
         onChange={(event) => void save({ ...prefs, emailFormat: event.target.value as EmailPrefs['emailFormat'] })}>
-        <option value="text">Plain text</option>
+        <option value="text">テキスト</option>
         <option value="html">HTML</option>
       </select></label>
     </>}
@@ -152,23 +152,23 @@ export function NotificationCenter({ session, appId, onOpen, onRead }: {
     try { await operation(); } catch (error) { setError(message(error)); } finally { setBusy(false); }
   }
 
-  return <section className="stack" aria-label="Notifications">
-    <h2>Notifications</h2>
+  return <section className="stack" aria-label="通知">
+    <h2>通知</h2>
     <div className="inline">
-      {!appId && <label>Application <select value={application} onChange={(event) => {
+      {!appId && <label>アプリ<select value={application} onChange={(event) => {
         setAfter(undefined);
         setApplication(event.target.value);
-      }}><option value="">All applications</option>{apps.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>}
-      <label>Read status <select value={read} onChange={(event) => { setAfter(undefined); setRead(event.target.value); }}>
-        <option value="">All</option><option value="unread">Unread</option><option value="read">Read</option><option value="later">Read later</option>
+      }}><option value="">すべてのアプリ</option>{apps.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>}
+      <label>既読状態<select value={read} onChange={(event) => { setAfter(undefined); setRead(event.target.value); }}>
+        <option value="">すべて</option><option value="unread">未読</option><option value="read">既読</option><option value="later">後で読む</option>
       </select></label>
-      <button type="button" disabled={busy} onClick={() => void mark()}>Mark all read</button>
+      <button type="button" disabled={busy} onClick={() => void mark()}>すべて既読にする</button>
     </div>
     {error && <p role="alert">{error}</p>}
     {page && <>
-      {!page.items.length && <p>No notifications</p>}
+      {!page.items.length && <p>通知はありません</p>}
       <ul className="plain stack">{page.items.map((item) => <li className="panel stack" key={item.id}>
-        <div className="inline"><strong>{item.title}</strong>{!item.readAt && <small>Unread</small>}</div>
+        <div className="inline"><strong>{item.title}</strong>{!item.readAt && <small>未読</small>}</div>
         {item.appName && <small>{item.appName} · {new Date(item.createdAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</small>}
         {item.body && <p className="comment-body">{item.body}</p>}
         <div className="inline">
@@ -176,16 +176,16 @@ export function NotificationCenter({ session, appId, onOpen, onRead }: {
             const target = await api<{ appId: string; recordId: string }>(path + '/' + item.id + '/open', token, json('POST'));
             onRead();
             onOpen(target.appId, target.recordId);
-          })}>Open record</button>
-          {!item.readAt && <button type="button" disabled={busy} onClick={() => void mark(item.id)}>Mark read</button>}
+          })}>レコードを開く</button>
+          {!item.readAt && <button type="button" disabled={busy} onClick={() => void mark(item.id)}>既読にする</button>}
           <button type="button" disabled={busy} onClick={() => void mutate(async () => {
             await api(path + '/' + item.id + '/read-later', token, json('POST', { later: !item.readLaterAt }));
             setPage(await list());
-          })}>{item.readLaterAt ? 'Remove read later' : 'Read later'}</button>
+          })}>{item.readLaterAt ? '後で読むを解除' : '後で読む'}</button>
         </div>
       </li>)}</ul>
-      {after && <button type="button" onClick={() => setAfter(undefined)}>First page</button>}
-      {page.next && <button type="button" onClick={() => setAfter(page.next!)}>Next page</button>}
+      {after && <button type="button" onClick={() => setAfter(undefined)}>最初のページ</button>}
+      {page.next && <button type="button" onClick={() => setAfter(page.next!)}>次のページ</button>}
     </>}
     <EmailPreferences token={token} />
   </section>;

@@ -63,7 +63,7 @@ function MemberEditor({ member, members, organizations, token, run, current }: {
       })))}>
         <label>Display name <input name="name" defaultValue={member.displayName ?? ''} /></label>
         <label>Organization <select name="organization" defaultValue={member.organizationId ?? ''}>
-          <option value="">None</option>{organizations.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+          <option value="">なし</option>{organizations.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </select></label>
         <label className="option"><input name="recycle" type="checkbox" defaultChecked={member.canManageRecycleBin} /> Manage recycle bins</label>
         <label className="option"><input name="archive" type="checkbox" defaultChecked={member.canReadArchivedFields} /> Read archived field values</label>
@@ -88,7 +88,7 @@ function MemberEditor({ member, members, organizations, token, run, current }: {
           })}>
             <p>{record.appName} · Record {record.recordNo} · {record.state}</p>
             <label>Transfer to <select name="recipient" required>
-              <option value="">Choose a member</option>
+              <option value="">メンバーを選択</option>
               {members.filter(({ id, disabledAt }) => id !== member.id && !disabledAt).map(({ id, label }) =>
                 <option key={id} value={id}>{label}</option>)}
             </select></label>
@@ -99,7 +99,7 @@ function MemberEditor({ member, members, organizations, token, run, current }: {
               onClick={() => void run(() => api(path + '/disable', token, json('POST'))).catch(() => undefined)}>
               Confirm disable {member.label}
             </button>
-            <button onClick={() => setPlan(undefined)}>Cancel</button>
+            <button onClick={() => setPlan(undefined)}>キャンセル</button>
           </div>
         </section> : <button onClick={() => void preview()}>Disable {member.label}</button>}
       </>}
@@ -149,7 +149,7 @@ export function Directory({ session, back }: { session: Session; back: () => voi
     {problem !== undefined && <pre>{JSON.stringify(problem, null, 2)}</pre>}
     {directory && <fieldset disabled={busy} className="stack">
       {tab === 'Members' && <>
-        <details><summary>Add member</summary>
+        <details><summary>メンバーを追加</summary>
           <Form reset onSubmit={(data) => mutate('users', 'POST', {
             displayName: data.get('displayName'), loginName: data.get('loginName'), email: data.get('email'), password: data.get('password'),
           })}>
@@ -174,7 +174,7 @@ export function Directory({ session, back }: { session: Session; back: () => voi
           const item = organizations.find((row) => row.id === id)!;
           return <details className="panel" key={id}><summary>{label}</summary>
             <Form onSubmit={(data) => mutate('organizations/' + id, 'PUT', { name: data.get('name'), parentId: data.get('parent') || null })}>
-              <label>Name <input name="name" required defaultValue={item.name} /></label>
+              <label>名前<input name="name" required defaultValue={item.name} /></label>
               <label>Parent <select name="parent" defaultValue={item.parentId ?? ''}><option value="">No parent</option>
                 {ordered.filter((entry) => entry.id !== id).map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
               </select></label>
