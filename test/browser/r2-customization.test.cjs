@@ -237,6 +237,8 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
       hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
     }).format(new Date('2026-02-28T00:30:00.000Z')).replace(' ', 'T');
     assert.equal(await page.getByLabel('Datetime', { exact: true }).inputValue(), expectedDateTime);
+    assert.equal(await page.locator(`#field-${attachment.fieldId}`).inputValue(), '');
+    assert.equal(await page.locator(`#field-${restricted.fieldId}`).innerText(), '—');
     assert.deepEqual(responseDetails.map(({ type, fieldId, value, reason }) =>
       ({ type, fieldId, value, reason })), [
       { type: 'customization.field.set.accepted', fieldId: title.fieldId, value: 'from customization', reason: undefined },
