@@ -64,15 +64,28 @@ test('N1 replies share the record ACL and keep sanitized formatting alongside me
     const record = await send(201, '/records', 'POST', { data: { [field.fieldId]: visibility } });
     return '/records/' + record.id + '/comments';
   };
-  const path = await recordPath('visible');
-  const hidden = await recordPath('hidden');
+  // Fixture order (round 3): publish the schema first, then a draft ACL that also
+  // grants the owner create/edit (admins do not bypass ACL), publish the ACL, and
+  // only then create the records the ACL governs.
+  await publish(token, app.id);
   const subject = { kind: 'user', id: reader.userId };
+  const ownerSubject = { kind: 'user', id: owner.userId };
   await send(200, '/draft/acl', 'PUT', {
-    app: [{ action: 'view', subject }],
-    record: [{ action: 'view', subject, conditions: [{ fieldId: field.fieldId, operator: 'eq', value: 'visible' }] }],
+    app: [
+      { action: 'view', subject },
+      { action: 'create', subject: ownerSubject },
+      { action: 'edit', subject: ownerSubject },
+    ],
+    record: [
+      { action: 'view', subject, conditions: [{ fieldId: field.fieldId, operator: 'eq', value: 'visible' }] },
+      { action: 'view', subject: ownerSubject, conditions: [] },
+      { action: 'edit', subject: ownerSubject, conditions: [] },
+    ],
     field: [],
   });
   await publish(token, app.id);
+  const path = await recordPath('visible');
+  const hidden = await recordPath('hidden');
   const plain = { parts: [{ kind: 'text', text: 'Parent' }] };
   const parent = await send(201, path, 'POST', plain);
   const hiddenParent = await send(201, hidden, 'POST', plain);
