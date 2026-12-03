@@ -2,6 +2,15 @@
 
 **State: `CODE_COMPLETE_PENDING_EVIDENCE`.** The isolated code work and local verification are complete for the changes recorded below, but the candidate is not review-approved, Muse-accepted, deployed, or production-accepted. No production service, database, domain, or demo data was changed.
 
+## Latest D-CODE retest batch
+
+- Baseline: branch `ziruiya06-suzubase-2-0-construction`, HEAD `d9870821c55324995877a5808f557bb4a9d67627`, tree `094e82071de7bb883361135a5ff462c9be7dab7f`. The migration journal contains 85 entries (`0000`–`0084`), including `0084_r2_customization_history`; this batch adds no migration.
+- Tested code HEAD: `a5011ebfa3ea17f62f891497897214bb4cfa3c7b`, tree `307f1a68d302c6d3a2987266adaa6cebd080ed3a`.
+- `D-CODE-01`–`04` are closed at code/test level for the requested JS/CSS scope. CSS is scoped to the app page wrapper through edit screens; the bridge validates parent-origin messages and returns field-specific rejection details; cached bootstrap reads bypass cache and a resource fingerprint change fails closed; stable runtime state and immutable history rollback remain covered by regression tests.
+- Browser evidence: the focused R2 scenario passed 1/1, including existing-record edit-mode `setField` accepts/rejections with final-value assertions, resource version/hash refresh after reload, same-tenant user/session isolation and stale-message rejection, the 8-second hung-script timeout with continued page interaction, edit-page CSS scope, global top-bar boundary, app-switch cleanup, resource-deletion cleanup, and live emergency disable. The full browser suite passed 14/14.
+- Related checks: customization bridge/history database tests passed 3/3; `pnpm -r --workspace-concurrency=1 build` and `pnpm -r --workspace-concurrency=1 typecheck` passed; `git diff --check` and browser test syntax check passed.
+- JS/CSS status: `CODE_COMPLETE` for this defined code-and-test scope only. This is not a security review, Muse acceptance, or 177-item Matrix closure. The browser suite ran in the isolated integration Compose stack with random test-only credentials; its containers, network, volumes, and local `.env` were removed afterward. No production system or recovery CLI guard was changed.
+
 ## Baseline and candidate lineage
 
 - GitHub `ziruiya/suzubase` `main` is `bd0acdffda73975dc125b8a45228650fe8553043`. Its migration journal has 82 entries, `0000` through `0081`.
@@ -39,7 +48,7 @@ The integration command used randomly generated test-only credentials in the cal
 
 - The seven finding dispositions and evidence are in `SECURITY_REMEDIATION_REGISTER.md`. Original review IDs and signed acceptance artifacts were not available, so its `SEC-*` identifiers are local tracking labels only.
 - T7 OAuth repair is implemented and its focused suite previously passed 22 checks, but T7 remains `CODE_REVIEW_PENDING`; no independent GPT review was supplied.
-- Desktop custom JS/CSS has a partial R2 foundation at candidate HEAD: migration `0083_r2_customization_resources`, app-scoped upload/list/reorder/enable/disable/delete APIs, tenant/app/RLS/hash-bound resources, tenant-audit events, a settings UI, and a hidden sandboxed iframe runtime with the `suzubase.customization.v1` event envelope. An isolated Chromium regression passed for script execution, main-site credential rejection, localStorage rejection, and non-manager upload denial. This is not a complete JS/CSS product delivery: controlled field-write/submit bridge, success-event immutability, complete page-switch/user/app cache isolation, mobile behavior, and the full browser acceptance matrix remain pending. No same-origin trusted-script fallback, `eval`, `new Function`, arbitrary module loading, or CSP relaxation was introduced. Mobile custom scripts are unsupported, and SuzuBase's API is not kintone JS API compatible.
+- Historical R2 status at the earlier `0083_r2_customization_resources` snapshot: the isolated iframe, resource APIs, tenant/app/RLS/hash controls, audit events, and settings UI were implemented, while the field bridge and page/user/app isolation evidence were pending. The later D-CODE changes and focused retest recorded above close those requested code/test gaps. No same-origin trusted-script fallback, `eval`, `new Function`, arbitrary module loading, or CSP relaxation was introduced. Mobile custom scripts are unsupported, and SuzuBase's API is not kintone JS API compatible.
 - The process-local sliding-window rate limiter remains process-local. The user has confirmed that Muse verified the current single-API-instance production deployment, so `SEC-07` is recorded as `ACCEPTED_KNOWN_LIMITATION_SINGLE_INSTANCE`: 2.0.0 does not claim shared quotas across instances, and adding API replicas or multiple API processes requires shared rate limiting first. OAuth endpoint rate limits, request identity, and other security controls remain required. This records the confirmation relayed for this construction round; it is not a signed Muse acceptance artifact.
 - The release notes explicitly avoid claiming 177-item parity. The authoritative Matrix and frozen/sign-off records were not present in the repository or session Library. Therefore no item-by-item `PARITY_CLOSED`, `ACCEPTED_DIFFERENCE`, `DEFERRED`, or `OPEN` classifications are asserted, and closed clusters were not reopened.
 
@@ -56,7 +65,7 @@ The integration command used randomly generated test-only credentials in the cal
 ### Construction batch evidence
 
 - T7: `T7-CODE-01/02/03` focused tests pass in the isolated integration stack: 52/52 focused tests. This is code evidence, not independent GPT review or `PARITY_CLOSED`.
-- JS/CSS: isolated iframe, no `eval`/`new Function`/dynamic import, sandboxed resource loading, controlled `setField`/`submit` bridge, submit-success read-only rejection, app/user/page session isolation, and emergency disable endpoint/UI are implemented. The browser suite passed 14/14, including the R2 customization browser test. This batch remains subject to Muse/GPT security acceptance.
+- JS/CSS: `D-CODE-01`–`04` are code-complete for the scoped requirements and browser evidence above. Independent security review and Muse acceptance remain pending; this is not a parity claim.
 
 1. Obtain the authoritative 177-item Matrix and signed dispositions, then reconcile each item individually.
 2. Obtain independent GPT review of T7 and the candidate, plus Muse acceptance where required.
