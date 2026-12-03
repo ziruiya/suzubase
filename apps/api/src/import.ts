@@ -869,8 +869,7 @@ export class ImportExecutionService {
       ...field,
       fieldId: fieldMap.assign('field', field.fieldId),
       formula: field.formula
-        ? field.formula.map((token: any) => token.kind === 'field'
-          ? { ...token, fieldId: fieldMap.get('field', token.fieldId) ?? token.fieldId } : token)
+        ? mapFormulaReferences(field.formula, (id) => fieldMap.get('field', id) ?? id)
         : field.formula,
       autoNumber: field.autoNumber ? {
         ...field.autoNumber,
@@ -885,8 +884,7 @@ export class ImportExecutionService {
           ...child,
           fieldId: fieldMap.assign('tableField', child.fieldId),
           formula: child.formula
-            ? child.formula.map((token: any) => token.kind === 'field'
-              ? { ...token, fieldId: fieldMap.get('tableField', token.fieldId) ?? token.fieldId } : token)
+            ? mapFormulaReferences(child.formula, (id) => fieldMap.get('tableField', id) ?? id)
             : child.formula,
         })),
       } : field.table,
@@ -1757,6 +1755,7 @@ import {
   recordSearchValues,
 } from '@suzubase/db';
 import { formulaReferences } from './authorization';
+import { mapFormulaReferences } from './formula';
 
 const resolveAssigneesInput = z.strictObject({
   items: z.array(z.strictObject({

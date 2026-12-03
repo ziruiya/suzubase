@@ -1,3 +1,4 @@
+import { mapFormulaReferences } from './formula';
 import { fieldContract } from '@suzubase/shared-types';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
@@ -453,6 +454,15 @@ export interface RecordAccess {
 }
 
 export function formulaReferences(fields: FieldDefinition[]) {
-  return new Map(fields.filter(({ formula }) => formula).map(({ fieldId, formula }) =>
-    [fieldId, formula!.flatMap((token) => token.kind === 'field' ? [token.fieldId] : [])]));
+  const references = new Map<string, string[]>();
+  for (const { fieldId, formula } of fields) {
+    if (!formula) continue;
+    const ids: string[] = [];
+    mapFormulaReferences(formula, (id) => {
+      ids.push(id);
+      return id;
+    });
+    references.set(fieldId, ids);
+  }
+  return references;
 }

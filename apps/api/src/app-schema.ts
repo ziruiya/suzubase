@@ -24,7 +24,7 @@ export class AppMaintenanceException extends ServiceUnavailableException {
   }
 }
 import { aclInput } from './acl-input';
-import { formulaInput, formulaProblems } from './formula';
+import { formulaInput, formulaProblems, mapFormulaReferences } from './formula';
 import { codePointLength, compareDecimals, normalizeDecimal, normalizeValue } from './field-values';
 import { dataPreflight, formLayoutInput, isDestructive, migrationInput, referencesPreflight, uniqueKey,
   validLayout, withoutLayoutField, type MigrationStrategy } from './schema-preflight';
@@ -546,7 +546,7 @@ export class AppSchemaService {
             ...identity, fieldId: copiedId, code, name, type, required, uniqueValue, options, searchMode, layoutElement, attributes, introducedIn: 1,
             table: table && { ...table, fields: table.fields.map((child) => ({
               ...child, fieldId: rowFields.get(child.fieldId)!,
-              formula: child.formula?.map((part) => part.kind === 'field' ? { ...part, fieldId: rowFields.get(part.fieldId)! } : part) ?? null,
+              formula: child.formula ? mapFormulaReferences(child.formula, (id) => rowFields.get(id)!) : null,
             })) },
             related: related && { ...related, localFieldId: fieldMapping.get(related.localFieldId)! },
             lookup: lookup && {
@@ -554,7 +554,7 @@ export class AppSchemaService {
               localKeyFieldId: fieldMapping.get(lookup.localKeyFieldId)!,
               copies: lookup.copies.map((entry) => ({ ...entry, targetFieldId: fieldMapping.get(entry.targetFieldId)! })),
             },
-            formula: formula?.map((token) => token.kind === 'field' ? { ...token, fieldId: fieldMapping.get(token.fieldId)! } : token),
+            formula: formula ? mapFormulaReferences(formula, (id) => fieldMapping.get(id)!) : undefined,
             autoNumber: autoNumber && {
               ...autoNumber, scopeFieldId: autoNumber.scopeFieldId && fieldMapping.get(autoNumber.scopeFieldId)!,
             },
@@ -783,7 +783,7 @@ export class AppSchemaService {
           required, uniqueValue, options, searchMode, layoutElement, attributes, introducedIn: 1,
           table: table && { ...table, fields: table.fields.map((child) => ({
             ...child, fieldId: rowFields.get(child.fieldId)!,
-            formula: child.formula?.map((part) => part.kind === 'field' ? { ...part, fieldId: rowFields.get(part.fieldId)! } : part) ?? null,
+            formula: child.formula ? mapFormulaReferences(child.formula, (id) => rowFields.get(id)!) : null,
           })) },
           related: related && { ...related, localFieldId: fieldMapping.get(related.localFieldId)! },
           lookup: lookup && {
@@ -791,7 +791,7 @@ export class AppSchemaService {
             localKeyFieldId: fieldMapping.get(lookup.localKeyFieldId)!,
             copies: lookup.copies.map((entry) => ({ ...entry, targetFieldId: fieldMapping.get(entry.targetFieldId)! })),
           },
-          formula: formula?.map((token) => token.kind === 'field' ? { ...token, fieldId: fieldMapping.get(token.fieldId)! } : token),
+          formula: formula ? mapFormulaReferences(formula, (id) => fieldMapping.get(id)!) : undefined,
           autoNumber: autoNumber && {
             ...autoNumber, scopeFieldId: autoNumber.scopeFieldId && fieldMapping.get(autoNumber.scopeFieldId)!,
           },

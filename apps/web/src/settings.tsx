@@ -2,7 +2,7 @@ import { autoNumberHelp, calculationDisplayFormats, fieldContract, fieldTypes, i
 import { useEffect, useState, type FormEvent } from 'react';
 import { LookupSettings } from './lookup';
 import { RelatedSettings } from './related';
-import { TableSettings, tableSettings } from './table-settings';
+import { FormulaHelp, TableSettings, tableSettings } from './table-settings';
 import { PermissionsSettings } from './permissions-settings';
 import { NotificationSettings } from './notification-settings';
 import { WorkflowSettings } from './workflow-settings';
@@ -356,6 +356,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
           <label>Formula tokens <textarea name="formula" required aria-describedby="formula-help" /></label>
           <p id="formula-help">Enter a JSON list with operands before the operator. Example for 2 + 3</p>
           <pre>{JSON.stringify([{ kind: 'number', value: '2' }, { kind: 'number', value: '3' }, { kind: 'operator', operator: '+' }])}</pre>
+          <FormulaHelp />
           <p>Use a token with kind "field" and one of these field IDs. Use &amp; to join text.</p>
           <ul>{definitions
             .filter(({ type }) => !['layout', 'calculation', 'attachment', 'richText'].includes(type))
@@ -517,7 +518,10 @@ function FieldEditor({ field, fields, token, busy, close, save }: {
     {type === 'lookup' && <LookupSettings token={token} fields={fields} initial={field.lookup} />}
     {type === 'related' && <RelatedSettings token={token} fields={fields} initial={field.related} />}
     {type === 'table' && <TableSettings initial={field.table} />}
-    {type === 'calculation' && <label>Formula tokens <textarea name="formula" defaultValue={JSON.stringify(field.formula, null, 2)} required /></label>}
+    {type === 'calculation' && <>
+      <label>Formula tokens <textarea name="formula" defaultValue={JSON.stringify(field.formula, null, 2)} required /></label>
+      <FormulaHelp />
+    </>}
     <AttributeFields type={type} initial={field.attributes} />
     {type === 'layout' && field.layoutElement && <>
       <label>Element <select name="kind" defaultValue={field.layoutElement.kind}>

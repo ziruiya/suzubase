@@ -1,7 +1,17 @@
 import { useState } from 'react';
 import {
-  fieldContract, optionFieldTypes, tableFieldTypes, tableRowLimit, type TableConfiguration, type TableField,
+  fieldContract, formulaFunctions, optionFieldTypes, tableFieldTypes, tableRowLimit, type TableConfiguration, type TableField,
 } from '@suzubase/shared-types';
+
+export function FormulaHelp() {
+  return <>
+    <p>Numeric functions: {formulaFunctions.join(', ')}. Each argument is a list of formula tokens.</p>
+    <pre>{JSON.stringify([{ kind: 'function', name: 'SUM', args: [
+      [{ kind: 'number', value: '2' }], [{ kind: 'number', value: '3' }],
+    ] }])}</pre>
+    <p>ABS takes one argument. ROUND, ROUNDUP and ROUNDDOWN take a value and integer digits from -100 to 100.</p>
+  </>;
+}
 
 const rowControls = [
   ['addRows', 'Allow adding rows'],
@@ -66,6 +76,7 @@ export function TableSettings({ initial }: { initial?: TableConfiguration | null
           name={id + '-options'} required defaultValue={field.options.map(({ value, label }) => value + '=' + label).join('\n')} /></label>}
         {field.type === 'calculation' && <>
           <label>Formula tokens <textarea name={id + '-formula'} required defaultValue={JSON.stringify(field.formula, null, 2)} /></label>
+          <FormulaHelp />
           {children.filter((child) => child.fieldId !== id && child.type !== 'calculation').map((child) =>
             <small key={child.fieldId}>{child.name || child.code || 'Child field ' + (children.indexOf(child) + 1)} · {child.fieldId}</small>)}
         </>}

@@ -200,3 +200,85 @@ test('GF-03 explicitly repairs incompatible values during type migration and pre
   assert.equal(pass.migrationReport.incompatibleValues[0].value, 'bad');
   t.diagnostic(JSON.stringify({ blocked, migration: pass.migrationReport }));
 });
+
+test('D5 scalar formula functions publish and save decimal snapshots', async () => {
+  const token = await login(await provision());
+  const base = '/apps/' + (await createApp(token)).id;
+  const request = (status, method, path, body) => expectRequest(status, base + path, { method, token, body });
+  const add = (type, code, formula, attributes) => request(201, 'POST', '/fields', { code, name: code, type, formula, attributes });
+  const { fieldId } = await add('number', 'amount');
+  const ref = [{ kind: 'field', fieldId }];
+  const num = (value) => [{ kind: 'number', value }];
+  const call = (name, ...args) => [{ kind: 'function', name, args }];
+  const cases = [
+    ['SUM', [ref, call('ABS', num('-0.2'))], '9007199254740993.3'],
+    ['MIN', [ref, num('3')], '3'],
+    ['MAX', [ref, num('3')], '9007199254740993.1'],
+    ['AVERAGE', [num('0.1'), num('0.2')], '0.15'],
+    ['AVERAGE', [num('1'), num('0'), num('0')], '0.33', { decimalPlaces: 2 }],
+    ['AVERAGE', [num('1'), num('0'), num('0')], '0.' + '3'.repeat(220)],
+    ['ROUND', [call('AVERAGE', num('1'), num('0'), num('0')), num('2')], '0.33'],
+    ['COUNT', [ref, num('0'), [...num('3'), ...num('2'), { kind: 'operator', operator: '-' }]], '3'],
+    ['ROUND', [num('-1.25'), num('1')], '-1.3'],
+    ['ROUNDUP', [num('-1.21'), num('1')], '-1.3'],
+    ['ROUNDDOWN', [num('-129'), num('-1')], '-120'],
+    ['ABS', [num('-0.01')], '0.01'],
+    ['SUM', [[...num('1'), ...num('0'), { kind: 'operator', operator: '/' }]], undefined],
+  ];
+  const expected = {};
+  const formulaIds = [];
+  for (const [index, [name, args, value, attributes]] of cases.entries()) {
+    const field = await add('calculation', 'fn' + index, call(name, ...args), attributes);
+    formulaIds.push(field.fieldId);
+    if (value !== undefined) expected[field.fieldId] = value;
+  }
+  await request(201, 'POST', '/publish');
+  const data = { [fieldId]: '9007199254740993.1' };
+  const record = await request(201, 'POST', '/records', { data });
+  assert.deepEqual((await request(200, 'GET', '/records/' + record.id)).data, { ...data, ...expected });
+
+  const sum = formulaIds[0];
+  await request(200, 'PATCH', '/draft/fields/' + sum, { formula: call('SUM', ref, num('0.4')) });
+  await request(201, 'POST', '/publish', { migration: { incompatible: 'reject' } });
+  assert.equal((await request(200, 'GET', '/records/' + record.id)).data[sum], '9007199254740993.5');
+});
+
+test('D5 rejects invalid function names, arity, types and nested references', async () => {
+  const { randomUUID } = require('node:crypto');
+  const { Client } = require('pg');
+  const owner = await provision();
+  const token = await login(owner);
+  const { id: appId } = await createApp(token);
+  const base = '/apps/' + appId;
+  const request = (status, method, path, body) => expectRequest(status, base + path, { method, token, body });
+  const num = [{ kind: 'number', value: '1' }];
+  const call = (name, ...args) => [{ kind: 'function', name, args }];
+  const add = (status, formula) => request(status, 'POST', '/fields', { type: 'calculation', code: 'formula', name: 'Formula', formula });
+  const unknown = call('UNKNOWN', num);
+  await add(400, unknown);
+  await add(400, call('SUM'));
+  const { fieldId } = await add(201, call('ABS', num, num));
+  // The normal write route rejects unknown names before they reach a draft.
+  // Exercise the publish gate on a stored definition as well.
+  const admin = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
+  await admin.connect();
+  try {
+    await admin.query('UPDATE fields SET formula = $1 WHERE tenant_id = $2 AND app_id = $3 AND field_id = $4',
+      [JSON.stringify(unknown), owner.tenantId, appId, fieldId]);
+  } finally {
+    await admin.end();
+  }
+  const unknownBlocked = await request(409, 'POST', '/publish');
+  assert.match(unknownBlocked.problems.find((problem) => problem.dependency === 'formula').reason, /Unknown formula function/);
+  const invalid = [
+    [call('ABS', num, num), /requires 1 arguments/],
+    [call('ROUND', num, [{ kind: 'text', value: '1' }]), /requires numeric arguments/],
+    [call('ROUND', num, [{ kind: 'number', value: '0.5' }]), /requires integer digits/],
+    [call('SUM', call('ABS', [{ kind: 'field', fieldId: randomUUID() }])), /missing formula reference/],
+  ];
+  for (const [formula, reason] of invalid) {
+    await request(200, 'PATCH', '/draft/fields/' + fieldId, { formula });
+    const blocked = await request(409, 'POST', '/publish');
+    assert.match(blocked.problems.find((problem) => problem.dependency === 'formula').reason, reason);
+  }
+});

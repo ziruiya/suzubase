@@ -1,23 +1,90 @@
+import { BadRequestException } from '@nestjs/common';
 import Decimal from 'decimal.js';
-import { formulaOperators, type FieldAttributes, type FieldType, type Formula, type RecordData } from '@suzubase/shared-types';
+import { formulaFunctions, formulaOperators, type FieldAttributes, type FieldType, type Formula, type FormulaToken, type RecordData, type TableConfiguration } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { normalizeDecimal, roundDecimalString } from './field-values';
 import { identifier } from './validation';
 
 const arithmetic = Decimal.clone({ precision: 220, minE: -220, maxE: 220 });
-type Definition = { fieldId: string; type: FieldType; formula: Formula | null; attributes?: FieldAttributes | null };
+// Negative rounding digits can temporarily shift a value another 100 places.
+const roundingArithmetic = arithmetic.clone({ minE: -320, maxE: 320 });
+type Definition = { fieldId: string; type: FieldType; formula: Formula | null; attributes?: FieldAttributes | null; table?: TableConfiguration | null };
 type Operand = { kind: 'number' | 'text'; value: string | null };
 
-export const formulaInput = z.array(z.discriminatedUnion('kind', [
+const scalarToken = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('field'), fieldId: identifier }),
   z.strictObject({ kind: z.literal('number'), value: z.string().refine((value) => normalizeDecimal(value) !== undefined) }),
   z.strictObject({ kind: z.literal('text'), value: z.string().max(1000).refine((value) => !/[\x00\p{Surrogate}]/u.test(value)) }),
   z.strictObject({ kind: z.literal('operator'), operator: z.enum(formulaOperators) }),
-])).min(1).max(64);
+]);
+function expressionInput(depth: number): z.ZodType<Formula> {
+  return z.array(depth === 0 ? scalarToken : z.union([scalarToken, z.strictObject({
+    kind: z.literal('function'), name: z.enum(formulaFunctions),
+    args: z.array(expressionInput(depth - 1)).min(1).max(64),
+  })])).min(1).max(64);
+}
 
-function evaluate(formula: Formula, readField: (id: string) => Operand): Operand {
+export const formulaInput = expressionInput(8);
+
+export function mapFormulaReferences(formula: Formula, map: (id: string) => string): Formula {
+  return formula.map((token) => {
+    if (token.kind === 'field') return { ...token, fieldId: map(token.fieldId) };
+    if (token.kind === 'function') return { ...token, args: token.args.map((arg) => mapFormulaReferences(arg, map)) };
+    return token;
+  });
+}
+
+const rounding = {
+  ROUND: Decimal.ROUND_HALF_UP,
+  ROUNDUP: Decimal.ROUND_UP,
+  ROUNDDOWN: Decimal.ROUND_DOWN,
+} as const;
+
+function callFunction(token: Extract<FormulaToken, { kind: 'function' }>, args: Operand[], validating: boolean): Operand {
+  const { name } = token;
+  if (!formulaFunctions.includes(name)) throw new Error('Unknown formula function ' + name);
+  const rounds = name === 'ROUND' || name === 'ROUNDUP' || name === 'ROUNDDOWN';
+  const arity = rounds ? 2 : name === 'ABS' ? 1 : undefined;
+  if (!args.length || arity !== undefined && args.length !== arity) {
+    throw new Error(arity === undefined ? name + ' requires at least one argument' : name + ' requires ' + arity + ' arguments');
+  }
+  if (args.some(({ kind }) => kind !== 'number')) throw new Error(name + ' requires numeric arguments');
+
+  const blank: Operand = { kind: 'number', value: null };
+  const digits = !rounds || args[1].value === null ? undefined : new arithmetic(args[1].value);
+  if (digits && (!digits.isInteger() || digits.abs().gt(100))) {
+    if (validating) throw new Error(name + ' requires integer digits from -100 to 100');
+    return blank;
+  }
+  if (args.some(({ value }) => value === null)) return blank;
+  const values = args.map(({ value }) => new arithmetic(value!));
+  const first = values[0];
+  let result: Decimal;
+  switch (name) {
+    case 'SUM': result = arithmetic.sum(...values); break;
+    case 'MIN': result = arithmetic.min(...values); break;
+    case 'MAX': result = arithmetic.max(...values); break;
+    case 'AVERAGE': result = arithmetic.sum(...values).dividedBy(values.length); break;
+    case 'COUNT': result = new arithmetic(values.length); break;
+    case 'ABS': result = first.abs(); break;
+    case 'ROUND':
+    case 'ROUNDUP':
+    case 'ROUNDDOWN': {
+      const places = digits!.toNumber();
+      const scale = new roundingArithmetic(10).pow(Math.max(0, -places));
+      result = new roundingArithmetic(first).dividedBy(scale).toDecimalPlaces(Math.max(0, places), rounding[name]).times(scale);
+    }
+  }
+  return { kind: 'number', value: result.isFinite() ? result.toFixed() : null };
+}
+
+function evaluate(formula: Formula, readField: (id: string) => Operand, validating = false): Operand {
   const stack: Operand[] = [];
   for (const token of formula) {
+    if (token.kind === 'function') {
+      stack.push(callFunction(token, token.args.map((arg) => evaluate(arg, readField, validating)), validating));
+      continue;
+    }
     if (token.kind !== 'operator') {
       stack.push(token.kind === 'field' ? readField(token.fieldId) : token);
       continue;
@@ -55,6 +122,12 @@ export function formulaProblems(draft: Definition[], published: Definition[]) {
   const previous = new Map(published.map((field) => [field.fieldId, field.type]));
   const problems: { fieldId: string; reason: string }[] = [];
   for (const field of draft) {
+    if (field.table) {
+      const previousTable = published.find(({ fieldId }) => fieldId === field.fieldId)?.table;
+      for (const problem of formulaProblems(field.table.fields, previousTable?.fields ?? [])) {
+        problems.push({ fieldId: field.fieldId, reason: problem.fieldId + ': ' + problem.reason });
+      }
+    }
     if (!field.formula) continue;
     try {
       evaluate(field.formula, (id) => {
@@ -62,7 +135,7 @@ export function formulaProblems(draft: Definition[], published: Definition[]) {
           throw new Error('Formula references a deleted field or changed field type ' + id);
         }
         return readOperand(current, {}, id);
-      });
+      }, true);
     } catch (error) {
       problems.push({ fieldId: field.fieldId, reason: (error as Error).message });
     }
@@ -75,7 +148,9 @@ export function calculateFields(definitions: Definition[], data: RecordData) {
   for (const field of definitions) {
     if (!field.formula) continue;
     const result = evaluate(field.formula, (id) => readOperand(fields, data, id));
-    if (result.value !== null) {
+    if (result.value === null) {
+      delete data[field.fieldId];
+    } else {
       // R7-B (Q8): a calculation field with decimalPlaces set stores its
       // snapshot rounded with its rounding mode -- the same rounding a
       // number field applies at input, so displays and aggregations agree.
@@ -85,11 +160,12 @@ export function calculateFields(definitions: Definition[], data: RecordData) {
         // canonically (e.g. a product beyond the 200-digit storage form)
         // fails loudly here; it never falls through to a raw store. Text
         // results and fields without decimalPlaces keep the raw store.
-        if (normalizeDecimal(result.value) === undefined) {
-          throw new Error('Calculation result exceeds the supported precision');
+        const hasFunction = field.formula.some(({ kind }) => kind === 'function');
+        if (!hasFunction && normalizeDecimal(result.value) === undefined) {
+          throw new BadRequestException('Calculation result exceeds the supported precision');
         }
         const rounded = roundDecimalString(result.value, places, field.attributes?.roundingMode);
-        if (rounded === undefined) throw new Error('Calculation result exceeds the supported precision');
+        if (rounded === undefined) throw new BadRequestException('Calculation result exceeds the supported precision');
         data[field.fieldId] = rounded;
       } else {
         data[field.fieldId] = result.value;

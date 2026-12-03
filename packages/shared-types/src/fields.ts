@@ -62,9 +62,12 @@ export const textSearchModes = ['name', 'kana', 'customer-id'] as const;
 export type TextSearchMode = (typeof textSearchModes)[number];
 
 export const formulaOperators = ['+', '-', '*', '/', '&'] as const;
+// Supported scalar functions: SUM, MIN, MAX, AVERAGE, COUNT, ROUND, ROUNDUP, ROUNDDOWN, ABS.
+export const formulaFunctions = ['SUM', 'MIN', 'MAX', 'AVERAGE', 'COUNT', 'ROUND', 'ROUNDUP', 'ROUNDDOWN', 'ABS'] as const;
 export type FormulaToken =
   | { kind: 'field'; fieldId: string }
   | { kind: 'number' | 'text'; value: string }
+  | { kind: 'function'; name: (typeof formulaFunctions)[number]; args: Formula[] }
   | { kind: 'operator'; operator: (typeof formulaOperators)[number] };
 export type Formula = FormulaToken[];
 
