@@ -67,7 +67,7 @@ test('G2-03 related records query live matches, count only visible records and p
   });
   assert.equal(exported.status, 200);
   const csv = await exported.text();
-  assert.match(csv, /1 related records\. Counts only records you can view\./);
+  assert.match(csv, /1 related records\. 閲覧できるレコードのみを集計しています。/);
   assert.doesNotMatch(csv, /private|secret/);
   t.diagnostic('Owner saw records 100 and 20 across two pages. Reader saw record 20 and no secret column. Editing the source match reduced the owner count to one.');
 });

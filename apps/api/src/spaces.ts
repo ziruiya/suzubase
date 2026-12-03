@@ -187,11 +187,11 @@ export class SpacesService {
       if (context.principalKind === 'guest') {
         // R7 sub-gate B: the tenant directory is not guest-visible; a
         // guest's picker universe is themselves only.
-        const self = await tx.select({ id: users.id, email: users.email }).from(users)
+        const self = await tx.select({ id: users.id, email: users.email, name: users.displayName }).from(users)
           .where(and(eq(users.tenantId, context.tenantId), eq(users.id, context.userId)));
         return { users: self, organizations: [], groups: [] };
       }
-      const userRows = await tx.select({ id: users.id, email: users.email }).from(users)
+      const userRows = await tx.select({ id: users.id, email: users.email, name: users.displayName }).from(users)
         .innerJoin(tenantMembers, and(eq(tenantMembers.tenantId, users.tenantId),
           eq(tenantMembers.userId, users.id), isNull(tenantMembers.disabledAt)))
         .where(eq(users.tenantId, context.tenantId)).orderBy(users.email);
@@ -270,10 +270,10 @@ export class SpacesService {
     const labels = new Map<string, string>();
     const userIds = members.filter(({ subjectKind }) => subjectKind === 'user').map(({ subjectId }) => subjectId);
     if (userIds.length) {
-      const rows = await tx.select({ id: users.id, email: users.email }).from(users).where(and(
+      const rows = await tx.select({ id: users.id, email: users.email, displayName: users.displayName }).from(users).where(and(
         eq(users.tenantId, tenantId), sql`${users.id} IN (${sql.join(userIds.map((id) => sql`${id}`), sql`,`)})`,
       ));
-      rows.forEach(({ id, email }) => labels.set(`user:${id}`, email));
+      rows.forEach(({ id, email, displayName }) => labels.set(`user:${id}`, displayName ?? email));
     }
     const orgIds = members.filter(({ subjectKind }) => subjectKind === 'organization').map(({ subjectId }) => subjectId);
     if (orgIds.length) {
@@ -693,7 +693,7 @@ export class SpacesService {
       await this.requireEnterable(tx, context, spaceId);
       await this.topicRow(tx, context.tenantId, spaceId, topicId);
       const rows = await tx.select({
-        id: spaceTopicPosts.id, authorId: spaceTopicPosts.authorId, authorEmail: users.email,
+        id: spaceTopicPosts.id, authorId: spaceTopicPosts.authorId, authorEmail: users.email, authorName: users.displayName,
         body: spaceTopicPosts.body, embeds: spaceTopicPosts.embeds,
         createdAt: spaceTopicPosts.createdAt, updatedAt: spaceTopicPosts.updatedAt,
       }).from(spaceTopicPosts).innerJoin(users, and(

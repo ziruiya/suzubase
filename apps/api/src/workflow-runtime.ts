@@ -140,16 +140,16 @@ export class WorkflowRuntimeService {
     const actions = [];
     for (const { action, target } of graphRows) {
       let reason: string | null = null;
-      if (!canEdit) reason = loaded.app.archivedAt ? 'Application is archived' : 'Record edit permission is required';
-      else if (!qualified) reason = 'A current assignee or application administrator must act';
+      if (!canEdit) reason = loaded.app.archivedAt ? 'このアプリはアーカイブされています' : 'レコードの編集権限が必要です';
+      else if (!qualified) reason = '現在の担当者、またはアプリ管理者のみが操作できます';
       else if (action.conditions.some(({ fieldId }) => !access.types.has(fieldId) ||
-        !this.authorization.fieldDecision(access, fieldId, 'view').allowed)) reason = 'Access to a condition field is required';
+        !this.authorization.fieldDecision(access, fieldId, 'view').allowed)) reason = '条件フィールドへのアクセス権が必要です';
       else if (action.conditions.length) {
         const [result] = await tx.select({
           met: sql<boolean>`COALESCE(${and(...action.conditions.map((condition) => workCondition(this.authorization, access, condition)))}, false)`,
         }).from(records).where(and(eq(records.tenantId, context.tenantId), eq(records.appId, appId), eq(records.id, recordId),
           eq(records.revision, record.revision)));
-        if (!result?.met) reason = 'The action conditions are not met';
+        if (!result?.met) reason = 'アクションの実行条件を満たしていません';
       }
       actions.push({ id: action.id, name: action.name, ...(action.instructions ? { instructions: action.instructions } : {}), target, reason });
     }
@@ -277,7 +277,7 @@ export class WorkflowRuntimeService {
     let instance = existing;
     if (!instance) {
       const executorIds = await this.eligibleExecutors(tx, context, scope.appId, runtime);
-      if (!executorIds.includes(context.userId)) throw new ForbiddenException('A current assignee or application administrator must act');
+      if (!executorIds.includes(context.userId)) throw new ForbiddenException('現在の担当者、またはアプリ管理者のみが操作できます');
       const [created] = await tx.insert(workflowCountersignInstances).values({
         tenantId: scope.tenantId, appId: scope.appId, recordId: scope.recordId,
         workflowId: loaded.workflow!.workflowId, actionId: action.id, fromStateId: loaded.workflow!.stateId,

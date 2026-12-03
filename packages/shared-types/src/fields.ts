@@ -94,7 +94,7 @@ export interface RelatedConfiguration extends ReferencePresentation {
   pageSize: number;
 }
 
-export const relatedCountHelp = 'Counts only records you can view.';
+export const relatedCountHelp = '閲覧できるレコードのみを集計しています。';
 
 export interface LookupConfiguration extends ReferencePresentation {
   appId: string;
