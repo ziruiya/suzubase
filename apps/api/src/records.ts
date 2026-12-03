@@ -105,6 +105,7 @@ export class RecordService {
   ): Promise<RecordData> {
     const definitions = await this.appSchema.getFields(tx, context, appId, version);
     const fields = new Map(definitions.map((field) => [field.fieldId, field]));
+    const published = existing && new Map(existing.fields.map((field) => [field.fieldId, field]));
     const errors: { field: string; message: string }[] = [];
     const normalizedData: RecordData = {};
     for (const [fieldId, value] of Object.entries(data)) {
@@ -126,12 +127,17 @@ export class RecordService {
           normalized = undefined;
         }
       } else {
-        const current = existing?.fields.find((entry) => entry.fieldId === fieldId);
+        const current = published?.get(fieldId);
         const options = current?.options ?? field.options;
         const previous = existing?.data[fieldId];
         const priorChoices: string[] = previous && multiOptionFieldTypes.has(field.type) ? JSON.parse(previous) : previous ? [previous] : [];
         const allowed = options.map((option) => ({ ...option, disabled: option.disabled && !priorChoices.includes(option.value) }));
-        normalized = value === '' && field.type !== 'number' ? '' : normalizeValue(field.type, value, allowed, field.attributes ?? undefined);
+        // Records retain their original schema version. For a field whose type
+        // still matches, apply the live candidate list, including its removal.
+        const attributes = current?.type === field.type
+          ? { ...field.attributes, selectorCandidates: current.attributes?.selectorCandidates }
+          : field.attributes ?? undefined;
+        normalized = value === '' && field.type !== 'number' ? '' : normalizeValue(field.type, value, allowed, attributes);
       }
       if (normalized === undefined || normalized !== existing?.data[fieldId] &&
           !await this.validDirectoryValue(tx, context, field.type, normalized)) {
@@ -693,8 +699,8 @@ export class RecordService {
       }
       const data = refresh ? { ...current.data } :
         await this.normalizeData(tx, context, appId, current.schemaVersion, candidate, { data: current.data, fields });
-      const references = refresh ? [] : await this.resolveLookups(tx, context, definitions, data, current.data);
-      if (refresh) this.copyLookupValues(refresh.field, refresh.source.data, data);
+      const references = refresh ? [] : await this.resolveLookups(tx, context, definitions, data, current.data, fields);
+      if (refresh) this.copyLookupValues(refresh.field, refresh.source.data, data, fields);
       for (const [id, value] of Object.entries(current.data)) {
         if (inputTypes.get(id) === 'autoNumber') data[id] = value;
       }
@@ -724,16 +730,21 @@ export class RecordService {
       return this.findRecord(tx, context, appId, recordId);
   }
 
-  private copyLookupValues(field: FieldDefinition, source: RecordData, data: RecordData) {
+  private copyLookupValues(field: FieldDefinition, source: RecordData, data: RecordData, destinations: FieldDefinition[]) {
     for (const { sourceFieldId, targetFieldId } of field.lookup!.copies) {
       const value = source[sourceFieldId];
+      const destination = destinations.find(({ fieldId }) => fieldId === targetFieldId);
+      if (value && destination?.attributes?.selectorCandidates &&
+          normalizeValue(destination.type, value, destination.options, destination.attributes) === undefined) {
+        throw new BadRequestException([{ field: targetFieldId, message: `Invalid ${destination.type} value` }]);
+      }
       if (value === undefined) delete data[targetFieldId];
       else data[targetFieldId] = value;
     }
   }
 
   private async resolveLookups(tx: TenantTransaction, context: TenantContext, fields: FieldDefinition[],
-    data: RecordData, previous?: RecordData,
+    data: RecordData, previous?: RecordData, destinations = fields,
   ) {
     const references: { fieldId: string; targetAppId: string; targetRecordId: string }[] = [];
     for (const field of fields) {
@@ -751,7 +762,7 @@ export class RecordService {
         throw new BadRequestException([{ field: config.localKeyFieldId, message: 'No visible record matches this lookup key' }]);
       }
       if (!source) continue;
-      this.copyLookupValues(field, source.data, data);
+      this.copyLookupValues(field, source.data, data, destinations);
       references.push({ fieldId: field.fieldId, targetAppId: config.appId, targetRecordId: source.id });
     }
     return references;

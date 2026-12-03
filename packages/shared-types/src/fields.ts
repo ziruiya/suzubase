@@ -150,6 +150,8 @@ export const defaultNowSentinel = '$$now';
  * format (canonical decimal strings for numbers, option values for choices).
  */
 export interface FieldAttributes {
+  /** Allowed tenant directory IDs for a user, organization, or group field. */
+  selectorCandidates?: string[];
   hideName?: boolean;
   defaultValue?: string | string[] | null;
   minLength?: number;

@@ -1,3 +1,4 @@
+import { directoryType, type DirectoryType, type SelectorOptions } from './selector-options';
 import { autoNumberHelp, calculationDisplayFormats, fieldContract, fieldTypes, isRecordInput, layoutKinds, multiOptionFieldTypes, optionFieldTypes, type FieldAttributes, type FieldType, type FormLayout, type ViewConfiguration } from '@suzubase/shared-types';
 import { useEffect, useState, type FormEvent } from 'react';
 import { LookupSettings } from './lookup';
@@ -23,13 +24,44 @@ type Draft = ViewConfiguration & { version: number | null; status: string | null
 const attributeLengthTypes = new Set(['text', 'multiline', 'url', 'phone', 'email']);
 const attributeDefaultTypes = new Set(['text', 'multiline', 'url', 'phone', 'email', 'number', 'radio', 'select', 'checkbox', 'multiselect', 'date', 'time', 'datetime', 'user', 'organization', 'group']);
 
+function SelectorCandidatePicker({ type, selected = [], path, token }: {
+  type: DirectoryType; selected?: string[]; path: string; token: string;
+}) {
+  const [directory, setDirectory] = useState<SelectorOptions>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const abort = new AbortController();
+    void api<SelectorOptions>(path + '/workflow/directory', token, { signal: abort.signal })
+      .then((result) => { if (!abort.signal.aborted) setDirectory(result); })
+      .catch((entry) => { if (!abort.signal.aborted) setError(message(entry)); });
+    return () => abort.abort();
+  }, [path, token]);
+  if (!directory) return <>
+    {selected.map((id) => <input key={id} type="hidden" name="attr.selectorCandidates" value={id} />)}
+    <p role="status">{error || 'Loading selector candidates…'}</p>
+  </>;
+  const options = directory[type];
+  return <label>Allowed candidates (leave empty to allow the entire directory)
+    <select multiple name="attr.selectorCandidates" defaultValue={selected}>
+      {options.map(({ id, name, disabled }) => <option key={id} value={id}>
+        {name}{disabled ? '（已停用）' : ''}
+      </option>)}
+      {selected.filter((id) => !options.some((option) => option.id === id)).map((id) =>
+        <option key={id} value={id}>{id} (unavailable)</option>)}
+    </select>
+  </label>;
+}
+
 /** R1-00 designer controls for FieldDefinition.attributes (uncontrolled, FormData-driven like the rest of this file). */
-export function AttributeFields({ type, initial }: { type: FieldType; initial?: FieldAttributes | null }) {
+export function AttributeFields({ type, initial, path, token }: {
+  type: FieldType; initial?: FieldAttributes | null; path: string; token: string;
+}) {
   const attributes = initial ?? undefined;
   const defaultText = Array.isArray(attributes?.defaultValue) ? attributes.defaultValue.join('\n')
     : attributes?.defaultValue === '$$now' ? '' : attributes?.defaultValue ?? '';
   return <fieldset><legend>Field attributes</legend>
     {isRecordInput(type) && <label className="option"><input type="checkbox" name="attr.hideName" defaultChecked={attributes?.hideName} /> Hide field name</label>}
+    {directoryType(type) && <SelectorCandidatePicker key={type} type={type} selected={attributes?.selectorCandidates} path={path} token={token} />}
     {attributeDefaultTypes.has(type) && <>
       {multiOptionFieldTypes.has(type)
         ? <label>Default value, one option value per line <textarea name="attr.default" defaultValue={defaultText} /></label>
@@ -73,6 +105,10 @@ export function attributesFromForm(input: FormData, type: FieldType): FieldAttri
   const attributes: FieldAttributes = {};
   const text = (name: string) => { const value = String(input.get('attr.' + name) ?? '').trim(); return value || undefined; };
   const int = (name: string) => { const value = text(name); return value === undefined ? undefined : Number(value); };
+  if (directoryType(type)) {
+    const candidates = input.getAll('attr.selectorCandidates').map(String);
+    if (candidates.length) attributes.selectorCandidates = candidates;
+  }
   if (isRecordInput(type) && input.has('attr.hideName')) attributes.hideName = true;
   if (attributeDefaultTypes.has(type)) {
     if (input.has('attr.defaultNow')) attributes.defaultValue = '$$now';
@@ -325,7 +361,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
         <li className="inline" key={field.fieldId}>{field.name} <span className="muted">· {field.type}</span>
           {!narrow && <button type="button" disabled={busy} onClick={() => setEditing(field)}>Edit {field.name}</button>}
         </li>)}</ul>
-      {editing && !narrow && <FieldEditor key={editing.fieldId} field={editing} token={token} fields={definitions} busy={busy} close={() => setEditing(undefined)}
+      {editing && !narrow && <FieldEditor key={editing.fieldId} field={editing} path={path} token={token} fields={definitions} busy={busy} close={() => setEditing(undefined)}
         save={(patch) => void run(async () => {
           await api(path + '/draft/fields/' + editing.fieldId, token, patch ? json('PATCH', patch) : json('DELETE'));
           setEditing(undefined); await refreshDraft();
@@ -379,7 +415,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
               <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}</select></label>
           <label className="option"><input type="checkbox" name="enabled" defaultChecked /> Enabled</label>
         </>}
-        <AttributeFields type={type} />
+        <AttributeFields key={type} type={type} path={path} token={token} />
         <button type="submit" disabled={busy}>Add field to draft</button>
       </form>
       <details><summary>Field help</summary><p>Dropdowns do not replace categories. They have no parent-child hierarchy,
@@ -476,8 +512,8 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
   </section>;
 }
 
-function FieldEditor({ field, fields, token, busy, close, save }: {
-  field: Field; fields: Field[]; token: string; busy: boolean; close: () => void; save: (patch: Record<string, unknown> | null) => void;
+function FieldEditor({ field, fields, path, token, busy, close, save }: {
+  field: Field; fields: Field[]; path: string; token: string; busy: boolean; close: () => void; save: (patch: Record<string, unknown> | null) => void;
 }) {
   const [type, setType] = useState(field.type);
   const [confirm, setConfirm] = useState(false);
@@ -533,7 +569,7 @@ function FieldEditor({ field, fields, token, busy, close, save }: {
         !['layout', 'calculation', 'attachment', 'richText', 'related', 'table'].includes(other.type))
         .map((other) => <li key={other.fieldId}>{other.name} <code>{other.fieldId}</code></li>)}</ul>
     </>}
-    <AttributeFields type={type} initial={field.attributes} />
+    <AttributeFields key={type} type={type} initial={field.type === type ? field.attributes : null} path={path} token={token} />
     {type === 'layout' && field.layoutElement && <>
       <label>Element <select name="kind" defaultValue={field.layoutElement.kind}>
         {layoutKinds.map((kind) => <option key={kind}>{kind}</option>)}</select></label>

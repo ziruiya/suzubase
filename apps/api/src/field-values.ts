@@ -167,7 +167,10 @@ export function normalizeValue(type: FieldType, value: string, options: FieldOpt
     case 'email': return email.safeParse(value).success ? value : undefined;
     case 'user':
     case 'organization':
-    case 'group':
-      return identifier.safeParse(value).success ? value.toLowerCase() : undefined;
+    case 'group': {
+      const id = value.toLowerCase();
+      const candidates = attributes?.selectorCandidates;
+      return identifier.safeParse(id).success && (!candidates || candidates.includes(id)) ? id : undefined;
+    }
   }
 }

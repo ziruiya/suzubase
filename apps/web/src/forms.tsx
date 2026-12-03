@@ -188,7 +188,7 @@ export function RuntimeField({
     {field.type === 'attachment' && app.thumbnailsEnabled !== false &&
       <AttachmentThumbs appId={app.id} field={field} value={value} session={session} />}</output>;
   if (directoryType(field.type)) {
-    const options = directory?.[field.type];
+    const options = directory?.byField?.[field.fieldId] ?? directory?.[field.type];
     return <select id={id} value={value} disabled={disabled || !options} onChange={(event) => onChange(event.target.value)}>
       <option value="">{options ? 'Select…' : 'Loading options…'}</option>
       {value && !options?.some(({ id }) => id === value) && <option value={value}>{value}</option>}

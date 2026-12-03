@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 import { api, appPath, message, type App, type Session } from './api';
 
 export type DirectoryType = 'user' | 'organization' | 'group';
-export type SelectorOptions = Record<DirectoryType, { id: string; name: string; disabled?: boolean }[]>;
+type DirectoryOption = { id: string; name: string; disabled?: boolean };
+export type SelectorOptions = Record<DirectoryType, DirectoryOption[]> & {
+  byField?: Record<string, DirectoryOption[]>;
+};
 
 export function directoryType(type: string): type is DirectoryType {
   return type === 'user' || type === 'organization' || type === 'group';

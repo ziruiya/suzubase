@@ -115,6 +115,7 @@ const tableInput = z.strictObject({
 { message: 'Check row bounds and duplicate child field IDs or codes' });
 const fieldUnit = z.strictObject({ symbol: z.string().min(1).max(8), position: z.enum(['prefix', 'suffix']) });
 const fieldAttributes = z.strictObject({
+  selectorCandidates: z.array(identifier.transform((id) => id.toLowerCase())).min(1).optional(),
   hideName: z.boolean().optional(),
   defaultValue: z.union([z.string().max(100000), z.array(z.string().max(100000)).max(200)]).nullable().optional(),
   minLength: z.int().min(0).max(100000).optional(),
@@ -132,14 +133,25 @@ const fieldAttributes = z.strictObject({
 });
 
 const lengthAttributeTypes = new Set(['text', 'multiline', 'url', 'phone', 'email']);
+const selectorTypes = ['user', 'organization', 'group'] as const;
+type SelectorType = typeof selectorTypes[number];
+const isSelectorType = (type: string): type is SelectorType => selectorTypes.some((kind) => kind === type);
 const noDefaultTypes = new Set(['calculation', 'autoNumber', 'layout', 'table', 'related', 'lookup', 'attachment']);
 
 /** R1-00 publish/add/edit gate: attributes must fit the field type and be internally consistent. */
 export function validFieldAttributes(
   type: string, attributes: FieldAttributes | null | undefined, options: { value: string }[],
+  directoryIds?: ReadonlySet<string>,
 ): boolean {
   if (!attributes) return true;
   const has = (key: keyof FieldAttributes) => attributes[key] !== undefined;
+  if (has('selectorCandidates')) {
+    const candidates = attributes.selectorCandidates;
+    if (!isSelectorType(type) || !Array.isArray(candidates) || !candidates.length ||
+      !candidates.every((id) => identifier.safeParse(id).success && (!directoryIds || directoryIds.has(id)))) return false;
+    if (attributes.defaultValue && (typeof attributes.defaultValue !== 'string' ||
+      !candidates.includes(attributes.defaultValue.toLowerCase()))) return false;
+  }
   if ((has('minLength') || has('maxLength')) && !lengthAttributeTypes.has(type)) return false;
   if (attributes.minLength !== undefined && attributes.maxLength !== undefined && attributes.minLength > attributes.maxLength) return false;
   if ((has('minValue') || has('maxValue')) && type !== 'number') return false;
@@ -956,13 +968,28 @@ export class AppSchemaService {
   async selectorOptions(context: TenantContext, appId: string) {
     return withTenantTransaction(context, async (tx) => {
       const { fields, access } = await this.access(tx, context, appId, 'view');
-      const visible = new Set(fields.filter(({ fieldId }) => this.authorization.fieldDecision(access, fieldId, 'view').allowed)
-        .flatMap(({ type, table }) => [type, ...table?.fields.map((field) => field.type) ?? []]));
-      return this.directoryOptions(tx, context, visible);
+      const visible = fields.filter(({ fieldId }) => this.authorization.fieldDecision(access, fieldId, 'view').allowed)
+        .flatMap((field) => [field, ...field.table?.fields ?? []]);
+      const directory = await this.directoryOptions(tx, context, new Set(visible.map(({ type }) => type)));
+      const byField = Object.fromEntries(visible.flatMap((field) => {
+        if (!isSelectorType(field.type) || !('attributes' in field) || !field.attributes?.selectorCandidates) return [];
+        const candidates = new Set(field.attributes.selectorCandidates);
+        return [[field.fieldId, directory[field.type].filter(({ id }) => candidates.has(id))]];
+      }));
+      // Keep the existing kind lists for callers that use them for display.
+      // A kind needs its full list only if a visible field is unrestricted.
+      for (const type of selectorTypes) {
+        const matching = visible.filter((field) => field.type === type);
+        if (matching.some(({ fieldId }) => !Object.hasOwn(byField, fieldId))) continue;
+        const allowed = new Set(matching.flatMap(({ fieldId }) => byField[fieldId].map(({ id }) => id)));
+        directory[type] = directory[type].filter(({ id }) => allowed.has(id));
+      }
+      return Object.keys(byField).length ? { ...directory, byField } : directory;
     });
   }
 
-  async directoryOptions(tx: TenantTransaction, context: TenantContext, visible: ReadonlySet<string>) {
+  async directoryOptions(tx: TenantTransaction, context: TenantContext, visible: ReadonlySet<string>):
+    Promise<Record<SelectorType, { id: string; name: string; disabled?: boolean }[]>> {
     const user = visible.has('user') ? await tx.select({
       id: users.id, name: sql<string>`COALESCE(${users.displayName}, ${users.loginName}, ${users.email})`,
       disabled: sql<boolean>`${tenantMembers.disabledAt} IS NOT NULL`,
@@ -1262,6 +1289,17 @@ export class AppSchemaService {
       const currentFields = await this.getFields(tx, context, appId, app.publishedSchemaVersion);
       const draftFields = await this.getFields(tx, context, appId, version);
       const dependencyProblems = await this.checkDependencies(tx, context, app, currentFields, draftFields, draft);
+      const restricted = draftFields.filter(({ attributes }) => attributes?.selectorCandidates !== undefined);
+      if (restricted.length) {
+        const directory = await this.directoryOptions(tx, context, new Set(restricted.map(({ type }) => type)));
+        const ids = Object.fromEntries(selectorTypes.map((type) => [type, new Set(directory[type].map(({ id }) => id))]));
+        for (const { fieldId, type, attributes, options } of restricted) {
+          if (!validFieldAttributes(type, attributes, options, isSelectorType(type) ? ids[type] : undefined)) {
+            dependencyProblems.push({ fieldId, dependency: 'attributes',
+              reason: 'Selector candidates must be a nonempty list of matching tenant directory IDs and include any default value' });
+          }
+        }
+      }
       dependencyProblems.push(...await inboundReferences(tx, context, this, this.authorization, appId, currentFields, draftFields));
       const view = await this.access(tx, context, appId, 'view').catch((error: unknown) => {
         if (error instanceof NotFoundException) return undefined;
