@@ -1,4 +1,4 @@
-import { fieldTypes, type AclConfiguration, type ApiTokenAction, type AutoNumberConfiguration, type CategoryConfiguration, type FieldChange, type FieldOption, type RecordData, type RecordResponse, type ViewConfiguration, type AppRecordAction, type TextSearchMode, type Formula, type LayoutElement, type FieldDefinition, type FormLayout, type IndexPurpose, type FieldType, type LookupConfiguration, type RelatedConfiguration, type TableConfiguration, type FieldAttributes, type NotificationRule, type NotificationDelivery, type WorkflowCondition, type AssigneeSource, type ViewCondition, type ChartConfiguration } from '@suzubase/shared-types';
+import { fieldTypes, workflowInstructionsMaxLength, type AclConfiguration, type ApiTokenAction, type AutoNumberConfiguration, type CategoryConfiguration, type FieldChange, type FieldOption, type RecordData, type RecordResponse, type ViewConfiguration, type AppRecordAction, type TextSearchMode, type Formula, type LayoutElement, type FieldDefinition, type FormLayout, type IndexPurpose, type FieldType, type LookupConfiguration, type RelatedConfiguration, type TableConfiguration, type FieldAttributes, type NotificationRule, type NotificationDelivery, type WorkflowCondition, type AssigneeSource, type ViewCondition, type ChartConfiguration } from '@suzubase/shared-types';
 import { sql } from 'drizzle-orm';
 import {
   bigint, boolean, check, customType, foreignKey, index, integer, jsonb, pgEnum, pgSchema, pgTable, primaryKey, uniqueIndex,
@@ -356,10 +356,12 @@ export const workflowStates = pgTable('workflow_states', {
   id: uuid().notNull(),
   code: text().notNull(),
   name: text().notNull(),
+  instructions: text(),
   terminal: boolean().notNull(),
   initial: boolean().notNull(),
   assignees: jsonb().$type<AssigneeSource[]>().notNull(),
 }, (t) => [
+  check('workflow_states_instructions_length', sql`char_length(${t.instructions}) <= ${sql.raw(String(workflowInstructionsMaxLength))}`),
   primaryKey({ columns: [t.tenantId, t.appId, t.workflowId, t.id] }),
   unique().on(t.tenantId, t.appId, t.workflowId, t.code),
   foreignKey({
@@ -375,6 +377,7 @@ export const workflowActions = pgTable('workflow_actions', {
   workflowId: uuid('workflow_id').notNull(),
   id: uuid().notNull(),
   name: text().notNull(),
+  instructions: text(),
   eventType: text('event_type').$type<'transitioned' | 'rejected'>().notNull().default('transitioned'),
   fromStateId: uuid('from_state_id').notNull(),
   toStateId: uuid('to_state_id').notNull(),
@@ -383,6 +386,7 @@ export const workflowActions = pgTable('workflow_actions', {
   conditions: jsonb('condition_expr').$type<WorkflowCondition[]>().notNull(),
   assignees: jsonb('assignee_rule').$type<AssigneeSource[]>().notNull(),
 }, (t) => [
+  check('workflow_actions_instructions_length', sql`char_length(${t.instructions}) <= ${sql.raw(String(workflowInstructionsMaxLength))}`),
   primaryKey({ columns: [t.tenantId, t.appId, t.workflowId, t.id] }),
   foreignKey({
     name: 'workflow_actions_from_state_fk',
@@ -529,6 +533,8 @@ export const recordComments = pgTable('record_comments', {
   id: uuid().notNull().defaultRandom(),
   authorId: uuid('author_id').notNull(),
   body: text().notNull(),
+  parentId: uuid('parent_id'),
+  formattedSpans: jsonb('formatted_spans').$type<{ offset: number; length: number; html: string }[]>(),
   createdAt: time('created_at').notNull().defaultNow(),
   deletedAt: time('deleted_at'),
   importJobId: uuid('import_job_id'),
@@ -548,6 +554,12 @@ export const recordComments = pgTable('record_comments', {
     foreignColumns: [tenantMembers.tenantId, tenantMembers.userId],
   }),
   foreignKey({ columns: [t.tenantId, t.importJobId], foreignColumns: [importJobs.tenantId, importJobs.id] }),
+  foreignKey({
+    name: 'record_comments_parent_fk',
+    columns: [t.tenantId, t.appId, t.recordId, t.parentId],
+    foreignColumns: [t.tenantId, t.appId, t.recordId, t.id],
+  }),
+  index('record_comments_parent_idx').on(t.tenantId, t.appId, t.recordId, t.parentId),
   index('record_comments_page_idx').on(t.tenantId, t.appId, t.recordId, t.createdAt.desc(), t.id.desc()),
 ]);
 

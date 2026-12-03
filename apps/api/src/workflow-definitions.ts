@@ -8,7 +8,7 @@ import {
   withTenantTransaction, type TenantContext, type TenantTransaction,
 } from '@suzubase/db';
 import {
-  fieldContract, workflowComparisonOperators, type FieldDefinition, type WorkflowGraph,
+  fieldContract, workflowComparisonOperators, workflowInstructionsMaxLength, type FieldDefinition, type WorkflowGraph,
 } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
@@ -20,6 +20,8 @@ import { identifier, parseInput } from './validation';
 import { conditions } from './view-input';
 
 const name = z.string().trim().min(1).max(120).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
+const instructions = z.string().trim().max(workflowInstructionsMaxLength)
+  .refine((value) => !/[\x00\p{Surrogate}]/u.test(value)).optional();
 const assignee = z.union([
   z.strictObject({ kind: z.enum(['user', 'organization', 'group', 'user-field']), id: identifier }),
   z.strictObject({ kind: z.enum(['creator', 'previous']) }),
@@ -30,10 +32,10 @@ const workflowCondition = z.union([
   z.strictObject({ fieldId: identifier, operator: z.enum(workflowComparisonOperators), value: z.string().max(128) }),
 ]);
 const stateInput = z.strictObject({
-  id: identifier, code: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/), name, initial: z.boolean(), terminal: z.boolean(), assignees,
+  id: identifier, code: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/), name, instructions, initial: z.boolean(), terminal: z.boolean(), assignees,
 });
 const actionInput = z.strictObject({
-  id: identifier, name, eventType: z.enum(['transitioned', 'rejected']).default('transitioned'),
+  id: identifier, name, instructions, eventType: z.enum(['transitioned', 'rejected']).default('transitioned'),
   automationAllowed: z.boolean().default(false),
   executorMode: z.enum(['any', 'all']).default('any'),
   fromStateId: identifier, toStateId: identifier, conditions: z.array(workflowCondition).max(20), assignees,
@@ -76,6 +78,9 @@ function graphProblems(graph: WorkflowGraph, fields: FieldDefinition[], publishi
     }
   }
   for (const object of [...graph.states, ...graph.actions]) {
+    if (publishing && !instructions.safeParse(object.instructions).success) {
+      add('Executor instructions are invalid', object.id);
+    }
     for (const rule of object.assignees) {
       if (rule.kind === 'user-field' && definitions.get(rule.id)?.type !== 'user') add('Assignees require an existing user field', object.id, rule.id);
       if ('initial' in object && object.initial && rule.kind === 'previous') add('The initial state has no previous assignees', object.id);

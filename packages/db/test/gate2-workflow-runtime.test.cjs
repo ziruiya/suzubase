@@ -30,7 +30,7 @@ test('G2-06 expense workflow resolves branches, rejects stale claims and retains
   }, 'PUT', 200);
   await publish(ownerToken, app.id);
   const initial = state('applicant', 'Applicant', { initial: true, assignees: [{ kind: 'creator' }] });
-  const sup = state('supervisor', 'Supervisor');
+  const sup = state('supervisor', 'Supervisor', { instructions: 'Review the expense and receipt.' });
   const mgr = state('manager', 'Manager');
   const done = state('done', 'Complete', { terminal: true });
   const condition = (operator) => [{ fieldId: amount.fieldId, operator, value: '100' }];
@@ -38,7 +38,10 @@ test('G2-06 expense workflow resolves branches, rejects stale claims and retains
   const managerRule = { kind: 'user', id: manager.userId };
   const submit = transition('Submit to supervisor', initial, sup, [supervisorRule, managerRule], condition('lt'));
   const direct = transition('Submit to manager', initial, mgr, [managerRule], condition('gte'));
-  const forward = transition('Supervisor approval', sup, mgr, [managerRule]);
+  const forward = {
+    ...transition('Supervisor approval', sup, mgr, [managerRule]),
+    instructions: 'Confirm the receipt matches the amount.',
+  };
   const reject = transition('Return to applicant', mgr, initial, [{ kind: 'creator' }]);
   const approve = transition('Final approval', mgr, done);
   const graph = { states: [initial, sup, mgr, done], actions: [submit, direct, forward, reject, approve] };
@@ -60,6 +63,8 @@ test('G2-06 expense workflow resolves branches, rejects stale claims and retains
     response: { state: created.state.code, revision: record.revision, version: created.version,
       assigneeIds: created.assignees.map(({ id }) => id), eventId: initialHistory.events[0].eventId } }));
   assert.equal(created.version, 1);
+  assert.ok(!Object.hasOwn(created.state, 'instructions'));
+  assert.ok(created.actions.every((action) => !Object.hasOwn(action, 'instructions')));
   assert.deepEqual(created.assignees.map(({ id }) => id), [owner.userId]);
   assert.ok(created.actions.find(({ id }) => id === direct.id).reason);
   await write(root + '/workflow/actions', { action_id: submit.id, revision: record.revision, to_state_id: done.id }, 'POST', 400);
@@ -67,6 +72,12 @@ test('G2-06 expense workflow resolves branches, rejects stale claims and retains
   assert.deepEqual(review.assigneeIds.sort(), [supervisor.userId, manager.userId].sort());
   const tasks = await expectRequest(200, '/workflow/tasks?appId=' + app.id + '&state=supervisor', { token: supervisorToken });
   assert.deepEqual(tasks.items.map(({ recordId }) => recordId), [record.id]);
+
+  const assigned = await read(supervisorToken);
+  assert.equal(assigned.state.instructions, sup.instructions);
+  const choice = assigned.actions.find(({ id }) => id === forward.id);
+  assert.equal(choice.reason, null);
+  assert.equal(choice.instructions, forward.instructions);
 
   const forwardInput = { action_id: forward.id, revision: review.revision };
   const raced = await Promise.all([supervisorToken, managerToken].map((token) =>

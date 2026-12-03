@@ -58,8 +58,8 @@ const countersignOnBehalfInput = z.strictObject({
   userId: identifier, reason: z.string().trim().min(1).max(2000),
 });
 const runtimeSummary = z.object({
-  version: z.int(), state: stateSummary, assignees: z.array(memberSummary), canReassign: z.boolean(), attentionReason: z.string().nullable(), repairStates: z.array(stateSummary),
-  actions: z.array(z.object({ id: identifier, name: z.string(), target: stateSummary, reason: z.string().nullable() })),
+  version: z.int(), state: stateSummary.extend({ instructions: z.string().optional() }), assignees: z.array(memberSummary), canReassign: z.boolean(), attentionReason: z.string().nullable(), repairStates: z.array(stateSummary),
+  actions: z.array(z.object({ id: identifier, name: z.string(), instructions: z.string().optional(), target: stateSummary, reason: z.string().nullable() })),
   countersign: z.array(countersignProgress),
 });
 const taskPage = z.object({
@@ -123,7 +123,7 @@ export class WorkflowRuntimeService {
     const { workflowId, workflowVersion, stateId } = loaded.workflow;
     const { record, access, scope, canEdit, canManage } = loaded;
     const stateScope = and(eq(workflowStates.tenantId, context.tenantId), eq(workflowStates.appId, appId), eq(workflowStates.workflowId, workflowId));
-    const [state] = await tx.select(stateColumns).from(workflowStates).where(and(stateScope, eq(workflowStates.id, stateId)));
+    const [{ instructions, ...state }] = await tx.select({ ...stateColumns, instructions: workflowStates.instructions }).from(workflowStates).where(and(stateScope, eq(workflowStates.id, stateId)));
     const assignees = await tx.select({
       id: users.id, name: sql<string>`COALESCE(${users.displayName}, ${users.loginName}, ${users.email})`,
       disabled: sql<boolean>`${tenantMembers.disabledAt} IS NOT NULL`,
@@ -151,14 +151,18 @@ export class WorkflowRuntimeService {
           eq(records.revision, record.revision)));
         if (!result?.met) reason = 'The action conditions are not met';
       }
-      actions.push({ id: action.id, name: action.name, target, reason });
+      actions.push({ id: action.id, name: action.name, ...(action.instructions ? { instructions: action.instructions } : {}), target, reason });
     }
     const repairStates = loaded.canRepair && canEdit ? await tx.select(stateColumns).from(workflowStates).where(stateScope)
       .orderBy(workflowStates.name, workflowStates.id) : [];
     const countersign = await this.countersignProgress(tx, context, appId, recordId);
     return {
       loaded, graph: new Map(graphRows.map((row) => [row.action.id, row])),
-      runtime: { version: workflowVersion, state, assignees, actions, repairStates, attentionReason: loaded.workflow.attentionReason, canReassign: canEdit && canManage && !state.terminal, countersign },
+      runtime: {
+        version: workflowVersion, state: instructions ? { ...state, instructions } : state,
+        assignees, actions, repairStates, attentionReason: loaded.workflow.attentionReason,
+        canReassign: canEdit && canManage && !state.terminal, countersign,
+      },
     };
   }
 

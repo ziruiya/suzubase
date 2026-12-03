@@ -1,5 +1,7 @@
 import type { ViewCondition } from './views';
 
+export const workflowInstructionsMaxLength = 2000;
+
 export const workflowComparisonOperators = ['lt', 'lte', 'gt', 'gte'] as const;
 export type WorkflowCondition = ViewCondition | {
   fieldId: string;
@@ -15,6 +17,7 @@ export interface WorkflowState {
   id: string;
   code: string;
   name: string;
+  instructions?: string;
   terminal: boolean;
   initial: boolean;
   assignees: AssigneeSource[];
@@ -23,6 +26,7 @@ export interface WorkflowState {
 export interface WorkflowAction {
   id: string;
   name: string;
+  instructions?: string;
   eventType?: 'transitioned' | 'rejected';
   automationAllowed?: boolean;
   // K6: 'all' routes transitioned actions through countersign voting.

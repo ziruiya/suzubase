@@ -3,8 +3,8 @@ import type { RecordResponse } from '@suzubase/shared-types';
 import { api, appPath, json, message, type AppSummary, type Session } from './api';
 import type { SelectorOptions } from './selector-options';
 
-type State = { id: string; code: string; name: string; terminal: boolean };
-type Choice = { id: string; name: string; target: State; reason: string | null };
+type State = { id: string; code: string; name: string; terminal: boolean; instructions?: string };
+type Choice = { id: string; name: string; instructions?: string; target: State; reason: string | null };
 type Member = { id: string; name: string; disabled: boolean };
 type Runtime = {
   version: number; state: State; actions: Choice[]; canReassign: boolean; repairStates: State[]; attentionReason: string | null;
@@ -71,6 +71,7 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
   if (!workflow) return error ? <p role="alert">{error}</p> : null;
   return <section className="stack" aria-label="Workflow">
     <h2>{workflow.state.name}</h2>
+    {workflow.state.instructions && <p style={{ whiteSpace: 'pre-wrap' }}>{workflow.state.instructions}</p>}
     {workflow.attentionReason && <p role="status" className="notice">{workflow.attentionReason}</p>}
     <p>Assignees · {workflow.assignees.map(({ name, disabled }) => name + (disabled ? ' (disabled)' : '')).join(', ') || 'None'}</p>
     {notice && <p role="status" className="notice">{notice}</p>}
@@ -154,6 +155,7 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
     }}>
       <div className="stack">
         <h2>{choice.name}</h2>
+        {choice.instructions && <p style={{ whiteSpace: 'pre-wrap' }}>{choice.instructions}</p>}
         <p>Record {record.recordNo} · {workflow.state.name} → {choice.target.name}</p>
         {error && <p role="alert">{error}</p>}
         <div className="inline">

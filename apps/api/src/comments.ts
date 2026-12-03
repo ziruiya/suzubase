@@ -13,20 +13,25 @@ import { AllowApiToken, AllowOAuth, AuthenticatedTenant, GuestAccessible, Sessio
 import { NotificationPlanner } from './notification-planner';
 import { serializeRecord, writeRecordEvent } from './record-events';
 import { enqueueSearchEvent } from './search-projection';
+import { richTextPlain, sanitizeRichText } from './rich-text';
 import { SamplePolicy } from './sample';
 import { identifier, parseInput } from './validation';
 
 const text = z.string().min(1).max(4000).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
 const textPart = z.strictObject({ kind: z.literal('text'), text });
+const formattedPart = z.strictObject({ kind: z.literal('formatted'), html: text });
 const mentionPart = z.strictObject({ kind: z.literal('mention'), userId: identifier });
 const createInput = z.strictObject({
-  parts: z.array(z.discriminatedUnion('kind', [textPart, mentionPart])).min(1).max(60)
-    .refine((parts) => parts.some((part) => part.kind === 'mention' || part.text.trim())),
+  parentId: identifier.optional(),
+  parts: z.array(z.discriminatedUnion('kind', [textPart, mentionPart, formattedPart])).min(1).max(60)
+    .refine((parts) => parts.reduce((total, part) => total + (part.kind === 'formatted' ? part.html.length : 0), 0) <= 4000,
+      'Comment formatting can contain up to 4,000 characters'),
 });
 const listQuery = z.strictObject({ after: identifier.optional() });
 const item = z.object({
   id: identifier, authorId: identifier, author: z.string(), createdAt: z.string(), deleted: z.boolean(), canDelete: z.boolean(),
-  parts: z.array(z.discriminatedUnion('kind', [textPart, mentionPart.extend({ name: z.string() })])),
+  parentId: identifier.nullable(),
+  parts: z.array(z.discriminatedUnion('kind', [textPart, formattedPart, mentionPart.extend({ name: z.string() })])),
 });
 export const commentHttp = { createInput, listQuery, item, page: z.object({ items: z.array(item), next: identifier.nullable() }) };
 
@@ -67,6 +72,9 @@ export class CommentService {
       const limit = 20;
       const rows = await tx.select({
         id: recordComments.id, authorId: recordComments.authorId, createdAt: recordComments.createdAt,
+        parentId: recordComments.parentId,
+        formattedSpans: sql<typeof recordComments.$inferSelect.formattedSpans>
+          `CASE WHEN ${recordComments.deletedAt} IS NULL THEN ${recordComments.formattedSpans} END`,
         deleted: sql<boolean>`${recordComments.deletedAt} IS NOT NULL`,
         body: sql<string | null>`CASE WHEN ${recordComments.deletedAt} IS NULL THEN ${recordComments.body} END`,
         author: sql<string>`${name} || CASE WHEN ${tenantMembers.disabledAt} IS NULL THEN '' ELSE '（已停用）' END`,
@@ -84,7 +92,7 @@ export class CommentService {
       }).from(commentMentions).innerJoin(users, and(eq(users.tenantId, commentMentions.tenantId), eq(users.id, commentMentions.userId)))
         .where(and(eq(commentMentions.tenantId, context.tenantId), eq(commentMentions.appId, appId), eq(commentMentions.recordId, recordId),
           inArray(commentMentions.commentId, visible))).orderBy(commentMentions.offset) : [];
-      const items = page.map(({ body, ...comment }) => {
+      const items = page.map(({ body, formattedSpans, ...comment }) => {
         // A migrated comment keeps its original author and time visible and
         // is marked as migration-sourced; it never poses as a local comment.
         const rendered = comment.importJobId ? {
@@ -98,9 +106,15 @@ export class CommentService {
         const parts: Part[] = [];
         let offset = 0;
         if (body) {
-          for (const token of mentions.filter(({ commentId }) => commentId === comment.id)) {
+          const tokens = [
+            ...mentions.filter(({ commentId }) => commentId === comment.id).map(({ offset, length, userId, name }) =>
+              ({ offset, length, part: { kind: 'mention', userId, name } as const })),
+            ...(formattedSpans ?? []).map(({ offset, length, html }) =>
+              ({ offset, length, part: { kind: 'formatted', html } as const })),
+          ].sort((left, right) => left.offset - right.offset);
+          for (const token of tokens) {
             if (offset < token.offset) parts.push({ kind: 'text', text: body.slice(offset, token.offset) });
-            parts.push({ kind: 'mention', userId: token.userId, name: token.name });
+            parts.push(token.part);
             offset = token.offset + token.length;
           }
           if (offset < body.length) parts.push({ kind: 'text', text: body.slice(offset) });
@@ -122,6 +136,13 @@ export class CommentService {
   create(context: TenantContext, appId: string, recordId: string, input: z.infer<typeof createInput>) {
     return withTenantTransaction(context, async (tx) => {
       const { scope, where, schemaVersion } = await this.access(tx, context, appId, recordId, true);
+      if (input.parentId) {
+        const [parent] = await tx.select({ id: recordComments.id }).from(recordComments).where(and(
+          commentScope(scope), eq(recordComments.id, input.parentId), isNull(recordComments.deletedAt),
+          isNull(recordComments.parentId),
+        )).for('share');
+        if (!parent) throw new BadRequestException('Parent comment is unavailable');
+      }
       const ids = [...new Set(input.parts.flatMap((part) => part.kind === 'mention' ? [part.userId] : []))];
       const candidates = ids.length ? await tx.select({ id: users.id, name }).from(users)
         .innerJoin(tenantMembers, and(eq(tenantMembers.tenantId, users.tenantId), eq(tenantMembers.userId, users.id)))
@@ -129,15 +150,30 @@ export class CommentService {
       if (candidates.length !== ids.length) throw new BadRequestException('Select valid active members for mentions');
       const names = new Map(candidates.map(({ id, name }) => [id, name]));
       const mentions = [];
+      const formattedSpans = [];
       let body = '';
       for (const part of input.parts) {
         if (part.kind === 'text') { body += part.text; continue; }
+        if (part.kind === 'formatted') {
+          const html = sanitizeRichText(part.html);
+          if (!html) continue;
+          if (html.length > 4000) throw new BadRequestException('Formatted segments can contain up to 4,000 characters');
+          const plain = richTextPlain(html);
+          // Store plain text for search and retain offsets alongside mention offsets.
+          formattedSpans.push({ offset: body.length, length: plain.length, html });
+          body += plain;
+          continue;
+        }
         const label = '@' + names.get(part.userId)!;
         mentions.push({ ...scope, userId: part.userId, offset: body.length, length: label.length });
         body += label;
       }
+      if (!body.trim()) throw new BadRequestException('Enter a comment');
       if (body.length > 4000) throw new BadRequestException('Comments can contain up to 4,000 characters');
-      const [comment] = await tx.insert(recordComments).values({ ...scope, body, authorId: context.userId }).returning();
+      const [comment] = await tx.insert(recordComments).values({
+        ...scope, body, authorId: context.userId, parentId: input.parentId,
+        formattedSpans: formattedSpans.length ? formattedSpans : null,
+      }).returning();
       if (mentions.length) await tx.insert(commentMentions).values(mentions.map((mention) => ({ ...mention, commentId: comment.id })));
       const { eventId, record } = await this.writeEvent(tx, context, where, 'comment-created', comment.id);
       await enqueueSearchEvent(tx, context.tenantId, 'record', appId, recordId);

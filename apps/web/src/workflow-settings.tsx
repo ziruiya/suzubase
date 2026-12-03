@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  fieldContract, workflowComparisonOperators, type AssigneeSource, type WorkflowAction, type WorkflowCondition,
+  fieldContract, workflowComparisonOperators, workflowInstructionsMaxLength, type AssigneeSource, type WorkflowAction, type WorkflowCondition,
   type WorkflowDefinition, type WorkflowGraph, type WorkflowState,
 } from '@suzubase/shared-types';
 import { api, appPath, json, message, type App, type Field } from './api';
@@ -162,6 +162,8 @@ export function WorkflowSettings({ app, token, fields }: { app: App; token: stri
         {graph.states.map((state) => <fieldset key={state.id} className="stack">
           <legend>{state.name || 'State'}</legend>
           <label>Name <input required value={state.name} onChange={(event) => updateState({ ...state, name: event.target.value })} /></label>
+          <label>Executor instructions <textarea value={state.instructions ?? ''} maxLength={workflowInstructionsMaxLength}
+            onChange={(event) => updateState({ ...state, instructions: event.target.value || undefined })} /></label>
           <label>Code <input required pattern="[a-z][a-z0-9_\-]{0,63}" value={state.code} onChange={(event) =>
             updateState({ ...state, code: event.target.value })} /></label>
           <label className="option"><input type="checkbox" checked={state.initial} onChange={(event) =>
@@ -180,6 +182,8 @@ export function WorkflowSettings({ app, token, fields }: { app: App; token: stri
         {graph.actions.map((action) => <fieldset className="stack" key={action.id}>
           <legend>{action.name || 'Action'}</legend>
           <label>Name <input required value={action.name} onChange={(event) => updateAction({ ...action, name: event.target.value })} /></label>
+          <label>Executor instructions <textarea value={action.instructions ?? ''} maxLength={workflowInstructionsMaxLength}
+            onChange={(event) => updateAction({ ...action, instructions: event.target.value || undefined })} /></label>
           {(['fromStateId', 'toStateId'] as const).map((key) => <label key={key}>{key === 'fromStateId' ? 'From' : 'To'}
             <select required value={action[key]} onChange={(event) => updateAction({ ...action, [key]: event.target.value })}>
               <option value="">Select a state</option>

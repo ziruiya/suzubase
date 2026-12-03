@@ -1069,13 +1069,14 @@ export class ImportExecutionService {
       if (definition.states.length) {
         await tx.insert(workflowStates).values(definition.states.map((wfState: any) => ({
           ...wfIdentity, id: state.map.get('workflowState', wfState.id)!, code: wfState.code,
-          name: wfState.name, terminal: wfState.terminal, initial: wfState.initial,
+          name: wfState.name, instructions: wfState.instructions, terminal: wfState.terminal, initial: wfState.initial,
           assignees: remapAssignees(wfState.assignees, job, state.map, state.droppedAssignees),
         })));
       }
       if (definition.actions.length) {
         await tx.insert(workflowActions).values(definition.actions.map((action: any) => ({
           ...wfIdentity, id: state.map.get('workflowAction', action.id)!, name: action.name,
+          instructions: action.instructions,
           fromStateId: state.map.get('workflowState', action.fromStateId)!,
           toStateId: state.map.get('workflowState', action.toStateId)!,
           conditions: remapConditions(action.conditions, state.map),

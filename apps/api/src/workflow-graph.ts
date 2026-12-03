@@ -5,10 +5,12 @@ export type Identity = { tenantId: string; appId: string };
 type DefinitionRow = typeof workflowDefinitions.$inferSelect;
 const selectState = {
   id: workflowStates.id, code: workflowStates.code, name: workflowStates.name,
+  instructions: workflowStates.instructions,
   initial: workflowStates.initial, terminal: workflowStates.terminal, assignees: workflowStates.assignees,
 };
 const selectAction = {
   id: workflowActions.id, name: workflowActions.name, eventType: workflowActions.eventType,
+  instructions: workflowActions.instructions,
   automationAllowed: workflowActions.automationAllowed,
   executorMode: workflowActions.executorMode,
   fromStateId: workflowActions.fromStateId,
@@ -34,7 +36,11 @@ export async function readWorkflowGraph(tx: TenantTransaction, definition: Defin
   const actions = await tx.select(selectAction).from(workflowActions).where(and(
     eq(workflowActions.tenantId, tenantId), eq(workflowActions.appId, appId), eq(workflowActions.workflowId, id),
   )).orderBy(workflowActions.name, workflowActions.id);
-  return { version, status, states, actions };
+  return {
+    version, status,
+    states: states.map(({ instructions, ...state }) => instructions ? { ...state, instructions } : state),
+    actions: actions.map(({ instructions, ...action }) => instructions ? { ...action, instructions } : action),
+  };
 }
 
 export async function replaceGraph(tx: TenantTransaction, { tenantId, appId, id }: DefinitionRow, graph: WorkflowGraph) {
