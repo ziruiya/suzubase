@@ -60,6 +60,12 @@ test('N1 replies share the record ACL and keep sanitized formatting alongside me
   const root = '/apps/' + app.id;
   const send = (status, path, method, body, bearer = token) =>
     expectRequest(status, root + path, { method, body, token: bearer });
+  const recordPath = async (visibility) => {
+    const record = await send(201, '/records', 'POST', { data: { [field.fieldId]: visibility } });
+    return '/records/' + record.id + '/comments';
+  };
+  const path = await recordPath('visible');
+  const hidden = await recordPath('hidden');
   const subject = { kind: 'user', id: reader.userId };
   await send(200, '/draft/acl', 'PUT', {
     app: [{ action: 'view', subject }],
@@ -67,12 +73,6 @@ test('N1 replies share the record ACL and keep sanitized formatting alongside me
     field: [],
   });
   await publish(token, app.id);
-  const recordPath = async (visibility) => {
-    const record = await send(201, '/records', 'POST', { data: { [field.fieldId]: visibility } });
-    return '/records/' + record.id + '/comments';
-  };
-  const path = await recordPath('visible');
-  const hidden = await recordPath('hidden');
   const plain = { parts: [{ kind: 'text', text: 'Parent' }] };
   const parent = await send(201, path, 'POST', plain);
   const hiddenParent = await send(201, hidden, 'POST', plain);
