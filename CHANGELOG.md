@@ -2,7 +2,9 @@
 
 ## 2.0.0 candidate — not release-approved
 
-This is a code-candidate summary, not an acceptance or deployment statement. Overall test totals do not establish feature-by-feature parity. The 177-item Matrix source and its signed dispositions were not available in this workspace.
+> R2 addendum (2026-12-04): GPT's final integration review R1 (marker `suzubase-2-0-final-integration-r1-reject-20261204`) rejected the `af34a24` candidate with scope capped at FINAL-CODE-01 (worker-isolated customization execution with a commit-gated ready watchdog), FINAL-CODE-02 (bounded fingerprint polling: 10 s, visible pages only, single-flight), and FINAL-DOC-01 (this documentation closeout, including `MATRIX_FINAL_STATUS.md`). The M1 field-level creator question was resolved from the Matrix primary sources: M1 requires creator only at the application/record ACL layer (implemented in B6); field-level access control is item M3, already PARITY_CLOSED. Text below this addendum is the pre-R1 candidate record.
+
+This is a code-candidate summary, not an acceptance or deployment statement. Overall test totals do not establish feature-by-feature parity. The 177-item Matrix has since been reconciled item by item; the independent final status summary is `MATRIX_FINAL_STATUS.md` (162 PARITY_CLOSED, 10 ACCEPTED_DIFFERENCE, 5 DEFERRED, 0 unaccounted). Sections below that predate the reconciliation are retained as the historical record of the candidate at that time and are marked as such where they conflict with the summary.
 
 ### Implemented in the candidate
 
@@ -39,8 +41,8 @@ This construction line also implements the following 11 scoped additions; this l
 ### Differences, deferrals, and acceptance gates
 
 - The API rate limiter uses in-process memory. This is an accepted known limitation for the confirmed single-API-instance deployment; shared quotas across multiple API instances or processes are not provided. Implement and validate shared rate limiting before adding replicas or processes. OAuth endpoint throttling and the other existing security controls remain required.
-- The Matrix has not been reconciled item by item. Do not infer `PARITY_CLOSED` from test coverage or this summary.
-- T7 OAuth code is pending independent GPT review. Muse acceptance, actual production migration state, sample/interview deployment SHAs, and deployment configuration were not verified.
+- (Superseded 2026-12-04) The Matrix has now been reconciled item by item; see `MATRIX_FINAL_STATUS.md` for the per-item dispositions. Do not infer `PARITY_CLOSED` from test coverage alone.
+- Review state (updated 2026-12-04): GPT final integration review R1 accepted T7 unchanged (`T7_R2: PASS_UNCHANGED`) and returned a REJECT scoped to two P1 code items (FINAL-CODE-01/02) plus one documentation item (FINAL-DOC-01); the fixes are implemented in `ea37933` and the targeted R2 re-review is pending. Production state is confirmed: release 1.9.2 at migration 75 (GPT production sign-off, 2026-12-03). Sample/interview deployment SHAs and deployment configuration remain unverified.
 - `suzubase-demo.suzu.life` is a SuzuBase showcase deployment sourced from this repository (`ziruiya/suzubase`), not a separate product or another source repository. Its live SHA and runtime configuration remain unverified. It is a distinct deployment instance from the public sample site; no automatic synchronization is claimed. See `CANDIDATE_STATUS.md` for the non-destructive synchronization plan.
 - No production deployment or production database operation was performed. Upgrade from any production migration level remains unverified until the live level is confirmed by Muse and a read-only migration query, then rehearsed on an authorized isolated copy.
 

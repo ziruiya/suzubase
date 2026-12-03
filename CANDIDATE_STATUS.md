@@ -1,5 +1,27 @@
 # SuzuBase 2.0.0 candidate status
 
+**Current status (2026-12-04, supersedes the snapshot below):** The R1-reviewed
+candidate `af34a24` received a GPT REJECT scoped to FINAL-CODE-01,
+FINAL-CODE-02 and FINAL-DOC-01 (marker
+`suzubase-2-0-final-integration-r1-reject-20261204`). The code fixes are
+implemented in `ea37933` on this branch (worker-isolated customization
+execution with a commit-gated ready watchdog; fingerprint polling bounded to
+10 s, visible pages only, single-flight). The Matrix is fully reconciled in
+`MATRIX_FINAL_STATUS.md` (177 items: 162 PARITY_CLOSED, 10
+ACCEPTED_DIFFERENCE, 5 DEFERRED); the M1 field-level creator question is
+closed there from the Matrix primary sources (record-level only; field-level
+access control is item M3). Production baseline is 1.9.2 / migration 75.
+Verification evidence for the R2 candidate is recorded in `R2-REPORT.md`.
+Merge to `main` and production deployment remain NOT approved pending the
+targeted GPT R2 re-review.
+
+**Everything below this block is the historical 2026-12-03 snapshot**,
+retained as the point-in-time record; where it conflicts with the block
+above or with `MATRIX_FINAL_STATUS.md`, the newer record governs.
+
+---
+# SuzuBase 2.0.0 candidate status
+
 **State: `CODE_COMPLETE_PENDING_EVIDENCE`.** The isolated code work and local verification are complete for the changes recorded below, but the candidate is not review-approved, Muse-accepted, deployed, or production-accepted. No production service, database, domain, or demo data was changed.
 
 **Current code snapshot before this documentation-only update:** branch `ziruiya06-suzubase-2-0-construction`, HEAD `89d5a23e1f37c924c71e79e55f637f87f6ca8e85`. The checked-in migration journal has 88 entries (`0000`–`0087`), latest `0087_workflow_instructions_comment_threads`. The point-in-time evidence below retains the SHAs and migration counts applicable to each earlier test run.
