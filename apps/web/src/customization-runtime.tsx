@@ -21,6 +21,9 @@ type Props = {
   onSubmitRequest?: (payload: Record<string, unknown>) => boolean;
 };
 
+const POLL_INTERVAL_MS = 10000;
+const POLL_REQUEST_TIMEOUT_MS = 8000;
+
 const SAFE_EVENTS = new Set([
   'record.list.show',
   'record.detail.show',
@@ -85,6 +88,111 @@ function scopedCssText(content: string, appId: string) {
   return serialize(sheet.cssRules);
 }
 
+function customizationFrame(appId: string, sessionId: string, scripts: Bootstrap['resources']) {
+  const bridge = JSON.stringify({ protocol: 'suzubase.customization.v1', appId, sessionId });
+  const channel = JSON.stringify(randomSessionId());
+  const source = `
+    const window = self;
+    const { document, reportError: __reportError } = (() => {
+      const bridge = ${bridge};
+      const post = self.postMessage.bind(self);
+      let requestCounter = 0;
+      const requestId = () => {
+        requestCounter += 1;
+        const bytes = new Uint8Array(12);
+        crypto.getRandomValues(bytes);
+        return "r" + requestCounter + "-" + Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      };
+      const send = (message) => post({ ...message, channel: ${channel} });
+      const envelope = (type, fields = {}) => send({
+        envelope: { ...bridge, requestId: requestId(), type, ...fields },
+      });
+      const dataset = new Proxy(Object.create(null), {
+        set(target, key, value) {
+          if (typeof key !== 'string') return false;
+          target[key] = String(value);
+          send({ dataset: { key, value: target[key] } });
+          return true;
+        },
+        deleteProperty(target, key) {
+          if (typeof key !== 'string') return false;
+          delete target[key];
+          send({ dataset: { key } });
+          return true;
+        },
+      });
+      let failed = false;
+      const reportError = () => {
+        failed = true;
+        envelope('customization.error');
+      };
+      self.addEventListener('error', reportError);
+      self.addEventListener('unhandledrejection', reportError);
+      self.suzubase = Object.freeze({
+        setField(fieldId, value) { envelope('customization.field.set.request', { fieldId, value }); },
+        submit() { envelope('customization.submit.request', { payload: {} }); },
+      });
+      self.addEventListener('message', ({ data }) => {
+        if (!data || data.protocol !== bridge.protocol || data.appId !== bridge.appId || data.sessionId !== bridge.sessionId) return;
+        self.dispatchEvent(new CustomEvent('suzubase', { detail: data }));
+      });
+      // Worker startup and user code run in the same task. A stuck task never reaches this checkpoint.
+      queueMicrotask(() => { if (!failed) envelope('customization.ready'); });
+      const document = Object.freeze({ body: Object.freeze({ dataset }) });
+      Object.defineProperties(self, {
+        document: { value: document },
+        Worker: { value: undefined },
+        SharedWorker: { value: undefined },
+      });
+      return { document, reportError };
+    })();
+    ${scripts.map(({ content = '' }) => `try {
+${content}
+} catch (_) { __reportError(); }`).join('\n')}
+  `;
+  const relay = `
+    const bridge = ${bridge};
+    const parentOrigin = ${JSON.stringify(window.location.origin)};
+    const source = ${JSON.stringify(source).replace(/</g, '\\u003c')};
+    const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+    let worker;
+    const reportError = () => parent.postMessage({ ...bridge, requestId: 'error', type: 'customization.error' }, '*');
+    try {
+      worker = new Worker(url);
+    } catch (_) {
+      reportError();
+      URL.revokeObjectURL(url);
+    }
+    if (worker) {
+      worker.addEventListener('error', reportError);
+      worker.addEventListener('message', ({ data }) => {
+        if (!data || data.channel !== ${channel}) return;
+        if (data.dataset) {
+          const { key, value } = data.dataset;
+          // DOMStringMap can reject invalid attribute names.
+          try {
+            if (value === undefined) delete document.body.dataset[key];
+            else document.body.dataset[key] = value;
+          } catch (_) {}
+          return;
+        }
+        const envelope = data.envelope;
+        if (!envelope || envelope.protocol !== bridge.protocol || envelope.appId !== bridge.appId || envelope.sessionId !== bridge.sessionId) return;
+        parent.postMessage(envelope, '*');
+      });
+      window.addEventListener('message', (message) => {
+        if (message.origin !== parentOrigin || message.source !== parent) return;
+        const envelope = message.data;
+        if (!envelope || envelope.protocol !== bridge.protocol || envelope.appId !== bridge.appId || envelope.sessionId !== bridge.sessionId) return;
+        worker.postMessage(envelope);
+      });
+      window.addEventListener('pagehide', () => { worker.terminate(); URL.revokeObjectURL(url); }, { once: true });
+    }
+  `;
+  // Only the trusted relay runs in the frame. The blob worker inherits its CSP.
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; worker-src blob:; connect-src 'none'; img-src 'none'; font-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"></head><body><script>${relay}</script></body></html>`;
+}
+
 export function CustomizationRuntime({
   appId, session, event, payload, active = true, stylesEnabled = true, desktopSupported = true,
   onFieldSet, onSubmitRequest,
@@ -100,6 +208,7 @@ export function CustomizationRuntime({
   const handlers = useRef({ onFieldSet, onSubmitRequest, event, payload });
   const readOnlySuccess = useRef(false);
   const frameReadySessionId = useRef<string | undefined>(undefined);
+  const frameLoadTimer = useRef<number | undefined>(undefined);
   const identityKey = `${session.profile.tenantId}:${session.profile.userId}:${session.token}`;
 
   handlers.current = { onFieldSet, onSubmitRequest, event, payload };
@@ -121,6 +230,7 @@ export function CustomizationRuntime({
       setScopedStyles('');
       if (frame.current) frame.current.srcdoc = '';
       frameReadySessionId.current = undefined;
+      resourceFingerprint.current = undefined;
       return;
     }
     if (!SAFE_EVENTS.has(event) || typeof crypto.randomUUID !== 'function') {
@@ -130,13 +240,18 @@ export function CustomizationRuntime({
     }
     let cancelled = false;
     let timedOut = false;
+    const fail = () => {
+      timedOut = true;
+      resourceFingerprint.current = undefined;
+      frameReadySessionId.current = undefined;
+      if (frameLoadTimer.current !== undefined) window.clearTimeout(frameLoadTimer.current);
+      setScopedStyles('');
+      setFailed(true);
+      setBusy(false);
+      if (frame.current) frame.current.srcdoc = '';
+    };
     const bootstrapTimeout = window.setTimeout(() => {
-      if (!cancelled) {
-        timedOut = true;
-        setFailed(true);
-        setBusy(false);
-        if (frame.current) frame.current.srcdoc = '';
-      }
+      if (!cancelled) fail();
     }, 8000);
     const currentSessionId = sessionId.current;
     setFailed(false);
@@ -161,7 +276,7 @@ export function CustomizationRuntime({
           return { ...resource, content: await response.text() };
         }));
         const css = stylesWithContent.map(({ content = '' }) => scopedCssText(content, appId)).join('\n');
-        if (cancelled || timedOut) return;
+        if (cancelled || timedOut || resourceFingerprint.current === undefined) return;
         setScopedStyles(css);
         if (scripts.length === 0) {
           setBusy(false);
@@ -178,91 +293,133 @@ export function CustomizationRuntime({
           if (!response.ok) throw new Error('Customization resource unavailable');
           return { ...resource, content: await response.text() };
         }));
-        if (cancelled || timedOut) return;
-        const serializedScripts = scriptsWithContent.map(({ sha256, content = '' }) =>
-          `/*${sha256}*/\ntry { ${content}\n } catch (_) { parent.postMessage({ protocol:'suzubase.customization.v1', appId:${JSON.stringify(appId)}, sessionId:${JSON.stringify(currentSessionId)}, requestId:'error', type:'customization.error' }, '*'); }`).join('\n');
-        const readyEnvelope = JSON.stringify({
-          protocol: 'suzubase.customization.v1',
-          appId,
-          sessionId: currentSessionId,
-          requestId: `ready-${crypto.randomUUID()}`,
-          type: 'customization.ready',
-        });
-        const bridgePrelude = `
-          const __bridge = ${JSON.stringify({
-            protocol: 'suzubase.customization.v1', appId, sessionId: currentSessionId,
-            parentOrigin: window.location.origin,
-          })};
-          const __reportError = () => parent.postMessage({ ...__bridge, requestId: 'error', type: 'customization.error' }, '*');
-          window.addEventListener('error', __reportError);
-          window.addEventListener('unhandledrejection', __reportError);
-          window.suzubase = Object.freeze({
-            setField(fieldId, value) {
-              parent.postMessage({ ...__bridge, requestId: crypto.randomUUID(), type: 'customization.field.set.request', fieldId, value }, '*');
-            },
-            submit() {
-              parent.postMessage({ ...__bridge, requestId: crypto.randomUUID(), type: 'customization.submit.request', payload: {} }, '*');
-            }
-          });
-          window.addEventListener('message', (message) => {
-            if (message.origin !== __bridge.parentOrigin || message.source !== parent) return;
-            const envelope = message.data;
-            if (!envelope || envelope.protocol !== __bridge.protocol || envelope.appId !== __bridge.appId || envelope.sessionId !== __bridge.sessionId) return;
-            window.dispatchEvent(new CustomEvent('suzubase', { detail: envelope }));
-          });
-        `;
-        const srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; font-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"></head><body><script>${bridgePrelude};${serializedScripts.replace(/<\/script/gi, '<\\/script')};parent.postMessage(${readyEnvelope},'*');</script></body></html>`;
+        if (cancelled || timedOut || resourceFingerprint.current === undefined) return;
+        const srcdoc = customizationFrame(appId, currentSessionId, scriptsWithContent);
         window.clearTimeout(bootstrapTimeout);
-        frameTimeout.current = window.setTimeout(() => {
-          if (!cancelled && frameReadySessionId.current !== currentSessionId) {
-            setFailed(true);
-            setBusy(false);
-            if (frame.current) frame.current.srcdoc = '';
-          }
-        }, 8000);
-        if (frame.current) frame.current.srcdoc = srcdoc;
+        if (frameLoadTimer.current !== undefined) window.clearTimeout(frameLoadTimer.current);
+        // Frame watchdog state machine. In some browser environments a
+        // srcdoc navigation is delayed or lost entirely, so the 8-second
+        // ready watchdog must not run from assignment: it starts only when
+        // this assignment's load event proves the document committed (the
+        // relay runs during parsing, before load). A navigation with no
+        // attributed load within 6 seconds is reloaded exactly once; a
+        // second silent window fails closed. A committed frame is never
+        // reloaded, so a hung script keeps the original watchdog timing.
+        let committed = false;
+        let reloaded = false;
+        const armReadyWatchdog = () => {
+          if (frameTimeout.current !== undefined) window.clearTimeout(frameTimeout.current);
+          frameTimeout.current = window.setTimeout(() => {
+            if (!cancelled && frameReadySessionId.current !== currentSessionId) {
+              fail();
+            }
+          }, 8000);
+        };
+        const armCommitWatch = () => {
+          if (frameLoadTimer.current !== undefined) window.clearTimeout(frameLoadTimer.current);
+          frameLoadTimer.current = window.setTimeout(() => {
+            if (cancelled || timedOut || committed) return;
+            if (frameReadySessionId.current === currentSessionId || !frame.current) return;
+            if (!reloaded) {
+              reloaded = true;
+              assignDocument();
+              return;
+            }
+            fail();
+          }, 6000);
+        };
+        const assignDocument = () => {
+          if (!frame.current) return;
+          const element = frame.current;
+          element.srcdoc = srcdoc;
+          // Register for this navigation's load event in the next task: a
+          // still-pending load event from the element's initial blank
+          // document was queued before this assignment and must not be
+          // mistaken for this document's commit.
+          window.setTimeout(() => {
+            if (cancelled || committed) return;
+            element.addEventListener('load', () => {
+              if (cancelled || committed) return;
+              committed = true;
+              if (frameLoadTimer.current !== undefined) window.clearTimeout(frameLoadTimer.current);
+              armReadyWatchdog();
+            }, { once: true });
+          }, 0);
+          armCommitWatch();
+        };
+        assignDocument();
       })
       .catch(() => {
-        if (!cancelled) { setFailed(true); setBusy(false); }
+        if (!cancelled) fail();
       })
       .finally(() => window.clearTimeout(bootstrapTimeout));
     return () => {
       cancelled = true;
       window.clearTimeout(bootstrapTimeout);
       if (frameTimeout.current !== undefined) window.clearTimeout(frameTimeout.current);
+      if (frameLoadTimer.current !== undefined) window.clearTimeout(frameLoadTimer.current);
     };
   }, [active, appId, desktopSupported, identityKey, session.token]);
 
   useEffect(() => {
     if (!active || !desktopSupported) return;
     const currentSessionId = sessionId.current;
-    let cancelled = false;
-    const poll = window.setInterval(() => {
-      const invalidate = () => {
-        if (cancelled || currentSessionId !== sessionId.current || resourceFingerprint.current === undefined) return;
-        resourceFingerprint.current = undefined;
-        frameReadySessionId.current = undefined;
-        if (frame.current) frame.current.srcdoc = '';
-        setScopedStyles('');
-        setFailed(true);
-        setBusy(false);
-        window.clearInterval(poll);
-      };
-      void api<Bootstrap>(`/apps/${appId}/customization/bootstrap?session=${encodeURIComponent(currentSessionId)}`, session.token,
-        { cache: 'no-store' })
-        .then((bootstrap) => {
-          if (cancelled || currentSessionId !== sessionId.current || resourceFingerprint.current === undefined) return;
-          const fingerprint = bootstrap.resources.map(({ id, version, sha256 }) =>
-            `${id}:${version}:${sha256}`).join('|');
-          if (fingerprint === resourceFingerprint.current) return;
-          invalidate();
-        })
-        .catch(invalidate);
-    }, 1000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(poll);
+    const controller = new AbortController();
+    let timer: number | undefined;
+    let stopped = false;
+    let pending = false;
+    let nextPoll = performance.now() + POLL_INTERVAL_MS;
+    function schedule() {
+      window.clearTimeout(timer);
+      if (stopped || pending || document.visibilityState !== 'visible') return;
+      timer = window.setTimeout(poll, Math.max(0, nextPoll - performance.now()));
+    }
+    const stop = () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', schedule);
+      controller.abort();
     };
+    const invalidate = () => {
+      if (stopped || currentSessionId !== sessionId.current || resourceFingerprint.current === undefined) return;
+      resourceFingerprint.current = undefined;
+      frameReadySessionId.current = undefined;
+      if (frameTimeout.current !== undefined) window.clearTimeout(frameTimeout.current);
+      if (frame.current) frame.current.srcdoc = '';
+      setScopedStyles('');
+      setFailed(true);
+      setBusy(false);
+      stop();
+    };
+    function poll() {
+      if (stopped || pending || document.visibilityState !== 'visible') return;
+      if (performance.now() < nextPoll) {
+        schedule();
+        return;
+      }
+      if (resourceFingerprint.current === undefined) {
+        stop();
+        return;
+      }
+      nextPoll = performance.now() + POLL_INTERVAL_MS;
+      pending = true;
+      void api<Bootstrap>(`/apps/${appId}/customization/bootstrap?session=${encodeURIComponent(currentSessionId)}`, session.token, {
+        cache: 'no-store',
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(POLL_REQUEST_TIMEOUT_MS)]),
+      }).then((bootstrap) => {
+        const fingerprint = bootstrap.resources.map(({ id, version, sha256 }) =>
+          `${id}:${version}:${sha256}`).join('|');
+        if (bootstrap.appId !== appId || bootstrap.sessionId !== currentSessionId || fingerprint !== resourceFingerprint.current) {
+          invalidate();
+        }
+      }).catch(invalidate).finally(() => {
+        pending = false;
+        schedule();
+      });
+    }
+    document.addEventListener('visibilitychange', schedule);
+    schedule();
+    return stop;
   }, [active, appId, desktopSupported, identityKey, session.token]);
 
   useEffect(() => {
@@ -276,7 +433,7 @@ export function CustomizationRuntime({
 
   useEffect(() => {
     function receive(message: MessageEvent) {
-      if (!frame.current || message.source !== frame.current.contentWindow) return;
+      if (resourceFingerprint.current === undefined || !frame.current || message.source !== frame.current.contentWindow) return;
       if (message.origin !== 'null') return;
       if (!message.data || typeof message.data !== 'object') return;
       const envelope = message.data as Record<string, unknown>;

@@ -14,6 +14,27 @@ async function signIn(page, identity) {
   await page.getByRole('button', { name: 'Sign out' }).waitFor();
 }
 
+async function mutateBeforeNextPoll(page, appId, mutate) {
+  const matchesPoll = (url) => url.pathname === `/api/apps/${appId}/customization/bootstrap`;
+  const mutation = Promise.withResolvers();
+  // Apply the change before the real poll reaches the server so the existing
+  // five-second assertions measure invalidation after a check has started.
+  await page.route(matchesPoll, async (route) => {
+    try {
+      await mutate();
+      mutation.resolve();
+    } catch (error) {
+      mutation.reject(error);
+    } finally {
+      await route.continue();
+    }
+  }, { times: 1 });
+  await Promise.all([
+    page.waitForRequest((request) => matchesPoll(new URL(request.url()))),
+    mutation.promise,
+  ]);
+}
+
 test('R2 customization: bridge, cache, session isolation, scope and emergency behavior', { timeout: 240000 }, async () => {
   const admin = await provision({ isAdmin: true });
   const member = await provision({ isAdmin: false });
@@ -353,7 +374,8 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     const currentMetadata = await expectRequest(200, `/apps/${app.id}/customization/resources`, { token: adminToken });
     assert.equal(currentMetadata.find(({ id }) => id === script.id).sha256, updatedScript.sha256);
     const cssId = currentMetadata.find(({ name }) => name === 'isolated-css').id;
-    await expectRequest(200, `/apps/${app.id}/customization/resources/${cssId}`, { method: 'DELETE', token: adminToken });
+    await mutateBeforeNextPoll(page, app.id, () =>
+      expectRequest(200, `/apps/${app.id}/customization/resources/${cssId}`, { method: 'DELETE', token: adminToken }));
     await page.waitForFunction(() => getComputedStyle(document.querySelector('.heading h1')).color !== 'rgb(1, 2, 3)',
       null, { timeout: 5000 });
     assert.notEqual(await page.locator('.heading h1').evaluate((heading) => getComputedStyle(heading).color), 'rgb(1, 2, 3)');
@@ -388,7 +410,8 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     await runningFrame.locator('body').evaluate((body) => {
       body.dataset.preEmergency = 'loaded';
     });
-    await expectRequest(201, `/apps/${app.id}/customization/emergency-disable`, { method: 'POST', token: adminToken });
+    await mutateBeforeNextPoll(page, app.id, () =>
+      expectRequest(201, `/apps/${app.id}/customization/emergency-disable`, { method: 'POST', token: adminToken }));
     await page.getByRole('alert').waitFor({ timeout: 5000 });
     await page.waitForFunction(() => document.querySelectorAll('style[data-suzubase-customization]').length === 0);
     assert.equal(await runningFrame.locator('body').evaluate((body) => body.dataset.customization ?? null), null);
