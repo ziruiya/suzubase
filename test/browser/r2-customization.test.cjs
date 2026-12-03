@@ -14,7 +14,7 @@ async function signIn(page, identity) {
   await page.getByRole('button', { name: 'Sign out' }).waitFor();
 }
 
-test('R2 customization: isolated iframe, resource controls and cross-tenant denial', async () => {
+test('R2 customization: bridge, cache, session isolation, scope and emergency behavior', { timeout: 240000 }, async () => {
   const admin = await provision({ isAdmin: true });
   const member = await provision({ isAdmin: false });
   const sameTenantMember = await provision({ tenantId: admin.tenantId, isAdmin: false });
@@ -50,14 +50,21 @@ test('R2 customization: isolated iframe, resource controls and cross-tenant deni
   await expectRequest(200, `/apps/${app.id}/draft/acl`, {
     method: 'PUT', token: adminToken,
     body: {
-      app: [],
+      app: [{ action: 'view', subject: { kind: 'user', id: sameTenantMember.userId } }],
       record: [],
-      field: [{ action: 'edit', subject: { kind: 'user', id: admin.userId }, fieldId: restricted.fieldId }],
+      field: [{ action: 'edit', subject: { kind: 'user', id: sameTenantMember.userId }, fieldId: restricted.fieldId }],
     },
   });
   await publish(adminToken, app.id);
   const record = await expectRequest(201, `/apps/${app.id}/records`, {
-    method: 'POST', token: adminToken, body: { data: { [title.fieldId]: 'Original' } },
+    method: 'POST', token: adminToken, body: { data: {
+      [title.fieldId]: 'Original',
+      [description.fieldId]: 'Initial description',
+      [amount.fieldId]: '1.25',
+      [date.fieldId]: '2026-02-27',
+      [time.fieldId]: '08:15:00',
+      [datetime.fieldId]: '2026-02-27T00:15:00.000Z',
+    } },
   });
 
   const denied = await fetch(`${apiOrigin}/apps/${app.id}/customization/resources`, {
@@ -67,37 +74,42 @@ test('R2 customization: isolated iframe, resource controls and cross-tenant deni
   });
   assert.equal(denied.status, 403);
 
-  await expectRequest(201, `/apps/${app.id}/customization/resources`, {
+  const scriptContent = `
+    document.body.dataset.customization = 'active';
+    document.body.dataset.resourceVersion = 'v1';
+    document.body.dataset.sequence = 'first';
+    window.addEventListener('suzubase', ({ detail }) => {
+      document.body.dataset.session = detail.sessionId;
+      const events = JSON.parse(document.body.dataset.events || '[]');
+      events.push({ type: detail.type, recordId: detail.payload?.recordId ?? null });
+      document.body.dataset.events = JSON.stringify(events);
+      if (detail.type === 'record.edit.show' && detail.payload?.recordId) {
+        window.suzubase.setField(${JSON.stringify(title.fieldId)}, 'from customization');
+        window.suzubase.setField(${JSON.stringify(amount.fieldId)}, 12.5);
+        window.suzubase.setField(${JSON.stringify(amount.fieldId)}, 12.534);
+        window.suzubase.setField(${JSON.stringify(date.fieldId)}, '2026-02-28');
+        window.suzubase.setField(${JSON.stringify(date.fieldId)}, '2026-02-30');
+        window.suzubase.setField(${JSON.stringify(time.fieldId)}, '09:30');
+        window.suzubase.setField(${JSON.stringify(time.fieldId)}, '25:00');
+        window.suzubase.setField(${JSON.stringify(datetime.fieldId)}, '2026-02-28T09:30:00+09:00');
+        window.suzubase.setField(${JSON.stringify(datetime.fieldId)}, '2026-02-28T09:30:00');
+        window.suzubase.setField(${JSON.stringify(attachment.fieldId)}, ['file-id']);
+        window.suzubase.setField(${JSON.stringify(restricted.fieldId)}, 'not allowed');
+      }
+      if (detail.type === 'customization.field.set.accepted' || detail.type === 'customization.field.set.rejected') {
+        const responses = JSON.parse(document.body.dataset.responses || '[]');
+        responses.push({ type: detail.type, fieldId: detail.fieldId, value: detail.value, reason: detail.reason, requestId: detail.requestId });
+        document.body.dataset.responses = JSON.stringify(responses);
+      }
+    });
+  `;
+  const script = await expectRequest(201, `/apps/${app.id}/customization/resources`, {
     method: 'POST',
     token: adminToken,
     body: {
       name: 'isolated-js',
       kind: 'javascript',
-      content: `
-        document.body.dataset.customization = 'active';
-        document.body.dataset.sequence = 'first';
-        window.addEventListener('suzubase', ({ detail }) => {
-          document.body.dataset.session = detail.sessionId;
-          if (detail.type === 'record.edit.show' && detail.payload?.mode === 'edit') {
-            window.suzubase.setField(${JSON.stringify(title.fieldId)}, 'from customization');
-            window.suzubase.setField(${JSON.stringify(amount.fieldId)}, 12.5);
-            window.suzubase.setField(${JSON.stringify(amount.fieldId)}, 12.534);
-            window.suzubase.setField(${JSON.stringify(date.fieldId)}, '2026-02-28');
-            window.suzubase.setField(${JSON.stringify(date.fieldId)}, '2026-02-30');
-            window.suzubase.setField(${JSON.stringify(time.fieldId)}, '09:30');
-            window.suzubase.setField(${JSON.stringify(time.fieldId)}, '25:00');
-            window.suzubase.setField(${JSON.stringify(datetime.fieldId)}, '2026-02-28T09:30:00+09:00');
-            window.suzubase.setField(${JSON.stringify(datetime.fieldId)}, '2026-02-28T09:30:00');
-            window.suzubase.setField(${JSON.stringify(attachment.fieldId)}, ['file-id']);
-            window.suzubase.setField(${JSON.stringify(restricted.fieldId)}, 'not allowed');
-          }
-          if (detail.type === 'customization.field.set.rejected') {
-            const reasons = JSON.parse(document.body.dataset.rejections || '[]');
-            reasons.push(detail.reason);
-            document.body.dataset.rejections = JSON.stringify(reasons);
-          }
-        });
-      `,
+      content: scriptContent,
       sortOrder: 0,
       enabled: true,
     },
@@ -109,6 +121,7 @@ test('R2 customization: isolated iframe, resource controls and cross-tenant deni
       name: 'isolated-css',
       kind: 'css',
       content: `.heading h1, .heading h2 { color: rgb(1, 2, 3) !important; }
+        .editor h2 { color: rgb(4, 5, 6) !important; }
         .top .brand { color: rgb(200, 1, 1) !important; }
         body { background-color: rgb(200, 1, 1) !important; }`,
       sortOrder: 2,
@@ -133,18 +146,18 @@ test('R2 customization: isolated iframe, resource controls and cross-tenant deni
     method: 'POST', token: adminToken,
     body: { name: 'other-app-js', kind: 'javascript', content: `document.body.dataset.otherApp = 'isolated';`, enabled: true },
   });
-  const errorApp = await expectRequest(201, '/apps', {
-    method: 'POST', token: adminToken, body: { code: 'r2-custom-error', name: 'R2 Custom Error' },
+  const hangApp = await expectRequest(201, '/apps', {
+    method: 'POST', token: adminToken, body: { code: 'r2-custom-hang', name: 'R2 Custom Hang' },
   });
-  await expectRequest(201, `/apps/${errorApp.id}/customization/resources`, {
+  await expectRequest(201, `/apps/${hangApp.id}/customization/resources`, {
     method: 'POST', token: adminToken,
-    body: { name: 'throwing-js', kind: 'javascript', content: `throw new Error('expected test failure');` },
+    body: { name: 'hanging-js', kind: 'javascript', content: `document.body.dataset.started = 'yes'; while (true) {}` },
   });
 
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-    page.setDefaultTimeout(10000);
+    page.setDefaultTimeout(20000);
     await signIn(page, admin);
     await page.getByRole('button', { name: 'R2 Custom Browser' }).click();
     await page.getByTitle('SuzuBase isolated customization').waitFor({ state: 'attached' });
@@ -189,11 +202,68 @@ test('R2 customization: isolated iframe, resource controls and cross-tenant deni
       if (frameSequence !== 'first,second') await page.waitForTimeout(100);
     }
     assert.equal(frameSequence, 'first,second');
-    await page.getByRole('button', { name: 'New record' }).click();
+    const adminListSession = await frame.locator('body').evaluate((body) => body.dataset.session);
+    await page.getByRole('button', { name: `Record ${record.recordNo}` }).click();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
     const formFrame = page.frameLocator('form.editor iframe[title="SuzuBase isolated customization"]');
     await formFrame.locator('body').waitFor({ state: 'attached' });
-    await page.waitForTimeout(300);
+    let responseDetails = [];
+    for (let attempt = 0; attempt < 200 && responseDetails.length !== 11; attempt += 1) {
+      responseDetails = await formFrame.locator('body').evaluate((body) => JSON.parse(body.dataset.responses || '[]'));
+      if (responseDetails.length !== 11) await page.waitForTimeout(50);
+    }
+    assert.equal(responseDetails.length, 11, JSON.stringify(await formFrame.locator('body').evaluate((body) => ({
+      customization: body.dataset.customization,
+      events: body.dataset.events,
+      session: body.dataset.session,
+      sequence: body.dataset.sequence,
+    }))));
     const stableSrcdoc = await page.locator('form.editor iframe[title="SuzuBase isolated customization"]').getAttribute('srcdoc');
+    assert.equal(await page.locator('form.editor').locator('xpath=ancestor::div[@data-customization-app]').first()
+      .getAttribute('data-customization-app'), app.id);
+    const editorCssEvidence = await page.evaluate(() => ({
+      color: getComputedStyle(document.querySelector('form.editor h2')).color,
+      styles: [...document.querySelectorAll('style[data-suzubase-customization]')].map(({ textContent }) => textContent),
+      matches: document.querySelector('form.editor h2').matches(`[data-customization-app="${document.querySelector('form.editor').dataset.customizationApp}"] .editor h2`),
+    }));
+    assert.equal(editorCssEvidence.color, 'rgb(4, 5, 6)', JSON.stringify(editorCssEvidence));
+    assert.equal(await page.getByLabel('Title').inputValue(), 'from customization');
+    assert.equal(await page.getByLabel('Amount').inputValue(), '12.5');
+    assert.equal(await page.getByLabel('Date', { exact: true }).inputValue(), '2026-02-28');
+    assert.equal(await page.getByLabel('Time', { exact: true }).inputValue(), '09:30:00');
+    const profile = await expectRequest(200, '/auth/profile', { token: adminToken });
+    const expectedDateTime = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: profile.timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).format(new Date('2026-02-28T00:30:00.000Z')).replace(' ', 'T');
+    assert.equal(await page.getByLabel('Datetime', { exact: true }).inputValue(), expectedDateTime);
+    assert.deepEqual(responseDetails.map(({ type, fieldId, value, reason }) =>
+      ({ type, fieldId, value, reason })), [
+      { type: 'customization.field.set.accepted', fieldId: title.fieldId, value: 'from customization', reason: undefined },
+      { type: 'customization.field.set.accepted', fieldId: amount.fieldId, value: '12.5', reason: undefined },
+      { type: 'customization.field.set.rejected', fieldId: amount.fieldId, value: undefined, reason: 'DECIMAL_PLACES_EXCEEDED' },
+      { type: 'customization.field.set.accepted', fieldId: date.fieldId, value: '2026-02-28', reason: undefined },
+      { type: 'customization.field.set.rejected', fieldId: date.fieldId, value: undefined, reason: 'INVALID_FIELD_VALUE' },
+      { type: 'customization.field.set.accepted', fieldId: time.fieldId, value: '09:30:00', reason: undefined },
+      { type: 'customization.field.set.rejected', fieldId: time.fieldId, value: undefined, reason: 'INVALID_FIELD_VALUE' },
+      { type: 'customization.field.set.accepted', fieldId: datetime.fieldId, value: '2026-02-28T00:30:00.000Z', reason: undefined },
+      { type: 'customization.field.set.rejected', fieldId: datetime.fieldId, value: undefined, reason: 'INVALID_FIELD_VALUE' },
+      { type: 'customization.field.set.rejected', fieldId: attachment.fieldId, value: undefined, reason: 'UNSUPPORTED_IN_CUSTOMIZATION_V1' },
+      { type: 'customization.field.set.rejected', fieldId: restricted.fieldId, value: undefined, reason: 'field-not-editable' },
+    ]);
+
+    const responseCount = responseDetails.length;
+    await formFrame.locator('body').evaluate((body, input) => {
+      parent.postMessage({
+        protocol: 'suzubase.customization.v1', appId: input.appId,
+        sessionId: 'stale-session-from-previous-runtime', requestId: 'stale-session-test',
+        type: 'customization.field.set.request', fieldId: input.fieldId, value: 'stale overwrite',
+      }, '*');
+    }, { appId: app.id, fieldId: title.fieldId });
+    await page.waitForTimeout(250);
+    assert.equal((await formFrame.locator('body').evaluate((body) => JSON.parse(body.dataset.responses || '[]').length)), responseCount);
+    assert.equal(await page.getByLabel('Title').inputValue(), 'from customization');
+
     await page.getByLabel('Title').fill('ordinary form operation');
     await page.getByLabel('Title').blur();
     await page.getByLabel('Description').fill('input keeps runtime alive');
@@ -202,8 +272,18 @@ test('R2 customization: isolated iframe, resource controls and cross-tenant deni
     assert.equal(await formFrame.locator('body').evaluate((body) => body.dataset.customization), 'active');
     assert.equal(await formFrame.locator('body').evaluate((body) => body.dataset.sequence), 'first,second');
     assert.equal(await page.locator('form.editor iframe[title="SuzuBase isolated customization"]').getAttribute('srcdoc'), stableSrcdoc);
+    assert.equal(await page.getByLabel('Amount').inputValue(), '12.5');
+    assert.equal(await page.getByLabel('Date', { exact: true }).inputValue(), '2026-02-28');
+    assert.equal(await page.getByLabel('Time', { exact: true }).inputValue(), '09:30:00');
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'R2 Custom Browser', exact: true }).click();
+    await page.getByRole('button', { name: 'New record' }).waitFor();
+    await page.waitForTimeout(250);
+    assert.equal(await page.locator('.heading h1').evaluate((heading) => getComputedStyle(heading).color), 'rgb(1, 2, 3)');
+    assert.equal(await page.locator('form.editor').count(), 0);
 
     await page.getByRole('button', { name: 'Applications' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('style[data-suzubase-customization]').length === 0);
     await page.getByRole('button', { name: 'R2 Custom Other' }).click();
     await page.getByTitle('SuzuBase isolated customization').waitFor({ state: 'attached' });
     await page.waitForTimeout(300);
@@ -215,10 +295,9 @@ test('R2 customization: isolated iframe, resource controls and cross-tenant deni
       if (otherApp !== 'isolated') await page.waitForTimeout(100);
     }
     assert.equal(otherApp, 'isolated');
-
-    await page.getByRole('button', { name: 'Applications' }).click();
-    await page.getByRole('button', { name: 'R2 Custom Error' }).click();
-    await page.getByRole('alert').waitFor({ timeout: 10000 });
+    const otherHeadingColor = await page.locator('.heading h1').evaluate((heading) => getComputedStyle(heading).color);
+    assert.notEqual(otherHeadingColor, 'rgb(1, 2, 3)');
+    assert.equal(await page.locator('style[data-suzubase-customization]').count(), 0);
 
     const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await signIn(mobile, admin);
@@ -226,17 +305,102 @@ test('R2 customization: isolated iframe, resource controls and cross-tenant deni
     await mobile.getByText('Customization is disabled on mobile screens.').waitFor();
     await mobile.close();
 
-    await page.getByRole('button', { name: 'Applications' }).click();
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await signIn(page, sameTenantMember);
     await page.getByRole('button', { name: 'R2 Custom Browser' }).click();
+    const memberFrame = page.frameLocator('iframe[title="SuzuBase isolated customization"]');
+    await memberFrame.locator('body').waitFor({ state: 'attached' });
+    let memberSession = null;
+    for (let attempt = 0; attempt < 100 && memberSession === null; attempt += 1) {
+      memberSession = await memberFrame.locator('body').evaluate((body) => body.dataset.session ?? null);
+      if (memberSession === null) await page.waitForTimeout(100);
+    }
+    assert.ok(memberSession);
+    assert.notEqual(memberSession, adminListSession);
+    await memberFrame.locator('body').evaluate((body, input) => {
+      parent.postMessage({
+        protocol: 'suzubase.customization.v1', appId: input.appId,
+        sessionId: input.staleSessionId, requestId: 'previous-user-session-test',
+        type: 'customization.field.set.request', fieldId: input.fieldId, value: 'previous-user overwrite',
+      }, '*');
+    }, { appId: app.id, fieldId: title.fieldId, staleSessionId: adminListSession });
+    await page.waitForTimeout(250);
+    assert.equal(await memberFrame.locator('body').evaluate((body) =>
+      JSON.parse(body.dataset.responses || '[]').some(({ requestId }) => requestId === 'previous-user-session-test')), false);
+
+    const metadataBeforeUpdate = await expectRequest(200, `/apps/${app.id}/customization/resources`, { token: adminToken });
+    const oldScript = metadataBeforeUpdate.find(({ id }) => id === script.id);
+    const newScriptContent = scriptContent.replace("resourceVersion = 'v1'", "resourceVersion = 'v2'");
+    const updatedScript = await expectRequest(200, `/apps/${app.id}/customization/resources/${script.id}`, {
+      method: 'PATCH', token: adminToken, body: { content: newScriptContent },
+    });
+    assert.equal(updatedScript.version, oldScript.version + 1);
+    assert.notEqual(updatedScript.sha256, oldScript.sha256);
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.reload();
+    await signIn(page, admin);
+    await page.getByRole('button', { name: 'R2 Custom Browser' }).click();
+    const refreshedFrame = page.frameLocator('iframe[title="SuzuBase isolated customization"]');
+    await refreshedFrame.locator('body').waitFor({ state: 'attached' });
+    let refreshedVersion = null;
+    for (let attempt = 0; attempt < 100 && refreshedVersion !== 'v2'; attempt += 1) {
+      refreshedVersion = await refreshedFrame.locator('body').evaluate((body) => body.dataset.resourceVersion ?? null);
+      if (refreshedVersion !== 'v2') await page.waitForTimeout(100);
+    }
+    assert.equal(refreshedVersion, 'v2');
+    const currentMetadata = await expectRequest(200, `/apps/${app.id}/customization/resources`, { token: adminToken });
+    assert.equal(currentMetadata.find(({ id }) => id === script.id).sha256, updatedScript.sha256);
+    const cssId = currentMetadata.find(({ name }) => name === 'isolated-css').id;
+    await expectRequest(200, `/apps/${app.id}/customization/resources/${cssId}`, { method: 'DELETE', token: adminToken });
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.heading h1')).color !== 'rgb(1, 2, 3)',
+      null, { timeout: 5000 });
+    assert.notEqual(await page.locator('.heading h1').evaluate((heading) => getComputedStyle(heading).color), 'rgb(1, 2, 3)');
+    assert.equal(await page.locator('style[data-suzubase-customization]').count(), 0);
+
+    const cssRecreated = await expectRequest(201, `/apps/${app.id}/customization/resources`, {
+      method: 'POST', token: adminToken, body: {
+        name: 'isolated-css-restored', kind: 'css',
+        content: `.heading h1, .heading h2 { color: rgb(1, 2, 3) !important; }
+          .editor h2 { color: rgb(4, 5, 6) !important; }
+          .top .brand { color: rgb(200, 1, 1) !important; }
+          body { background-color: rgb(200, 1, 1) !important; }`,
+        sortOrder: 2, enabled: true,
+      },
+    });
+    assert.ok(cssRecreated.id);
+    await page.reload();
+    await signIn(page, admin);
+    await page.getByRole('button', { name: 'R2 Custom Browser' }).click();
+    await page.waitForFunction(() => {
+      const heading = document.querySelector('.heading h1');
+      return heading && getComputedStyle(heading).color === 'rgb(1, 2, 3)';
+    });
+    const runningFrame = page.frameLocator('iframe[title="SuzuBase isolated customization"]');
+    await runningFrame.locator('body').waitFor({ state: 'attached' });
+    let runningScript = null;
+    for (let attempt = 0; attempt < 100 && runningScript !== 'active'; attempt += 1) {
+      runningScript = await runningFrame.locator('body').evaluate((body) => body.dataset.customization ?? null);
+      if (runningScript !== 'active') await page.waitForTimeout(100);
+    }
+    assert.equal(runningScript, 'active');
+    await runningFrame.locator('body').evaluate((body) => {
+      body.dataset.preEmergency = 'loaded';
+    });
+    await expectRequest(201, `/apps/${app.id}/customization/emergency-disable`, { method: 'POST', token: adminToken });
+    await page.getByRole('alert').waitFor({ timeout: 5000 });
+    await page.waitForFunction(() => document.querySelectorAll('style[data-suzubase-customization]').length === 0);
+    assert.equal(await runningFrame.locator('body').evaluate((body) => body.dataset.customization ?? null), null);
+    await page.getByRole('button', { name: 'New record' }).waitFor();
+
+    await page.getByRole('button', { name: 'Applications' }).click();
+    await page.getByRole('button', { name: 'R2 Custom Hang' }).click();
+    const hangStarted = Date.now();
+    await page.getByRole('alert').waitFor({ timeout: 20000 });
+    const hangDuration = Date.now() - hangStarted;
+    assert.ok(hangDuration >= 7500, `timeout fired too early: ${hangDuration}ms`);
+    assert.ok(hangDuration <= 12000, `8-second timeout took too long: ${hangDuration}ms`);
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByRole('button', { name: 'Customization' }).click();
-    await page.getByText('isolated-js').waitFor();
-    const jsRow = page.getByText('isolated-js').locator('xpath=ancestor::li');
-    await jsRow.getByRole('button', { name: 'Disable' }).click();
-    await page.getByRole('button', { name: 'Enable' }).first().waitFor();
-    page.once('dialog', (dialog) => dialog.accept());
-    await page.getByRole('button', { name: 'Emergency disable all customization' }).click();
-    await page.getByRole('button', { name: 'Enable' }).first().waitFor();
+    await page.getByRole('button', { name: 'Applications' }).waitFor();
   } finally {
     await browser.close();
   }

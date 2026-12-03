@@ -412,7 +412,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     {feedback && <p className="banner" role="status">{feedback}</p>}
     {error && <p role="alert" className="error">{error}</p>}
     {(screen === 'new' || screen === 'edit') && selectors.error && <p role="alert">Could not load directory options. {selectors.error}</p>}
-    <div className="stack" data-customization-app={customizationActive ? app.id : undefined}>
+    <div className="stack" data-customization-app={app.id}>
     {screen === 'notifications' && <NotificationCenter session={session} appId={appId}
       onOpen={(_, recordId) => void open(recordId)} onRead={refreshUnread} />}
     {(screen === 'tasks' || screen === 'unassigned') && <Tasks token={token} appId={app.id} unassigned={screen === 'unassigned'}

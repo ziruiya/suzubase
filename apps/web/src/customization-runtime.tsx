@@ -91,6 +91,7 @@ export function CustomizationRuntime({
 }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const frameTimeout = useRef<number | undefined>(undefined);
+  const resourceFingerprint = useRef<string | undefined>(undefined);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(true);
   const [scopedStyles, setScopedStyles] = useState('');
@@ -107,6 +108,7 @@ export function CustomizationRuntime({
 
   useEffect(() => {
     sessionId.current = randomSessionId();
+    resourceFingerprint.current = undefined;
     frameReadySessionId.current = undefined;
     if (frame.current) frame.current.srcdoc = '';
     setScopedStyles('');
@@ -139,9 +141,12 @@ export function CustomizationRuntime({
     const currentSessionId = sessionId.current;
     setFailed(false);
     setBusy(true);
-    void api<Bootstrap>(`/apps/${appId}/customization/bootstrap?session=${encodeURIComponent(currentSessionId)}`, session.token)
+    void api<Bootstrap>(`/apps/${appId}/customization/bootstrap?session=${encodeURIComponent(currentSessionId)}`, session.token,
+      { cache: 'no-store' })
       .then(async (bootstrap) => {
         if (cancelled || timedOut || bootstrap.appId !== appId || bootstrap.sessionId !== currentSessionId) return;
+        resourceFingerprint.current = bootstrap.resources.map(({ id, version, sha256 }) =>
+          `${id}:${version}:${sha256}`).join('|');
         const scripts = bootstrap.resources.filter(({ kind }) => kind === 'javascript');
         const styles = bootstrap.resources.filter(({ kind }) => kind === 'css');
         const stylesWithContent = await Promise.all(styles.map(async (resource) => {
@@ -184,7 +189,10 @@ export function CustomizationRuntime({
           type: 'customization.ready',
         });
         const bridgePrelude = `
-          const __bridge = ${JSON.stringify({ protocol: 'suzubase.customization.v1', appId, sessionId: currentSessionId })};
+          const __bridge = ${JSON.stringify({
+            protocol: 'suzubase.customization.v1', appId, sessionId: currentSessionId,
+            parentOrigin: window.location.origin,
+          })};
           const __reportError = () => parent.postMessage({ ...__bridge, requestId: 'error', type: 'customization.error' }, '*');
           window.addEventListener('error', __reportError);
           window.addEventListener('unhandledrejection', __reportError);
@@ -197,7 +205,7 @@ export function CustomizationRuntime({
             }
           });
           window.addEventListener('message', (message) => {
-            if (message.origin !== 'null' || message.source !== parent) return;
+            if (message.origin !== __bridge.parentOrigin || message.source !== parent) return;
             const envelope = message.data;
             if (!envelope || envelope.protocol !== __bridge.protocol || envelope.appId !== __bridge.appId || envelope.sessionId !== __bridge.sessionId) return;
             window.dispatchEvent(new CustomEvent('suzubase', { detail: envelope }));
@@ -222,6 +230,38 @@ export function CustomizationRuntime({
       cancelled = true;
       window.clearTimeout(bootstrapTimeout);
       if (frameTimeout.current !== undefined) window.clearTimeout(frameTimeout.current);
+    };
+  }, [active, appId, desktopSupported, identityKey, session.token]);
+
+  useEffect(() => {
+    if (!active || !desktopSupported) return;
+    const currentSessionId = sessionId.current;
+    let cancelled = false;
+    const poll = window.setInterval(() => {
+      const invalidate = () => {
+        if (cancelled || currentSessionId !== sessionId.current || resourceFingerprint.current === undefined) return;
+        resourceFingerprint.current = undefined;
+        frameReadySessionId.current = undefined;
+        if (frame.current) frame.current.srcdoc = '';
+        setScopedStyles('');
+        setFailed(true);
+        setBusy(false);
+        window.clearInterval(poll);
+      };
+      void api<Bootstrap>(`/apps/${appId}/customization/bootstrap?session=${encodeURIComponent(currentSessionId)}`, session.token,
+        { cache: 'no-store' })
+        .then((bootstrap) => {
+          if (cancelled || currentSessionId !== sessionId.current || resourceFingerprint.current === undefined) return;
+          const fingerprint = bootstrap.resources.map(({ id, version, sha256 }) =>
+            `${id}:${version}:${sha256}`).join('|');
+          if (fingerprint === resourceFingerprint.current) return;
+          invalidate();
+        })
+        .catch(invalidate);
+    }, 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(poll);
     };
   }, [active, appId, desktopSupported, identityKey, session.token]);
 
@@ -279,8 +319,9 @@ export function CustomizationRuntime({
         const accepted = decision?.ok === true;
         frame.current.contentWindow?.postMessage({
           protocol: 'suzubase.customization.v1', appId, sessionId: sessionId.current,
-          requestId, type: accepted ? 'customization.field.set.accepted' : 'customization.field.set.rejected',
-          ...(accepted ? { fieldId, value: decision.value } : { reason: decision?.reason ?? 'field-not-editable' }),
+          requestId, fieldId,
+          type: accepted ? 'customization.field.set.accepted' : 'customization.field.set.rejected',
+          ...(accepted ? { value: decision.value } : { reason: decision?.reason ?? 'field-not-editable' }),
         }, '*');
         return;
       }
