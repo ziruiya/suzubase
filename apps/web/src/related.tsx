@@ -22,7 +22,7 @@ export function RelatedSettings({ token, fields, initial }: { token: string; fie
   }, [config.appId, token]);
   const local = fields.find(({ fieldId }) => fieldId === config.localFieldId);
   return <fieldset className="stack">
-    <legend>Related records</legend>
+    <legend>関連レコード</legend>
     <input type="hidden" name="related" value={JSON.stringify(config)} />
     <label>Local matching field <select required value={config.localFieldId} onChange={(event) =>
       setConfig({ ...config, localFieldId: event.target.value, matchFieldId: '' })}>
@@ -44,7 +44,7 @@ export function RelatedSettings({ token, fields, initial }: { token: string; fie
       {target.filter(({ type }) => type === local?.type).map((field) =>
         <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}
     </select></label>
-    <label>Records per page <input required type="number" min={1} max={100} value={config.pageSize || ''} onChange={(event) =>
+    <label>1ページの件数<input required type="number" min={1} max={100} value={config.pageSize || ''} onChange={(event) =>
       setConfig({ ...config, pageSize: Number(event.target.value) })} /></label>
     {target.length > 0 && <ReferenceSettings fields={target} value={config} onChange={(presentation) =>
       setConfig({ ...config, ...presentation })} />}
@@ -72,14 +72,14 @@ export function RelatedRecords({ token, appId, recordId, fieldId }: { token: str
   }
   return <div className="stack">
     <p className="muted">{relatedCountHelp}</p>
-    {error ? <p role="alert">{error}</p> : !page ? <p role="status">Loading…</p> : <>
-      <p>{page.count} related records</p>
+    {error ? <p role="alert">{error}</p> : !page ? <p role="status">読み込み中…</p> : <>
+      <p>関連レコード {page.count} 件</p>
       {page.columns.length > 0 && <ul className="plain stack">{page.items.map((item, index) =>
         <li key={index} className="panel"><dl>{page.columns.map(({ fieldId, name }) =>
           <div className="value-row" key={fieldId}><dt>{name}</dt><dd>{item[fieldId] ?? '—'}</dd></div>)}</dl></li>)}</ul>}
       <div className="inline">
-        {cursor && <button type="button" onClick={() => navigate()}>First page</button>}
-        {page.next && <button type="button" onClick={() => navigate(page.next!)}>Next page</button>}
+        {cursor && <button type="button" onClick={() => navigate()}>最初のページ</button>}
+        {page.next && <button type="button" onClick={() => navigate(page.next!)}>次のページ</button>}
       </div>
     </>}
   </div>;

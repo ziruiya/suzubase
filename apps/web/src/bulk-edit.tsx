@@ -62,8 +62,8 @@ export function BulkEdit({ app, path, rows, session, done, close, directory }: {
     }
   }
 
-  return <section className="panel stack" aria-label="Batch edit">
-    <div className="inline spread"><h2>Batch edit</h2><button onClick={close}>Close batch edit</button></div>
+  return <section className="panel stack" aria-label="一括編集">
+    <div className="inline spread"><h2>一括編集</h2><button onClick={close}>Close batch edit</button></div>
     <form className="stack" onSubmit={(event) => void submit(event)}>
       <fieldset className="stack" disabled={busy}><legend>Displayed records</legend>
         {rows.slice(0, 100).map(({ id, recordNo }) => <label key={id} className="option">

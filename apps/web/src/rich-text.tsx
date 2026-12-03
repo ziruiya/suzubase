@@ -52,14 +52,14 @@ export function RichTextEditor({ id, html, disabled, onChange }: {
   }
 
   return <div className="stack">
-    <div className="inline" role="group" aria-label="Rich text formatting">
-      <button type="button" disabled={disabled} onClick={() => format('formatBlock', 'p')}>Paragraph</button>
-      <button type="button" disabled={disabled} onClick={() => format('bold')}>Bold</button>
-      <button type="button" disabled={disabled} onClick={() => format('insertUnorderedList')}>Bulleted list</button>
-      <button type="button" disabled={disabled} onClick={() => format('insertOrderedList')}>Numbered list</button>
-      <label>Link URL <input value={link} onChange={(event) => setLink(event.target.value)} disabled={disabled} /></label>
+    <div className="inline" role="group" aria-label="書式設定">
+      <button type="button" disabled={disabled} onClick={() => format('formatBlock', 'p')}>段落</button>
+      <button type="button" disabled={disabled} onClick={() => format('bold')}>太字</button>
+      <button type="button" disabled={disabled} onClick={() => format('insertUnorderedList')}>箇条書き</button>
+      <button type="button" disabled={disabled} onClick={() => format('insertOrderedList')}>番号付きリスト</button>
+      <label>リンク URL <input value={link} onChange={(event) => setLink(event.target.value)} disabled={disabled} /></label>
       <button type="button" disabled={disabled || !/^https?:\/\/\S+$/i.test(link.trim())}
-        onClick={() => { format('createLink', link.trim()); setLink(''); }}>Add link</button>
+        onClick={() => { format('createLink', link.trim()); setLink(''); }}>リンクを追加</button>
     </div>
     <div id={id} ref={editor} role="textbox" aria-multiline="true" aria-labelledby={id + '-label'}
       className="rich-text-editor" contentEditable={!disabled}

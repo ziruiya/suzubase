@@ -38,7 +38,7 @@ export function LookupSettings({ token, fields, initial }: { token: string; fiel
       <option value="">Select local field</option>{fields.filter(({ type }) => type === keyType)
         .map((field) => <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}
     </select></label>
-    <p>Copy destinations become read-only snapshot fields.</p>
+    <p>コピー先は読み取り専用のスナップショット項目になります。</p>
     {copies.map((copy, index) => {
       const sourceType = source.find(({ fieldId }) => fieldId === copy.sourceFieldId)?.type;
       return <div className="inline" key={index}>
@@ -66,22 +66,22 @@ export function ReferenceSettings({ fields, value, onChange }: {
   fields: Field[]; value: ReferencePresentation; onChange: (value: ReferencePresentation) => void;
 }) {
   return <fieldset className="stack">
-    <legend>Reference results</legend>
-    <label>Display fields <select multiple value={value.displayFieldIds ?? []} onChange={(event) =>
+    <legend>参照結果の表示</legend>
+    <label>表示フィールド <select multiple value={value.displayFieldIds ?? []} onChange={(event) =>
       onChange({ ...value, displayFieldIds: Array.from(event.target.selectedOptions, (option) => option.value) })}>
       {fields.filter(({ type }) => !['layout', 'attachment', 'lookup', 'related', 'table'].includes(type)).map((field) =>
         <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}
     </select></label>
     <div className="inline">
-      <label>Sort by <select value={value.sort?.fieldId ?? ''} onChange={(event) => onChange({
+      <label>並び替え <select value={value.sort?.fieldId ?? ''} onChange={(event) => onChange({
         ...value, sort: event.target.value ? { fieldId: event.target.value, direction: 'asc' } : undefined,
       })}>
-        <option value="">Record number</option>{fields.filter(({ type }) => fieldContract[type].sort).map((field) =>
+        <option value="">レコード番号</option>{fields.filter(({ type }) => fieldContract[type].sort).map((field) =>
           <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}
       </select></label>
-      {value.sort && <label>Order <select value={value.sort.direction} onChange={(event) => onChange({
+      {value.sort && <label>順序 <select value={value.sort.direction} onChange={(event) => onChange({
         ...value, sort: { fieldId: value.sort!.fieldId, direction: event.target.value === 'desc' ? 'desc' : 'asc' },
-      })}><option value="asc">Ascending</option><option value="desc">Descending</option></select></label>}
+      })}><option value="asc">昇順</option><option value="desc">降順</option></select></label>}
     </div>
     <Conditions conditions={value.conditions ?? []} fields={fields} onChange={(conditions) => onChange({ ...value, conditions })} />
   </fieldset>;
@@ -111,23 +111,23 @@ export function ReferenceSelector({ path, token, fieldId, keyFieldId, recordId, 
   function submit(after?: string) {
     setPage(undefined); setError(''); setSearch({ query: after ? search.query : query, after });
   }
-  return <dialog ref={dialog} className="reference-selector" aria-label="Select reference record" onCancel={close}>
+  return <dialog ref={dialog} className="reference-selector" aria-label="参照レコードを選択" onCancel={close}>
     <div className="stack">
-      <div className="inline spread"><h2>Select reference record</h2><button type="button" onClick={close}>Cancel</button></div>
+      <div className="inline spread"><h2>参照レコードを選択</h2><button type="button" onClick={close}>キャンセル</button></div>
       <div className="inline">
-        <label>Search by reference key <input value={query} onChange={(event) => setQuery(event.target.value)}
+        <label>参照キーで検索 <input value={query} onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); submit(); } }} /></label>
-        <button type="button" onClick={() => submit()}>Search</button>
+        <button type="button" onClick={() => submit()}>検索</button>
       </div>
-      {error ? <p role="alert">{error}</p> : !page ? <p role="status">Loading…</p> : <>
-        {page.items.length === 0 && <p>No records found</p>}
+      {error ? <p role="alert">{error}</p> : !page ? <p role="status">読み込み中…</p> : <>
+        {page.items.length === 0 && <p>レコードが見つかりません</p>}
         <ul className="plain stack">{page.items.map((item) => <li key={item[keyFieldId]} className="panel stack">
           <dl>{page.columns.map(({ fieldId, name }) => <div key={fieldId} className="value-row">
             <dt>{name}</dt><dd>{item[fieldId] ?? '—'}</dd>
           </div>)}</dl>
-          <button type="button" onClick={() => select(item[keyFieldId])}>Select {item[keyFieldId]}</button>
+          <button type="button" onClick={() => select(item[keyFieldId])}>選択</button>
         </li>)}</ul>
-        {page.next && <button type="button" onClick={() => submit(page.next!)}>Next page</button>}
+        {page.next && <button type="button" onClick={() => submit(page.next!)}>次のページ</button>}
       </>}
     </div>
   </dialog>;
@@ -168,8 +168,8 @@ export function LookupRefresh({ path, token, onSaved }: { path: string; token: s
   return <div className="stack">
     {preview && <LookupChanges changes={preview.changes} compare />}
     <div className="inline">
-      <button type="button" disabled={busy} onClick={() => void run()}>{preview ? 'Confirm snapshot refresh' : 'Preview snapshot refresh'}</button>
-      {preview && <button type="button" disabled={busy} onClick={() => setPreview(undefined)}>Cancel</button>}
+      <button type="button" disabled={busy} onClick={() => void run()}>{preview ? 'この内容で更新する' : '更新内容を確認'}</button>
+      {preview && <button type="button" disabled={busy} onClick={() => setPreview(undefined)}>キャンセル</button>}
     </div>
     {error && <p role="alert">{error}</p>}
   </div>;
@@ -188,7 +188,7 @@ export function LookupPreview({ path, token, fieldId, value, recordId, disabled 
       void api<{ changes: Changes }>(path, token, json('POST', { fieldId, key: value, recordId }))
         .then(({ changes }) => setPreview({ value, changes })).catch((error) => { setPreview(undefined); setError(message(error)); })
         .finally(() => setBusy(false));
-    }}>Get snapshot</button>
+    }}>最新の情報を取得</button>
     {preview?.value === value && <LookupChanges changes={preview.changes} />}
     {error && <p role="alert">{error}</p>}
   </div>;

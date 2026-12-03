@@ -28,7 +28,7 @@ export function RecycleBin({ path, session, back }: { path: string; session: Ses
   }
   useEffect(() => { void run(load); }, [path]);
   return <section className="panel stack">
-    <div className="inline spread"><h2>Record recycle bin</h2><button onClick={back}>Back to records</button></div>
+    <div className="inline spread"><h2>ごみ箱</h2><button onClick={back}>レコード一覧に戻る</button></div>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {!busy && !items.length && <p>The recycle bin is empty.</p>}
@@ -41,7 +41,7 @@ export function RecycleBin({ path, session, back }: { path: string; session: Ses
           setNotice('Record ' + item.recordNo + ' was restored.');
           setConfirm(undefined);
           await load();
-        })}>Confirm restore of record {item.recordNo}</button><button onClick={() => setConfirm(undefined)}>Cancel</button>
+        })}>Confirm restore of record {item.recordNo}</button><button onClick={() => setConfirm(undefined)}>キャンセル</button>
       </> : <button onClick={() => setConfirm(item.id)}>Restore record {item.recordNo}</button>}
     </li>)}</ul>
     {cursor && <button disabled={busy} onClick={() => void run(() => load(cursor))}>Load more deleted records</button>}

@@ -4,7 +4,7 @@ import { Component, lazy, Suspense, useCallback, useEffect, useState, type Error
 import { createRoot } from 'react-dom/client';
 import { api, ApiError, appPath, download, json, message, type App, type AppSummary, type Field, type Profile, type Session } from './api';
 import { removeDrafts } from './drafts';
-import { displayValue, normalizeInForm, RecordEditor, RecordValues, RuntimeField } from './forms';
+import { displayValue, lookupDisplay, normalizeInForm, RecordEditor, RecordValues, RuntimeField } from './forms';
 import { useSelectorOptions } from './selector-options';
 import { NotificationCenter, useDesktopNotifications, useUnread } from './notification-center';
 import { AttachmentThumbs } from './thumbs';
@@ -112,15 +112,15 @@ function Login({ onLogin, notice }: { onLogin: (session: Session) => void; notic
   return <main className="login">
     <section className="panel stack">
       <div className="brand"><span aria-hidden="true">S</span> SuzuBase</div>
-      <h1>Sign in</h1>
+      <h1>ログイン</h1>
       {notice && <p role="status">{notice}</p>}
       <form className="stack" onSubmit={(event) => void submit(event)}>
-        <label>Email or login name <input name="account" required autoComplete="username" /></label>
-        <label>Password <input type="password" name="password" required autoComplete="current-password" /></label>
-        {challenge && <label>Authenticator or recovery code
+        <label>メールアドレス <input name="account" required autoComplete="username" /></label>
+        <label>パスワード <input type="password" name="password" required autoComplete="current-password" /></label>
+        {challenge && <label>認証コード（2要素認証）
           <input name="factor" required autoComplete="one-time-code" autoFocus />
         </label>}
-        <button className="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        <button className="primary" disabled={busy}>{busy ? 'ログイン中…' : 'ログイン'}</button>
       </form>
       {error && <p className="error" role="alert">{error}</p>}
     </section>
@@ -163,6 +163,24 @@ function SampleLanding({ info, onLogin, onAdmin }: {
   </main>;
 }
 
+
+/**
+ * Display title of a record: the value of the app's name field
+ * (searchMode 'name'), if the record has one.
+ */
+export function recordTitle(fields: Field[], data: RecordData): string | undefined {
+  const field = fields.find(({ searchMode }) => searchMode === 'name');
+  const value = field ? data[field.fieldId] : undefined;
+  return value ? value : undefined;
+}
+
+/** Aggregate values arrive as raw decimal strings; show them grouped and rounded. */
+export function formatAggregate(value: string | null): string {
+  if (value === null || value === undefined) return '—';
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return value;
+  return numeric.toLocaleString('ja-JP', { maximumFractionDigits: 2 });
+}
 
 function Records({ appId, initialRecord, initialSettingsTab, session, narrow, leave, refreshUnread, prefill, navigate, onFullTextSearch }: { appId: string; initialRecord?: string; initialSettingsTab?: 'Notifications' | 'Automation'; refreshUnread: () => void; session: Session; narrow: boolean; leave: () => void; prefill?: RecordData; navigate?: (appId: string, prefill?: RecordData) => void; onFullTextSearch?: () => void }) {
   const [app, setApp] = useState<App>();
@@ -251,7 +269,8 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       }
       const all = new URLSearchParams(params);
       const target = app.views.find(({ id }) => id === (view ?? app.defaultId));
-      const numbers = target?.aggregateFields ?? app.fields.filter(({ type }) => fieldContract[type].aggregate).slice(0, 3).map(({ fieldId }) => fieldId);
+      const codeLike = ({ code }: Field) => code === 'code' || code.endsWith('_code') || code.endsWith('_key');
+      const numbers = target?.aggregateFields ?? app.fields.filter((field) => fieldContract[field.type].aggregate && !codeLike(field)).slice(0, 3).map(({ fieldId }) => fieldId);
       if (numbers.length) all.set('fields', numbers.join(','));
       if (after) params.set('after', after);
       const result = await api<{ items: Item[]; nextCursor: string | null }>(root + '?' + params, token);
@@ -329,20 +348,30 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     setLocalPrefill(data);
     setForm(undefined);
     setScreen('new');
-    setFeedback('Copied from record ' + form.record.recordNo + '. Review and save to create the new record.'
-      + (skippedAttachments ? ' Attachments were not carried over.' : ''));
+    setFeedback('レコード ' + form.record.recordNo + ' をコピーしました。確認して保存すると新しいレコードが作成されます。'
+      + (skippedAttachments ? ' 添付ファイルは引き継がれません。' : ''));
   }
 
-  if (!app) return <div className="stack"><button onClick={leave}>Applications</button>
-    {maintenance ? <section aria-label="Under maintenance"><h2>Under maintenance</h2>
-      <p>This application is temporarily unavailable while its managers carry out maintenance. Please try again later.</p></section>
-    : error ? <p role="alert" className="error">{error}</p> : <p role="status">Loading…</p>}</div>;
+  if (!app) return <div className="stack"><button onClick={leave}>アプリ</button>
+    {maintenance ? <section aria-label="メンテナンス中"><h2>メンテナンス中</h2>
+      <p>このアプリは管理者によるメンテナンスのため一時的に利用できません。しばらくしてから再度お試しください。</p></section>
+    : error ? <p role="alert" className="error">{error}</p> : <p role="status">読み込み中…</p>}</div>;
 
   const canCreate = app.can.create && !app.archivedAt;
   const selectedView = app.views.find(({ id }) => id === (view ?? app.defaultId));
   const columns = selectedView?.columns.length
     ? selectedView.columns.map(({ fieldId }) => app.fields.find((field) => field.fieldId === fieldId)!).filter(Boolean)
-    : app.fields.filter(({ type }) => type !== 'layout');
+    : (() => {
+        // Default cards follow the form layout order (not the raw field list,
+        // which arrives code-sorted) and skip related fields: they have no
+        // value of their own and would render as a misleading empty dash.
+        const order = new Map<string, number>();
+        (app.formLayout ?? []).flatMap((row) => row.cells ?? []).forEach((cell, index) => {
+          if (!order.has(cell.fieldId)) order.set(cell.fieldId, index);
+        });
+        return app.fields.filter(({ type }) => type !== 'layout' && type !== 'related')
+          .sort((a, b) => (order.get(a.fieldId) ?? 9999) - (order.get(b.fieldId) ?? 9999));
+      })();
   // R1-01 inline editing (F2/F10): double-click a card value to edit it in place.
   const inlineAllowed = !!app.inlineEditEnabled && !session.profile.sampleGuest && app.can.edit && !app.archivedAt;
   const inlineExcluded = ['table', 'lookup', 'related', 'calculation', 'autoNumber', 'attachment', 'richText', 'layout'];
@@ -353,7 +382,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       const { results } = await api<{ results: { id: string; status: number }[] }>(root + '/batch', token, json('PATCH', {
         fieldId: field.fieldId, value, items: [{ id: record.id, revision: record.revision }],
       }));
-      if (results[0] && results[0].status !== 200) throw new Error('The record changed or the value was rejected. Reload and try again.');
+      if (results[0] && results[0].status !== 200) throw new Error('レコードが変更されたか、値が拒否されました。再読み込みしてからお試しください。');
       setInlineEdit(undefined);
       await load();
     } catch (error) { setError(message(error)); }
@@ -391,7 +420,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   const customizationActive = ['list', 'detail'].includes(screen);
 
   return <div className="stack">
-    <nav aria-label="Page location" className="inline breadcrumb"><button onClick={leave}>Applications</button>
+    <nav aria-label="Page location" className="inline breadcrumb"><button onClick={leave}>アプリ</button>
       {screen !== 'list' && <button onClick={back}>{app.name}</button>}</nav>
     <CustomizationRuntime
       appId={app.id}
@@ -421,24 +450,25 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     {screen === 'recycle' && <RecycleBin path={root} session={session} back={back} />}
     {screen === 'settings' && app.can.manage && (!narrow || session.profile.isAdmin) &&
       <Settings app={app} session={session} narrow={narrow} onClose={back} reload={reload} initialTab={initialSettingsTab} />}
+    {(screen === 'new' || screen === 'edit') && selectors.error && <p role="alert">選択肢の読み込みに失敗しました。{selectors.error}</p>}
     {(screen === 'new' || screen === 'edit') && <RecordEditor key={form?.record.id ?? 'new'}
       session={session} app={app} directory={selectors.options} fields={screen === 'edit' ? form!.fields : app.fields} layout={screen === 'edit' ? form!.formLayout : app.formLayout}
       desktopSupported={!narrow}
       record={screen === 'edit' ? form!.record : undefined}
       initialData={screen === 'new' ? (localPrefill ?? prefill) : undefined}
       onCancel={() => screen === 'edit' ? setScreen('detail') : back()}
-      onSaved={(saved) => { setFeedback('Saved to the server'); void open(saved.id); }} />}
+      onSaved={(saved) => { setFeedback('保存しました'); void open(saved.id); }} />}
     {screen === 'detail' && form && <section className="panel stack">
       <div className="inline spread">
-        <h1>Record {form.record.recordNo}</h1>
+        <h1>{recordTitle(form.fields, form.record.data) ?? 'レコード ' + form.record.recordNo}</h1>
         <div className="inline">
-          <button onClick={() => setScreen('print-record')}>Print</button>
-          {canCreate && <button onClick={reuseAsNew}>Reuse as new record</button>}
-          {!app.archivedAt && app.can.edit && form.can.edit && <button className="primary" onClick={() => { setFeedback(''); setScreen('edit'); }}>Edit</button>}
-          {!app.archivedAt && app.can.delete && form.can.delete && <button onClick={() => setConfirm(true)}>Move to recycle bin</button>}
+          <button onClick={() => setScreen('print-record')}>印刷</button>
+          {canCreate && <button onClick={reuseAsNew}>新規レコードとして再利用</button>}
+          {!app.archivedAt && app.can.edit && form.can.edit && <button className="primary" onClick={() => { setFeedback(''); setScreen('edit'); }}>編集</button>}
+          {!app.archivedAt && app.can.delete && form.can.delete && <button onClick={() => setConfirm(true)}>ごみ箱へ移動</button>}
         </div>
       </div>
-      {form.record.migration && <p className="notice">Migrated record · source record no. {form.record.migration.sourceRecordNo ?? '—'} · original author {form.record.migration.sourceActorName ?? form.record.migration.sourceActorId ?? 'unknown'}</p>}
+      {form.record.migration && <p className="notice">移行されたレコード · 移行元レコード番号 {form.record.migration.sourceRecordNo ?? '—'} · 元の作成者 {form.record.migration.sourceActorName ?? form.record.migration.sourceActorId ?? '不明'}</p>}
       {!app.archivedAt && navigate && (app.actions?.length ?? 0) > 0 && <div className="inline" aria-label="Record actions">
         {app.actions!.map((action) => <button key={action.id} type="button" onClick={() => {
           void api<{ targetAppId: string; data: RecordData }>(root + '/' + form.record.id + '/actions/' + action.id + '/prepare', token, json('POST'))
@@ -447,11 +477,11 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
         }}>{action.name}</button>)}
       </div>}
       {confirm && <section className="notice" aria-label="Confirm record deletion">
-        <p>Move record {form.record.recordNo} from Active to Recycle bin?</p>
-        <div className="inline"><button onClick={() => setConfirm(false)}>Cancel</button>
+        <p>レコード {form.record.recordNo} をごみ箱へ移動しますか？</p>
+        <div className="inline"><button onClick={() => setConfirm(false)}>キャンセル</button>
           <button className="danger" onClick={() => { void api(root + '/' + form.record.id, token,
-            json('DELETE', { revision: form.record.revision })).then(() => { back(); setFeedback('Record moved to the recycle bin'); })
-            .catch((error) => setError(message(error))); }}>Confirm move</button></div>
+            json('DELETE', { revision: form.record.revision })).then(() => { back(); setFeedback('レコードをごみ箱へ移動しました'); })
+            .catch((error) => setError(message(error))); }}>移動の確認</button></div>
       </section>}
       {app.workflowStates.length > 0 && <WorkflowDetail key={form.record.id + ':' + form.record.revision}
         record={form.record} session={session} refresh={() => void open(form.record.id)} />}
@@ -460,66 +490,66 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       {app.commentsEnabled && <Comments key={form.record.id} appId={app.id} recordId={form.record.id} session={session}
         archived={!!app.archivedAt} refresh={() => void open(form.record.id)} />}
       <div className="inline">
-        <button onClick={() => loadHistory()}>Show history</button>
+        <button onClick={() => loadHistory()}>履歴を表示</button>
         {app.can.export && <button onClick={() => void download(root + '/' + form.record.id + '/history/export', token, 'history.json')
-          .catch((error) => setError(message(error)))}>Export history</button>}
+          .catch((error) => setError(message(error)))}>エクスポート履歴</button>}
         {session.profile.canReadArchivedFields && <>
           <button onClick={() => void api<Archive>(root + '/' + form.record.id + '/archived-fields', token)
-            .then(setArchive).catch((error) => setError(message(error)))}>Show archived fields</button>
+            .then(setArchive).catch((error) => setError(message(error)))}>アーカイブ済みフィールドを表示</button>
           {app.can.export && <button onClick={() => void download(root + '/' + form.record.id + '/history/export?includeArchived=true',
-            token, 'history-with-archived-fields.json').catch((error) => setError(message(error)))}>Export history with archived fields</button>}
+            token, 'history-with-archived-fields.json').catch((error) => setError(message(error)))}>アーカイブ済みフィールドを含むエクスポート履歴</button>}
         </>}
       </div>
-      {history && <section aria-label="Record history"><h2>History</h2>
+      {history && <section aria-label="Record history"><h2>変更履歴</h2>
         <div className="inline">
-          <label>Event type <select aria-label="History event type" value={historyFilter.kind}
+          <label>イベント種別<select aria-label="History event type" value={historyFilter.kind}
             onChange={(event) => applyHistoryFilter({ ...historyFilter, kind: event.target.value })}>
-            <option value="">All</option>
+            <option value="">すべて</option>
             {[...new Set(history.events.map(({ kind }) => kind))].map((kind) =>
               <option key={kind} value={kind}>{kind}</option>)}
           </select></label>
-          <label>Field <select aria-label="History field" value={historyFilter.fieldId}
+          <label>フィールド<select aria-label="History field" value={historyFilter.fieldId}
             onChange={(event) => applyHistoryFilter({ ...historyFilter, fieldId: event.target.value })}>
-            <option value="">All</option>
+            <option value="">すべて</option>
             {[...new Map(Object.values(history.schemas).flat().map((field) => [field.fieldId, field])).values()]
               .map((field) => <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}
           </select></label>
         </div>
         {history.historyDisabled && <p role="note" className="notice">History recording is off for this application — new changes are not recorded as restorable versions.</p>}
         <ol className="history">{history.events.map((event) =>
-        <li key={event.eventId}><strong>{event.kind === 'WORKFLOW_REPAIR' ? 'Workflow repair' : event.kind}</strong>
-          {event.kind === 'restored' && event.restoredFromRevision != null && <span> · restored to revision {event.restoredFromRevision}</span>} · {event.actorLabel}
-          {event.migration && <span > · Migrated · original actor {event.migration.sourceActorId ?? 'unknown'}</span>}
-          {event.recorded === false && <span> · not recorded (history was off)</span>}
+        <li key={event.eventId}><strong>{event.kind === 'WORKFLOW_REPAIR' ? 'ワークフロー修復' : event.kind}</strong>
+          {event.kind === 'restored' && event.restoredFromRevision != null && <span> · リビジョン {event.restoredFromRevision} に復元</span>} · {event.actorLabel}
+          {event.migration && <span > · 移行済み · 元の作成者 {event.migration.sourceActorId ?? '不明'}</span>}
+          {event.recorded === false && <span> · 記録されませんでした（履歴記録がオフ）</span>}
           <time>{new Date(event.occurredAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</time>
           {event.workflow && <div>{event.workflow.action ?? event.kind} · {event.workflow.from ?? '—'} → {event.workflow.to ?? '—'}
             {event.workflow.reason && ' · ' + event.workflow.reason}
-            {event.workflow.assigneeIds.length > 0 && ' · Assignees: ' + event.workflow.assigneeIds.length}</div>}
+            {event.workflow.assigneeIds.length > 0 && ' · 担当者 ' + event.workflow.assigneeIds.length + ' 名'}</div>}
           {event.changes.map((change) => {
             const field = history.schemas[event.schemaVersion]?.find(({ fieldId }) => fieldId === change.fieldId);
             const format = (value: string | null) => value === null ? '—' : field ? displayValue(field, value, session.profile.timeZone) : value;
             const child = field?.table?.fields.find(({ fieldId }) => fieldId === change.childFieldId);
             return <div key={[change.fieldId, change.rowId, change.childFieldId, change.rowChange].join('/')}>
-              {field?.name ?? change.fieldId}{child && ' · ' + child.name}{change.rowId && ' · Row ' + change.rowId}
+              {field?.name ?? change.fieldId}{child && ' · ' + child.name}{change.rowId && ' · 行 ' + change.rowId}
               {change.rowChange && ' · ' + change.rowChange} · {format(change.oldValue)} → {format(change.newValue)}
             </div>;
           })}
           {!app.archivedAt && app.can.edit && form.can.edit && event.recordRevision !== undefined &&
             event.recorded !== false && event.recordRevision < form.record.revision && (restoreTarget === event.recordRevision
-              ? <span className="inline"><span>Field values and subtable rows return to revision {event.recordRevision}. Attachments come back only if their files still exist — if any is gone, the restore fails and nothing changes. The workflow status does not change.</span><button type="button" onClick={() => {
+              ? <span className="inline"><span>項目値とサブテーブルの行がリビジョン {event.recordRevision} の状態に戻ります。添付ファイルは、ファイルが残っている場合のみ復元されます — どれか1つでも失われていると復元は失敗し、何も変更されません。ワークフローのステータスは変わりません。</span><button type="button" onClick={() => {
                   void api(root + '/' + form.record.id + '/restore-revision', token, json('POST', {
                     revision: form.record.revision, targetRevision: event.recordRevision,
-                  })).then(() => { setRestoreTarget(undefined); setFeedback('Record restored to revision ' + event.recordRevision); void open(form.record.id); })
+                  })).then(() => { setRestoreTarget(undefined); setFeedback('レコードをリビジョン ' + event.recordRevision + ' に復元しました'); void open(form.record.id); })
                     .catch((error) => setError(message(error)));
-                }}>Confirm restore to this version</button>
-                <button type="button" onClick={() => setRestoreTarget(undefined)}>Cancel</button></span>
-              : <button type="button" onClick={() => setRestoreTarget(event.recordRevision)}>Restore to this version</button>)}
+                }}>このバージョンに戻す確認</button>
+                <button type="button" onClick={() => setRestoreTarget(undefined)}>キャンセル</button></span>
+              : <button type="button" onClick={() => setRestoreTarget(event.recordRevision)}>このバージョンに戻す</button>)}
         </li>)}</ol></section>}
-      {archive && <section aria-label="Archived fields"><h2>Archived fields</h2>
+      {archive && <section aria-label="アーカイブ済みフィールド"><h2>アーカイブ済みフィールド</h2>
         {Object.keys(archive.data).length ? <dl>{Object.entries(archive.data).map(([id, value]) => <div key={id}>
           <dt>{archive.definitions[id]?.name ?? id}</dt>
           <dd>{archive.definitions[id] ? displayValue(archive.definitions[id], value, session.profile.timeZone) : value}</dd>
-        </div>)}</dl> : <p>This record has no archived field values.</p>}
+        </div>)}</dl> : <p>このレコードにはアーカイブ済みの項目値がありません。</p>}
       </section>}
     </section>}
     {screen === 'print-record' && form && <RecordPrint app={app} session={session} record={form.record} fields={form.fields}
@@ -527,22 +557,22 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     {screen === 'print-list' && <ListPrint app={app} session={session} viewId={view ?? app.defaultId ?? undefined} category={category}
       search={search} directory={selectors.options} back={() => setScreen('list')} />}
     {screen === 'list' && <>
-      <button type="button" onClick={() => setScreen('notifications')}>App notifications</button>
+      <button type="button" onClick={() => setScreen('notifications')}>アプリ通知</button>
       {app.workflowStates.length > 0 && <div className="inline">
-        <button type="button" onClick={() => setScreen('tasks')}>My tasks</button>
-        {app.can.manage && <button type="button" onClick={() => setScreen('unassigned')}>Records without active assignees</button>}
+        <button type="button" onClick={() => setScreen('tasks')}>自分のタスク</button>
+        {app.can.manage && <button type="button" onClick={() => setScreen('unassigned')}>担当者がいないレコード</button>}
       </div>}
       <div className="heading inline spread">
         <div><h1>{app.name}</h1>{app.description && <p className="muted">{app.description}</p>}</div>
         <div className="inline">
-          {app.can.manage && (!narrow || session.profile.isAdmin) && <button onClick={() => setScreen('settings')}>Settings</button>}
-          {app.can.edit && !app.archivedAt && items.length > 0 && <button onClick={() => setBulkEdit(!bulkEdit)}>Batch edit</button>}
+          {app.can.manage && (!narrow || session.profile.isAdmin) && <button onClick={() => setScreen('settings')}>設定</button>}
+          {app.can.edit && !app.archivedAt && items.length > 0 && <button onClick={() => setBulkEdit(!bulkEdit)}>一括編集</button>}
           {app.can.edit && !app.archivedAt && items.length > 0 && app.workflowStates.length > 0 &&
-            <button onClick={() => setWorkflowBatch(!workflowBatch)}>Batch workflow</button>}
-          <button onClick={() => setChartsOpen(!chartsOpen)}>Charts</button>
-          {onFullTextSearch && <button type="button" onClick={onFullTextSearch}>Full-text search in this app</button>}
-          {session.profile.canManageRecycleBin && app.can.delete && <button onClick={() => setScreen('recycle')}>Record recycle bin</button>}
-          {canCreate && <button className="primary" onClick={() => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); setFeedback(''); }}>New record</button>}
+            <button onClick={() => setWorkflowBatch(!workflowBatch)}>一括処理</button>}
+          <button onClick={() => setChartsOpen(!chartsOpen)}>グラフ</button>
+          {onFullTextSearch && <button type="button" onClick={onFullTextSearch}>このアプリ内を全文検索</button>}
+          {session.profile.canManageRecycleBin && app.can.delete && <button onClick={() => setScreen('recycle')}>ごみ箱</button>}
+          {canCreate && <button className="primary" onClick={() => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); setFeedback(''); }}>レコードを追加</button>}
         </div>
       </div>
       {bulkEdit && app.can.edit && <BulkEdit app={app} directory={selectors.options} path={root} rows={items} session={session} done={() => load()}
@@ -550,16 +580,16 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       {workflowBatch && app.can.edit && <WorkflowBatch app={app} rows={items} session={session} close={() => setWorkflowBatch(false)} />}
       {chartsOpen && <ChartsPanel app={app} token={token} viewId={view ?? app.defaultId ?? undefined}
         timeZone={session.profile.timeZone} directory={selectors.options} close={() => setChartsOpen(false)} />}
-      {app.archivedAt && <p className="notice">This application is archived.</p>}
+      {app.archivedAt && <p className="notice">このアプリはアーカイブされています。</p>}
       <div className="toolbar">
-        {app.views.length > 0 && <label>View <select value={view ?? app.defaultId ?? ''}
+        {app.views.length > 0 && <label>ビュー<select value={view ?? app.defaultId ?? ''}
           onChange={(event) => setView(event.target.value || undefined)}>
-          {!app.defaultId && <option value="">All records</option>}
+          {!app.defaultId && <option value="">すべてのレコード</option>}
           {app.views.map((view) => <option key={view.id} value={view.id}>{view.name}</option>)}
         </select></label>}
-        {app.categories?.enabled && app.categories.nodes.length > 0 && <label>Category <select value={category ?? ''}
+        {app.categories?.enabled && app.categories.nodes.length > 0 && <label>カテゴリ<select value={category ?? ''}
           onChange={(event) => setCategory(event.target.value || undefined)}>
-          <option value="">All categories</option>
+          <option value="">すべてのカテゴリ</option>
           {app.categories.nodes.map((node) => <option key={node.id} value={node.id}>
             {categoryPath(app.categories, node.id).join(' / ') || node.name}</option>)}
         </select></label>}
@@ -568,33 +598,33 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
           const form = new FormData(event.currentTarget);
           setSearch({ field: currentSearchField.fieldId, query: String(form.get('query')), mode: String(form.get('mode')) });
         }}>
-          <label>Search field <select value={currentSearchField.fieldId} onChange={(event) => setSearchField(event.target.value)}>
+          <label>検索フィールド<select value={currentSearchField.fieldId} onChange={(event) => setSearchField(event.target.value)}>
             {searchable.map((field) => <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}</select></label>
-          <label>Match <select name="mode" key={currentSearchField.fieldId}>
-            <option value="exact">Exact</option>{currentSearchField.type === 'phone' && <option value="tail">Phone suffix</option>}
-            {currentSearchField.searchMode === 'customer-id' && <option value="prefix">Prefix</option>}</select></label>
-          <label>Search value <input name="query" type="search" required /></label>
-          <button type="submit">Search</button>
+          <label>一致<select name="mode" key={currentSearchField.fieldId}>
+            <option value="exact">完全一致</option>{currentSearchField.type === 'phone' && <option value="tail">電話番号の下桁</option>}
+            {currentSearchField.searchMode === 'customer-id' && <option value="prefix">前方一致</option>}</select></label>
+          <label>検索値<input name="query" type="search" required /></label>
+          <button type="submit">検索</button>
         </form>}
       </div>
       <div className="inline spread">
-        <p role="status">{busy ? 'Loading records…' : total === undefined ? '' : total + ' records'}</p>
-        {items.length > 0 && <button onClick={() => setScreen('print-list')}>Print list</button>}
+        <p role="status">{busy ? '読み込み中…' : total === undefined ? '' : total + ' 件'}</p>
+        {items.length > 0 && <button onClick={() => setScreen('print-list')}>一覧を印刷</button>}
         {app.can.export && <CsvExport path={base + '/csv/export'} token={token} onError={setError}
           filters={{ ...(view && { view }), ...(search && { field: search.field, query: search.query, mode: search.mode }) }}
-          csvLabel={search ? 'Export search results' : 'Export CSV'} zipLabel="Export CSV and attachments" />}
+          csvLabel={search ? '検索結果をエクスポート' : 'CSVエクスポート'} zipLabel="CSVと添付ファイルをエクスポート" />}
       </div>
       {summary.length > 0 && <div className="inline summaries">{summary.map((entry) =>
         <span key={entry.fieldId}><strong>{app.fields.find(({ fieldId }) => fieldId === entry.fieldId)?.name}</strong> ·
-          {' Sum '}{entry.sum ?? '—'} · Average {entry.average === null ? '—' : entry.average.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1')}</span>)}</div>}
+          {' 合計 '}{formatAggregate(entry.sum)} · 平均 {formatAggregate(entry.average)}</span>)}</div>}
       {calendar ? <section aria-label="Calendar" className="stack">
         <div className="inline spread">
-          <button type="button" onClick={() => setCalendarMonth(calendarMonth - 1)}>← Previous month</button>
+          <button type="button" onClick={() => setCalendarMonth(calendarMonth - 1)}>← 前月</button>
           <strong>{calendarYear} / {calendarMonthIndex + 1}</strong>
-          <button type="button" onClick={() => setCalendarMonth(calendarMonth + 1)}>Next month →</button>
+          <button type="button" onClick={() => setCalendarMonth(calendarMonth + 1)}>次月 →</button>
         </div>
         <div className="calendar-grid">
-          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => <div key={day} className="calendar-head">{day}</div>)}
+          {['月', '火', '水', '木', '金', '土', '日'].map((day) => <div key={day} className="calendar-head">{day}</div>)}
           {Array.from({ length: calendarOffset }, (_, index) => <div key={'blank-' + index} className="calendar-cell muted" />)}
           {Array.from({ length: calendarDays }, (_, index) => index + 1).map((day) => <div key={day} className="calendar-cell">
             <button type="button" className="calendar-day" disabled={!canCreate} onClick={() => createOnDay(day)}>{day}</button>
@@ -602,16 +632,16 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
               onClick={() => { setFeedback(''); void open(record.id); }}>
               {calendarTitleField && record.data[calendarTitleField.fieldId]
                 ? displayValue(calendarTitleField, record.data[calendarTitleField.fieldId], session.profile.timeZone, selectors.options)
-                : 'Record ' + record.recordNo}
+                : 'レコード ' + record.recordNo}
             </button>)}
           </div>)}
         </div>
-        {calendarTruncated && <p className="muted">Showing the first 1,000 records of this month.</p>}
+        {calendarTruncated && <p className="muted">今月は最初の1,000件のみ表示しています。</p>}
       </section> : items.length > 0 ? <section aria-label="Records" className="record-grid">{items.map((record) =>
         <article className="record-card" key={record.id}>
-          <button className="record-link" onClick={() => { setFeedback(''); void open(record.id); }}>Record {record.recordNo}</button>
+          <button className="record-link" onClick={() => { setFeedback(''); void open(record.id); }}>{recordTitle(app.fields, record.data) ?? 'レコード ' + record.recordNo}</button>
           {record.status && app.workflowStates.some(({ code }) => code === record.status) &&
-            <p>State · {app.workflowStates.find(({ code }) => code === record.status)?.name}</p>}
+            <p>ステータス：{app.workflowStates.find(({ code }) => code === record.status)?.name}</p>}
           <dl className={selectedView?.columns.length ? 'view-columns' : undefined}>{columns.map((field, columnIndex) => <div key={field.fieldId}
             className={selectedView?.freezeFirstColumn && columnIndex === 0 ? 'frozen-column' : undefined}
             style={selectedView?.columns.length ? { flexBasis: selectedView.columns.find(({ fieldId }) => fieldId === field.fieldId)?.width } : undefined}>
@@ -620,26 +650,28 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
               ? <span className="inline"><RuntimeField field={field} value={inlineEdit.value} session={session} app={app}
                   directory={selectors.options} disabled={false} onPending={() => undefined}
                   onChange={(value) => setInlineEdit({ recordId: record.id, fieldId: field.fieldId, value })} />
-                <button type="button" onClick={() => void saveInlineEdit(record, field)}>Save</button>
-                <button type="button" onClick={() => setInlineEdit(undefined)}>Cancel</button></span>
+                <button type="button" onClick={() => void saveInlineEdit(record, field)}>保存</button>
+                <button type="button" onClick={() => setInlineEdit(undefined)}>キャンセル</button></span>
               : <span onDoubleClick={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? () =>
                   setInlineEdit({ recordId: record.id, fieldId: field.fieldId, value: record.data[field.fieldId] ?? '' }) : undefined}
-                title={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? 'Double-click to edit' : undefined}>
-                {field.table ? record.data[field.fieldId] ? record.data[field.fieldId] + ' rows' : '—' : record.data[field.fieldId]
-                  ? displayValue(field, record.data[field.fieldId], session.profile.timeZone, selectors.options)
-                  : field.lookup ? record.data[field.lookup.localKeyFieldId] ?? '—' : '—'}</span>}
+                title={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? 'ダブルクリックで編集' : undefined}>
+                {field.table ? record.data[field.fieldId] ? record.data[field.fieldId] + ' 行' : '—' : field.lookup
+                  ? (record.data[field.lookup.localKeyFieldId] ? lookupDisplay(field, record.data) : '—')
+                  : record.data[field.fieldId]
+                    ? displayValue(field, record.data[field.fieldId], session.profile.timeZone, selectors.options)
+                    : '—'}</span>}
               {field.type === 'attachment' && app.thumbnailsEnabled !== false &&
                 <AttachmentThumbs appId={app.id} field={field} value={record.data[field.fieldId]} session={session} />}</dd>
           </div>)}</dl>
         </article>)}</section> : !busy && <section className="panel stack">
-          <h2>No records found</h2>
+          <h2>レコードが見つかりません</h2>
           <div className="inline">
-            {search && <button onClick={() => setSearch(undefined)}>Clear filters</button>}
-            {canCreate && <button className="primary" onClick={() => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); }}>New record</button>}
+            {search && <button onClick={() => setSearch(undefined)}>絞り込みをクリア</button>}
+            {canCreate && <button className="primary" onClick={() => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); }}>レコードを追加</button>}
           </div>
         </section>}
-      {search && items.length > 0 && <div><button onClick={() => setSearch(undefined)}>Clear filters</button></div>}
-      {cursor && <div><button onClick={() => void load(cursor!)} disabled={busy}>Load more records</button></div>}
+      {search && items.length > 0 && <div><button onClick={() => setSearch(undefined)}>絞り込みをクリア</button></div>}
+      {cursor && <div><button onClick={() => void load(cursor!)} disabled={busy}>さらに読み込む</button></div>}
     </>}
     </div>
   </div>;
@@ -732,21 +764,21 @@ function Root() {
         const value = String(new FormData(event.currentTarget).get('q') ?? '').trim();
         if (!value) return;
         setGlobalSearch({ q: value }); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setConditionSearch(false);
-      }}><input name="q" type="search" placeholder="Search all apps" aria-label="Global search" />
-        <button type="submit" aria-label="Submit global search">Search</button></form>
-      <button type="button" onClick={() => { setConditionSearch(true); setGlobalSearch(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>Condition search</button>
+      }}><input name="q" type="search" placeholder="すべてのアプリとコメントを検索" aria-label="全体検索" />
+        <button type="submit" aria-label="検索を実行">検索</button></form>
+      <button type="button" onClick={() => { setConditionSearch(true); setGlobalSearch(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>条件検索</button>
       <div className="inline account"><span>{session.profile.displayName ?? session.profile.email}</span>
         <button type="button" aria-label={'Notifications, ' + unread.count + ' unread'} aria-expanded={notificationOpen}
           onClick={() => { setNotificationOpen(!notificationOpen); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>
           <span aria-hidden="true">🔔</span> {unread.count}
         </button>
         {session.profile.isAdmin && <>
-          <button onClick={() => { setDirectory(true); setSecurity(false); setNotificationOpen(false); setPortalAdmin(false); setNotifyAdmin(false); }}>Directory</button>
-          <button onClick={() => { setSecurity(true); setDirectory(false); setNotificationOpen(false); setPortalAdmin(false); setNotifyAdmin(false); }}>Account security</button>
-          <button onClick={() => { setPortalAdmin(true); setDirectory(false); setSecurity(false); setNotificationOpen(false); setNotifyAdmin(false); }}>Portals</button>
-          <button onClick={() => { setNotifyAdmin(true); setPortalAdmin(false); setDirectory(false); setSecurity(false); setNotificationOpen(false); }}>Notification settings</button>
+          <button onClick={() => { setDirectory(true); setSecurity(false); setNotificationOpen(false); setPortalAdmin(false); setNotifyAdmin(false); }}>ユーザー・組織</button>
+          <button onClick={() => { setSecurity(true); setDirectory(false); setNotificationOpen(false); setPortalAdmin(false); setNotifyAdmin(false); }}>アカウントセキュリティ</button>
+          <button onClick={() => { setPortalAdmin(true); setDirectory(false); setSecurity(false); setNotificationOpen(false); setNotifyAdmin(false); }}>ポータル</button>
+          <button onClick={() => { setNotifyAdmin(true); setPortalAdmin(false); setDirectory(false); setSecurity(false); setNotificationOpen(false); }}>通知設定</button>
         </>}
-        <button onClick={() => { setNotice(''); void logout(); }}>Sign out</button></div>
+        <button onClick={() => { setNotice(''); void logout(); }}>ログアウト</button></div>
     </div></header>
     {session.profile.sampleGuest && <div className="sample-banner" role="note">
       公開サンプル環境です · ひだまり不動産株式会社（架空）の業務システム デモ · テキスト項目は読み取り専用 · データは毎日 04:00 に自動リセット</div>}
@@ -765,7 +797,7 @@ function Root() {
         setSpaceId(undefined);
         setNotificationOpen(false);
       }} /> : oauthSearch ? <OAuthConsent token={session.token} search={oauthSearch} /> : directory ? <Directory session={session} back={() => setDirectory(false)} /> : security ? <AccountSecurity token={session.token} close={() => setSecurity(false)} signInAgain={() => {
-        setNotice('Two-factor settings changed. Sign in again to continue.');
+        setNotice('二要素認証の設定が変更されました。再度ログインしてください。');
         void logout();
       }} /> : spaceId ? <SpacePage session={session} spaceId={spaceId} back={() => setSpaceId(undefined)}
           openApp={(appId) => { setSpaceId(undefined); setCurrent({ appId }); }} />
@@ -778,7 +810,7 @@ function Root() {
             {session.profile.isAdmin && <DeletedSpaces session={session} />}
             {session.profile.canManageRecycleBin && <DeletedApps session={session} />}
             {session.profile.isAdmin && <section className="stack">
-              <button type="button" aria-expanded={importsOpen} onClick={() => setImportsOpen(!importsOpen)}>Import migration package</button>
+              <button type="button" aria-expanded={importsOpen} onClick={() => setImportsOpen(!importsOpen)}>移行パッケージのインポート</button>
               {importsOpen && <ImportWizard session={session} />}
             </section>}
           </div>}

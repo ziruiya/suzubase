@@ -42,11 +42,19 @@ export function expandChartFields(fields: Field[]): Field[] {
 }
 
 const palette = ['#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d'];
-const fmt = (value: string | null) =>
-  value === null ? '—' : value.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
+const fmt = (value: string | null) => {
+  if (value === null) return '—';
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric.toLocaleString('ja-JP', { maximumFractionDigits: 2 }) : value;
+};
+
+const CHART_TYPE_LABELS: Record<string, string> = {
+  bar: '横棒グラフ', column: '棒グラフ', line: '折れ線グラフ', spline: 'スプライン',
+  area: '面グラフ', surface: '3D面グラフ', pie: '円グラフ', table: '表', crosstab: 'クロス集計',
+};
 
 export function keyLabel(field: Field | undefined, value: string | null, timeZone: string, directory?: SelectorOptions) {
-  if (value === null) return '(empty)';
+  if (value === null) return '（空）';
   if (!field) return value;
   return displayValue(field, value, timeZone, directory);
 }
@@ -84,7 +92,7 @@ function seriesModel(fields: Field[], groupBy: AggregateGroupKey[], measures: Ag
   } else {
     measures.forEach((measure, index) => {
       series.push({
-        name: measure.kind === 'count' ? 'Records'
+        name: measure.kind === 'count' ? 'レコード数'
           : (fields.find(({ fieldId }) => fieldId === measure.fieldId)?.name ?? measure.kind) + ' ' + measure.kind,
         values: result.rows.map((row) => row.measures[index] === null ? null : Number(row.measures[index])),
       });
@@ -105,10 +113,10 @@ export function ChartRenderer({ fields, type, style, groupBy, measures, result, 
   timeZone: string; directory?: SelectorOptions;
 }) {
   if (type === 'crosstab' && crosstab) return <CrosstabTable fields={fields} groupBy={groupBy} bundle={crosstab} timeZone={timeZone} directory={directory} />;
-  if (!result) return <p className="muted">No data.</p>;
+  if (!result) return <p className="muted">データがありません。</p>;
   if (type === 'table' || type === 'crosstab') return <AggregateTable fields={fields} groupBy={groupBy} measures={measures} result={result} timeZone={timeZone} directory={directory} />;
   const { categories, series } = seriesModel(fields, groupBy, measures, result, timeZone, directory);
-  if (!categories.length) return <p className="muted">No data.</p>;
+  if (!categories.length) return <p className="muted">データがありません。</p>;
   const width = 720;
   const max = Math.max(0, ...series.flatMap(({ values }) => values.map((v) => v ?? 0)));
   const stackedTotals = categories.map((_, i) => series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0));
@@ -278,13 +286,12 @@ function CrosstabTable({ fields, groupBy, bundle, timeZone, directory }: {
         })}
         <td>{rowTotal.measures.map(fmt).join(' / ')}</td>
       </tr>)}
-      <tr><th>Total</th>
+      <tr><th>合計</th>
         {bundle.colTotals.rows.map((colTotal, i) => <td key={i}>{colTotal.measures.map(fmt).join(' / ')}</td>)}
         <td>{bundle.grandTotal ? bundle.grandTotal.measures.map(fmt).join(' / ') : '—'}</td></tr>
     </tbody></table>
-    <p className="muted">Row, column and grand totals are computed at record level and may differ from
-      the sum of cells when a multi-value field is grouped (cells basis: {bundle.cells.countBasis},
-      totals basis: {bundle.rowTotals.countBasis}).</p>
+    <p className="muted">行・列・全体の合計はレコード単位で計算されます。複数値フィールドでグループ化した場合、
+      セルの合計と異なることがあります（セルの基準：{bundle.cells.countBasis}、合計の基準：{bundle.rowTotals.countBasis}）。</p>
   </div>;
 }
 
@@ -313,58 +320,58 @@ export function ChartEditor({ fields, views, value, onChange, saved }: {
     onChange({ ...value, groupBy });
   };
   return <div className="stack">
-    {saved && <label>Chart name <input value={value.name} required maxLength={120}
+    {saved && <label>グラフ名<input value={value.name} required maxLength={120}
       onChange={(event) => onChange({ ...value, name: event.target.value })} /></label>}
     <div className="inline">
-      <label>Chart type <select aria-label="Chart type" value={value.type} onChange={(event) => onChange({ ...value, type: event.target.value as ChartType })}>
+      <label>グラフの種類<select aria-label="グラフの種類" value={value.type} onChange={(event) => onChange({ ...value, type: event.target.value as ChartType })}>
         {(['bar', 'column', 'line', 'spline', 'area', 'surface', 'pie', 'table', 'crosstab'] as ChartType[])
-          .map((type) => <option key={type} value={type}>{type}</option>)}
+          .map((type) => <option key={type} value={type}>{CHART_TYPE_LABELS[type]}</option>)}
       </select></label>
-      {['bar', 'column', 'area', 'surface'].includes(value.type) && <label>Style <select aria-label="Style" value={value.style ?? 'clustered'}
+      {['bar', 'column', 'area', 'surface'].includes(value.type) && <label>表示スタイル <select aria-label="表示スタイル" value={value.style ?? 'clustered'}
         onChange={(event) => onChange({ ...value, style: event.target.value as ChartStyle })}>
-        <option value="clustered">Clustered</option><option value="stacked">Stacked</option>
-        <option value="percent-stacked">Percent stacked</option>
+        <option value="clustered">集合</option><option value="stacked">積み上げ</option>
+        <option value="percent-stacked">100%積み上げ</option>
       </select></label>}
-      <label>Sort <select aria-label="Sort" value={`${value.sort?.by ?? 'groupKey'}:${value.sort?.direction ?? 'asc'}`}
+      <label>並び順<select aria-label="並び順" value={`${value.sort?.by ?? 'groupKey'}:${value.sort?.direction ?? 'asc'}`}
         onChange={(event) => {
           const [by, direction] = event.target.value.split(':');
           onChange({ ...value, sort: { by: by as 'measure' | 'groupKey', direction: direction as 'asc' | 'desc', measureIndex: 0 } });
         }}>
-        <option value="groupKey:asc">Group · ascending</option><option value="groupKey:desc">Group · descending</option>
-        <option value="measure:desc">Value · descending</option><option value="measure:asc">Value · ascending</option>
+        <option value="groupKey:asc">グループの昇順</option><option value="groupKey:desc">グループの降順</option>
+        <option value="measure:desc">値の降順</option><option value="measure:asc">値の昇順</option>
       </select></label>
-      <label>Inherit view <select aria-label="Inherit view" value={value.viewId ?? ''} onChange={(event) => onChange({ ...value, viewId: event.target.value || undefined })}>
-        <option value="">None (all records)</option>
+      <label>ビューを引き継ぐ<select aria-label="ビューを引き継ぐ" value={value.viewId ?? ''} onChange={(event) => onChange({ ...value, viewId: event.target.value || undefined })}>
+        <option value="">なし（全レコード）</option>
         {views.map((view) => <option key={view.id} value={view.id}>{view.name}</option>)}
       </select></label>
     </div>
     {[0, 1, 2].map((index) => <div className="inline" key={index}>
-      <label>{['Group (large)', 'Group (medium)', 'Group (small)'][index]} <select aria-label={['Group (large)', 'Group (medium)', 'Group (small)'][index]} value={value.groupBy[index]?.fieldId ?? ''}
+      <label>{['グループ（大）', 'グループ（中）', 'グループ（小）'][index]} <select aria-label={['グループ（大）', 'グループ（中）', 'グループ（小）'][index]} value={value.groupBy[index]?.fieldId ?? ''}
         onChange={(event) => {
           const fieldId = event.target.value;
           setGroup(index, fieldId ? { fieldId } : undefined);
         }}>
-        <option value="">None</option>
+        <option value="">なし</option>
         {groupable.map((field) => <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}
       </select></label>
       {value.groupBy[index] && ['date', 'datetime'].includes(groupable.find(({ fieldId }) => fieldId === value.groupBy[index].fieldId)?.type ?? '') &&
-        <label>Bucket <select aria-label="Bucket" value={value.groupBy[index].bucket ?? ''}
+        <label>単位<select aria-label="単位" value={value.groupBy[index].bucket ?? ''}
           onChange={(event) => setGroup(index, { fieldId: value.groupBy[index].fieldId, bucket: (event.target.value || undefined) as AggregateGroupKey['bucket'] })}>
-          <option value="">Exact value</option><option value="day">Day</option><option value="month">Month</option>
-          <option value="quarter">Quarter</option><option value="year">Year</option><option value="fiscalYear">Fiscal year</option>
+          <option value="">完全一致</option><option value="day">日</option><option value="month">月</option>
+          <option value="quarter">四半期</option><option value="year">年</option><option value="fiscalYear">年度</option>
         </select></label>}
     </div>)}
     {value.measures.map((measure, index) => <div className="inline" key={index}>
-      <label>Aggregation <select aria-label="Aggregation" value={measure.kind} onChange={(event) => {
+      <label>集計<select aria-label="集計" value={measure.kind} onChange={(event) => {
         const kind = event.target.value as AggregateMeasure['kind'];
         const measures = [...value.measures];
         measures[index] = kind === 'count' ? { kind } : { kind, fieldId: (measure as { fieldId?: string }).fieldId ?? measurable[0]?.fieldId ?? '' };
         onChange({ ...value, measures });
       }}>
-        <option value="count">Record count</option><option value="sum">Sum</option><option value="avg">Average</option>
-        <option value="max">Maximum</option><option value="min">Minimum</option>
+        <option value="count">レコード数</option><option value="sum">合計</option><option value="avg">平均</option>
+        <option value="max">最大</option><option value="min">最小</option>
       </select></label>
-      {measure.kind !== 'count' && <label>Field <select aria-label="Field" value={(measure as { fieldId: string }).fieldId}
+      {measure.kind !== 'count' && <label>フィールド<select aria-label="フィールド" value={(measure as { fieldId: string }).fieldId}
         onChange={(event) => {
           const measures = [...value.measures];
           measures[index] = { kind: measure.kind, fieldId: event.target.value } as AggregateMeasure;
@@ -374,10 +381,10 @@ export function ChartEditor({ fields, views, value, onChange, saved }: {
           .map((field) => <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}
       </select></label>}
       {value.measures.length > 1 && <button type="button" onClick={() =>
-        onChange({ ...value, measures: value.measures.filter((_, i) => i !== index) })}>Remove</button>}
+        onChange({ ...value, measures: value.measures.filter((_, i) => i !== index) })}>削除</button>}
     </div>)}
     {value.measures.length < 3 && <button type="button" onClick={() =>
-      onChange({ ...value, measures: [...value.measures, { kind: 'count' }] })}>Add aggregation</button>}
+      onChange({ ...value, measures: [...value.measures, { kind: 'count' }] })}>集計を追加</button>}
     <Conditions fields={conditionFields} conditions={value.conditions}
       onChange={(conditions) => onChange({ ...value, conditions })} />
     {saved && <div className="inline">
@@ -385,19 +392,19 @@ export function ChartEditor({ fields, views, value, onChange, saved }: {
         onChange={(event) => onChange({
           ...value,
           schedule: { cadence: value.schedule?.cadence ?? 'daily', time: value.schedule?.time ?? '09:00', enabled: event.target.checked },
-        })} /> Periodic report (scheduled snapshot)</label>
+        })} /> 定期レポート（スケジュール済みスナップショット）</label>
       {value.schedule?.enabled && <>
-        <label>Cadence <select value={value.schedule.cadence} onChange={(event) => onChange({
+        <label>頻度<select value={value.schedule.cadence} onChange={(event) => onChange({
           ...value, schedule: { ...value.schedule!, cadence: event.target.value as 'daily' | 'weekly' | 'monthly' },
         })}>
-          <option value="daily">Daily</option><option value="weekly">Weekly (Monday)</option><option value="monthly">Monthly (1st)</option>
+          <option value="daily">毎日</option><option value="weekly">毎週（月曜）</option><option value="monthly">毎月（1日）</option>
         </select></label>
-        <label>Time <input type="time" value={value.schedule.time} onChange={(event) => onChange({
+        <label>時刻 <input type="time" value={value.schedule.time} onChange={(event) => onChange({
           ...value, schedule: { ...value.schedule!, time: event.target.value },
         })} /></label>
       </>}
     </div>}
-    {value.type === 'crosstab' && <p className="muted">Crosstab needs a large and a medium group; min/max aggregations are not available.</p>}
+    {value.type === 'crosstab' && <p className="muted">クロス集計にはグループ（大）とグループ（中）が必要です。最小値・最大値の集計は使えません。</p>}
   </div>;
 }
 
@@ -422,7 +429,12 @@ export function ChartsPanel({ app, token, viewId, timeZone, directory, close }: 
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    void api<ChartDefinition[]>(base + '/charts', token).then(setCharts).catch((e) => setError(message(e)));
+    void api<ChartDefinition[]>(base + '/charts', token).then((list) => {
+      setCharts(list);
+      // Open on the first saved chart so the panel shows a chart immediately
+      // instead of an empty ad-hoc form.
+      if (list.length) setSelected(list[0].id);
+    }).catch((e) => setError(message(e)));
   }, [app.id]);
 
   const chart = charts.find(({ id }) => id === selected);
@@ -452,46 +464,45 @@ export function ChartsPanel({ app, token, viewId, timeZone, directory, close }: 
 
   useEffect(() => { if (chart) void run(chart, chart.id); }, [selected]);
 
-  return <section className="panel stack" aria-label="Charts">
-    <div className="inline spread"><h2>Charts</h2><button type="button" onClick={close}>Back to records</button></div>
+  return <section className="panel stack" aria-label="グラフ">
+    <div className="inline spread"><h2>グラフ</h2><button type="button" onClick={close}>レコード一覧に戻る</button></div>
     {error && <p role="alert" className="error">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <div className="inline">
-      <label>Chart <select aria-label="Chart" value={selected} onChange={(event) => {
+      <label>グラフ<select aria-label="グラフ" value={selected} onChange={(event) => {
         setSelected(event.target.value); setTypeOverride(undefined); setStyleOverride(undefined); setResponse(undefined);
       }}>
-        <option value="adhoc">Ad hoc aggregation</option>
+        <option value="adhoc">その場で集計</option>
         {charts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label>
-      <label>Display type <select aria-label="Display type" value={effectiveType} onChange={(event) => setTypeOverride(event.target.value as ChartType)}>
+      {selected !== 'adhoc' && <label>表示形式<select aria-label="表示形式" value={effectiveType} onChange={(event) => setTypeOverride(event.target.value as ChartType)}>
         {(['bar', 'column', 'line', 'spline', 'area', 'surface', 'pie', 'table', 'crosstab'] as ChartType[])
-          .map((type) => <option key={type} value={type}>{type}</option>)}
-      </select></label>
-      {['bar', 'column', 'area', 'surface'].includes(effectiveType) && <label>Style <select aria-label="Style" value={effectiveStyle ?? 'clustered'}
-        onChange={(event) => setStyleOverride(event.target.value as ChartStyle)}>
-        <option value="clustered">Clustered</option><option value="stacked">Stacked</option>
-        <option value="percent-stacked">Percent stacked</option>
+          .map((type) => <option key={type} value={type}>{CHART_TYPE_LABELS[type]}</option>)}
       </select></label>}
-      {chart?.viewId && <span className="muted">Inherits the filters of view
-        {' '}{app.views.find(({ id }) => id === chart.viewId)?.name ?? ''}</span>}
-      {selected === 'adhoc' && draft.viewId && <span className="muted">Inherits the filters of the selected view</span>}
+      {selected !== 'adhoc' && ['bar', 'column', 'area', 'surface'].includes(effectiveType) && <label>表示スタイル <select aria-label="表示スタイル" value={effectiveStyle ?? 'clustered'}
+        onChange={(event) => setStyleOverride(event.target.value as ChartStyle)}>
+        <option value="clustered">集合</option><option value="stacked">積み上げ</option>
+        <option value="percent-stacked">100%積み上げ</option>
+      </select></label>}
+      {chart?.viewId && <span className="muted">ビュー「{app.views.find(({ id }) => id === chart.viewId)?.name ?? ''}」の絞り込みを引き継ぎます</span>}
+      {selected === 'adhoc' && draft.viewId && <span className="muted">選択したビューの絞り込みを引き継ぎます</span>}
     </div>
     {selected === 'adhoc' && <>
       <ChartEditor fields={chartFields} views={app.views} value={draft} onChange={setDraft} />
       <div className="inline">
-        <button type="button" className="primary" disabled={busy} onClick={() => void run(draft)}>Aggregate</button>
-        <label>Save as chart <input value={saveName} onChange={(event) => setSaveName(event.target.value)} maxLength={120} /></label>
+        <button type="button" className="primary" disabled={busy} onClick={() => void run(draft)}>集計</button>
+        <label>グラフとして保存 <input value={saveName} onChange={(event) => setSaveName(event.target.value)} maxLength={120} /></label>
         <button type="button" disabled={busy || !saveName.trim()} onClick={() => void (async () => {
           setBusy(true); setError('');
           try {
             await api(base + '/draft/charts', token, json('POST', { ...draft, name: saveName.trim(), type: effectiveType, style: effectiveStyle }));
-            setNotice('Saved to the app draft. Publish it from App settings → Charts to make it available here.');
+            setNotice('アプリの下書きに保存しました。ここで使えるようにするには、アプリ設定 → グラフから公開してください。');
           } catch (e) { setError(message(e)); } finally { setBusy(false); }
-        })()}>Save</button>
+        })()}>保存</button>
       </div>
     </>}
-    {busy && <p role="status">Aggregating…</p>}
-    {snapshotView ? <div className="stack"><p className="muted">Snapshot (read-only)</p>
+    {busy && <p role="status">集計中…</p>}
+    {snapshotView ? <div className="stack"><p className="muted">スナップショット（閲覧のみ）</p>
       <ChartRenderer fields={chartFields} type={effectiveType} style={effectiveStyle}
         groupBy={(snapshotView.chart ?? chart)?.groupBy ?? draft.groupBy}
         measures={(snapshotView.chart ?? chart)?.measures ?? draft.measures}
@@ -504,7 +515,7 @@ export function ChartsPanel({ app, token, viewId, timeZone, directory, close }: 
         result={response.kind === 'aggregate' ? response.result : undefined}
         crosstab={response.kind === 'crosstab' ? response : undefined}
         timeZone={timeZone} directory={directory} />}
-    {snapshots.length > 0 && <div className="stack"><h3>Periodic report snapshots</h3>
+    {snapshots.length > 0 && <div className="stack"><h3>定期レポートのスナップショット</h3>
       <ul className="plain">{snapshots.map((snapshot) => <li key={snapshot.id} className="inline">
         <span>{snapshot.slotKey} · {new Date(snapshot.takenAt).toLocaleString()} · {snapshot.status}</span>
         {snapshot.status === 'ok' && <button type="button" onClick={() => {
@@ -512,9 +523,9 @@ export function ChartsPanel({ app, token, viewId, timeZone, directory, close }: 
           setSnapshotView('rows' in payload
             ? { kind: 'aggregate', chart: chart ?? null, result: payload }
             : { kind: 'crosstab', chart: chart ?? null, ...(payload as CrosstabBundle) });
-        }}>View</button>}
+        }}>ビュー</button>}
       </li>)}</ul>
-      <p className="muted">Snapshots are stored in-app; email delivery is not part of this feature.</p>
+      <p className="muted">スナップショットはアプリ内に保存されます。メール配信はこの機能には含まれません。</p>
     </div>}
   </section>;
 }
@@ -544,13 +555,13 @@ export function ChartSettings({ app, token, fields, path, refresh }: {
         json(id ? 'PUT' : 'POST', value));
       setCharts(configuration.charts);
       setEditing({ name: '', type: 'bar', groupBy: [], measures: [{ kind: 'count' }], conditions: [] });
-      setNotice('Chart saved to the draft. Publish the app to apply it.');
+      setNotice('グラフを下書きに保存しました。アプリを公開すると反映されます。');
       await refresh();
     } catch (e) { setError(message(e)); } finally { setBusy(false); }
   }
 
   return <div className="stack">
-    <h3>Charts</h3>
+    <h3>グラフ</h3>
     {error && <p role="alert" className="error">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <ul className="plain">{charts.map((chart) => <li key={chart.id} className="inline">
@@ -559,18 +570,18 @@ export function ChartSettings({ app, token, fields, path, refresh }: {
         id: chart.id, name: chart.name, type: chart.type, style: chart.style, groupBy: chart.groupBy,
         measures: chart.measures, conditions: chart.conditions ?? [], sort: chart.sort,
         viewId: chart.viewId, schedule: chart.schedule,
-      })}>Edit</button>
+      })}>編集</button>
       <button type="button" disabled={busy} onClick={() => void (async () => {
         setBusy(true);
         try {
           const configuration = await api<{ charts: ChartDefinition[] }>(path + '/draft/charts/' + chart.id, token, json('DELETE'));
           setCharts(configuration.charts); await refresh();
         } catch (e) { setError(message(e)); } finally { setBusy(false); }
-      })()}>Delete</button>
+      })()}>削除</button>
     </li>)}</ul>
     <ChartEditor fields={expandChartFields(fields)} views={app.views} value={editing} saved
       onChange={(next) => setEditing({ ...next, id: editing.id })} />
     <button type="button" className="primary" disabled={busy || !editing.name.trim()} onClick={() => void save()}>
-      {editing.id ? 'Save chart to draft' : 'Add chart to draft'}</button>
+      {editing.id ? 'グラフを下書きに保存' : 'グラフを下書きに追加'}</button>
   </div>;
 }

@@ -16,8 +16,8 @@ import { CustomizationRuntime } from './customization-runtime';
 
 type SaveState = 'editing' | 'local draft saved' | 'submitting' | 'success' | 'failed-retryable' | 'version conflict';
 const statusText: Record<SaveState, string> = {
-  editing: 'Editing', 'local draft saved': 'Draft saved on this device', submitting: 'Submitting',
-  success: 'Saved to the server', 'failed-retryable': 'Save failed. Your edits are still here.', 'version conflict': 'Version conflict',
+  editing: '編集中', 'local draft saved': '下書きをこの端末に保存しました', submitting: '送信中…',
+  success: 'サーバーに保存しました', 'failed-retryable': '保存に失敗しました。編集内容は保持されています。', 'version conflict': 'バージョン競合が発生しました',
 };
 
 function parseArray(value: string) {
@@ -129,7 +129,7 @@ export function defaultRecordValues(fields: Field[], timeZone: string): RecordDa
 export function displayValue(field: Field, value: string, timeZone: string, directory?: SelectorOptions) {
   if (directoryType(field.type)) {
     const option = directory?.[field.type].find(({ id }) => id === value);
-    return option ? option.name + (option.disabled ? '（已停用）' : '') : value;
+    return option ? option.name + (option.disabled ? '（利用停止）' : '') : value;
   }
   if (field.type === 'number' || field.type === 'calculation') return formatNumeric(field, value);
   if (field.type === 'richText') return richTextSummary(value);
@@ -137,11 +137,12 @@ export function displayValue(field: Field, value: string, timeZone: string, dire
     const values = multiOptionFieldTypes.has(field.type) ? parseArray(value) : [value];
     return values.map((id) => {
       const option = field.options.find(({ value }) => value === id);
-      return option?.disabled || !option ? (option?.label ?? id) + '（已失效选项）' : option.label;
+      return option?.disabled || !option ? (option?.label ?? id) + '（無効な選択肢）' : option.label;
     }).join(', ');
   }
-  if (field.type === 'datetime') return inputValue(field, value, timeZone).replace('T', ' ');
-  if (field.type === 'attachment') return parseArray(value).length ? parseArray(value).length + ' attached' : '';
+  if (field.type === 'date') return value.slice(0, 10).replaceAll('-', '/');
+  if (field.type === 'datetime') return inputValue(field, value, timeZone).replace('T', ' ').replace(/^(\d{4})-(\d{2})-(\d{2})/, '$1/$2/$3');
+  if (field.type === 'attachment') return parseArray(value).length ? parseArray(value).length + ' 件の添付ファイル' : '';
   return value;
 }
 
@@ -190,10 +191,10 @@ export function RuntimeField({
   if (directoryType(field.type)) {
     const options = directory?.byField?.[field.fieldId] ?? directory?.[field.type];
     return <select id={id} value={value} disabled={disabled || !options} onChange={(event) => onChange(event.target.value)}>
-      <option value="">{options ? 'Select…' : 'Loading options…'}</option>
+      <option value="">{options ? '選択してください' : '読み込み中…'}</option>
       {value && !options?.some(({ id }) => id === value) && <option value={value}>{value}</option>}
       {options?.map(({ id, name, disabled }) => <option key={id} value={id} disabled={disabled}>
-        {name}{disabled ? '（已停用）' : ''}
+        {name}{disabled ? '（利用停止）' : ''}
       </option>)}
     </select>;
   }
@@ -205,21 +206,21 @@ export function RuntimeField({
         <input type="checkbox" checked={values.includes(option.value)} disabled={disabled || option.disabled}
           onChange={(event) => onChange(JSON.stringify(event.target.checked
             ? [...values, option.value] : values.filter((id) => id !== option.value)))} /> {option.label}
-        {option.disabled ? '（已失效选项）' : ''}
+        {option.disabled ? '（無効な選択肢）' : ''}
       </label>)}</div>;
   }
   if (field.type === 'radio') {
     return <div id={id} role="group" aria-labelledby={id + '-label'} style={field.attributes?.arrangement === 'vertical' ? { display: 'grid', justifyItems: 'start' } : undefined}>{field.options.map((option) =>
       <label className="option" key={option.value}>
         <input type="radio" name={id} checked={value === option.value} disabled={disabled || option.disabled}
-          onChange={() => onChange(option.value)} /> {option.label}{option.disabled ? '（已失效选项）' : ''}
+          onChange={() => onChange(option.value)} /> {option.label}{option.disabled ? '（無効な選択肢）' : ''}
       </label>)}</div>;
   }
   if (field.type === 'select') {
     return <select id={id} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled}>
-      <option value="">Select…</option>
+      <option value="">選択してください</option>
       {field.options.map((option) => <option key={option.value} value={option.value} disabled={option.disabled}>
-        {option.label}{option.disabled ? '（已失效选项）' : ''}
+        {option.label}{option.disabled ? '（無効な選択肢）' : ''}
       </option>)}
     </select>;
   }
@@ -227,19 +228,19 @@ export function RuntimeField({
     return <div className="attachment">
       <input id={id} type="file" multiple accept="image/png,image/jpeg,application/pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/csv,text/markdown" disabled={uploading || disabled}
         onChange={(event) => { void upload(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
-      <label htmlFor={id + '-camera'}>Take a photo</label>
+      <label htmlFor={id + '-camera'}>写真を撮る</label>
       <input id={id + '-camera'} type="file" accept="image/*" capture="environment" disabled={uploading || disabled}
         onChange={(event) => { void upload(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
       {values.map((fileId, index) => <div key={fileId} className="inline">
-        <span>Attachment {index + 1}</span>
+        <span>添付ファイル {index + 1}</span>
         <button type="button" disabled={uploading || disabled}
-          onClick={() => onChange(JSON.stringify(values.filter((id) => id !== fileId)))}>Remove</button>
+          onClick={() => onChange(JSON.stringify(values.filter((id) => id !== fileId)))}>削除</button>
       </div>)}
-      {uploading && <p role="status">Uploading…</p>}
+      {uploading && <p role="status">アップロード中…</p>}
       {pending.map(({ file, error }, index) => <p key={index} role="alert">{file.name} · {error}</p>)}
       {pending.length > 0 && <div className="inline">
-        <button type="button" disabled={uploading || disabled} onClick={() => void upload(pending.map(({ file }) => file))}>Retry upload</button>
-        <button type="button" disabled={uploading || disabled} onClick={() => { setPending([]); onPending([]); }}>Discard failed uploads</button>
+        <button type="button" disabled={uploading || disabled} onClick={() => void upload(pending.map(({ file }) => file))}>アップロードを再試行</button>
+        <button type="button" disabled={uploading || disabled} onClick={() => { setPending([]); onPending([]); }}>失敗したアップロードを破棄</button>
       </div>}
     </div>;
   }
@@ -278,7 +279,7 @@ function Subtable({ field, value, session, app, directory, disabled, creating, o
     onChange?.(JSON.stringify(copy));
   }
   return <div className="stack">
-    {rows.length === 0 && <p>No rows</p>}
+    {rows.length === 0 && <p>行がありません</p>}
     {rows.map((row, index) => <details className="panel" key={row.rowId}>
       <summary>Row {index + 1}</summary>
       <div className="stack">
@@ -294,17 +295,24 @@ function Subtable({ field, value, session, app, directory, disabled, creating, o
         })}
         {canEdit && <div className="inline">
           {(creating || table.reorderRows) && <>
-            <button type="button" disabled={index === 0} onClick={() => move(index, -1)}>Move up</button>
-            <button type="button" disabled={index === rows.length - 1} onClick={() => move(index, 1)}>Move down</button>
+            <button type="button" disabled={index === 0} onClick={() => move(index, -1)}>上へ移動</button>
+            <button type="button" disabled={index === rows.length - 1} onClick={() => move(index, 1)}>下へ移動</button>
           </>}
           {(creating || table.deleteRows) && <button type="button" disabled={rows.length <= table.minRows}
-            onClick={() => onChange?.(JSON.stringify(rows.filter(({ rowId }) => rowId !== row.rowId)))}>Remove row</button>}
+            onClick={() => onChange?.(JSON.stringify(rows.filter(({ rowId }) => rowId !== row.rowId)))}>行を削除</button>}
         </div>}
       </div>
     </details>)}
     {canEdit && (creating || table.addRows) && <button type="button" disabled={rows.length >= table.maxRows}
-      onClick={() => onChange?.(JSON.stringify([...rows, { rowId: crypto.randomUUID(), data: {} }]))}>Add row</button>}
+      onClick={() => onChange?.(JSON.stringify([...rows, { rowId: crypto.randomUUID(), data: {} }]))}>行を追加</button>}
   </div>;
+}
+
+/** Lookup fields show their key together with the copied snapshot values (e.g. 2001（株式会社北星食品）). */
+export function lookupDisplay(field: Field, data: RecordData): string {
+  const key = data[field.lookup!.localKeyFieldId] ?? '—';
+  const copies = (field.lookup!.copies ?? []).map((copy) => data[copy.targetFieldId]).filter(Boolean);
+  return copies.length ? `${key}（${copies.join('・')}）` : key;
 }
 
 export function RecordValues({ fields, layout, record, session, app, directory, onRefresh }: { onRefresh?: (record: RecordResponse) => void; directory?: SelectorOptions; fields: Field[]; layout: FormLayout; record: RecordResponse; session: Session; app: App }) {
@@ -314,14 +322,14 @@ export function RecordValues({ fields, layout, record, session, app, directory, 
       <dt>{field.attributes?.hideName ? '' : field.name}</dt>
       <dd>{field.table ? <Subtable field={field} value={record.data[field.fieldId] ?? ''} session={session} app={app} directory={directory} />
         : field.related ? <RelatedRecords token={session.token} appId={app.id} recordId={record.id} fieldId={field.fieldId} /> : field.lookup ? <>
-        {record.data[field.lookup.localKeyFieldId] ?? '—'}
+        {lookupDisplay(field, record.data)}
         {onRefresh && fields.some((key) => key.fieldId === field.lookup!.localKeyFieldId && key.editable) &&
           record.data[field.lookup.localKeyFieldId] && <LookupRefresh token={session.token} onSaved={onRefresh}
             path={appPath(app.id) + '/records/' + record.id + '/lookups/' + field.fieldId + '/refresh'} />}
       </> : field.type === 'attachment'
         ? <>{parseArray(record.data[field.fieldId]).map((id, index) => <button key={id} type="button"
           onClick={() => void download(appPath(app.id) + '/files/' + id, session.token, 'attachment-' + (index + 1))
-            .catch((error) => setError(message(error)))}>Download attachment {index + 1}</button>)}
+            .catch((error) => setError(message(error)))}>添付ファイル {index + 1} をダウンロード</button>)}
           {app.thumbnailsEnabled !== false &&
             <AttachmentThumbs appId={app.id} field={field} value={record.data[field.fieldId]} session={session} />}</>
         : field.type === 'richText' && record.data[field.fieldId]
@@ -417,7 +425,7 @@ export function RecordEditor({
       return;
     }
     if ([...pending.current.values()].some((names) => names.length) || reselect.length) {
-      setError('Retry or discard pending attachments before saving.');
+      setError('保留中の添付ファイルを再試行するか破棄してから保存してください。');
       return;
     }
     const data: RecordData = {};
@@ -477,6 +485,8 @@ export function RecordEditor({
     };
     walk(null, 0);
   }
+  const titleField = fields.find(({ searchMode }) => searchMode === 'name');
+  const recordTitle = record && titleField ? record.data[titleField.fieldId] : undefined;
   return <form className="editor stack" onSubmit={form.handleSubmit(submit)} noValidate>
     <CustomizationRuntime
       appId={app.id}
@@ -504,13 +514,13 @@ export function RecordEditor({
         return true;
       }}
     />
-    <div className="inline spread"><h2>{record ? 'Edit record ' + record.recordNo : 'New record'}</h2>
-      <button type="button" onClick={onCancel} disabled={busy}>Cancel</button></div>
+    <div className="inline spread"><h2>{record ? 'レコードの編集' + (recordTitle ? '（' + recordTitle + '）' : '') : 'レコードの新規作成'}</h2>
+      <button type="button" onClick={onCancel} disabled={busy}>キャンセル</button></div>
     <p role="status">{statusText[state]}</p>
     {error && <p role="alert" className="error">{error}</p>}
     {recovery && <section className="notice" aria-label="Recover local draft">
-      <p>{recovery.scope[4] === scope[4] ? 'A local draft is available.' :
-        'Form version changed. Recover the matching fields and check the current form before submitting.'}</p>
+      <p>{recovery.scope[4] === scope[4] ? '保存された下書きがあります。' :
+        'フォームのバージョンが変わっています。該当する項目だけを復元し、送信前に現在のフォームをご確認ください。'}</p>
       <div className="inline">
         <button type="button" onClick={() => {
           const changedOnServer = baseline && recovery.revision !== baseline.revision;
@@ -524,23 +534,23 @@ export function RecordEditor({
           setReselect(recovery.pendingFiles.map(({ name }) => name));
           activeDraft.current = recovery;
           setRecovery(undefined);
-        }}>Recover draft</button>
+        }}>下書きを復元</button>
         <button type="button" onClick={() => {
           void removeDrafts((draft) => draft.key === recovery.key).catch(() => undefined);
           setRecovery(undefined);
-        }}>Discard draft</button>
+        }}>下書きを破棄</button>
       </div>
     </section>}
     {reselect.length > 0 && <div className="notice">
-      <p>Choose these files again if needed. The draft saved filenames only: {reselect.join(', ')}</p>
-      <button type="button" onClick={() => setReselect([])}>Acknowledge and choose files</button>
+      <p>必要に応じて、これらのファイルを選び直してください。下書きに残っているのはファイル名のみです：{reselect.join(', ')}</p>
+      <button type="button" onClick={() => setReselect([])}>確認してファイルを選択</button>
     </div>}
     {latest && <section className="notice" aria-label="Record version conflict">
-      <h3>Server revision {latest.revision}</h3>
+      <h3>サーバーのリビジョン {latest.revision}</h3>
       <dl className="conflict">
         {fields.filter(({ fieldId }) => (latest.data[fieldId] ?? '') !== (form.getValues(fieldId) ?? '')).map((field) =>
-          <div key={field.fieldId}><dt>{field.name}</dt><dd>Server · {latest.data[field.fieldId] || '—'}</dd>
-            <dd>Your edit · {form.getValues(field.fieldId) || '—'}</dd></div>)}
+          <div key={field.fieldId}><dt>{field.name}</dt><dd>サーバー側 · {latest.data[field.fieldId] || '—'}</dd>
+            <dd>編集中の値 · {form.getValues(field.fieldId) || '—'}</dd></div>)}
       </dl>
       <button type="button" onClick={() => {
         const values = editableValues(form.getValues());
@@ -549,7 +559,7 @@ export function RecordEditor({
         setBaseline(latest);
         setLatest(undefined);
         setState('editing');
-      }}>Copy my changes onto the latest version</button>
+      }}>自分の変更を最新バージョンにコピー</button>
     </section>}
     <FormGrid fields={fields} layout={layout} render={(field) => <div className="form-field">
       <label htmlFor={'field-' + field.fieldId} id={'field-' + field.fieldId + '-label'}>{field.attributes?.hideName ? '' : field.name}{field.required ? ' *' : ''}</label>
@@ -562,7 +572,7 @@ export function RecordEditor({
         path={appPath(app.id) + '/records/lookup-preview'} disabled={busy}
         value={watchedValues[field.lookup.localKeyFieldId] ?? ''} />
       {fields.some((key) => key.fieldId === field.lookup!.localKeyFieldId && key.editable) &&
-        <button type="button" disabled={busy} onClick={() => setSelecting(field)}>Select reference record</button>}
+        <button type="button" disabled={busy} onClick={() => setSelecting(field)}>参照レコードを選択</button>}
       </> :
       <Controller name={field.fieldId} control={form.control} defaultValue="" render={({ field: input, fieldState }) => <>
         <RuntimeField field={field} value={input.value ?? ''} session={session} app={app} disabled={busy} directory={directory}
@@ -579,28 +589,28 @@ export function RecordEditor({
         setSelecting(undefined);
       }} />}
     {app.categories?.enabled && orderedCategories.length > 0 && <fieldset className="stack">
-      <legend>Categories</legend>
+      <legend>カテゴリ</legend>
       {orderedCategories.map(({ node, depth }) => <label className="option" key={node.id} style={{ marginLeft: depth * 20 }}>
         <input type="checkbox" checked={categoryIds.includes(node.id)} disabled={busy}
           onChange={(event) => setCategoryIds((previous) => event.target.checked
             ? [...previous, node.id] : previous.filter((id) => id !== node.id))} /> {node.name}
       </label>)}
     </fieldset>}
-    <p className="muted">Date and time use {profile.timeZone}.</p>
-    {allowDraft ? <details><summary>About local drafts</summary>
-      <p>Drafts stay in this browser and expire after {profile.draftExpiryHours / 24} days. Signing out clears your drafts.
-        This storage is accessible to other people with access to this browser. Keep passwords and tokens out of record fields.
-        Private browsing or clearing site data can remove drafts. File entries keep uploaded IDs or filenames.
-        Choose unuploaded files again when recovering a draft.</p>
-    </details> : <p className="muted">Local drafts are disabled in settings.</p>}
+    <p className="muted">日時は {profile.timeZone} で表示・入力します。</p>
+    {allowDraft ? <details><summary>下書きについて</summary>
+      <p>下書きはこのブラウザに保存され、{profile.draftExpiryHours / 24} 日で期限切れになります。サインアウトすると下書きは消去されます。
+        この保存領域は、同じブラウザを使える他の人も参照できます。パスワードやトークンをレコード項目に入力しないでください。
+        プライベートブラウズやサイトデータの消去で下書きが消えることがあります。ファイル項目はアップロード済み ID またはファイル名のみを保持します。
+        下書きを復元するときは、未アップロードのファイルを選び直してください。</p>
+    </details> : <p className="muted">ローカル下書きは設定で無効になっています。</p>}
     {guest && <div className="stack">
       <p className="muted">サンプル環境：テキスト項目は読み取り専用です。変更できるのはプルダウン・数値・日付などの構造化項目のみです。送信前に本人確認（Turnstile）が必要です。</p>
       {siteKey && <Turnstile siteKey={siteKey} resetSignal={turnstileReset}
         onToken={(token) => { turnstileToken.current = token; }} />}
     </div>}
     <div className="save-bar inline" style={{ bottom: focusInset }}>
-      {allowDraft && <button type="button" disabled={busy} onClick={() => void saveDraft()}>Save local draft</button>}
-      <button className="primary" disabled={busy || Boolean(latest)} type="submit">Save to server</button>
+      {allowDraft && <button type="button" disabled={busy} onClick={() => void saveDraft()}>下書きを保存</button>}
+      <button className="primary" disabled={busy || Boolean(latest)} type="submit">保存する</button>
     </div>
   </form>;
 }
