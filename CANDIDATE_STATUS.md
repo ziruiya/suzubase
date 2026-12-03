@@ -2,7 +2,107 @@
 
 **State: `CODE_COMPLETE_PENDING_EVIDENCE`.** The isolated code work and local verification are complete for the changes recorded below, but the candidate is not review-approved, Muse-accepted, deployed, or production-accepted. No production service, database, domain, or demo data was changed.
 
-**Current code snapshot before this documentation-only update:** branch `ziruiya06-suzubase-2-0-construction`, HEAD `b3f53851c86ce6d6b4211a1079dc98a0c902c57e`. The checked-in migration journal has 88 entries (`0000`–`0087`), latest `0087_workflow_instructions_comment_threads`. The point-in-time evidence below retains the SHAs and migration counts applicable to each earlier test run.
+**Current code snapshot before this documentation-only update:** branch `ziruiya06-suzubase-2-0-construction`, HEAD `89d5a23e1f37c924c71e79e55f637f87f6ca8e85`. The checked-in migration journal has 88 entries (`0000`–`0087`), latest `0087_workflow_instructions_comment_threads`. The point-in-time evidence below retains the SHAs and migration counts applicable to each earlier test run.
+
+## Closing batch registration (2026-12-03, unified HEAD)
+
+The two construction lines were merged on 2026-12-03: the Copilot line
+(`0ca187b` -> `b3f5385` -> `a3be8ba`, journal 87) and the B5 line were unified by
+rebasing B5 onto `a3be8ba` with zero conflicts (file surfaces do not overlap;
+migration `0087_workflow_instructions_comment_threads` keeps its number as
+journal entry 88). Frozen code candidate: HEAD `89d5a23` (this registration is
+a documentation-only follow-up on top of it), migration journal 88 entries
+(`0000`-`0087`).
+
+Per-batch closure evidence:
+
+- **B1 (D5 formula functions + D1 text auto-calculation)** - commits `eb7b851`,
+  `912af21` on the shared base `0ca187b`. Decimal formula engine with
+  SUM/MIN/MAX/AVERAGE/COUNT/ROUND/ROUNDUP/ROUNDDOWN/ABS, publish-gate
+  validation, editor function help; text fields accept formulas as read-only
+  computed snapshots with dependency recalculation. Declared out of scope by
+  the builder and recorded: cross-row/multi-select aggregation, chained
+  computed-field references, subtable text columns. Covered by the full
+  integration run below (gate1-schema cases pass).
+- **B2 (D10-D12 selector candidate restriction)** - commit `2e4aba0`.
+  Selector options are filtered per field configuration instead of returning
+  the tenant-wide directory. `selector-candidates` passes in the phase-2 run.
+- **B3 (A6 favorites + portal group filter)** - commits `e2c43cb`, `bc9c9d0`,
+  plus closing fix `89d5a23`; migration `0085` (journal 86 at that point),
+  `app_favorites` table with RLS. Closing fix: the batch had shipped the
+  `PUT`/`DELETE /apps/{appId}/favorite` routes without OpenAPI contracts, so
+  the OpenAPI document endpoint returned 500 (see GF-11 below); contracts are
+  now registered and the document builds.
+- **B4 (F6 CSV import mapping persistence + P5 export options)** - commits
+  `655cbf0`, `0ca187b`; migration `0086_csv_import_mappings` (journal 87).
+- **B5 (K4 workflow executor instructions + N1 comment threads/rich text)** -
+  commits `3fa048a`, `f204c75`, `dc34672` (rebased onto `a3be8ba`); migration
+  `0087_workflow_instructions_comment_threads` (journal 88). First run 9/10;
+  the remaining failure was fixture-level only: round 3 reorders the N1
+  fixture to publish the schema, publish an ACL draft that also grants the
+  owner create/edit (admins do not bypass ACL), and only then create records.
+  `gate2-comments` passes in full (G2-08 + N1) on the merged tree; the
+  implementation body was not changed by the fixture fix.
+- **B6 (M1 ACL subjects: creator + Everyone)** - commit `b3f5385` plus the
+  one-line test correction `998d08e`. Implementation accepted as PASS on code
+  reading: Everyone evaluates through both paths and only matches formal
+  tenant members; creator is evaluated inside `AuthorizationService.matches()`
+  against `records.createdBy`; change surface is 8 files. The single failing
+  assertion was a wrong test expectation: a guest session receives 403 on
+  `GET /apps` by SG-B design (guests never enumerate the app list), and that
+  endpoint is outside the B6 change surface; the subtest now expects 403.
+  `gate1-acl` + `r7-guests` rerun on the merged tree: 28/28 pass.
+- **REL-DOC-01 (release documentation alignment)** - commits `a3be8ba`,
+  `3c146cb`. CHANGELOG/UPGRADE/README/CANDIDATE_STATUS/
+  SECURITY_REMEDIATION_REGISTER/docs brought to the implemented state
+  (JS/CSS customization shipped, SEC-07 single-instance wording, demo-site
+  attribution); migration totals corrected 87 -> 88 after the B5 merge.
+
+Full-candidate verification on the merged tree (UMIDORI, clone
+`/opt/suzubase-codex-r2`; install/build/typecheck/playwright/migrate all exit
+0; migration ledger at 88):
+
+- Integration (`pnpm test` at `3c146cb`): 512 tests, 506 pass, 4 fail,
+  2 cancelled, 0 skipped. The six non-pass items, each classified:
+  - `GF-11` OpenAPI and `P4-fix C2` OpenAPI - deterministic 500 from the
+    missing B3 favorite-route contracts (above). Fixed by `89d5a23`;
+    phase-2 rerun of `gate1-openapi` + `p4-fix-category-contract` +
+    `selector-candidates`: 5/5 pass.
+  - `R5-14` - client-side TimeoutError at the `/search/admin/sync` call
+    (r5-search.test.cjs:633), never an assertion mismatch; the test is
+    calibrated to finish a 1200-document sync inside the client's 10s
+    timeout. Reproduced 3/3 (full suite, file solo, single-test solo) under
+    sustained machine load (load average 18-28 on 8 threads, other lines
+    active) against the accumulated shared test database. B1-B6 do not touch
+    the search path. Environment-calibration timeout; stays on the exception
+    ledger (R5 observe family) with this evidence; re-verify on a quiet
+    machine or fresh test database.
+  - `R6B-18` - timing-sensitive (GPT classification
+    TIMING_SENSITIVE_PENDING_STABILITY_EVIDENCE). Solo rerun of the whole
+    `r6b.test.cjs` file on the merged tree: 23/23 pass, including R6B-13 -
+    stability evidence obtained.
+  - `R6C-A2` / `R6C-A6` - the spawned `worker.js --once` cannot finish one
+    pass within the tests' 300s budget against the accumulated shared test
+    database (92k+ processed outbox rows; worker observed CPU-active, not
+    deadlocked). Solo rerun reproduces the same pair of timeouts while
+    A1/A3/A4/A5 pass. This is the pre-existing, independently filed
+    worker-once test-hygiene leftover, not a merged-batch defect; two hung
+    workers had to be killed to let the in-suite file finish reporting.
+- Audit (`audit-integrity --sample 20`): 6/7 PASS. The single FAIL is
+  `history-vs-revision sample`, the standing GPT-accepted
+  AUDIT_R5_OBSERVE_EXCEPTION (same check, same shared-test-database residue
+  population; 1110 staged records already excluded by stratification).
+- Browser (`pnpm test:browser`): the first attempt is invalid (the runner
+  lacked `SUZUBASE_PREVIEW_ALLOWED_HOSTS`, preview never started, 14/14
+  connection-refused). Rerun with the variable set: 14 tests, 8 pass, 6 fail.
+  All six failures share one root cause: Playwright strict-mode locator
+  collisions with B3's new favorite toggle button, whose accessible name
+  `Favorite <app name>` also matches the tests' app-name locators (the
+  app-card button is the other match). Product behavior is correct
+  (favorites verified by integration tests, including the guest-denial case
+  in `r7-guests`); the browser tests' locators predate the toggle and need
+  scoping to the app card. Recorded as a test-hygiene follow-up; the locator
+  fix was not applied in this batch.
 
 ## D-CODE retest evidence (historical snapshot)
 
