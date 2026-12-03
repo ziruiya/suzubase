@@ -404,6 +404,10 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [applications + '/lifecycle']: { post: { body: appHttp.lifecycleInput, reply: app, conflict: errorSchema } },
   [applications + '/copy']: { post: { body: appHttp.appInput, reply: app, conflict: errorSchema } },
   [applications + '/selector-options']: { get: { reply: selectors } },
+  [applications + '/favorite']: {
+    put: { reply: z.object({ isFavorite: flag }) },
+    delete: { reply: z.object({ isFavorite: flag }) },
+  },
   [applications + '/fields']: { post: { body: appHttp.fieldInput, reply: field.extend({ tenantId: id, appId: id, introducedIn: integer }), conflict: errorSchema } },
   [applications + '/draft']: { get: { reply: draft } },
   [applications + '/draft/fields/{fieldId}']: {
