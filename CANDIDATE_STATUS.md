@@ -2,7 +2,7 @@
 
 **State: `CODE_COMPLETE_PENDING_EVIDENCE`.** The isolated code work and local verification are complete for the changes recorded below, but the candidate is not review-approved, Muse-accepted, deployed, or production-accepted. No production service, database, domain, or demo data was changed.
 
-**Current code snapshot before this documentation-only update:** branch `ziruiya06-suzubase-2-0-construction`, HEAD `b3f53851c86ce6d6b4211a1079dc98a0c902c57e`. The checked-in migration journal has 87 entries (`0000`–`0086`), latest `0086_csv_import_mappings`. The point-in-time evidence below retains the SHAs and migration counts applicable to each earlier test run.
+**Current code snapshot before this documentation-only update:** branch `ziruiya06-suzubase-2-0-construction`, HEAD `b3f53851c86ce6d6b4211a1079dc98a0c902c57e`. The checked-in migration journal has 88 entries (`0000`–`0087`), latest `0087_workflow_instructions_comment_threads`. The point-in-time evidence below retains the SHAs and migration counts applicable to each earlier test run.
 
 ## D-CODE retest evidence (historical snapshot)
 

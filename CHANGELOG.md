@@ -46,4 +46,4 @@ This construction line also implements the following 11 scoped additions; this l
 
 ## Migration journal
 
-At this candidate snapshot the checked-in journal contains 87 entries, `0000` through `0086`; the latest is `0086_csv_import_mappings`. The documentation-only release-note update adds no migration. Migration `0082` and all other historical migrations remain unchanged and must be applied in forward order.
+At this candidate snapshot the checked-in journal contains 88 entries, `0000` through `0087`; the latest is `0087_workflow_instructions_comment_threads`. The documentation-only release-note update adds no migration. Migration `0082` and all other historical migrations remain unchanged and must be applied in forward order.

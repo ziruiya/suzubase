@@ -11,7 +11,7 @@
 
 ## Forward migration and verification
 
-At this candidate snapshot, the repository migration journal contains 87 ordered entries, from `0000` through `0086`; the latest migration is `0086_csv_import_mappings`. The release-documentation update adds no migration. Inspect the rehearsal database's migration ledger before running anything; apply only the missing migrations in order, without editing, deleting, or skipping historical files. Verify the final ledger and RLS state on the isolated copy, then run build, type-check, integration, and browser checks there.
+At this candidate snapshot, the repository migration journal contains 88 ordered entries, from `0000` through `0087`; the latest migration is `0087_workflow_instructions_comment_threads`. The release-documentation update adds no migration. Inspect the rehearsal database's migration ledger before running anything; apply only the missing migrations in order, without editing, deleting, or skipping historical files. Verify the final ledger and RLS state on the isolated copy, then run build, type-check, integration, and browser checks there.
 
 Do not treat the repository journal as evidence of the production database state. Downgrade by restoring the verified backup; no destructive reverse migration is provided.
 
