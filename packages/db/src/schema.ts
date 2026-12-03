@@ -2039,6 +2039,32 @@ export const appCustomizationResources = pgTable('app_customization_resources', 
   }),
 ]);
 
+export const appCustomizationResourceVersions = pgTable('app_customization_resource_versions', {
+  tenantId: tenantId(),
+  appId: uuid('app_id').notNull(),
+  resourceId: uuid('resource_id').notNull(),
+  version: integer().notNull(),
+  kind: text().notNull(),
+  mimeType: text('mime_type').notNull(),
+  content: text().notNull(),
+  sha256: text().notNull(),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.appId, t.resourceId, t.version] }),
+  check('app_customization_resource_versions_version_check', sql`${t.version} >= 1`),
+  check('app_customization_resource_versions_kind_check', sql`${t.kind} IN ('javascript','css')`),
+  check('app_customization_resource_versions_mime_check', sql`${t.mimeType} IN ('text/javascript','text/css')`),
+  foreignKey({
+    columns: [t.tenantId, t.appId, t.resourceId],
+    foreignColumns: [appCustomizationResources.tenantId, appCustomizationResources.appId, appCustomizationResources.id],
+  }),
+  foreignKey({
+    columns: [t.tenantId, t.createdBy],
+    foreignColumns: [tenantMembers.tenantId, tenantMembers.userId],
+  }),
+]);
+
 // R6B: app-level webhook configuration (T8) over the automation engine.
 export const appWebhookConfigs = pgTable('app_webhook_configs', {
   tenantId: tenantId(),

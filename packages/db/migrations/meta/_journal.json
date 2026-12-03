@@ -589,6 +589,13 @@
       "when": 1796100022000,
       "tag": "0083_r2_customization_resources",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796100023000,
+      "tag": "0084_r2_customization_history",
+      "breakpoints": true
     }
   ]
 }

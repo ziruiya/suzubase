@@ -1,7 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Injectable, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { and, appCustomizationResources, apps, eq, isNull, sql, TenantContext, withTenantTransaction } from '@suzubase/db';
+import { and, appCustomizationResourceVersions, appCustomizationResources, apps, eq, isNull, sql, TenantContext, withTenantTransaction } from '@suzubase/db';
 import { z } from 'zod';
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, SessionGuard } from './identity';
@@ -26,6 +26,11 @@ const reorderInput = z.strictObject({
   items: z.array(z.strictObject({ id: identifier, sortOrder: z.int().min(0).max(100000) }))
     .min(1).max(100),
 });
+const resourceVersionInput = z.strictObject({ version: z.int().min(1) });
+
+function hashContent(content: string) {
+  return createHash('sha256').update(content, 'utf8').digest('hex');
+}
 
 function secret(): string {
   const value = process.env.SESSION_SECRET;
@@ -67,7 +72,7 @@ function validateContent(kind: 'javascript' | 'css', content: string) {
       throw new BadRequestException('JavaScript must not use eval, Function, or dynamic module loading');
     }
   } else {
-    if (/(@import\b|expression\s*\(|javascript\s*:|-moz-binding\b|behavior\s*:)/iu.test(content)) {
+    if (/(@import\b|expression\s*\(|javascript\s*:|-moz-binding\b|behavior\s*:|url\s*\()/iu.test(content)) {
       throw new BadRequestException('CSS contains a prohibited import or executable construct');
     }
   }
@@ -105,7 +110,7 @@ export class CustomizationService {
           eq(appCustomizationResources.appId, appId),
           isNull(appCustomizationResources.deletedAt),
         )).orderBy(sql`${appCustomizationResources.version} DESC`).limit(1);
-      const sha256 = createHash('sha256').update(body.content, 'utf8').digest('hex');
+      const sha256 = hashContent(body.content);
       const [row] = await tx.insert(appCustomizationResources).values({
         tenantId: context.tenantId,
         appId,
@@ -120,6 +125,11 @@ export class CustomizationService {
         createdBy: context.userId,
         updatedBy: context.userId,
       }).returning();
+      await tx.insert(appCustomizationResourceVersions).values({
+        tenantId: context.tenantId, appId, resourceId: row.id, version: row.version,
+        kind: row.kind, mimeType: row.mimeType, content: row.content, sha256: row.sha256,
+        createdBy: context.userId,
+      });
       await writeTenantAudit(tx, context, 'app.customization_resource.upload', 'app-customization-resource', row.id,
         { appId, name: row.name, kind: row.kind, sha256, version: row.version });
       return { ...row, content: undefined };
@@ -137,12 +147,12 @@ export class CustomizationService {
         eq(appCustomizationResources.appId, appId),
         eq(appCustomizationResources.id, id),
         isNull(appCustomizationResources.deletedAt),
-      ));
+      )).for('update');
       if (!current) throw new ForbiddenException('No permission');
       const kind = body.kind ?? current.kind as 'javascript' | 'css';
       const content = body.content ?? current.content;
       validateContent(kind, content);
-      const sha256 = createHash('sha256').update(content, 'utf8').digest('hex');
+      const sha256 = hashContent(content);
       const changedContent = body.content !== undefined || body.kind !== undefined;
       const [row] = await tx.update(appCustomizationResources).set({
         ...(body.name !== undefined && { name: body.name }),
@@ -157,9 +167,92 @@ export class CustomizationService {
         eq(appCustomizationResources.appId, appId),
         eq(appCustomizationResources.id, id),
       )).returning();
+      if (changedContent) {
+        await tx.insert(appCustomizationResourceVersions).values({
+          tenantId: context.tenantId, appId, resourceId: row.id, version: row.version,
+          kind: row.kind, mimeType: row.mimeType, content: row.content, sha256: row.sha256,
+          createdBy: context.userId,
+        });
+      }
       await writeTenantAudit(tx, context, 'app.customization_resource.update', 'app-customization-resource', id,
         { appId, version: row.version, sha256, enabled: row.enabled });
       return { ...row, content: undefined };
+    });
+  }
+
+  async versions(context: TenantContext, appId: string, id: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const [app] = await tx.select({ id: apps.id }).from(apps).where(and(
+        this.authorization.appManagementScope(context), eq(apps.id, appId),
+      ));
+      if (!app) throw new ForbiddenException('No permission');
+      const [resource] = await tx.select({ id: appCustomizationResources.id }).from(appCustomizationResources).where(and(
+        eq(appCustomizationResources.tenantId, context.tenantId),
+        eq(appCustomizationResources.appId, appId),
+        eq(appCustomizationResources.id, id),
+        isNull(appCustomizationResources.deletedAt),
+      ));
+      if (!resource) throw new ForbiddenException('No permission');
+      return tx.select({
+        version: appCustomizationResourceVersions.version,
+        kind: appCustomizationResourceVersions.kind,
+        sha256: appCustomizationResourceVersions.sha256,
+        createdBy: appCustomizationResourceVersions.createdBy,
+        createdAt: appCustomizationResourceVersions.createdAt,
+      }).from(appCustomizationResourceVersions).where(and(
+        eq(appCustomizationResourceVersions.tenantId, context.tenantId),
+        eq(appCustomizationResourceVersions.appId, appId),
+        eq(appCustomizationResourceVersions.resourceId, id),
+      )).orderBy(sql`${appCustomizationResourceVersions.version} DESC`);
+    });
+  }
+
+  async rollback(context: TenantContext, appId: string, id: string, targetVersion: number) {
+    return withTenantTransaction(context, async (tx) => {
+      const [app] = await tx.select({ id: apps.id }).from(apps).where(and(
+        this.authorization.appManagementScope(context), eq(apps.id, appId),
+      ));
+      if (!app) throw new ForbiddenException('No permission');
+      const [current] = await tx.select().from(appCustomizationResources).where(and(
+        eq(appCustomizationResources.tenantId, context.tenantId),
+        eq(appCustomizationResources.appId, appId),
+        eq(appCustomizationResources.id, id),
+        isNull(appCustomizationResources.deletedAt),
+      )).for('update');
+      if (!current) throw new ForbiddenException('No permission');
+      const [snapshot] = await tx.select().from(appCustomizationResourceVersions).where(and(
+        eq(appCustomizationResourceVersions.tenantId, context.tenantId),
+        eq(appCustomizationResourceVersions.appId, appId),
+        eq(appCustomizationResourceVersions.resourceId, id),
+        eq(appCustomizationResourceVersions.version, targetVersion),
+      ));
+      if (!snapshot) throw new BadRequestException('Customization version not found');
+      if (hashContent(snapshot.content) !== snapshot.sha256) {
+        throw new BadRequestException('Customization version hash verification failed');
+      }
+      validateContent(snapshot.kind as 'javascript' | 'css', snapshot.content);
+      const version = current.version + 1;
+      const [row] = await tx.update(appCustomizationResources).set({
+        kind: snapshot.kind,
+        mimeType: snapshot.mimeType,
+        content: snapshot.content,
+        sha256: snapshot.sha256,
+        version,
+        updatedBy: context.userId,
+        updatedAt: sql`clock_timestamp()`,
+      }).where(and(
+        eq(appCustomizationResources.tenantId, context.tenantId),
+        eq(appCustomizationResources.appId, appId),
+        eq(appCustomizationResources.id, id),
+      )).returning();
+      await tx.insert(appCustomizationResourceVersions).values({
+        tenantId: context.tenantId, appId, resourceId: id, version,
+        kind: row.kind, mimeType: row.mimeType, content: row.content, sha256: row.sha256,
+        createdBy: context.userId,
+      });
+      await writeTenantAudit(tx, context, 'app.customization_resource.rollback', 'app-customization-resource', id,
+        { appId, restoredVersion: snapshot.version, version, sha256: row.sha256 });
+      return { ...row, content: undefined, restoredVersion: snapshot.version };
     });
   }
 
@@ -311,6 +404,18 @@ export class CustomizationController {
   remove(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('resourceId') resourceId: string) {
     return this.service.remove(context, parseInput(identifier, appId), parseInput(identifier, resourceId));
   }
+
+  @Get(':appId/customization/resources/:resourceId/versions')
+  versions(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('resourceId') resourceId: string) {
+    return this.service.versions(context, parseInput(identifier, appId), parseInput(identifier, resourceId));
+  }
+
+  @Post(':appId/customization/resources/:resourceId/rollback')
+  rollback(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('resourceId') resourceId: string, @Body() body: unknown) {
+    return this.service.rollback(context, parseInput(identifier, appId), parseInput(identifier, resourceId),
+      parseInput(resourceVersionInput, body).version);
+  }
+
   @Post(':appId/customization/emergency-disable')
   emergencyDisable(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string) {
     return this.service.emergencyDisable(context, parseInput(identifier, appId));

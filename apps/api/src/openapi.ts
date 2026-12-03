@@ -341,6 +341,12 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     patch: { body: z.looseObject({ name: text.optional(), kind: z.enum(['javascript', 'css']).optional(), content: text.optional(), sortOrder: integer.optional(), enabled: flag.optional() }), reply: z.looseObject({ id, name: text, kind: z.enum(['javascript', 'css']), sha256: text, version: integer, enabled: flag }) },
     delete: { reply: z.looseObject({ id, deletedAt: dateOrNull }) },
   },
+  '/apps/{appId}/customization/resources/{resourceId}/versions': {
+    get: { reply: z.array(z.looseObject({ version: integer, kind: z.enum(['javascript', 'css']), sha256: text, createdBy: id, createdAt: text })) },
+  },
+  '/apps/{appId}/customization/resources/{resourceId}/rollback': {
+    post: { body: z.object({ version: integer }), reply: z.looseObject({ id, kind: z.enum(['javascript', 'css']), sha256: text, version: integer, restoredVersion: integer }) },
+  },
   '/apps/{appId}/customization/resources/reorder': {
     post: { body: z.object({ items: z.array(z.object({ id, sortOrder: integer })) }), reply: z.object({ ok: flag }) },
   },

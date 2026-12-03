@@ -387,6 +387,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   }
   const searchable = app.fields.filter(({ searchMode, type }) => searchMode || ['phone', 'email'].includes(type));
   const currentSearchField = searchable.find(({ fieldId }) => fieldId === searchField) ?? searchable[0];
+  const customizationActive = ['list', 'detail'].includes(screen);
 
   return <div className="stack">
     <nav aria-label="Page location" className="inline breadcrumb"><button onClick={leave}>Applications</button>
@@ -404,9 +405,14 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
         : screen === 'new' ? { mode: 'create' } : screen === 'edit' && form
           ? { recordId: form.record.id, recordNo: form.record.recordNo, revision: form.record.revision }
           : { mode: 'view' }}
+      active={customizationActive}
+      stylesEnabled={customizationActive}
+      desktopSupported={!narrow}
     />
     {feedback && <p className="banner" role="status">{feedback}</p>}
     {error && <p role="alert" className="error">{error}</p>}
+    {(screen === 'new' || screen === 'edit') && selectors.error && <p role="alert">Could not load directory options. {selectors.error}</p>}
+    <div className="stack" data-customization-app={customizationActive ? app.id : undefined}>
     {screen === 'notifications' && <NotificationCenter session={session} appId={appId}
       onOpen={(_, recordId) => void open(recordId)} onRead={refreshUnread} />}
     {(screen === 'tasks' || screen === 'unassigned') && <Tasks token={token} appId={app.id} unassigned={screen === 'unassigned'}
@@ -414,9 +420,9 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     {screen === 'recycle' && <RecycleBin path={root} session={session} back={back} />}
     {screen === 'settings' && app.can.manage && (!narrow || session.profile.isAdmin) &&
       <Settings app={app} session={session} narrow={narrow} onClose={back} reload={reload} initialTab={initialSettingsTab} />}
-    {(screen === 'new' || screen === 'edit') && selectors.error && <p role="alert">Could not load directory options. {selectors.error}</p>}
     {(screen === 'new' || screen === 'edit') && <RecordEditor key={form?.record.id ?? 'new'}
       session={session} app={app} directory={selectors.options} fields={screen === 'edit' ? form!.fields : app.fields} layout={screen === 'edit' ? form!.formLayout : app.formLayout}
+      desktopSupported={!narrow}
       record={screen === 'edit' ? form!.record : undefined}
       initialData={screen === 'new' ? (localPrefill ?? prefill) : undefined}
       onCancel={() => screen === 'edit' ? setScreen('detail') : back()}
@@ -639,6 +645,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       {search && items.length > 0 && <div><button onClick={() => setSearch(undefined)}>Clear filters</button></div>}
       {cursor && <div><button onClick={() => void load(cursor!)} disabled={busy}>Load more records</button></div>}
     </>}
+    </div>
   </div>;
 }
 

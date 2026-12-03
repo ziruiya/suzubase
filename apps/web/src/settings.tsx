@@ -121,9 +121,12 @@ type CustomizationResource = {
   enabled: boolean;
 };
 
+type CustomizationResourceVersion = { version: number; kind: 'javascript' | 'css'; sha256: string; createdAt: string };
+
 function CustomizationSettings({ app, session }: { app: App; session: Session }) {
   const path = appPath(app.id) + '/customization/resources';
   const [items, setItems] = useState<CustomizationResource[]>([]);
+  const [versions, setVersions] = useState<Record<string, CustomizationResourceVersion[]>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const refresh = async () => setItems(await api<CustomizationResource[]>(path, session.token));
@@ -164,6 +167,28 @@ function CustomizationSettings({ app, session }: { app: App; session: Session })
     } catch (entry) { setError(message(entry)); } finally { setBusy(false); }
   }
 
+  async function toggleVersions(id: string) {
+    if (Object.hasOwn(versions, id)) {
+      setVersions((current) => { const next = { ...current }; delete next[id]; return next; });
+      return;
+    }
+    setBusy(true); setError('');
+    try {
+      const entries = await api<CustomizationResourceVersion[]>(path + '/' + id + '/versions', session.token);
+      setVersions((current) => ({ ...current, [id]: entries }));
+    } catch (entry) { setError(message(entry)); } finally { setBusy(false); }
+  }
+
+  async function rollback(id: string, version: number) {
+    if (!window.confirm(`Restore version ${version} as the current customization?`)) return;
+    setBusy(true); setError('');
+    try {
+      await api(path + '/' + id + '/rollback', session.token, json('POST', { version }));
+      setVersions((current) => { const next = { ...current }; delete next[id]; return next; });
+      await refresh();
+    } catch (entry) { setError(message(entry)); } finally { setBusy(false); }
+  }
+
   async function emergencyDisable() {
     if (!window.confirm('Emergency-disable every customization resource for this app?')) return;
     setBusy(true); setError('');
@@ -198,10 +223,20 @@ function CustomizationSettings({ app, session }: { app: App; session: Session })
       <code>{item.sha256}</code>
       <div className="inline">
         <button type="button" disabled={busy} onClick={() => void patch(item.id, { enabled: !item.enabled })}>{item.enabled ? 'Disable' : 'Enable'}</button>
+        <button type="button" disabled={busy} onClick={() => void toggleVersions(item.id)}>
+          {Object.hasOwn(versions, item.id) ? 'Hide versions' : 'Version history'}
+        </button>
         <button type="button" disabled={busy || index === 0} onClick={() => void reorder(index, -1)}>Move up</button>
         <button type="button" disabled={busy || index === items.length - 1} onClick={() => void reorder(index, 1)}>Move down</button>
         <button type="button" disabled={busy} onClick={() => void remove(item.id)}>Delete</button>
       </div>
+      {versions[item.id] && <ol aria-label={`${item.name} versions`} className="plain">
+        {versions[item.id].map((version) => <li className="inline spread" key={version.version}>
+          <span>v{version.version} · {version.kind} · {new Date(version.createdAt).toLocaleString()}</span>
+          <button type="button" disabled={busy || version.version === item.version}
+            onClick={() => void rollback(item.id, version.version)}>Restore v{version.version}</button>
+        </li>)}
+      </ol>}
     </li>)}</ul>
     <form className="stack" onSubmit={submit}>
       <label>Name <input name="name" required maxLength={120} /></label>

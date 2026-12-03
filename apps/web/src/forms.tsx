@@ -1,5 +1,5 @@
 import { Temporal } from '@js-temporal/polyfill';
-import { multiOptionFieldTypes, optionFieldTypes, type CategoryNode, type FormLayout, type RecordData, type RecordResponse, type TableField, type TableRow } from '@suzubase/shared-types';
+import { customizationV1FieldSupport, multiOptionFieldTypes, normalizeCustomizationFieldValue, optionFieldTypes, type CategoryNode, type FormLayout, type RecordData, type RecordResponse, type TableField, type TableRow } from '@suzubase/shared-types';
 import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
@@ -333,10 +333,11 @@ export function RecordValues({ fields, layout, record, session, app, directory, 
 }
 
 export function RecordEditor({
-  session, app, fields, layout, record, onSaved, onCancel, directory, initialData,
+  session, app, fields, layout, record, onSaved, onCancel, directory, initialData, desktopSupported = true,
 }: {
   session: Session; app: App; fields: Field[]; layout: FormLayout; directory?: SelectorOptions; record?: RecordResponse;
   initialData?: RecordData;
+  desktopSupported?: boolean;
   onSaved: (record: RecordResponse) => void; onCancel: () => void;
 }) {
   const newId = useRef('new:' + crypto.randomUUID());
@@ -424,7 +425,7 @@ export function RecordEditor({
     for (const field of fields.filter(({ editable }) => editable)) {
       try {
         const normalized = normalizeInForm(field, values[field.fieldId] ?? '', profile.timeZone);
-        if (normalized) data[field.fieldId] = normalized;
+        if (normalized || baseline && normalized === '') data[field.fieldId] = normalized;
       } catch (error) {
         form.setError(field.fieldId, { message: message(error) });
         invalid = true;
@@ -484,11 +485,18 @@ export function RecordEditor({
         : busy ? 'record.edit.submit'
         : 'record.edit.show'}
       payload={customizationPayload}
+      desktopSupported={desktopSupported}
       onFieldSet={(fieldId, value) => {
         const field = fields.find((entry) => entry.fieldId === fieldId);
-        if (!field?.editable || state === 'success' || state === 'submitting') return false;
-        form.setValue(fieldId, value ?? '', { shouldDirty: true, shouldValidate: true });
-        return true;
+        if (!field) return { ok: false, reason: 'field-not-editable' };
+        const normalized = normalizeCustomizationFieldValue(field, value);
+        if (!normalized.ok) return normalized;
+        if (customizationV1FieldSupport[field.type] !== 'SUPPORTED'
+          || !field.editable || state === 'success' || state === 'submitting') {
+          return { ok: false, reason: 'field-not-editable' };
+        }
+        form.setValue(fieldId, normalized.value, { shouldDirty: true, shouldValidate: true });
+        return normalized;
       }}
       onSubmitRequest={() => {
         if (busy || state === 'success') return false;
