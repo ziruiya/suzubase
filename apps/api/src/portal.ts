@@ -308,11 +308,11 @@ export class WidgetDataService {
       }
       case 'space-list':
         return this.spacesService.listSpaces(context);
-      case 'app-grid': {
-        const all = await this.schemas.list(context, false);
-        const spaceId = typeof config.spaceId === 'string' ? config.spaceId : null;
-        return spaceId ? all.filter((app) => app.spaceId === spaceId) : all;
-      }
+      case 'app-grid':
+        return this.schemas.list(context, false, {
+          spaceId: typeof config.spaceId === 'string' ? config.spaceId : undefined,
+          groupId: typeof config.groupId === 'string' ? config.groupId : undefined,
+        });
       case 'chart': {
         const appId = String(config.appId);
         const fields = await this.visibleFields(context, appId);

@@ -112,6 +112,7 @@ test('SG-B-01 invite -> accept -> login: guest identity, membership and space en
   // Profile works for guests (own-account surface).
   const profile = await expectRequest(200, '/auth/profile', { token: w.guestToken });
   assert.equal(profile.email, w.guestEmail);
+  assert.equal(profile.guest, true);
 });
 
 test('SG-B-02 boundary: public space without guest access and spaceless apps are invisible', async () => {
@@ -772,4 +773,17 @@ test('SG-B-23 historical notifications mask on access loss and stay masked under
   await invite(w.ownerToken, w.space.id, w.guestEmail);
   const maskedPending = await inboxAs(relogin);
   assert.equal(maskedPending.title, 'Notification');
+});
+
+test('a guest with app view access cannot set or unset a favorite', async () => {
+  const { app, guestToken, guestId, owner } = await guestWorld();
+  await expectRequest(200, '/apps/' + app.id + '/records', { token: guestToken });
+  const path = '/apps/' + app.id + '/favorite';
+  await expectRequest(403, path, { method: 'PUT', token: guestToken });
+  await expectRequest(403, path, { method: 'DELETE', token: guestToken });
+  await withSql(async (db) => {
+    const { rows } = await db.query('SELECT 1 FROM app_favorites WHERE tenant_id = $1 AND user_id = $2',
+      [owner.tenantId, guestId]);
+    assert.deepEqual(rows, []);
+  });
 });

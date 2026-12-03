@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, appPurgeTasks, apps, appCounters, appVersions, eq, records, fields, isNull, lte, memberGroups, organizations, or, recordReferences, recordUniqueValues, spaceAuditEvents, spaces, sql, tenantMembers, users, workflowDefinitions, TenantContext, TenantTransaction, withTenantTransaction,
+  and, appFavorites, appGroups, appPurgeTasks, apps, appCounters, appVersions, eq, records, fields, isNull, lte, memberGroups, organizations, or, recordReferences, recordUniqueValues, spaceAuditEvents, spaces, sql, tenantMembers, users, workflowDefinitions, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
 import { AclConfiguration, AppAction, autoNumberHelp, calculationDisplayFormats, defaultNowSentinel, fieldContract, fieldTypes, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, optionFieldTypes, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, SavedView, type AssigneeSource, type WorkflowAction, type WorkflowState, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
 import { z } from 'zod';
@@ -324,7 +324,7 @@ export class AppSchemaService {
     }
   }
 
-  async list(context: TenantContext, bin: boolean) {
+  async list(context: TenantContext, bin: boolean, filters: { groupId?: string; spaceId?: string } = {}) {
     return withTenantTransaction(context, async (tx) => {
       if (bin && !await this.authorization.requireRecycleAccess(tx, context)) throw new ForbiddenException('无权限');
       // Q11-CODE-06: the bin list must surface everything the restore
@@ -349,14 +349,43 @@ export class AppSchemaService {
       return tx.select({
         id: apps.id, code: apps.code, name: apps.name, description: apps.description, archivedAt: apps.archivedAt,
         deletedAt: apps.deletedAt, spaceId: apps.spaceId,
+        groupId: apps.groupId, groupName: appGroups.name,
+        isFavorite: sql<boolean>`${appFavorites.appId} IS NOT NULL`,
         // Q11: the restore deadline is a database-clock definition
         // (deleted_at + 14 days); changeLifecycle enforces this predicate.
         restoreDeadline: sql<string | null>`CASE WHEN ${apps.deletedAt} IS NULL THEN NULL ELSE ${apps.deletedAt} + interval '14 days' END`,
         restorable: sql<boolean>`${apps.deletedAt} IS NOT NULL AND ${apps.deletedAt} + interval '14 days' > clock_timestamp()`,
-      }).from(apps).where(and(
+      }).from(apps).leftJoin(appGroups, and(
+        eq(appGroups.tenantId, apps.tenantId), eq(appGroups.id, apps.groupId),
+      )).leftJoin(appFavorites, and(
+        eq(appFavorites.tenantId, apps.tenantId), eq(appFavorites.appId, apps.id),
+        eq(appFavorites.userId, context.userId),
+      )).where(and(
+        filters.groupId ? eq(apps.groupId, filters.groupId) : undefined,
+        filters.spaceId ? eq(apps.spaceId, filters.spaceId) : undefined,
         bin ? binScope : this.authorization.appScope(context, undefined),
         bin ? sql`${apps.deletedAt} IS NOT NULL` : isNull(apps.deletedAt),
       )).orderBy(apps.name, apps.id);
+    });
+  }
+
+  async setFavorite(context: TenantContext, appId: string, isFavorite: boolean) {
+    if (context.principalKind === 'guest' || context.principalKind === 'sample-guest') {
+      throw new ForbiddenException('无权限');
+    }
+    return withTenantTransaction(context, async (tx) => {
+      const { tenantId, userId } = context;
+      if (isFavorite) {
+        const [app] = await tx.select({ id: apps.id }).from(apps)
+          .where(this.authorization.appScope(context, appId)).for('key share');
+        if (!app) throw new NotFoundException('无权限');
+        await tx.insert(appFavorites).values({ tenantId, userId, appId }).onConflictDoNothing();
+      } else {
+        await tx.delete(appFavorites).where(and(
+          eq(appFavorites.tenantId, tenantId), eq(appFavorites.userId, userId), eq(appFavorites.appId, appId),
+        ));
+      }
+      return { isFavorite };
     });
   }
 
@@ -1904,8 +1933,21 @@ export class AppSchemaController {
   }
 
   @Get()
-  list(@AuthenticatedTenant() context: TenantContext, @Query('bin') bin: unknown) {
-    return this.schemas.list(context, parseInput(binQuery, bin) === 'true');
+  list(@AuthenticatedTenant() context: TenantContext, @Query('bin') bin: unknown,
+    @Query('groupId') groupId: unknown) {
+    return this.schemas.list(context, parseInput(binQuery, bin) === 'true', {
+      groupId: parseInput(identifier.optional(), groupId),
+    });
+  }
+
+  @Put(':appId/favorite')
+  favorite(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string) {
+    return this.schemas.setFavorite(context, parseInput(identifier, id), true);
+  }
+
+  @Delete(':appId/favorite')
+  unfavorite(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string) {
+    return this.schemas.setFavorite(context, parseInput(identifier, id), false);
   }
 
   @Get(':appId/settings')

@@ -354,6 +354,7 @@ export class SessionProfileController {
       if (!profile) throw new UnauthorizedException('无权限');
       return {
         ...profile, ...context, localDraftLogout: 'clear', draftExpiryHours: 168,
+        guest: context.principalKind === 'guest',
         sampleGuest: await isSampleGuest(context),
       };
     });

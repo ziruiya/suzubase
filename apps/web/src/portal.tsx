@@ -1,6 +1,6 @@
 import type { AggregateResult, ChartDefinition } from '@suzubase/shared-types';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { api, json, message, type AppSummary, type Field, type Session } from './api';
+import { api, appPath, json, message, type AppSummary, type Field, type Session } from './api';
 import { ChartRenderer, type CrosstabBundle } from './charts';
 import { displayValue } from './forms';
 import { RichTextEditor, RichTextValue } from './rich-text';
@@ -315,15 +315,40 @@ function CreateFromFile({ token, navigate }: { token: string; navigate: Navigate
   </div>;
 }
 
-function AppGridView({ session, widget, data, navigate }: {
+interface AppGroup { id: string; name: string }
+interface AppGridItem extends AppSummary {
+  groupId: string | null;
+  groupName: string | null;
+  isFavorite: boolean;
+}
+interface AppFavorites {
+  values: Record<string, boolean>;
+  pending: Record<string, boolean>;
+  set: (appId: string, isFavorite: boolean) => Promise<void>;
+}
+
+function AppGridView({ session, widget, data, navigate, favorites }: {
   session: Session; widget: PortalWidgetInstance; data: unknown; navigate: Navigate;
+  favorites: AppFavorites;
 }) {
   const { token, profile } = session;
   const [creating, setCreating] = useState(false);
   const [templates, setTemplates] = useState<TemplateInfo[]>([]);
   const [spaces, setSpaces] = useState<SpaceSummary[]>([]);
   const [error, setError] = useState('');
-  const apps = data as (AppSummary & { spaceId?: string | null })[];
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [selectedGroup, setSelectedGroup] = useState('');
+  const apps = (data as AppGridItem[]).map((app) => ({
+    ...app, isFavorite: favorites.values[app.id] ?? app.isFavorite,
+  }));
+  const groups = new Map<string, string>();
+  for (const app of apps) {
+    if (app.groupId && app.groupName) groups.set(app.groupId, app.groupName);
+  }
+  const groupId = groups.has(selectedGroup) ? selectedGroup : '';
+  const visible = apps.filter((app) =>
+    (!favoritesOnly || app.isFavorite) && (!groupId || app.groupId === groupId));
+  const canFavorite = !profile.guest && !profile.sampleGuest;
   const canCreate = profile.isAdmin || profile.canCreateApps || profile.allowAppCreation;
   useEffect(() => {
     if (!creating) return;
@@ -343,8 +368,18 @@ function AppGridView({ session, widget, data, navigate }: {
     } catch (error) { setError(message(error)); }
   }
   return <div className="stack">
-    {widget.config.showCreate !== false && canCreate && <div className="inline spread"><span />
-      <button className="primary" onClick={() => setCreating(!creating)}>{creating ? 'Cancel' : 'New application'}</button></div>}
+    <div className="toolbar">
+      {canFavorite && <label className="option"><input type="checkbox" checked={favoritesOnly}
+        onChange={(event) => setFavoritesOnly(event.target.checked)} /> Favorites only</label>}
+      {!widget.config.groupId && groups.size > 0 && <label>Application group <select value={groupId}
+        onChange={(event) => setSelectedGroup(event.target.value)}>
+        <option value="">All groups</option>
+        {[...groups].sort(([, a], [, b]) => a.localeCompare(b)).map(([id, name]) =>
+          <option key={id} value={id}>{name}</option>)}
+      </select></label>}
+      {widget.config.showCreate !== false && canCreate &&
+        <button className="primary" onClick={() => setCreating(!creating)}>{creating ? 'Cancel' : 'New application'}</button>}
+    </div>
     {error && <p className="error" role="alert">{error}</p>}
     {creating && <form className="panel stack" onSubmit={(event) => void create(event)}>
       <label>Name <input name="name" required /></label>
@@ -364,12 +399,20 @@ function AppGridView({ session, widget, data, navigate }: {
       <button className="primary">Create application</button>
     </form>}
     {creating && canCreate && <CreateFromFile token={token} navigate={navigate} />}
-    <div className="app-grid">{apps.map((app) =>
-      <button className="app-card" key={app.id} onClick={() => navigate(app.id)}>
-        <span className="app-icon" aria-hidden="true">{app.name.slice(0, 1)}</span>
-        <span><strong>{app.name}</strong><small>{app.description || app.code}</small>{app.archivedAt && <small>Archived</small>}</span>
-      </button>)}</div>
-    {!apps.length && <p className="muted">No applications are available.</p>}
+    <div className="app-grid">{visible.map((app) =>
+      <div className="app-grid-item" key={app.id}>
+        <button type="button" className="app-card" onClick={() => navigate(app.id)}>
+          <span className="app-icon" aria-hidden="true">{app.name.slice(0, 1)}</span>
+          <span><strong>{app.name}</strong><small>{app.description || app.code}</small>{app.archivedAt && <small>Archived</small>}</span>
+        </button>
+        {canFavorite && <button type="button" className="app-favorite"
+          aria-label={'Favorite ' + app.name} aria-pressed={app.isFavorite} disabled={favorites.pending[app.id]}
+          onClick={() => {
+            setError('');
+            void favorites.set(app.id, !app.isFavorite).catch((error) => setError(message(error)));
+          }}>{app.isFavorite ? '★' : '☆'}</button>}
+      </div>)}</div>
+    {!visible.length && <p className="muted">{favoritesOnly ? 'No favorite applications.' : 'No applications are available.'}</p>}
   </div>;
 }
 
@@ -390,9 +433,9 @@ export function WidgetDataView({ session, typeId, data, navigate, openSpace, onO
   }
 }
 
-function WidgetBlock({ session, portalId, widget, navigate, openSpace, onOpenNotifications }: {
+function WidgetBlock({ session, portalId, widget, navigate, openSpace, onOpenNotifications, favorites }: {
   session: Session; portalId: string; widget: PortalWidgetInstance; navigate: Navigate;
-  openSpace: (id: string) => void; onOpenNotifications?: () => void;
+  openSpace: (id: string) => void; onOpenNotifications?: () => void; favorites: AppFavorites;
 }) {
   const { token } = session;
   const [outcome, setOutcome] = useState<WidgetOutcome>();
@@ -416,7 +459,7 @@ function WidgetBlock({ session, portalId, widget, navigate, openSpace, onOpenNot
       : outcome.state === 'busy' ? <p className="muted">This block is busy. <button type="button" onClick={() => setGeneration((value) => value + 1)}>Retry</button></p>
       : outcome.state === 'error' ? <p className="muted">This block failed to load. <button type="button" onClick={() => setGeneration((value) => value + 1)}>Retry</button></p>
       : outcome.state !== 'ok' ? <p className="muted">This block is not available.</p>
-      : widget.typeId === 'app-grid' ? <AppGridView session={session} widget={widget} data={outcome.data} navigate={navigate} />
+      : widget.typeId === 'app-grid' ? <AppGridView session={session} widget={widget} data={outcome.data} navigate={navigate} favorites={favorites} />
       : widget.typeId === 'record-list' ? <RecordListView session={session} data={outcome.data}
           openRecord={(recordId) => navigate(String(widget.config.appId), recordId)} />
       : <WidgetDataView session={session} typeId={widget.typeId} data={outcome.data} navigate={navigate}
@@ -433,6 +476,23 @@ export function PortalHome({ session, navigate, openSpace, onOpenNotifications }
   const [model, setModel] = useState<PortalViewModel>();
   const [error, setError] = useState('');
   const [pageId, setPageId] = useState<string>();
+  const [favoriteValues, setFavoriteValues] = useState<Record<string, boolean>>({});
+  const [favoritePending, setFavoritePending] = useState<Record<string, boolean>>({});
+  const favorites: AppFavorites = {
+    values: favoriteValues,
+    pending: favoritePending,
+    async set(appId, isFavorite) {
+      setFavoritePending((pending) => ({ ...pending, [appId]: true }));
+      try {
+        const saved = await api<{ isFavorite: boolean }>(
+          appPath(appId) + '/favorite', token, json(isFavorite ? 'PUT' : 'DELETE'),
+        );
+        setFavoriteValues((values) => ({ ...values, [appId]: saved.isFavorite }));
+      } finally {
+        setFavoritePending((pending) => ({ ...pending, [appId]: false }));
+      }
+    },
+  };
   useEffect(() => {
     void api<PortalViewModel>('/portals/home', token)
       .then((next) => { setModel(next); setPageId(next.pages[0]?.id); })
@@ -452,7 +512,7 @@ export function PortalHome({ session, navigate, openSpace, onOpenNotifications }
         ? ' Open Portals in the header to build one.' : ''}</p>
       : <div className="portal-grid">{widgets.map((widget) => <WidgetBlock key={widget.instanceId}
           session={session} portalId={model.portal.id} widget={widget} navigate={navigate}
-          openSpace={openSpace} onOpenNotifications={onOpenNotifications} />)}</div>}
+          openSpace={openSpace} onOpenNotifications={onOpenNotifications} favorites={favorites} />)}</div>}
   </div>;
 }
 
@@ -625,6 +685,7 @@ function PortalEditor({ session, portal, onPublished }: {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [apps, setApps] = useState<(AppSummary & { spaceId?: string | null })[]>([]);
+  const [groups, setGroups] = useState<AppGroup[]>([]);
   const [spaces, setSpaces] = useState<SpaceSummary[]>([]);
   const [appDetails, setAppDetails] = useState<Record<string, {
     views: { id: string; name?: string }[]; fields: Field[]; charts: ChartDefinition[];
@@ -643,6 +704,8 @@ function PortalEditor({ session, portal, onPublished }: {
     void loadDraft().catch((error) => setError(message(error)));
     void loadVersions().catch(() => undefined);
     void api<(AppSummary & { spaceId?: string | null })[]>('/apps', token).then(setApps).catch(() => undefined);
+    void api<{ groups: AppGroup[] }>('/tenant/app-groups', token)
+      .then(({ groups }) => setGroups(groups)).catch((error) => setError(message(error)));
     void api<SpaceSummary[]>('/spaces', token).then(setSpaces).catch(() => undefined);
   }, [portal.id]);
 
@@ -762,7 +825,7 @@ function PortalEditor({ session, portal, onPublished }: {
           return <fieldset className="stack" key={widget.instanceId}>
             <legend>{widget.typeId}{evaluation && evaluation.status !== 'ok'
               ? ' — ' + evaluation.status + (evaluation.reason ? ' (' + evaluation.reason + ')' : '') : ''}</legend>
-            <WidgetConfigForm session={session} widget={widget} apps={apps} spaces={spaces}
+            <WidgetConfigForm session={session} widget={widget} apps={apps} spaces={spaces} groups={groups}
               appDetails={appDetails} ensureAppDetail={ensureAppDetail}
               onConfig={(config) => updateConfig(pageIndex, widgetIndex, config)}
               onLayout={(layout) => updateWidget(pageIndex, widgetIndex, { layout })} />
@@ -815,9 +878,9 @@ function AddWidget({ onAdd }: { onAdd: (typeId: string) => void }) {
   </div>;
 }
 
-function WidgetConfigForm({ session, widget, apps, spaces, appDetails, ensureAppDetail, onConfig, onLayout }: {
+function WidgetConfigForm({ session, widget, apps, spaces, groups, appDetails, ensureAppDetail, onConfig, onLayout }: {
   session: Session; widget: PortalWidgetInstance;
-  apps: (AppSummary & { spaceId?: string | null })[]; spaces: SpaceSummary[];
+  apps: (AppSummary & { spaceId?: string | null })[]; spaces: SpaceSummary[]; groups: AppGroup[];
   appDetails: Record<string, { views: { id: string; name?: string }[]; fields: Field[]; charts: ChartDefinition[] }>;
   ensureAppDetail: (appId: string) => Promise<void>;
   onConfig: (config: Record<string, unknown>) => void;
@@ -826,6 +889,7 @@ function WidgetConfigForm({ session, widget, apps, spaces, appDetails, ensureApp
   const config = widget.config;
   const set = (patch: Record<string, unknown>) => onConfig({ ...config, ...patch });
   const appId = typeof config.appId === 'string' ? config.appId : '';
+  const groupId = typeof config.groupId === 'string' ? config.groupId : '';
   useEffect(() => { if (appId) void ensureAppDetail(appId); }, [appId]);
   const detail = appId ? appDetails[appId] : undefined;
   const number = (value: unknown, fallback: number) => typeof value === 'number' ? value : fallback;
@@ -841,6 +905,13 @@ function WidgetConfigForm({ session, widget, apps, spaces, appDetails, ensureApp
         onChange={(event) => set({ spaceId: event.target.value || null })}>
         <option value="">All applications</option>
         {spaces.map((space) => <option key={space.id} value={space.id}>{space.name}</option>)}
+      </select></label>
+      <label>Application group filter <select value={groupId}
+        onChange={(event) => set({ groupId: event.target.value || undefined })}>
+        <option value="">All groups</option>
+        {groupId && !groups.some((group) => group.id === groupId) &&
+          <option value={groupId}>Unavailable group</option>}
+        {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
       </select></label>
       <label className="option"><input type="checkbox" checked={config.showCreate !== false}
         onChange={(event) => set({ showCreate: event.target.checked })} /> Show “New application”</label>

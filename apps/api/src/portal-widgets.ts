@@ -20,7 +20,7 @@ export const widgetConfigSchemas = {
   'notifications': z.strictObject({ title, limit: limit(10) }),
   'space-list': z.strictObject({ title }),
   'app-grid': z.strictObject({
-    title, spaceId: identifier.nullable().optional(), showCreate: z.boolean().default(true),
+    title, spaceId: identifier.nullable().optional(), groupId: identifier.optional(), showCreate: z.boolean().default(true),
   }),
   'chart': z.strictObject({ title, appId: identifier, chartId: z.string().min(1).max(128) }),
   'record-list': z.strictObject({

@@ -455,3 +455,52 @@ test('R4 P1-01: widget slots are held until providers settle; queue is bounded',
   await Promise.all(calls);
   assert.ok(b.tracker.maxActive <= 4, 'providers never exceeded the tenant cap: ' + b.tracker.maxActive);
 });
+
+test('app favorites are private and idempotent, and app grids honor their saved group', async () => {
+  const { adminToken, memberToken, member } = await setup();
+  const { app } = await makeApp(adminToken, 'grouped');
+  const { app: other } = await makeApp(adminToken, 'ungrouped');
+  await grantView(adminToken, app.id, [member.userId]);
+  await grantView(adminToken, other.id, [member.userId]);
+  const group = await req(201, 'POST', '/tenant/app-groups', {
+    token: adminToken, body: { name: 'Operations' },
+  });
+  await req(200, 'PUT', '/tenant/app-groups/apps/' + app.id, {
+    token: adminToken, body: { groupId: group.id },
+  });
+
+  const favoritePath = '/apps/' + app.id + '/favorite';
+  const list = (token, query = '') => req(200, 'GET', '/apps' + query, { token });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.deepEqual(await req(200, 'PUT', favoritePath, { token: adminToken }), { isFavorite: true });
+  }
+  const mine = await list(adminToken);
+  assert.equal(mine.find(({ id }) => id === app.id).isFavorite, true);
+  assert.equal(mine.find(({ id }) => id === app.id).groupId, group.id);
+  assert.equal(mine.find(({ id }) => id === other.id).groupId, null);
+  assert.equal((await list(memberToken)).find(({ id }) => id === app.id).isFavorite, false);
+  const filtered = await list(memberToken, '?groupId=' + group.id);
+  assert.deepEqual(filtered.map(({ id }) => id), [app.id]);
+
+  const portalId = await homeId(adminToken);
+  const draft = await getDraft(adminToken, portalId);
+  const grid = {
+    instanceId: 'group-grid', typeId: 'app-grid', config: { groupId: group.id },
+    layout: { x: 0, y: 0, w: 12, h: 6 },
+  };
+  await saveDraft(adminToken, draft, onePage([grid]), portalId);
+  await publishPortal(adminToken, portalId);
+  for (const [token, isFavorite] of [[adminToken, true], [memberToken, false]]) {
+    const widget = await widgetData(201, token, portalId, grid.instanceId);
+    assert.equal(widget.state, 'ok');
+    assert.deepEqual(widget.data.map(({ id, groupId, isFavorite }) => ({ id, groupId, isFavorite })),
+      [{ id: app.id, groupId: group.id, isFavorite }]);
+  }
+
+  await req(200, 'PUT', favoritePath, { token: memberToken });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.deepEqual(await req(200, 'DELETE', favoritePath, { token: adminToken }), { isFavorite: false });
+  }
+  assert.equal((await list(adminToken)).find(({ id }) => id === app.id).isFavorite, false);
+  assert.equal((await list(memberToken)).find(({ id }) => id === app.id).isFavorite, true);
+});

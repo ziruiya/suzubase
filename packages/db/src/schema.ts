@@ -1910,6 +1910,18 @@ export const appGroups = pgTable('app_groups', {
   foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
 ]);
 
+export const appFavorites = pgTable('app_favorites', {
+  tenantId: uuid('tenant_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  appId: uuid('app_id').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.userId, t.appId] }),
+  foreignKey({ name: 'app_favorites_member_fk', columns: [t.tenantId, t.userId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }).onDelete('cascade'),
+  foreignKey({ name: 'app_favorites_app_fk', columns: [t.tenantId, t.appId], foreignColumns: [apps.tenantId, apps.id] }).onDelete('cascade'),
+  index('app_favorites_app_idx').on(t.tenantId, t.appId),
+]);
+
 // R6B: bulk delete tasks (F4) -- the record set is frozen at creation.
 export const bulkDeleteTasks = pgTable('bulk_delete_tasks', {
   tenantId: tenantId(),

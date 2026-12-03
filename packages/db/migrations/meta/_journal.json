@@ -596,6 +596,13 @@
       "when": 1796100023000,
       "tag": "0084_r2_customization_history",
       "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1796271600000,
+      "tag": "0085_app_favorites",
+      "breakpoints": true
     }
   ]
 }
