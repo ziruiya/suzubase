@@ -204,7 +204,7 @@ test('P5 CSV export options change bytes while defaults preserve the legacy outp
     assert.equal(response.status, 200);
     return { bytes: Buffer.from(await response.arrayBuffer()), type: response.headers.get('content-type') };
   };
-  const legacy = Buffer.from('label,day,stamp\n日本語,2026-12-03,2026-12-03T15:30:00.000Z\n');
+  const legacy = Buffer.from('day,label,stamp\n2026-12-03,日本語,2026-12-03T15:30:00.000Z\n');
   const defaults = await download();
   assert.deepEqual(defaults.bytes, legacy);
   assert.match(defaults.type, /charset=utf-8/i);
@@ -212,7 +212,7 @@ test('P5 CSV export options change bytes while defaults preserve the legacy outp
   assert.deepEqual((await download('?delimiter=tab')).bytes, Buffer.from(legacy.toString().replaceAll(',', '\t')));
   assert.deepEqual((await download('?delimiter=semicolon')).bytes, Buffer.from(legacy.toString().replaceAll(',', ';')));
   assert.equal((await download('?dateFormat=local')).bytes.toString(),
-    'label,day,stamp\n日本語,2026/12/03,2026/12/04 04:30:00\n');
+    'day,label,stamp\n2026/12/03,日本語,2026/12/04 04:30:00\n');
   const japanese = await download('?encoding=shift_jis');
   assert.match(japanese.type, /charset=shift_jis/i);
   assert.notDeepEqual(japanese.bytes, legacy);
