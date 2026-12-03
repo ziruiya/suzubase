@@ -11,7 +11,7 @@
 
 ## Forward migration and verification
 
-The `main` baseline journal contains 82 entries, from `0000` through `0081`. The carried T7 candidate adds `0082_r7_oauth`, so the candidate journal contains 83 ordered entries, from `0000` through `0082`; the subsequent hardening and release batches add no migration. Inspect the rehearsal database's migration ledger before running anything; apply only the missing migrations in order, without editing, deleting, or skipping historical files. Verify the final ledger and RLS state on the isolated copy, then run build, type-check, integration, and browser checks there.
+At this candidate snapshot, the repository migration journal contains 87 ordered entries, from `0000` through `0086`; the latest migration is `0086_csv_import_mappings`. The release-documentation update adds no migration. Inspect the rehearsal database's migration ledger before running anything; apply only the missing migrations in order, without editing, deleting, or skipping historical files. Verify the final ledger and RLS state on the isolated copy, then run build, type-check, integration, and browser checks there.
 
 Do not treat the repository journal as evidence of the production database state. Downgrade by restoring the verified backup; no destructive reverse migration is provided.
 
@@ -20,4 +20,4 @@ Do not treat the repository journal as evidence of the production database state
 - The API now refuses to start if `SESSION_SECRET` is missing or blank; configure a stable value before the first start.
 - Compose no longer supplies fixed development database passwords. Supply all required environment values.
 - Vite Preview refuses to start without `SUZUBASE_PREVIEW_ALLOWED_HOSTS`, and accepts only exact host entries.
-- Desktop custom JS/CSS and mobile custom scripts are unsupported in this candidate. The SuzuBase-specific APIs do not implement the kintone JS API.
+- Desktop custom JS/CSS is supported through an isolated sandboxed iframe and controlled bridge. It does not implement the kintone JS API; mobile custom scripts remain unsupported.

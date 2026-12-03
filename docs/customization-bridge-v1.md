@@ -1,5 +1,7 @@
 # Customization bridge v1 field matrix
 
+Desktop custom JavaScript runs in the isolated sandboxed iframe and communicates with the page through the controlled, versioned bridge. This SuzuBase-specific API is not compatible with the kintone JS API; mobile custom scripts are not supported.
+
 `window.suzubase.setField(fieldId, value)` is an input to the normal record form, not a direct API write. The form checks field editability and this matrix, then the ordinary record endpoint applies field ACLs and server-side validation. `null` clears only optional supported fields. A rejected request returns a `reason`; complex types use the stable reason `UNSUPPORTED_IN_CUSTOMIZATION_V1`.
 
 | Field type | v1 status | Accepted value | Rejected example |
