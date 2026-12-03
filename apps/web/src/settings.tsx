@@ -288,13 +288,14 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
         return separator < 0 ? { value: entry, label: entry } : { value: entry.slice(0, separator), label: entry.slice(separator + 1) };
       }) : [];
       const attributes = attributesFromForm(input, type);
+      const formula = String(input.get('formula') ?? '').trim();
       await api(path + '/fields', token, json('POST', {
         name: input.get('name'), code: input.get('code'), type, required: input.has('required'), options,
         ...(attributes && { attributes }),
         ...(type === 'table' && { table: tableSettings(input) }),
         ...(type === 'related' && { related: JSON.parse(String(input.get('related'))) }),
         ...(type === 'lookup' && { lookup: JSON.parse(String(input.get('lookup'))) }),
-        ...(type === 'calculation' && { formula: JSON.parse(String(input.get('formula'))) }),
+        ...((type === 'calculation' || type === 'text') && formula && { formula: JSON.parse(formula) }),
         ...(type === 'layout' && { layoutElement: {
           kind: input.get('layoutKind'), text: String(input.get('layoutText')).trim() || undefined,
         } }),
@@ -352,14 +353,16 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
         {type === 'text' && <label>Search use <select name="search"><option value="">None</option>
           <option value="name">Name</option><option value="kana">Name kana</option><option value="customer-id">Customer ID</option>
         </select></label>}
-        {type === 'calculation' && <>
-          <label>Formula tokens <textarea name="formula" required aria-describedby="formula-help" /></label>
+        {(type === 'calculation' || type === 'text') && <>
+          <label>{type === 'text' ? 'Formula tokens (optional)' : 'Formula tokens'}
+            <textarea key={type} name="formula" required={type === 'calculation'} aria-describedby="formula-help" />
+          </label>
           <p id="formula-help">Enter a JSON list with operands before the operator. Example for 2 + 3</p>
           <pre>{JSON.stringify([{ kind: 'number', value: '2' }, { kind: 'number', value: '3' }, { kind: 'operator', operator: '+' }])}</pre>
           <FormulaHelp />
           <p>Use a token with kind "field" and one of these field IDs. Use &amp; to join text.</p>
           <ul>{definitions
-            .filter(({ type }) => !['layout', 'calculation', 'attachment', 'richText'].includes(type))
+            .filter(({ type, formula }) => !formula && !['layout', 'calculation', 'attachment', 'richText', 'related', 'table'].includes(type))
             .map((field) => <li key={field.fieldId}>{field.name} <code>{field.fieldId}</code></li>)}</ul>
         </>}
         {type === 'layout' && <>
@@ -493,13 +496,14 @@ function FieldEditor({ field, fields, token, busy, close, save }: {
             label: separator < 0 ? entry : entry.slice(separator + 1), disabled: false });
         }
       }
+      const formula = String(values.get('formula') ?? '').trim();
       save({ name: values.get('name'), code: values.get('code'), type, required: values.has('required'), options,
         uniqueValue: values.has('unique'),
         attributes: attributesFromForm(values, type) ?? null,
         ...(type === 'table' && { table: tableSettings(values) }),
         ...(type === 'related' && { related: JSON.parse(String(values.get('related'))) }),
         ...(type === 'lookup' && { lookup: JSON.parse(String(values.get('lookup'))) }),
-        ...(type === 'calculation' && { formula: JSON.parse(String(values.get('formula'))) }),
+        ...((type === 'calculation' || type === 'text') && { formula: formula ? JSON.parse(formula) : null }),
         ...(type === 'layout' && { layoutElement: { kind: values.get('kind'), ...(values.get('layoutText') && { text: values.get('layoutText') }) } }),
       });
     } catch (error) {
@@ -518,9 +522,16 @@ function FieldEditor({ field, fields, token, busy, close, save }: {
     {type === 'lookup' && <LookupSettings token={token} fields={fields} initial={field.lookup} />}
     {type === 'related' && <RelatedSettings token={token} fields={fields} initial={field.related} />}
     {type === 'table' && <TableSettings initial={field.table} />}
-    {type === 'calculation' && <>
-      <label>Formula tokens <textarea name="formula" defaultValue={JSON.stringify(field.formula, null, 2)} required /></label>
+    {(type === 'calculation' || type === 'text') && <>
+      <label>{type === 'text' ? 'Formula tokens (optional)' : 'Formula tokens'}
+        <textarea key={type} name="formula" defaultValue={field.formula ? JSON.stringify(field.formula, null, 2) : ''}
+          required={type === 'calculation'} />
+      </label>
       <FormulaHelp />
+      <p>Use &amp; to join text. Choose a field ID for tokens with kind "field".</p>
+      <ul>{fields.filter((other) => other.fieldId !== field.fieldId && !other.formula &&
+        !['layout', 'calculation', 'attachment', 'richText', 'related', 'table'].includes(other.type))
+        .map((other) => <li key={other.fieldId}>{other.name} <code>{other.fieldId}</code></li>)}</ul>
     </>}
     <AttributeFields type={type} initial={field.attributes} />
     {type === 'layout' && field.layoutElement && <>

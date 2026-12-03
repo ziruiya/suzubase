@@ -182,14 +182,15 @@ const fieldProperties = z.strictObject({
   ...metadata, type: z.enum(fieldTypes), lookup: lookupInput.optional(), related: relatedInput.optional(), table: tableInput.optional(), formula: formulaInput.optional(), layoutElement: layoutInput.optional(), autoNumber: numbering.optional(), searchMode: z.enum(textSearchModes).optional(), required: z.boolean().default(false), uniqueValue: z.boolean().default(false), options: z.array(option).max(200).default([]), attributes: fieldAttributes.nullable().optional(),
 });
 const fieldPatch = fieldProperties.extend({
-  required: z.boolean(), uniqueValue: z.boolean(), options: z.array(option).max(200),
+  required: z.boolean(), uniqueValue: z.boolean(), options: z.array(option).max(200), formula: formulaInput.nullable(),
 }).partial().refine((value) => Object.keys(value).length > 0);
 const fieldInput = fieldProperties.refine(({ options, type }) => optionFieldTypes.has(type) === (options.length > 0)
   && new Set(options.map(({ value }) => value)).size === options.length, { path: ['options'] })
   .refine(({ type, uniqueValue }) => !uniqueValue || fieldContract[type].unique, { path: ['uniqueValue'] })
   .refine(({ type, autoNumber, required }) => (type === 'autoNumber') === Boolean(autoNumber) &&
     !(type === 'autoNumber' && required), { path: ['autoNumber'] })
-  .refine(({ type, formula, layoutElement, required }) => (type === 'calculation') === Boolean(formula) &&
+  .refine(({ type, formula, layoutElement, required, uniqueValue }) =>
+    (type === 'calculation' ? Boolean(formula) : !formula || type === 'text' && !required && !uniqueValue) &&
     (type === 'layout') === Boolean(layoutElement) && (!required || isRecordInput(type) && type !== 'table'), { path: ['type'] })
   .refine(({ type, table }) => (type === 'table') === Boolean(table), { path: ['table'] })
   .refine(({ type, related }) => (type === 'related') === Boolean(related), { path: ['related'] })
@@ -985,7 +986,7 @@ export class AppSchemaService {
   formFields(fields: Awaited<ReturnType<AppSchemaService['getFields']>>, access: RecordAccess) {
     const targets = lookupTargets(fields);
     return fields.filter(({ fieldId }) => this.authorization.fieldDecision(access, fieldId, 'view').allowed)
-      .map((field) => ({ ...field, editable: isRecordInput(field.type) && !targets.has(field.fieldId) &&
+      .map((field) => ({ ...field, editable: isRecordInput(field.type) && !field.formula && !targets.has(field.fieldId) &&
         this.authorization.editable(access, field.fieldId) }));
   }
 
@@ -1115,13 +1116,13 @@ export class AppSchemaService {
     const key = source.get(config.keyFieldId);
     const localKey = local.get(config.localKeyFieldId);
     if (!key?.uniqueValue) throw new BadRequestException('The reference key must be a published unique field');
-    if (!localKey || localKey.type !== key.type || usedTargets.has(localKey.fieldId)) {
+    if (!localKey || localKey.formula || localKey.type !== key.type || usedTargets.has(localKey.fieldId)) {
       throw new BadRequestException('The local key must be a writable field of the same type as the reference key');
     }
     for (const { sourceFieldId, targetFieldId } of config.copies) {
       const from = source.get(sourceFieldId);
       const to = local.get(targetFieldId);
-      if (!from || !to || !isRecordInput(to.type) || ['attachment', 'table'].includes(to.type) || from.type !== to.type ||
+      if (!from || !to || to.formula || !isRecordInput(to.type) || ['attachment', 'table'].includes(to.type) || from.type !== to.type ||
           to.required || to.uniqueValue || targetFieldId === config.localKeyFieldId || usedTargets.has(targetFieldId) ||
           localFields.some((field) => field.lookup?.localKeyFieldId === targetFieldId) ||
           JSON.stringify(from.options.map(({ value }) => value).sort()) !== JSON.stringify(to.options.map(({ value }) => value).sort())) {
@@ -1163,7 +1164,7 @@ export class AppSchemaService {
         }
         const input = parseInput(fieldInput, {
           ...before, ...patch, type,
-          formula: patch.formula ?? (sameType ? before.formula ?? undefined : undefined),
+          formula: patch.formula === null ? undefined : patch.formula ?? (sameType ? before.formula ?? undefined : undefined),
           autoNumber: patch.autoNumber ?? (sameType ? before.autoNumber ?? undefined : undefined),
           table: patch.table ?? (sameType ? before.table ?? undefined : undefined),
           related: patch.related ?? (sameType ? before.related ?? undefined : undefined),
@@ -1283,9 +1284,11 @@ export class AppSchemaService {
         dependencyProblems.push({ fieldId: '', dependency: 'layout', reason: 'Update invalid layout references' });
       }
       const existing = new Map(currentFields.map((field) => [field.fieldId, field]));
-      const destructive = isDestructive(currentFields, draftFields) || draftFields.some(({ fieldId, formula, searchMode }) => {
+      const destructive = isDestructive(currentFields, draftFields) || draftFields.some(({ fieldId, formula, searchMode, type }) => {
         const old = existing.get(fieldId);
-        return old && (JSON.stringify(old.formula) !== JSON.stringify(formula) || old.searchMode !== searchMode);
+        return old
+          ? JSON.stringify(old.formula) !== JSON.stringify(formula) || old.searchMode !== searchMode
+          : Boolean(formula && type === 'text');
       });
       const { issues, repaired, plan } = await dataPreflight(tx, context, appId, currentFields, draftFields, destructive, migration, !dependencyProblems.some(({ dependency }) => dependency === 'formula'));
       if (app.archivedAt && plan.length) throw new ConflictException('Application is archived');

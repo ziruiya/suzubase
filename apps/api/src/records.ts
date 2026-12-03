@@ -114,7 +114,7 @@ export class RecordService {
         continue;
       }
       let normalized: string | undefined;
-      if (!isRecordInput(field.type)) {
+      if (!isRecordInput(field.type) || field.formula) {
         errors.push({ field: fieldId, message: 'This field is read-only' });
         continue;
       }
@@ -531,7 +531,7 @@ export class RecordService {
         drift.join(', '));
       const data: RecordData = {};
       for (const field of definitions) {
-        if (!isRecordInput(field.type) || field.type === 'table') continue;
+        if (!isRecordInput(field.type) || field.formula || nowById.get(field.fieldId)?.formula || field.type === 'table') continue;
         if (Object.hasOwn(target.snapshotData, field.fieldId)) data[field.fieldId] = target.snapshotData[field.fieldId];
       }
       const tableFields = definitions.filter(({ type }) => type === 'table');
@@ -653,7 +653,7 @@ export class RecordService {
       const current = await this.findRecord(tx, context, appId, recordId, 'edit', false, true);
       if (current.revision !== input.revision) this.rejectRevision(this.visibleRecord(access, current));
       const definitions = await this.appSchema.getFields(tx, context, appId, current.schemaVersion);
-      const inputTypes = new Map(definitions.map(({ fieldId, type }) => [fieldId, type]));
+      const inputTypes = new Map(definitions.filter(({ formula }) => !formula).map(({ fieldId, type }) => [fieldId, type]));
       let candidate: RecordData;
       if ('lookupFieldId' in input) {
         candidate = { ...current.data };

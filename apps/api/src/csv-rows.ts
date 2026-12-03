@@ -34,7 +34,7 @@ export function mapCsvRows(headers: string[], rows: string[][], mapping: Mapping
     if (field && snapshots.has(field.fieldId) || /^snapshot:/i.test(header)) {
       throw new BadRequestException('Lookup snapshots are read-only. Map the lookup key column instead.');
     }
-    if (!field || ['layout', 'calculation', 'related', 'table', 'lookup'].includes(field.type) || targets.has(field.fieldId)) {
+    if (!field || field.formula || ['layout', 'calculation', 'related', 'table', 'lookup'].includes(field.type) || targets.has(field.fieldId)) {
       throw new BadRequestException('Map each column to a distinct writable published field');
     }
     if (lookups.has(field.fieldId)) lookupColumns.push(header);

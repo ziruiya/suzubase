@@ -30,12 +30,13 @@ function inspectReference(field: FieldDefinition, local: Map<string, FieldDefini
     const { localKeyFieldId, keyFieldId, copies } = field.lookup;
     const source = target.get(keyFieldId);
     if (!source?.uniqueValue) add(keyFieldId, 'Lookup unique key');
-    if (!local.has(localKeyFieldId) || local.get(localKeyFieldId)?.type !== source?.type) add(localKeyFieldId, 'Lookup local key');
+    const localKey = local.get(localKeyFieldId);
+    if (!localKey || localKey.formula || localKey.type !== source?.type) add(localKeyFieldId, 'Lookup local key');
     for (const { sourceFieldId, targetFieldId } of copies) {
       const from = target.get(sourceFieldId);
       const to = local.get(targetFieldId);
       if (!from) add(sourceFieldId, 'Lookup copy source');
-      if (!to || from && from.type !== to.type) add(targetFieldId, 'Lookup copy destination');
+      if (!to || to.formula || from && from.type !== to.type) add(targetFieldId, 'Lookup copy destination');
     }
   }
   if (field.related) {

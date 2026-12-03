@@ -128,7 +128,7 @@ export async function dataPreflight(tx: TenantTransaction, context: TenantContex
   const nextIds = new Set(next.map(({ fieldId }) => fieldId));
   const targets = next.filter((field) => {
     const old = previousById.get(field.fieldId);
-    return isRecordInput(field.type) && (old ? destructive || field.required && !old.required : field.required);
+    return isRecordInput(field.type) && !field.formula && (old ? destructive || field.required && !old.required : field.required);
   });
   const rows = targets.length || destructive ? await tx.select().from(records).where(scope).orderBy(records.recordNo) : [];
   const directoryTypes = new Set(targets.filter(({ type, fieldId }) => type !== previousById.get(fieldId)?.type)
@@ -197,12 +197,22 @@ export async function dataPreflight(tx: TenantTransaction, context: TenantContex
     }
     if (destructive) {
       for (const field of next) {
-        if (field.type === 'calculation') delete data[field.fieldId];
+        if (field.formula) delete data[field.fieldId];
         if ((field.type === 'layout' || field.type === 'autoNumber') && previousById.get(field.fieldId)?.type !== field.type) {
           delete data[field.fieldId];
         }
       }
-      if (recalculate) calculateFields(next, data);
+      if (recalculate) {
+        calculateFields(next, data);
+        for (const field of next) {
+          if (field.type !== 'text' || !field.formula || !field.searchMode) continue;
+          const value = data[field.fieldId];
+          if (value && Buffer.byteLength(normalizeSearch(field.searchMode, value)) > 1000) {
+            issues.push({ recordNo: row.recordNo.toString(), fieldId: field.fieldId, field: field.name,
+              value, reason: 'search projection is too long' });
+          }
+        }
+      }
       plan.push({ row, data, archive });
     }
   }

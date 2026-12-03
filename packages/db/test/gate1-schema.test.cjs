@@ -282,3 +282,57 @@ test('D5 rejects invalid function names, arity, types and nested references', as
     assert.match(blocked.problems.find((problem) => problem.dependency === 'formula').reason, reason);
   }
 });
+
+test('D1 text formulas publish, persist read-only strings and recalculate existing records', async () => {
+  const token = await login(await provision());
+  const base = '/apps/' + (await createApp(token)).id;
+  const request = (status, method, path, body) => expectRequest(status, base + path, { method, token, body });
+  const add = (type, code, formula) => request(201, 'POST', '/fields', { code, name: code, type, formula });
+  const { fieldId: title } = await add('text', 'title');
+  const { fieldId: count } = await add('number', 'count');
+  const field = (fieldId) => ({ kind: 'field', fieldId });
+  const join = { kind: 'operator', operator: '&' };
+  await request(201, 'POST', '/publish');
+  const original = await request(201, 'POST', '/records', { data: { [title]: 'Stock', [count]: '+002.50' } });
+
+  const { fieldId: label } = await add('text', 'label', [
+    field(title), { kind: 'text', value: ': ' }, join, field(count), join,
+  ]);
+  const migration = { incompatible: 'reject' };
+  const blocked = await request(409, 'POST', '/publish');
+  assert.equal(blocked.migrationRequired, true);
+  await request(201, 'POST', '/publish', { migration });
+
+  const migrated = await request(200, 'GET', '/records/' + original.id + '/form');
+  assert.equal(migrated.record.data[label], 'Stock: 2.5');
+  assert.equal(migrated.fields.find(({ fieldId }) => fieldId === label).editable, false);
+
+  const data = { [title]: 'Order', [count]: '-03.50' };
+  const created = await request(201, 'POST', '/records', { data });
+  assert.equal((await request(200, 'GET', '/records/' + created.id)).data[label], 'Order: -3.5');
+  await request(400, 'POST', '/records', { data: { ...data, [label]: 'forged' } });
+  await request(400, 'PUT', '/records/' + created.id, { revision: created.revision, data: { ...data, [label]: 'forged' } });
+  const updated = await request(200, 'PUT', '/records/' + created.id, {
+    revision: created.revision, data: { [title]: 'Invoice', [count]: '7.250' },
+  });
+  assert.equal(updated.data[label], 'Invoice: 7.25');
+
+  await request(200, 'PATCH', '/draft/fields/' + label, { formula: [
+    field(title), { kind: 'function', name: 'ABS', args: [[field(title)]] }, join,
+  ] });
+  const invalid = await request(409, 'POST', '/publish', { migration });
+  assert.match(invalid.problems.find(({ fieldId, dependency }) => fieldId === label && dependency === 'formula').reason,
+    /requires numeric arguments/);
+  await request(200, 'PATCH', '/draft/fields/' + label, { formula: [
+    field(title), { kind: 'text', value: ' × ' }, join,
+    { kind: 'function', name: 'ABS', args: [[field(count)]] }, join,
+  ] });
+  await request(201, 'POST', '/publish', { migration });
+  assert.equal((await request(200, 'GET', '/records/' + created.id)).data[label], 'Invoice × 7.25');
+
+  await request(200, 'PATCH', '/draft/fields/' + label, { formula: null });
+  await request(201, 'POST', '/publish', { migration });
+  const plain = await request(200, 'GET', '/records/' + created.id + '/form');
+  assert.equal(plain.fields.find(({ fieldId }) => fieldId === label).editable, true);
+  assert.equal(plain.record.data[label], 'Invoice × 7.25');
+});

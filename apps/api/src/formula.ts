@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import Decimal from 'decimal.js';
 import { formulaFunctions, formulaOperators, type FieldAttributes, type FieldType, type Formula, type FormulaToken, type RecordData, type TableConfiguration } from '@suzubase/shared-types';
 import { z } from 'zod';
-import { normalizeDecimal, roundDecimalString } from './field-values';
+import { normalizeDecimal, normalizeValue, roundDecimalString } from './field-values';
 import { identifier } from './validation';
 
 const arithmetic = Decimal.clone({ precision: 220, minE: -220, maxE: 220 });
@@ -75,7 +75,8 @@ function callFunction(token: Extract<FormulaToken, { kind: 'function' }>, args: 
       result = new roundingArithmetic(first).dividedBy(scale).toDecimalPlaces(Math.max(0, places), rounding[name]).times(scale);
     }
   }
-  return { kind: 'number', value: result.isFinite() ? result.toFixed() : null };
+  const value = result.isFinite() ? result.toFixed() : null;
+  return { kind: 'number', value };
 }
 
 function evaluate(formula: Formula, readField: (id: string) => Operand, validating = false): Operand {
@@ -109,7 +110,7 @@ function evaluate(formula: Formula, readField: (id: string) => Operand, validati
 
 function readOperand(fields: ReadonlyMap<string, Definition>, data: RecordData, id: string): Operand {
   const field = fields.get(id);
-  if (!field || ['layout', 'calculation', 'attachment', 'richText', 'related', 'table'].includes(field.type)) {
+  if (!field || field.formula || ['layout', 'calculation', 'attachment', 'richText', 'related', 'table'].includes(field.type)) {
     throw new Error('Unsupported or missing formula reference ' + id);
   }
   const value = data[id] ?? null;
@@ -148,7 +149,11 @@ export function calculateFields(definitions: Definition[], data: RecordData) {
   for (const field of definitions) {
     if (!field.formula) continue;
     const result = evaluate(field.formula, (id) => readOperand(fields, data, id));
-    if (result.value === null) {
+    // Text snapshots use the normal text storage format. Numbers arrive
+    // as decimal strings, with no display formatting applied.
+    const value = field.type === 'text' && result.value !== null
+      ? normalizeValue('text', result.value, []) ?? null : result.value;
+    if (value === null) {
       delete data[field.fieldId];
     } else {
       // R7-B (Q8): a calculation field with decimalPlaces set stores its
@@ -161,14 +166,14 @@ export function calculateFields(definitions: Definition[], data: RecordData) {
         // fails loudly here; it never falls through to a raw store. Text
         // results and fields without decimalPlaces keep the raw store.
         const hasFunction = field.formula.some(({ kind }) => kind === 'function');
-        if (!hasFunction && normalizeDecimal(result.value) === undefined) {
+        if (!hasFunction && normalizeDecimal(value) === undefined) {
           throw new BadRequestException('Calculation result exceeds the supported precision');
         }
-        const rounded = roundDecimalString(result.value, places, field.attributes?.roundingMode);
+        const rounded = roundDecimalString(value, places, field.attributes?.roundingMode);
         if (rounded === undefined) throw new BadRequestException('Calculation result exceeds the supported precision');
         data[field.fieldId] = rounded;
       } else {
-        data[field.fieldId] = result.value;
+        data[field.fieldId] = value;
       }
     }
   }

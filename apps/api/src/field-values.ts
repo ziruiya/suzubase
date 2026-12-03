@@ -116,7 +116,7 @@ export function resolveDefaultValue(field: FieldDefinition, timeZone: string, no
  */
 export function applyFieldDefaults(fields: FieldDefinition[], data: RecordData, timeZone: string, now = new Date()): void {
   for (const field of fields) {
-    if (!isRecordInput(field.type) || field.type === 'table') continue;
+    if (!isRecordInput(field.type) || field.formula || field.type === 'table') continue;
     if (Object.hasOwn(data, field.fieldId)) continue;
     const resolved = resolveDefaultValue(field, timeZone, now);
     if (resolved !== undefined) data[field.fieldId] = resolved;

@@ -300,7 +300,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     let skippedAttachments = false;
     for (const field of form.fields) {
       const value = form.record.data[field.fieldId];
-      if (value === undefined || !isRecordInput(field.type)) continue;
+      if (value === undefined || field.formula || !isRecordInput(field.type)) continue;
       if (field.type === 'attachment') {
         if (value && value !== '[]') skippedAttachments = true;
         continue;
