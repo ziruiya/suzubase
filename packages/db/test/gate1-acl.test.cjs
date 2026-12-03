@@ -129,8 +129,10 @@ test('G1-08 versioned ACLs are enforced by record reads, aggregate, attachment a
       },
     });
     await publish(ownerToken, app.id);
-    const guestApps = await expectRequest(200, '/apps', { token: guestToken });
-    assert.equal(guestApps.some(({ id }) => id === app.id), false);
+    // SG-B design: a guest session gets 403 on GET /apps (guests never enumerate
+    // the app list; they only reach granted apps through the space guest surface),
+    // so Everyone excluding guests is proven by the 403 itself - no list to inspect.
+    await expectRequest(403, '/apps', { token: guestToken });
   });
   const visible = await create(member.userId, '20');
   const hidden = await create(owner.userId, '50');
