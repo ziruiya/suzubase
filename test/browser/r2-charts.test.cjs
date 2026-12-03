@@ -37,7 +37,7 @@ test('R2 charts UI: ad hoc aggregation renders, saved chart opens from the list,
     await page.getByLabel('Email or login name').fill(identity.email);
     await page.getByLabel('Password').fill(identity.password);
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await page.getByRole('button', { name: /Orders r2-ui/ }).click();
+    await page.getByRole('button', { name: /Orders r2-ui/ }).and(page.locator('.app-card')).click();
     await page.getByRole('button', { name: 'Record 1', exact: true }).waitFor();
 
     // Saved chart from the selector renders an SVG column chart.

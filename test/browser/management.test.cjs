@@ -32,7 +32,7 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await button('Save group').click();
     await page.locator('summary').getByText('Sales Japan', { exact: true }).waitFor();
     await button('Back to applications').click();
-    await page.getByRole('button', { name: /Orders/ }).click();
+    await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
 
     await button('Settings').click();
     const rows = page.locator('.layout-designer-row');

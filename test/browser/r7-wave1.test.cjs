@@ -62,7 +62,7 @@ test('R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse wi
     try {
       const page = await browser.newPage();
       await signIn(page, admin);
-      await page.getByRole('button', { name: /Wave1 Browser App/ }).click();
+      await page.locator('.app-card').filter({ hasText: /Wave1 Browser App/ }).click();
       await page.getByRole('button', { name: 'Record 1', exact: true }).waitFor();
       // P2: list cards render the server thumbnail for image attachments.
       await page.locator('img.attachment-thumb').first().waitFor();
@@ -120,7 +120,7 @@ test('R7 wave 1 browser: search-mode list print traverses beyond the first 50 ma
     try {
       const page = await browser.newPage();
       await signIn(page, admin);
-      await page.getByRole('button', { name: /Wave1 Search Print/ }).click();
+      await page.locator('.app-card').filter({ hasText: /Wave1 Search Print/ }).click();
       await page.getByLabel('Search value').waitFor();
       await page.getByLabel('Search value').fill('PrintBatch');
       await page.getByRole('button', { name: 'Search', exact: true }).click();

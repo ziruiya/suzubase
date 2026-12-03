@@ -55,7 +55,7 @@ test('R5 search UI: header search, highlight, open record, in-app full-text sear
 
     // Back home, open the app, then use the in-app full-text search entry.
     await page.getByRole('button', { name: 'Applications' }).click();
-    await page.getByRole('button', { name: 'Search Browser App' }).click();
+    await page.getByRole('button', { name: 'Search Browser App' }).and(page.locator('.app-card')).click();
     await page.getByRole('button', { name: 'Full-text search in this app' }).click();
     await page.getByRole('heading', { name: 'Global search' }).waitFor();
     await page.locator('.search-form input[type="search"]').first().fill('ブラウザコメント');

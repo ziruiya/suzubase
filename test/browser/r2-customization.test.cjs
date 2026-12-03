@@ -159,7 +159,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(20000);
     await signIn(page, admin);
-    await page.getByRole('button', { name: 'R2 Custom Browser' }).click();
+    await page.getByRole('button', { name: 'R2 Custom Browser' }).and(page.locator('.app-card')).click();
     await page.getByTitle('SuzuBase isolated customization').waitFor({ state: 'attached' });
     const frame = page.frameLocator('iframe[title="SuzuBase isolated customization"]');
     await frame.locator('body').waitFor({ state: 'attached' });
@@ -286,7 +286,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
 
     await page.getByRole('button', { name: 'Applications' }).click();
     await page.waitForFunction(() => document.querySelectorAll('style[data-suzubase-customization]').length === 0);
-    await page.getByRole('button', { name: 'R2 Custom Other' }).click();
+    await page.getByRole('button', { name: 'R2 Custom Other' }).and(page.locator('.app-card')).click();
     await page.getByTitle('SuzuBase isolated customization').waitFor({ state: 'attached' });
     await page.waitForTimeout(300);
     const otherFrame = page.frameLocator('iframe[title="SuzuBase isolated customization"]');
@@ -303,13 +303,13 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
 
     const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await signIn(mobile, admin);
-    await mobile.getByRole('button', { name: 'R2 Custom Browser' }).click();
+    await mobile.getByRole('button', { name: 'R2 Custom Browser' }).and(mobile.locator('.app-card')).click();
     await mobile.getByText('Customization is disabled on mobile screens.').waitFor();
     await mobile.close();
 
     await page.getByRole('button', { name: 'Sign out' }).click();
     await signIn(page, sameTenantMember);
-    await page.getByRole('button', { name: 'R2 Custom Browser' }).click();
+    await page.getByRole('button', { name: 'R2 Custom Browser' }).and(page.locator('.app-card')).click();
     const memberFrame = page.frameLocator('iframe[title="SuzuBase isolated customization"]');
     await memberFrame.locator('body').waitFor({ state: 'attached' });
     let memberSession = null;
@@ -341,7 +341,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     await page.getByRole('button', { name: 'Sign out' }).click();
     await page.reload();
     await signIn(page, admin);
-    await page.getByRole('button', { name: 'R2 Custom Browser' }).click();
+    await page.getByRole('button', { name: 'R2 Custom Browser' }).and(page.locator('.app-card')).click();
     const refreshedFrame = page.frameLocator('iframe[title="SuzuBase isolated customization"]');
     await refreshedFrame.locator('body').waitFor({ state: 'attached' });
     let refreshedVersion = null;
@@ -372,7 +372,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     assert.ok(cssRecreated.id);
     await page.reload();
     await signIn(page, admin);
-    await page.getByRole('button', { name: 'R2 Custom Browser' }).click();
+    await page.getByRole('button', { name: 'R2 Custom Browser' }).and(page.locator('.app-card')).click();
     await page.waitForFunction(() => {
       const heading = document.querySelector('.heading h1');
       return heading && getComputedStyle(heading).color === 'rgb(1, 2, 3)';
@@ -395,7 +395,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     await page.getByRole('button', { name: 'New record' }).waitFor();
 
     await page.getByRole('button', { name: 'Applications' }).click();
-    await page.getByRole('button', { name: 'R2 Custom Hang' }).click();
+    await page.getByRole('button', { name: 'R2 Custom Hang' }).and(page.locator('.app-card')).click();
     const hangStarted = Date.now();
     await page.getByRole('alert').waitFor({ timeout: 20000 });
     const hangDuration = Date.now() - hangStarted;

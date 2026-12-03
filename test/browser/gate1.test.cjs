@@ -11,7 +11,7 @@ async function enter(page, identity) {
   await page.getByLabel('Email or login name').fill(identity.email);
   await page.getByLabel('Password').fill(identity.password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('button', { name: /Orders/ }).click();
+  await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
   await page.getByRole('button', { name: 'Record 1', exact: true }).waitFor();
 }
 
@@ -90,7 +90,7 @@ test('G1-13 Chromium viewports, field ACL, date controls, upload retry and draft
           await backend(page, token, path + '/fields', 'POST', { name: 'Later', code: 'later', type: 'text' });
           await backend(page, token, path + '/publish', 'POST');
           await page.getByRole('button', { name: 'Applications', exact: true }).click();
-          await page.getByRole('button', { name: /Orders/ }).click();
+          await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
           await page.getByRole('button', { name: 'Record 1', exact: true }).click();
           await page.getByRole('button', { name: 'Edit', exact: true }).click();
           await page.getByText(/Form version changed/).waitFor();
