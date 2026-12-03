@@ -247,6 +247,11 @@ const directory = z.object({
   organizations: z.array(organization), groups: z.array(group), groupMembers: z.array(tenantId.extend({ groupId: id, userId: id })),
 });
 const file = z.object({ id, state: z.literal('READY'), name: text, bytes: integer, sha256: text });
+const csvMappingSummary = z.object({ id, name: text });
+const csvMapping = csvMappingSummary.extend({
+  tenantId: id, appId: id, mapping: csvHttp.mappingInput.shape.mapping, createdBy: id,
+  createdAt: timestamp, updatedAt: timestamp,
+});
 const importJob = z.object({
   id, schemaVersion: integer, eligible: integer, failed: integer, imported: integer, remaining: integer,
   eligibleRows: integer, importedRows: integer,
@@ -802,6 +807,11 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [applications + '/files/{id}']: { get: { download: ['application/octet-stream'] } },
   [applications + '/files/{id}/extraction']: { get: { reply: fileHttp.extractionStatus } },
   [applications + '/files/{id}/thumbnail']: { get: { query: fileHttp.thumbnailQuery, download: ['image/png', 'image/jpeg'] } },
+  [csv + '/mappings']: {
+    get: { reply: z.array(csvMappingSummary) },
+    post: { body: csvHttp.mappingInput, reply: csvMapping, conflict: errorSchema },
+  },
+  [csv + '/mappings/{mappingId}']: { get: { reply: csvMapping }, delete: { reply: result('deleted') } },
   [csv + '/preflight']: { post: { body: csvHttp.preflightInput, reply: importJob } },
   [csv + '/{jobId}/apply']: { post: { body: csvHttp.batchInput, reply: importJob, conflict: errorSchema } },
   [csv + '/{jobId}/errors']: { get: { download: ['text/csv'] } },

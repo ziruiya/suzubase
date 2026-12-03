@@ -11,6 +11,7 @@ import { AutomationSettings } from './automation-settings';
 import { AppSpaceSettings } from './spaces';
 import { ViewSettings } from './view-settings';
 import { IndexSettings } from './index-settings';
+import { CsvExport } from './csv-export';
 import { ExportPanel } from './import-export';
 import { LayoutDesigner } from './form-layout';
 import { CategorySettings } from './category-settings';
@@ -478,7 +479,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
     {active === 'Actions' && <ActionsSettings app={app} session={session} fields={definitions} />}
     {active === 'Integrations' && <IntegrationsPanel app={app} session={session} openTab={(tab) => setTab(tab as (typeof tabs)[number])} />}
     {active === 'Indexes' && <IndexSettings app={app} session={session} />}
-    {active === 'Import / export' && <div className="stack"><CsvSettings app={app} session={session} /><ExportPanel app={app} session={session} /></div>}
+    {active === 'Import / export' && <div className="stack"><CsvSettings key={app.id} app={app} session={session} /><ExportPanel app={app} session={session} /></div>}
     {(active === 'Form' || active === 'Views' || active === 'Categories' || active === 'Permissions' || active === 'Notifications') && draft?.version && <div className="inline">
       <button className="primary" disabled={busy} onClick={() => void run(async () => {
         setPreflight(undefined);
@@ -598,6 +599,44 @@ function CsvSettings({ app, session }: { app: App; session: Session }) {
   const path = appPath(app.id) + '/csv';
   const [job, setJob] = useState<{ id: string; imported: number; remaining: number; failed: number }>();
   const [error, setError] = useState('');
+  type MappingSummary = { id: string; name: string };
+  type SavedMapping = MappingSummary & { mapping: Record<string, string | null> };
+  const [savedMappings, setSavedMappings] = useState<MappingSummary[]>([]);
+  const [mappingId, setMappingId] = useState('');
+  const [mappingName, setMappingName] = useState('');
+  const [mappingText, setMappingText] = useState(() => JSON.stringify(
+    Object.fromEntries(app.fields.map(({ code, fieldId }) => [code, fieldId])), null, 2,
+  ));
+  const [mappingBusy, setMappingBusy] = useState(false);
+  const [mappingsLoading, setMappingsLoading] = useState(true);
+  const mappingsPath = path + '/mappings';
+
+  useEffect(() => {
+    let active = true;
+    void api<MappingSummary[]>(mappingsPath, session.token)
+      .then((items) => { if (active) setSavedMappings(items); })
+      .catch((error) => { if (active) setError(message(error)); })
+      .finally(() => { if (active) setMappingsLoading(false); });
+    return () => { active = false; };
+  }, [mappingsPath, session.token]);
+
+  async function changeMapping(action: () => Promise<void>) {
+    setError('');
+    setMappingBusy(true);
+    try {
+      await action();
+    } catch (error) {
+      setError(message(error));
+    } finally {
+      setMappingBusy(false);
+    }
+  }
+
+  function useMapping(saved: SavedMapping) {
+    setMappingText(JSON.stringify(saved.mapping, null, 2));
+    setMappingId(saved.id);
+  }
+
   async function preflight(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
@@ -605,25 +644,49 @@ function CsvSettings({ app, session }: { app: App; session: Session }) {
     try {
       setJob(await api(path + '/preflight', session.token, json('POST', {
         csv: data.get('csv'),
-        mapping: JSON.parse(String(data.get('mapping'))),
+        ...(mappingId ? { mappingId } : { mapping: JSON.parse(mappingText) }),
       })));
     } catch (error) {
       setError(message(error));
     }
   }
+
   return <div className="stack">
-    <div className="inline">
-      <button type="button" onClick={() => void download(path + '/export', session.token, 'records.csv')
-        .catch((error) => setError(message(error)))}>Export CSV</button>
-      <button type="button" onClick={() => void download(path + '/export?attachments=true', session.token, 'records.zip')
-        .catch((error) => setError(message(error)))}>Export with attachments</button>
-    </div>
+    <CsvExport path={path + '/export'} token={session.token} onError={setError} />
     <form className="stack" onSubmit={(event) => void preflight(event)}>
       <label>CSV text <textarea name="csv" rows={4} required /></label>
-      <label>Column mapping (JSON) <textarea name="mapping" rows={5} required defaultValue={JSON.stringify(
-        Object.fromEntries(app.fields.map(({ code, fieldId }) => [code, fieldId])), null, 2,
-      )} /></label>
-      <button className="primary" type="submit">Run CSV preflight</button>
+      <div className="inline">
+        <label>Saved mapping <select value={mappingId} disabled={mappingBusy} onChange={(event) => {
+          const id = event.target.value;
+          if (!id) { setMappingId(''); return; }
+          void changeMapping(async () => useMapping(await api<SavedMapping>(mappingsPath + '/' + id, session.token)));
+        }}>
+          <option value="">Manual JSON</option>
+          {savedMappings.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        </select></label>
+        <button type="button" disabled={!mappingId || mappingBusy} onClick={() => void changeMapping(async () => {
+          await api(mappingsPath + '/' + mappingId, session.token, { method: 'DELETE' });
+          setSavedMappings((items) => items.filter(({ id }) => id !== mappingId));
+          setMappingId('');
+        })}>Delete saved mapping</button>
+      </div>
+      <label>Column mapping (JSON) <textarea name="mapping" rows={5} required value={mappingText}
+        disabled={mappingBusy} onChange={(event) => {
+          setMappingText(event.target.value);
+          setMappingId('');
+        }} /></label>
+      <div className="inline">
+        <label>Mapping name <input value={mappingName} maxLength={128} onChange={(event) => setMappingName(event.target.value)} /></label>
+        <button type="button" disabled={!mappingName.trim() || mappingBusy || mappingsLoading} onClick={() => void changeMapping(async () => {
+          const saved = await api<SavedMapping>(mappingsPath, session.token, json('POST', {
+            name: mappingName, mapping: JSON.parse(mappingText),
+          }));
+          setSavedMappings((items) => [...items, { id: saved.id, name: saved.name }]);
+          useMapping(saved);
+          setMappingName('');
+        })}>Save mapping</button>
+      </div>
+      <button className="primary" type="submit" disabled={mappingBusy}>Run CSV preflight</button>
     </form>
     {job && <div className="stack" role="status">
       <p>{job.imported} imported · {job.remaining} ready · {job.failed} failed</p>

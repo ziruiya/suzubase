@@ -1550,6 +1550,22 @@ export const recordSearchValues = pgTable('record_search_values', {
   foreignKey({ columns: [t.tenantId, t.appId, t.fieldId], foreignColumns: [fields.tenantId, fields.appId, fields.fieldId] }),
 ]);
 
+export const csvImportMappings = pgTable('csv_import_mappings', {
+  tenantId: tenantId(),
+  appId: uuid('app_id').notNull(),
+  id: uuid().notNull().defaultRandom(),
+  name: text().notNull(),
+  mapping: jsonb().$type<Record<string, string | null>>().notNull(),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.appId, t.id] }),
+  unique().on(t.tenantId, t.appId, t.name),
+  foreignKey({ columns: [t.tenantId, t.appId], foreignColumns: [apps.tenantId, apps.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [users.tenantId, users.id] }),
+]);
+
 export const csvJobs = pgTable('csv_jobs', {
   tenantId: tenantId(),
   appId: uuid('app_id').notNull(),
@@ -1558,6 +1574,7 @@ export const csvJobs = pgTable('csv_jobs', {
   schemaVersion: integer('schema_version').notNull(),
   rows: jsonb().$type<{ line: number; data: RecordData; recordNo?: string; lines?: number[] }[]>().notNull(),
   headers: jsonb().$type<string[]>().notNull(),
+  mapping: jsonb().$type<Record<string, string | null>>(),
   errors: jsonb().$type<{ line: number; cells: string[]; issues: unknown[] }[]>().notNull(),
   lookupColumns: jsonb('lookup_columns').$type<string[]>().notNull(),
   imported: integer().notNull().default(0),

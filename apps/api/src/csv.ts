@@ -1,13 +1,14 @@
 import { richTextPlain } from './rich-text';
 import {
-  BadRequestException, Body, ConflictException, Controller, Get, HttpException, Injectable,
+  BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpException, Injectable,
   NotFoundException, Param, Post, Query, ServiceUnavailableException, StreamableFile, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiProduces, ApiTags } from '@nestjs/swagger';
-import { and, csvJobs, eq, inArray, records, recordTableRows, sql, TenantContext, TenantTransaction, withTenantTransaction } from '@suzubase/db';
+import { and, csvImportMappings, csvJobs, eq, inArray, records, recordTableRows, sql, tenants, TenantContext, TenantTransaction, withTenantTransaction } from '@suzubase/db';
 import { lookupTargets, relatedCountHelp, RecordData, RelatedConfiguration, type AssigneeSource } from '@suzubase/shared-types';
 import { parse } from 'csv-parse/sync';
 import { stringify } from 'csv-stringify/sync';
+import { encode } from 'iconv-lite';
 import { zipSync } from 'fflate';
 import { z } from 'zod';
 import { mapCsvRows, tableHeaders, type CsvRow } from './csv-rows';
@@ -21,25 +22,57 @@ import { SearchService, searchInput } from './search';
 import { resolveAssignees } from './workflow-data';
 import { identifier, parseInput, postgresErrorCode } from './validation';
 
-const preflightInput = z.strictObject({
-  csv: z.string().max(200000),
-  mapping: z.record(z.string().max(128), z.union([identifier, z.literal('lookup'), z.null()])),
+const columnMapping = z.record(z.string().max(128).refine((value) => !/[\x00\p{Surrogate}]/u.test(value)), z.union([identifier, z.literal('lookup'), z.null()]));
+const mappingInput = z.strictObject({
+  name: z.string().trim().min(1).max(128).refine((value) => !/[\x00\p{Surrogate}]/u.test(value)),
+  mapping: columnMapping.refine((mapping) => Object.keys(mapping).length <= 100),
 });
-const attachmentQuery = z.enum(['true', 'false']).optional();
+const csvText = z.string().max(200000);
+const preflightInput = z.union([
+  z.strictObject({ csv: csvText, mapping: columnMapping }),
+  z.strictObject({ csv: csvText, mappingId: identifier }),
+]);
+const delimiters = { comma: ',', tab: '\t', semicolon: ';' };
+const exportOptions = {
+  attachments: z.enum(['true', 'false']).optional(),
+  encoding: z.enum(['utf-8', 'shift_jis']).optional(),
+  delimiter: z.enum(['comma', 'tab', 'semicolon']).optional(),
+  dateFormat: z.enum(['iso', 'local']).optional(),
+};
 const exportQuery = z.union([
-  z.strictObject({ view: identifier.optional(), attachments: attachmentQuery }),
-  searchInput.extend({ attachments: attachmentQuery }),
+  z.strictObject({ view: identifier.optional(), ...exportOptions }),
+  searchInput.extend(exportOptions),
 ]);
 const batchInput = z.strictObject({ offset: z.int().min(0).max(1000), size: z.int().min(1).max(50).default(50) });
-export const csvHttp = { preflightInput, batchInput, exportQuery };
+export const csvHttp = { preflightInput, mappingInput, batchInput, exportQuery };
 type Job = typeof csvJobs.$inferSelect;
 
 class PreflightRollback extends Error {}
 
-function csvFile(rows: string[][], name: string) {
-  return new StreamableFile(Buffer.from(stringify(rows, { escape_formulas: true })), {
-    type: 'text/csv; charset=utf-8', disposition: `attachment; filename="${name}"`,
+type CsvEncoding = NonNullable<z.infer<typeof exportOptions.encoding>>;
+type CsvDelimiter = keyof typeof delimiters;
+
+function csvBytes(rows: string[][], encoding: CsvEncoding, delimiter: CsvDelimiter) {
+  const text = stringify(rows, { escape_formulas: true, delimiter: delimiters[delimiter] });
+  return encoding === 'shift_jis' ? encode(text, encoding) : Buffer.from(text);
+}
+
+function csvFile(rows: string[][], name: string, encoding: CsvEncoding = 'utf-8', delimiter: CsvDelimiter = 'comma') {
+  return new StreamableFile(csvBytes(rows, encoding, delimiter), {
+    type: `text/csv; charset=${encoding}`, disposition: `attachment; filename="${name}"`,
   });
+}
+
+// ISO preserves stored values. Local dates use YYYY/MM/DD without a timezone
+// conversion; datetimes use YYYY/MM/DD HH:mm:ss in the tenant's timezone.
+function localDateCell(value: string, type: string, formatter?: Intl.DateTimeFormat) {
+  if (!formatter || !value) return value;
+  if (type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value.replaceAll('-', '/');
+  if (type !== 'datetime') return value;
+  const instant = new Date(value);
+  if (Number.isNaN(instant.getTime())) return value;
+  const parts = Object.fromEntries(formatter.formatToParts(instant).map(({ type, value }) => [type, value]));
+  return `${parts.year.padStart(4, '0')}/${parts.month}/${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
 }
 
 function parseCsv(source: string): string[][] {
@@ -78,12 +111,61 @@ export class CsvService {
     private readonly search: SearchService,
   ) {}
 
+  private mappingsScope(context: TenantContext, appId: string) {
+    return and(eq(csvImportMappings.tenantId, context.tenantId), eq(csvImportMappings.appId, appId));
+  }
+
+  private async savedMapping(tx: TenantTransaction, context: TenantContext, appId: string, id: string) {
+    const [saved] = await tx.select().from(csvImportMappings)
+      .where(and(this.mappingsScope(context, appId), eq(csvImportMappings.id, id)));
+    if (!saved) throw new NotFoundException('CSV import mapping not found');
+    return saved;
+  }
+
+  async createMapping(context: TenantContext, appId: string, input: z.infer<typeof mappingInput>) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.schema.access(tx, context, appId, 'import');
+      const [saved] = await tx.insert(csvImportMappings).values({
+        ...input, tenantId: context.tenantId, appId, createdBy: context.userId,
+      }).onConflictDoNothing({ target: [csvImportMappings.tenantId, csvImportMappings.appId, csvImportMappings.name] }).returning();
+      if (!saved) throw new ConflictException('A CSV import mapping with this name already exists');
+      return saved;
+    });
+  }
+
+  async listMappings(context: TenantContext, appId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.schema.access(tx, context, appId, 'import');
+      return tx.select({ id: csvImportMappings.id, name: csvImportMappings.name }).from(csvImportMappings)
+        .where(this.mappingsScope(context, appId)).orderBy(csvImportMappings.name);
+    });
+  }
+
+  async getMapping(context: TenantContext, appId: string, id: string) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.schema.access(tx, context, appId, 'import');
+      return this.savedMapping(tx, context, appId, id);
+    });
+  }
+
+  async deleteMapping(context: TenantContext, appId: string, id: string) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.schema.access(tx, context, appId, 'import');
+      const [deleted] = await tx.delete(csvImportMappings)
+        .where(and(this.mappingsScope(context, appId), eq(csvImportMappings.id, id)))
+        .returning({ id: csvImportMappings.id });
+      if (!deleted) throw new NotFoundException('CSV import mapping not found');
+      return { deleted: true };
+    });
+  }
+
   async preflight(context: TenantContext, appId: string, input: z.infer<typeof preflightInput>) {
     const [headers, ...data] = parseCsv(input.csv);
     return withTenantTransaction(context, async (tx) => {
       const grant = await this.schema.writable(tx, context, appId, 'import');
       const { app, fields } = grant;
-      const { candidates, errors, lookupColumns } = mapCsvRows(headers, data, input.mapping, fields);
+      const mapping = 'mapping' in input ? input.mapping : (await this.savedMapping(tx, context, appId, input.mappingId)).mapping;
+      const { candidates, errors, lookupColumns } = mapCsvRows(headers, data, mapping, fields);
       const lookupIds = new Set(fields.flatMap(({ lookup }) => lookup ? [lookup.localKeyFieldId] : []));
       const rows: Job['rows'] = [];
       try {
@@ -112,7 +194,7 @@ export class CsvService {
       }
       const [job] = await tx.insert(csvJobs).values({
         tenantId: context.tenantId, appId, userId: context.userId, schemaVersion: app.publishedSchemaVersion,
-        headers, rows, errors: errors.sort((a, b) => a.line - b.line), lookupColumns,
+        headers, rows, mapping, errors: errors.sort((a, b) => a.line - b.line), lookupColumns,
       }).returning();
       return jobSummary(job);
     });
@@ -240,10 +322,20 @@ export class CsvService {
     }
   }
 
-  async export(context: TenantContext, appId: string, { view: viewId, attachments, ...filters }: z.infer<typeof exportQuery>) {
+  async export(context: TenantContext, appId: string, {
+    view: viewId, attachments, encoding = 'utf-8', delimiter = 'comma', dateFormat = 'iso', ...filters
+  }: z.infer<typeof exportQuery>) {
     const bundle = attachments === 'true';
     const { csv, attachmentIds, richText, snapshots, hasTables } = await withTenantTransaction(context, async (tx) => {
       const { where, fields, data, view, sort, descending } = await this.query.scope(tx, context, appId, viewId, 'export');
+      let formatter: Intl.DateTimeFormat | undefined;
+      if (dateFormat === 'local') {
+        const [tenant] = await tx.select({ timeZone: tenants.timeZone }).from(tenants).where(eq(tenants.id, context.tenantId));
+        formatter = new Intl.DateTimeFormat('en-US', {
+          timeZone: tenant.timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+        });
+      }
       const visible = new Map(fields.map((field) => [field.fieldId, field]));
       const columns = view?.columns.length ? view.columns.map(({ fieldId }) => visible.get(fieldId)!) : fields;
       const selectedIds = new Set(columns.flatMap((field) => field.lookup
@@ -269,7 +361,7 @@ export class CsvService {
       const tables = selected.flatMap((field) => field.table ? [{ ...field, table: field.table }] : []);
       const hasTables = tables.length > 0;
       const childColumns = tables.flatMap(({ fieldId, code, table }) => table.fields.map((child) =>
-        ({ tableId: fieldId, childId: child.fieldId, header: code + '.' + child.code })));
+        ({ tableId: fieldId, childId: child.fieldId, type: child.type, header: code + '.' + child.code })));
       const parentHeaders = parentFields.map(({ code, fieldId }) =>
         snapshotIds.has(fieldId) ? 'snapshot:' + code : hasTables ? 'field:' + code : code);
       const csv = [hasTables ? [...tableHeaders, ...parentHeaders, ...childColumns.map(({ header }) => header)] : parentHeaders];
@@ -296,7 +388,7 @@ export class CsvService {
           const raw = row.data[fieldId] ?? '';
           const related = type === 'related' && schemas.get(row.schemaVersion)?.find((field) => field.fieldId === fieldId)?.related;
           cells.push(related && visible.has(related.localFieldId) ? await this.exportRelated(tx, context, related, row.data)
-            : type === 'richText' ? richTextPlain(raw) : raw);
+            : type === 'richText' ? richTextPlain(raw) : localDateCell(raw, type, formatter));
         }
         if (!hasTables) csv.push(cells);
         else {
@@ -306,7 +398,7 @@ export class CsvService {
           for (const { fieldId, rowOrder, data } of childRows) {
             const table = tableById.get(fieldId)!;
             csv.push([recordNo, table.code, table.name, String(rowOrder + 1), ...cells,
-              ...childColumns.map(({ tableId, childId }) => tableId === fieldId ? data[childId] ?? '' : '')]);
+              ...childColumns.map(({ tableId, childId, type }) => tableId === fieldId ? localDateCell(data[childId] ?? '', type, formatter) : '')]);
           }
           if (csv.length > 10001) throw new BadRequestException('Flattened export exceeds 10,000 rows');
         }
@@ -338,10 +430,10 @@ export class CsvService {
     });
     if (!bundle) {
       const notes = [hasTables && 'subtable-rows', snapshots && 'lookup-snapshots', richText && 'rich-text-exported-as-plain-text'].filter(Boolean);
-      return csvFile(csv, 'records' + (notes.length ? '-' + notes.join('-') : '') + '.csv');
+      return csvFile(csv, 'records' + (notes.length ? '-' + notes.join('-') : '') + '.csv', encoding, delimiter);
     }
     if (attachmentIds.length > 256) throw new BadRequestException('Attachment bundle exceeds 256 files. Narrow the view filters.');
-    const bytes: Record<string, Uint8Array> = { 'records.csv': Buffer.from(stringify(csv, { escape_formulas: true })) };
+    const bytes: Record<string, Uint8Array> = { 'records.csv': csvBytes(csv, encoding, delimiter) };
     const notes = [
       richText && 'Rich text fields were exported as plain text.',
       snapshots && 'Columns prefixed snapshot: contain read-only lookup snapshots.',
@@ -371,6 +463,26 @@ export class CsvService {
 @Controller('apps/:appId/csv')
 export class CsvController {
   constructor(private readonly csv: CsvService) {}
+
+  @Post('mappings')
+  createMapping(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Body() body: unknown) {
+    return this.csv.createMapping(context, parseInput(identifier, appId), parseInput(mappingInput, body));
+  }
+
+  @Get('mappings')
+  listMappings(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string) {
+    return this.csv.listMappings(context, parseInput(identifier, appId));
+  }
+
+  @Get('mappings/:mappingId')
+  getMapping(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('mappingId') id: string) {
+    return this.csv.getMapping(context, parseInput(identifier, appId), parseInput(identifier, id));
+  }
+
+  @Delete('mappings/:mappingId')
+  deleteMapping(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('mappingId') id: string) {
+    return this.csv.deleteMapping(context, parseInput(identifier, appId), parseInput(identifier, id));
+  }
 
   @Post('preflight')
   preflight(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Body() body: unknown) {

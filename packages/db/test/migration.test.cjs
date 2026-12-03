@@ -44,7 +44,7 @@ test('all Drizzle migrations run from an empty PostgreSQL database and can be re
       'api_tokens', 'app_counters', 'app_customization_resource_versions', 'app_customization_resources', 'app_favorites', 'app_groups', 'app_purge_task_files', 'app_purge_tasks', 'app_versions', 'app_webhook_configs', 'apps', 'auto_number_counters',
       'automation_audit_events', 'automation_cadence_plans', 'automation_cadence_slots', 'automation_date_backfills', 'automation_grants', 'automation_problem_chains', 'automation_rule_versions', 'automation_rules',
       'automation_run_actions', 'automation_runs', 'automation_schedules', 'automation_webhook_attempts', 'automation_webhook_deliveries', 'automation_webhook_endpoints',
-      'bulk_delete_tasks', 'chart_snapshots', 'comment_mentions', 'csv_jobs', 'deployment_instance', 'export_jobs',
+      'bulk_delete_tasks', 'chart_snapshots', 'comment_mentions', 'csv_import_mappings', 'csv_jobs', 'deployment_instance', 'export_jobs',
       'fields', 'file_extractions', 'file_references', 'files', 'group_members', 'guest_file_bindings', 'guest_invitations', 'guest_memberships', 'import_jobs',
       'issued_auto_numbers', 'login_credentials', 'login_events', 'member_groups', 'migration_audit_log', 'migration_tokens',
       'notifications', 'oauth_authorization_codes', 'oauth_clients', 'oauth_consent_transactions', 'oauth_grants', 'oauth_tokens', 'organizations', 'outbox', 'permission_audit', 'portal_audit_events', 'portal_versions',

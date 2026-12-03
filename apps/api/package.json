@@ -20,6 +20,7 @@
     "decimal.js": "^10.6.0",
     "fflate": "^0.8.3",
     "he": "^2.0.0",
+    "iconv-lite": "^0.7.3",
     "jpeg-js": "^0.4.4",
     "nodemailer": "^10.6.1",
     "pdf-parse": "^2.4.5",

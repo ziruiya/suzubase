@@ -1,3 +1,4 @@
+import { CsvExport } from './csv-export';
 import { categoryPath, fieldContract, isRecordInput, type FormLayout, type RecordData, type RecordResponse } from '@suzubase/shared-types';
 import { Component, lazy, Suspense, useCallback, useEffect, useState, type ErrorInfo, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -579,14 +580,9 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       <div className="inline spread">
         <p role="status">{busy ? 'Loading records…' : total === undefined ? '' : total + ' records'}</p>
         {items.length > 0 && <button onClick={() => setScreen('print-list')}>Print list</button>}
-        {app.can.export && <div className="inline">{[false, true].map((bundle) => <button key={String(bundle)} onClick={() => {
-          const query = new URLSearchParams({
-            ...(view && { view }), ...(search && { field: search.field, query: search.query, mode: search.mode }),
-            ...(bundle && { attachments: 'true' }),
-          });
-          void download(base + '/csv/export?' + query, token, bundle ? 'records-with-attachments.zip' : 'records.csv')
-            .catch((error) => setError(message(error)));
-        }}>{bundle ? 'Export CSV and attachments' : search ? 'Export search results' : 'Export CSV'}</button>)}</div>}
+        {app.can.export && <CsvExport path={base + '/csv/export'} token={token} onError={setError}
+          filters={{ ...(view && { view }), ...(search && { field: search.field, query: search.query, mode: search.mode }) }}
+          csvLabel={search ? 'Export search results' : 'Export CSV'} zipLabel="Export CSV and attachments" />}
       </div>
       {summary.length > 0 && <div className="inline summaries">{summary.map((entry) =>
         <span key={entry.fieldId}><strong>{app.fields.find(({ fieldId }) => fieldId === entry.fieldId)?.name}</strong> ·

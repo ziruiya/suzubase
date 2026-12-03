@@ -146,3 +146,75 @@ test('GF-10 ad hoc search ZIP contains only authorized hits and verifies attachm
   assert.deepEqual(rows.map(({ name }) => name), ['Visible']);
   t.diagnostic(JSON.stringify({ searchHits: hits.count, csvRows: rows.length, attachmentBytes: payload.length, sha256 }));
 });
+
+test('F6 saved mappings are app-scoped, reusable by preflight, and deletable', async () => {
+  const owner = await provision();
+  const member = await provision({ tenantId: owner.tenantId });
+  const token = await login(owner);
+  const reader = await login(member);
+  const app = await createApp(token);
+  const otherApp = await createApp(token, 'other');
+  const amount = await addField(token, app.id, 'amount', 'number');
+  await publish(token, app.id);
+  const base = '/apps/' + app.id + '/csv';
+  const as = (status, method, path, body, bearer = token) =>
+    expectRequest(status, base + path, { method, token: bearer, body });
+  const mapping = { Amount: amount.fieldId };
+  const saved = await as(201, 'POST', '/mappings', { name: 'Amounts', mapping });
+  assert.equal(saved.createdBy, owner.userId);
+  assert.deepEqual(await as(200, 'GET', '/mappings'), [{ id: saved.id, name: 'Amounts' }]);
+  assert.deepEqual((await as(200, 'GET', '/mappings/' + saved.id)).mapping, mapping);
+  await as(409, 'POST', '/mappings', { name: 'Amounts', mapping });
+  await as(404, 'GET', '/mappings', undefined, reader);
+  assert.deepEqual(await expectRequest(200, '/apps/' + otherApp.id + '/csv/mappings', { method: 'GET', token }), []);
+  await expectRequest(404, '/apps/' + otherApp.id + '/csv/mappings/' + saved.id, { method: 'GET', token });
+  const input = { csv: 'Amount\n42\n', mappingId: saved.id };
+  const job = await as(201, 'POST', '/preflight', input);
+  assert.deepEqual([job.eligible, job.failed], [1, 0]);
+
+  await as(200, 'DELETE', '/mappings/' + saved.id);
+  assert.deepEqual(await as(200, 'GET', '/mappings'), []);
+  await as(404, 'GET', '/mappings/' + saved.id);
+  await as(404, 'POST', '/preflight', input);
+  assert.equal((await as(201, 'POST', '/' + job.id + '/apply', { offset: 0 })).imported, 1);
+});
+
+test('P5 CSV export options change bytes while defaults preserve the legacy output', async () => {
+  const owner = await provision({ isAdmin: true });
+  const token = await login(owner);
+  await expectRequest(200, '/tenant/settings', { method: 'PUT', token, body: {
+    timeZone: 'Pacific/Auckland', allowAppCreation: true, passwordMinimum: 8, passwordComplexity: false,
+  } });
+  const app = await createApp(token);
+  const label = await addField(token, app.id, 'label', 'text');
+  const day = await addField(token, app.id, 'day', 'date');
+  const stamp = await addField(token, app.id, 'stamp', 'datetime');
+  await publish(token, app.id);
+  const base = '/apps/' + app.id;
+  await expectRequest(201, base + '/records', {
+    method: 'POST', token, body: { data: {
+      [label.fieldId]: '日本語', [day.fieldId]: '2026-12-03', [stamp.fieldId]: '2026-12-03T15:30:00.000Z',
+    } },
+  });
+  const download = async (query = '') => {
+    const origin = process.env.TEST_API_URL ?? 'http://api:3000';
+    const response = await fetch(new URL(base + '/csv/export' + query, origin), {
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    assert.equal(response.status, 200);
+    return { bytes: Buffer.from(await response.arrayBuffer()), type: response.headers.get('content-type') };
+  };
+  const legacy = Buffer.from('label,day,stamp\n日本語,2026-12-03,2026-12-03T15:30:00.000Z\n');
+  const defaults = await download();
+  assert.deepEqual(defaults.bytes, legacy);
+  assert.match(defaults.type, /charset=utf-8/i);
+  assert.deepEqual((await download('?encoding=utf-8&delimiter=comma&dateFormat=iso')).bytes, legacy);
+  assert.deepEqual((await download('?delimiter=tab')).bytes, Buffer.from(legacy.toString().replaceAll(',', '\t')));
+  assert.deepEqual((await download('?delimiter=semicolon')).bytes, Buffer.from(legacy.toString().replaceAll(',', ';')));
+  assert.equal((await download('?dateFormat=local')).bytes.toString(),
+    'label,day,stamp\n日本語,2026/12/03,2026/12/04 04:30:00\n');
+  const japanese = await download('?encoding=shift_jis');
+  assert.match(japanese.type, /charset=shift_jis/i);
+  assert.notDeepEqual(japanese.bytes, legacy);
+  assert.equal(new TextDecoder('shift_jis', { fatal: true }).decode(japanese.bytes), legacy.toString());
+});
