@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { api, appPath, json, message, type App, type Field } from './api';
 import { Conditions } from './conditions';
 import { displayValue } from './forms';
+import { formatDecimal } from './decimal-format';
 import type { SelectorOptions } from './selector-options';
 
 export interface CrosstabBundle {
@@ -42,11 +43,7 @@ export function expandChartFields(fields: Field[]): Field[] {
 }
 
 const palette = ['#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d'];
-const fmt = (value: string | null) => {
-  if (value === null) return '—';
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric.toLocaleString('ja-JP', { maximumFractionDigits: 2 }) : value;
-};
+const fmt = formatDecimal;
 
 const CHART_TYPE_LABELS: Record<string, string> = {
   bar: '横棒グラフ', column: '棒グラフ', line: '折れ線グラフ', spline: 'スプライン',

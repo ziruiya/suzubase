@@ -1,4 +1,5 @@
 import { CsvExport } from './csv-export';
+import { formatDecimal } from './decimal-format';
 import { categoryPath, fieldContract, isRecordInput, type FormLayout, type RecordData, type RecordResponse } from '@suzubase/shared-types';
 import { Component, lazy, Suspense, useCallback, useEffect, useState, type ErrorInfo, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -176,10 +177,7 @@ export function recordTitle(fields: Field[], data: RecordData): string | undefin
 
 /** Aggregate values arrive as raw decimal strings; show them grouped and rounded. */
 export function formatAggregate(value: string | null): string {
-  if (value === null || value === undefined) return '—';
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric)) return value;
-  return numeric.toLocaleString('ja-JP', { maximumFractionDigits: 2 });
+  return formatDecimal(value);
 }
 
 function Records({ appId, initialRecord, initialSettingsTab, session, narrow, leave, refreshUnread, prefill, navigate, onFullTextSearch }: { appId: string; initialRecord?: string; initialSettingsTab?: 'Notifications' | 'Automation'; refreshUnread: () => void; session: Session; narrow: boolean; leave: () => void; prefill?: RecordData; navigate?: (appId: string, prefill?: RecordData) => void; onFullTextSearch?: () => void }) {
