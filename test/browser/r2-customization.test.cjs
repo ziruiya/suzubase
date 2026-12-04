@@ -8,10 +8,10 @@ const apiOrigin = process.env.TEST_API_URL ?? 'http://api:3000';
 
 async function signIn(page, identity) {
   await page.goto(origin);
-  await page.getByLabel('Email or login name').fill(identity.email);
-  await page.getByLabel('Password').fill(identity.password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('button', { name: 'Sign out' }).waitFor();
+  await page.getByLabel('メールアドレス').fill(identity.email);
+  await page.getByLabel('パスワード').fill(identity.password);
+  await page.getByRole('button', { name: 'ログイン' }).click();
+  await page.getByRole('button', { name: 'ログアウト' }).waitFor();
 }
 
 async function mutateBeforeNextPoll(page, appId, mutate) {
@@ -224,8 +224,8 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     }
     assert.equal(frameSequence, 'first,second');
     const adminListSession = await frame.locator('body').evaluate((body) => body.dataset.session);
-    await page.getByRole('button', { name: `Record ${record.recordNo}` }).click();
-    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('button', { name: `レコード ${record.recordNo}` }).click();
+    await page.getByRole('button', { name: '編集', exact: true }).click();
     const formFrame = page.frameLocator('form.editor iframe[title="SuzuBase isolated customization"]');
     await formFrame.locator('body').waitFor({ state: 'attached' });
     let responseDetails = [];
@@ -298,14 +298,14 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     assert.equal(await page.getByLabel('Amount').inputValue(), '12.5');
     assert.equal(await page.getByLabel('Date', { exact: true }).inputValue(), '2026-02-28');
     assert.equal(await page.getByLabel('Time', { exact: true }).inputValue(), '09:30:00');
-    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'キャンセル' }).click();
     await page.getByRole('button', { name: 'R2 Custom Browser', exact: true }).click();
-    await page.getByRole('button', { name: 'New record' }).waitFor();
+    await page.getByRole('button', { name: 'レコードを追加' }).waitFor();
     await page.waitForTimeout(250);
     assert.equal(await page.locator('.heading h1').evaluate((heading) => getComputedStyle(heading).color), 'rgb(1, 2, 3)');
     assert.equal(await page.locator('form.editor').count(), 0);
 
-    await page.getByRole('button', { name: 'Applications' }).click();
+    await page.getByRole('button', { name: 'アプリ', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('style[data-suzubase-customization]').length === 0);
     await page.getByRole('button', { name: 'R2 Custom Other' }).and(page.locator('.app-card')).click();
     await page.getByTitle('SuzuBase isolated customization').waitFor({ state: 'attached' });
@@ -328,7 +328,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     await mobile.getByText('Customization is disabled on mobile screens.').waitFor();
     await mobile.close();
 
-    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.getByRole('button', { name: 'ログアウト' }).click();
     await signIn(page, sameTenantMember);
     await page.getByRole('button', { name: 'R2 Custom Browser' }).and(page.locator('.app-card')).click();
     const memberFrame = page.frameLocator('iframe[title="SuzuBase isolated customization"]');
@@ -359,7 +359,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     });
     assert.equal(updatedScript.version, oldScript.version + 1);
     assert.notEqual(updatedScript.sha256, oldScript.sha256);
-    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.getByRole('button', { name: 'ログアウト' }).click();
     await page.reload();
     await signIn(page, admin);
     await page.getByRole('button', { name: 'R2 Custom Browser' }).and(page.locator('.app-card')).click();
@@ -415,17 +415,17 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     await page.getByRole('alert').waitFor({ timeout: 5000 });
     await page.waitForFunction(() => document.querySelectorAll('style[data-suzubase-customization]').length === 0);
     assert.equal(await runningFrame.locator('body').evaluate((body) => body.dataset.customization ?? null), null);
-    await page.getByRole('button', { name: 'New record' }).waitFor();
+    await page.getByRole('button', { name: 'レコードを追加' }).waitFor();
 
-    await page.getByRole('button', { name: 'Applications' }).click();
+    await page.getByRole('button', { name: 'アプリ', exact: true }).click();
     await page.getByRole('button', { name: 'R2 Custom Hang' }).and(page.locator('.app-card')).click();
     const hangStarted = Date.now();
     await page.getByRole('alert').waitFor({ timeout: 20000 });
     const hangDuration = Date.now() - hangStarted;
     assert.ok(hangDuration >= 7500, `timeout fired too early: ${hangDuration}ms`);
     assert.ok(hangDuration <= 12000, `8-second timeout took too long: ${hangDuration}ms`);
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByRole('button', { name: 'Applications' }).waitFor();
+    await page.getByRole('button', { name: '設定', exact: true }).click();
+    await page.getByRole('button', { name: 'アプリ', exact: true }).waitFor();
   } finally {
     await browser.close();
   }

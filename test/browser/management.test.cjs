@@ -15,11 +15,11 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     page.setDefaultTimeout(7000);
     const button = (name) => page.getByRole('button', { name, exact: true });
     await page.goto(origin);
-    await page.getByLabel('Email or login name').fill(owner.email);
-    await page.getByLabel('Password', { exact: true }).fill(owner.password);
-    await button('Sign in').click();
+    await page.getByLabel('メールアドレス').fill(owner.email);
+    await page.getByLabel('パスワード', { exact: true }).fill(owner.password);
+    await button('ログイン').click();
 
-    await button('Directory').click();
+    await button('ユーザー・組織').click();
     await button('Organizations').click();
     await page.getByLabel('New organization').fill('Tokyo');
     await button('Create organization').click();
@@ -34,7 +34,7 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await button('Back to applications').click();
     await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
 
-    await button('Settings').click();
+    await button('設定').click();
     const rows = page.locator('.layout-designer-row');
     const width = (name) => page.locator('.layout-card').filter({ has: button('Drag ' + name) }).getByLabel('Width');
     await width('Amount').selectOption('6');
@@ -80,14 +80,14 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await page.getByText('Draft preflight passed and the schema was published.').waitFor();
     await button('Back to records').click();
 
-    await button('Record recycle bin').click();
+    await button('ごみ箱').click();
     await button('Restore record 2').click();
     await button('Confirm restore of record 2').click();
     await page.getByText('Record 2 was restored.').waitFor();
-    await button('Back to records').click();
-    await button('Record 2').waitFor();
-    await button('Batch edit').click();
-    const batch = page.getByRole('region', { name: 'Batch edit' });
+    await button('レコード一覧に戻る').click();
+    await button('レコード 2').waitFor();
+    await button('一括編集').click();
+    const batch = page.getByRole('region', { name: '一括編集' });
     await batch.getByLabel('Record 2', { exact: true }).check();
     await batch.getByLabel('Field to edit').selectOption(fields.title.fieldId);
     await batch.getByLabel('New value for Title').fill('Restored customer');
@@ -95,22 +95,22 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await batch.getByText('Record 2 · Saved', { exact: true }).waitFor();
     await button('Close batch edit').click();
 
-    await button('Record 1').click();
-    await button('Edit').click();
+    await button('レコード 1').click();
+    await button('編集').click();
     const rich = page.getByRole('textbox', { name: 'Notes' });
     await page.getByLabel('Region', { exact: true }).selectOption({ label: 'Tokyo' });
     await page.getByLabel('Team', { exact: true }).selectOption({ label: 'Sales Japan' });
     await rich.fill('Formatted note');
     await rich.press('ControlOrMeta+a');
-    await button('Bold').click();
-    await button('Save to server').click();
+    await button('太字').click();
+    await button('保存する').click();
     const formatted = page.locator('.rich-text-value b, .rich-text-value strong');
     await formatted.waitFor();
     assert.equal(await formatted.innerText(), 'Formatted note');
     await page.locator('.record-values').getByText('Tokyo', { exact: true }).waitFor();
     await page.locator('.record-values').getByText('Sales Japan', { exact: true }).waitFor();
     await button('Orders').click();
-    await button('Settings').click();
+    await button('設定').click();
     await button('Permissions').click();
     await button('Add application rule').click();
     const applicationRules = page.getByRole('group', { name: 'Application permissions' });

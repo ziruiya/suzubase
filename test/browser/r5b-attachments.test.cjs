@@ -32,10 +32,10 @@ function makePdf(text) {
 
 async function signIn(page, identity) {
   await page.goto(origin);
-  await page.getByLabel('Email or login name').fill(identity.email);
-  await page.getByLabel('Password').fill(identity.password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('button', { name: 'Sign out' }).waitFor();
+  await page.getByLabel('メールアドレス').fill(identity.email);
+  await page.getByLabel('パスワード').fill(identity.password);
+  await page.getByRole('button', { name: 'ログイン' }).click();
+  await page.getByRole('button', { name: 'ログアウト' }).waitFor();
 }
 
 async function upload(token, appId, name, type, body) {
@@ -76,10 +76,10 @@ test('R5B browser: attachment bodies (PDF and docx) hit in the global search UI 
     page.setDefaultTimeout(10000);
     await signIn(page, admin);
 
-    await page.getByRole('searchbox', { name: 'Global search' }).fill('BROWSERPDFTOKEN7');
+    await page.getByRole('searchbox', { name: '全体検索' }).fill('BROWSERPDFTOKEN7');
     await page.locator('.global-search-form button[type="submit"]').click();
-    await page.getByRole('heading', { name: 'Global search' }).waitFor();
-    await page.getByText('1 record found').waitFor();
+    await page.getByRole('heading', { name: '全体検索' }).waitFor();
+    await page.getByText('検索結果 1 件').waitFor();
     await page.locator('.search-source', { hasText: 'browser.pdf' }).first().waitFor();
     const mark = page.locator('.search-snippet mark').first();
     await mark.waitFor();
@@ -87,7 +87,7 @@ test('R5B browser: attachment bodies (PDF and docx) hit in the global search UI 
 
     await page.locator('.search-form input[type="search"]').first().fill('添付文書トークン');
     await page.locator('form .primary[type="submit"]').click();
-    await page.getByText('1 record found').waitFor();
+    await page.getByText('検索結果 1 件').waitFor();
     await page.locator('.search-source', { hasText: 'browser.docx' }).first().waitFor();
   } finally {
     await browser.close();

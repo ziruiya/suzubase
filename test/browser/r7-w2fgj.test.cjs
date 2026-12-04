@@ -10,10 +10,10 @@ const origin = process.env.TEST_WEB_URL ?? 'http://127.0.0.1:15173';
 
 async function signIn(page, identity) {
   await page.goto(origin);
-  await page.getByLabel('Email or login name').fill(identity.email);
-  await page.getByLabel('Password').fill(identity.password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('button', { name: 'Sign out' }).waitFor();
+  await page.getByLabel('メールアドレス').fill(identity.email);
+  await page.getByLabel('パスワード').fill(identity.password);
+  await page.getByRole('button', { name: 'ログイン' }).click();
+  await page.getByRole('button', { name: 'ログアウト' }).waitFor();
 }
 
 test('FGJ browser (L7 / FGJ-CODE-01-R1-R1): a stale preference response cannot resurrect a disabled state',
@@ -76,7 +76,7 @@ test('FGJ browser (L7 / FGJ-CODE-01-R1-R1): a stale preference response cannot r
       // notifications in the UI: the PUT lands and the preference-changed
       // event starts request B, which returns the real (disabled) state.
       await page.getByRole('button', { name: /Notifications,/ }).click();
-      const toggle = page.getByLabel(/Desktop notifications/);
+      const toggle = page.getByLabel(/デスクトップ通知/);
       await toggle.waitFor();
       await toggle.uncheck();
       await page.waitForTimeout(1500);
@@ -161,7 +161,7 @@ test('FGJ browser (L7 / FGJ-CODE-01): unread rise fires exactly one desktop noti
       // Preference immediacy: toggling in the UI must reach the running
       // watcher without a reload or page switch.
       await page.getByRole('button', { name: /Notifications,/ }).click();
-      const toggle = page.getByLabel(/Desktop notifications/);
+      const toggle = page.getByLabel(/デスクトップ通知/);
       await toggle.waitFor();
       assert.equal(await toggle.isChecked(), true);
       await toggle.uncheck();

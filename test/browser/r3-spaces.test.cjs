@@ -9,9 +9,9 @@ const origin = process.env.TEST_WEB_URL ?? 'http://127.0.0.1:5173';
 
 async function signIn(page, identity) {
   await page.goto(origin);
-  await page.getByLabel('Email or login name').fill(identity.email);
-  await page.getByLabel('Password').fill(identity.password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByLabel('メールアドレス').fill(identity.email);
+  await page.getByLabel('パスワード').fill(identity.password);
+  await page.getByRole('button', { name: 'ログイン' }).click();
   await page.getByRole('heading', { name: 'Spaces' }).waitFor();
 }
 
@@ -46,11 +46,11 @@ test('R3 spaces UI: portal lists spaces, space page shows topics/apps, non-membe
     const editor = page.locator('div[contenteditable="true"]').first();
     await editor.click();
     await page.keyboard.type('Hello from the browser test');
-    await page.getByRole('button', { name: 'Post', exact: true }).click();
+    await page.getByRole('button', { name: '投稿する', exact: true }).click();
     await page.getByText('Hello from the browser test').waitFor();
     // Space settings are reachable for the space admin.
     await page.getByRole('heading', { name: 'Space settings' }).waitFor();
-    await page.getByRole('button', { name: '← Portal' }).click();
+    await page.getByRole('button', { name: '← ポータル' }).click();
     await page.getByRole('heading', { name: 'Spaces' }).waitFor();
 
     const page2 = await browser.newPage({ viewport: { width: 1280, height: 900 } });

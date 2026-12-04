@@ -34,41 +34,44 @@ test('R2 charts UI: ad hoc aggregation renders, saved chart opens from the list,
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10000);
     await page.goto(origin);
-    await page.getByLabel('Email or login name').fill(identity.email);
-    await page.getByLabel('Password').fill(identity.password);
-    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByLabel('メールアドレス').fill(identity.email);
+    await page.getByLabel('パスワード').fill(identity.password);
+    await page.getByRole('button', { name: 'ログイン' }).click();
     await page.getByRole('button', { name: /Orders r2-ui/ }).and(page.locator('.app-card')).click();
-    await page.getByRole('button', { name: 'Record 1', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'レコード 1', exact: true }).waitFor();
 
     // Saved chart from the selector renders an SVG column chart.
-    await page.getByRole('button', { name: 'Charts' }).click();
-    await page.getByLabel('Chart', { exact: true }).selectOption({ label: 'Deals by status' });
+    await page.getByRole('button', { name: 'グラフ' }).click();
+    // The panel now opens on the first saved chart; switch to ad hoc first so
+    // selecting the saved chart from the list is a real change that runs it.
+    await page.getByRole('combobox', { name: 'グラフ', exact: true }).selectOption('adhoc');
+    await page.getByRole('combobox', { name: 'グラフ', exact: true }).selectOption({ label: 'Deals by status' });
     await page.locator('svg[aria-label="Column chart"]').waitFor();
     assert.ok(await page.locator('svg[aria-label="Column chart"] rect').count() >= 2);
 
     // Switching the rendering type re-renders the same data as a table.
-    await page.getByLabel('Display type').selectOption('table');
+    await page.getByLabel('表示形式').selectOption('table');
     await page.locator('table.data-table').waitFor();
     const tableText = await page.locator('table.data-table').innerText();
     assert.match(tableText, /Open/);
     assert.match(tableText, /2/);
 
     // Ad hoc: group by status with a sum, rendered as bars.
-    await page.getByLabel('Chart', { exact: true }).selectOption('adhoc');
-    await page.getByLabel('Group (large)').selectOption(status.fieldId);
-    await page.getByLabel('Aggregation').selectOption('sum');
-    await page.getByLabel('Field').selectOption(amount.fieldId);
-    await page.getByRole('button', { name: 'Aggregate' }).click();
+    await page.getByRole('combobox', { name: 'グラフ', exact: true }).selectOption('adhoc');
+    await page.getByLabel('グループ（大）').selectOption(status.fieldId);
+    await page.getByLabel('集計').selectOption('sum');
+    await page.getByLabel('フィールド').selectOption(amount.fieldId);
+    await page.getByRole('button', { name: '集計', exact: true }).click();
     await page.locator('svg[aria-label="Bar chart"]').waitFor();
 
     // Settings → Charts: create a chart in the draft.
-    await page.getByRole('button', { name: 'Back to records' }).click();
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'レコード一覧に戻る' }).click();
+    await page.getByRole('button', { name: '設定' }).click();
     await page.getByRole('button', { name: 'Charts', exact: true }).click();
-    await page.getByLabel('Chart name').fill('Won deals');
-    await page.getByLabel('Group (large)').selectOption(status.fieldId);
-    await page.getByRole('button', { name: 'Add chart to draft' }).click();
-    await page.getByText('Chart saved to the draft.').waitFor();
+    await page.getByLabel('グラフ名').fill('Won deals');
+    await page.getByLabel('グループ（大）').selectOption(status.fieldId);
+    await page.getByRole('button', { name: 'グラフを下書きに追加' }).click();
+    await page.getByText('グラフを下書きに保存しました').waitFor();
     await page.getByText('Won deals').waitFor();
   } finally {
     await browser.close();

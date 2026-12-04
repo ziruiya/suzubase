@@ -13,16 +13,16 @@ async function checkWidth(page) {
 
 async function enter(page, identity) {
   await page.goto(origin);
-  await page.getByLabel('Email or login name').fill(identity.email);
-  await page.getByLabel('Password').fill(identity.password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByLabel('メールアドレス').fill(identity.email);
+  await page.getByLabel('パスワード').fill(identity.password);
+  await page.getByRole('button', { name: 'ログイン' }).click();
   await page.getByRole('button', { name: /Gate2 checks gate2-browser/ }).and(page.locator('.app-card')).click();
-  await page.getByRole('button', { name: 'Record 1', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'レコード 1', exact: true }).waitFor();
 }
 
 async function openRecord(page) {
-  await page.getByRole('button', { name: 'Record 1', exact: true }).click();
-  await page.getByRole('heading', { name: 'Record 1', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'レコード 1', exact: true }).click();
+  await page.getByRole('heading', { name: 'レコード 1', exact: true }).waitFor();
 }
 
 test('G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen reference picker, workflow confirm, comments, notifications, tasks', async (t) => {
@@ -42,7 +42,7 @@ test('G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen
         await checkWidth(page);
 
         // Subtable row card: expand and edit in the record form.
-        await page.getByRole('button', { name: 'Edit', exact: true }).click();
+        await page.getByRole('button', { name: '編集', exact: true }).click();
         const summary = page.locator('details.panel summary', { hasText: 'Row 1' }).first();
         await summary.click();
         const qty = page.getByLabel(/Qty/).first();
@@ -51,21 +51,21 @@ test('G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen
         await checkWidth(page);
 
         // Reference picker fills the viewport on mobile, searches, cancels.
-        await page.getByRole('button', { name: 'Select reference record' }).click();
-        const dialog = page.getByRole('dialog', { name: 'Select reference record' });
+        await page.getByRole('button', { name: '参照レコードを選択' }).click();
+        const dialog = page.getByRole('dialog', { name: '参照レコードを選択' });
         await dialog.waitFor();
         const box = await dialog.boundingBox();
         assert.ok(box && Math.abs(box.width - width) <= 1 && Math.abs(box.height - 780) <= 2,
           'reference picker should fill the viewport, got ' + JSON.stringify(box));
-        await page.getByLabel('Search by reference key').fill('K1');
-        await page.getByRole('button', { name: 'Search', exact: true }).click();
-        await page.getByRole('button', { name: 'Select K1' }).waitFor();
+        await page.getByLabel('参照キーで検索').fill('K1');
+        await page.getByRole('button', { name: '検索', exact: true }).click();
+        await dialog.locator('li').filter({ hasText: 'K1' }).getByRole('button', { name: '選択', exact: true }).waitFor();
         await checkWidth(page);
-        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        await dialog.getByRole('button', { name: 'キャンセル' }).click();
         await dialog.waitFor({ state: 'hidden' });
 
-        await page.getByRole('button', { name: 'Save to server' }).click();
-        await page.getByRole('heading', { name: 'Record 1', exact: true }).waitFor();
+        await page.getByRole('button', { name: '保存する' }).click();
+        await page.getByRole('heading', { name: 'レコード 1', exact: true }).waitFor();
         await checkWidth(page);
         t.diagnostic(JSON.stringify({ width, subtableCard: 'pass', referencePicker: 'full-screen pass' }));
 
@@ -76,37 +76,37 @@ test('G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen
           await page.getByRole('button', { name: 'Approve step' }).click();
           const confirm = page.getByRole('dialog', { name: 'Confirm workflow action' });
           await confirm.waitFor();
-          assert.match(await confirm.innerText(), /Record 1 · Open → Review/);
+          assert.match(await confirm.innerText(), /レコード 1 · Open → Review/);
           const confirmBox = await confirm.boundingBox();
           assert.ok(confirmBox && confirmBox.x >= 0 && confirmBox.x + confirmBox.width <= width,
             'workflow confirm dialog must stay inside the viewport');
           await checkWidth(page);
-          await page.getByRole('button', { name: 'Confirm Approve step' }).click();
+          await page.getByRole('button', { name: 'Approve step を確定' }).click();
           await page.getByRole('heading', { name: 'Review', exact: true }).waitFor();
           t.diagnostic('320px workflow sticky bar + confirm dialog (Record 1 · Open → Review) passed');
         }
 
         if (width === 375) {
-          await page.getByRole('textbox', { name: 'Comment' }).fill('Mobile comment');
-          await page.getByRole('button', { name: 'Post comment' }).click();
+          await page.getByRole('textbox', { name: 'コメント' }).fill('Mobile comment');
+          await page.getByRole('button', { name: 'コメントを投稿' }).click();
           await page.getByText('Mobile comment', { exact: true }).waitFor();
-          await page.getByRole('button', { name: 'Delete comment' }).click();
-          await page.getByRole('button', { name: 'Confirm delete comment' }).click();
-          await page.getByText('Comment deleted', { exact: true }).waitFor();
+          await page.getByRole('button', { name: 'コメントを削除' }).click();
+          await page.getByRole('button', { name: 'コメント削除の確認' }).click();
+          await page.getByText('このコメントは削除されました', { exact: true }).waitFor();
           await checkWidth(page);
           t.diagnostic('375px comment post + delete placeholder passed');
         }
 
         if (width === 390) {
           await page.getByRole('button', { name: /Notifications, \d+ unread/ }).click();
-          await page.getByRole('heading', { name: 'Notifications' }).waitFor();
+          await page.getByRole('heading', { name: '通知' }).waitFor();
           await page.getByText('Created Mobile record', { exact: true }).waitFor();
-          assert.ok(await page.getByText('Unread', { exact: true }).count() >= 1);
-          await page.getByRole('button', { name: 'Open record' }).first().click();
-          await page.getByRole('heading', { name: 'Record 1', exact: true }).waitFor();
+          assert.ok(await page.getByText('未読', { exact: true }).count() >= 1);
+          await page.getByRole('button', { name: 'レコードを開く' }).first().click();
+          await page.getByRole('heading', { name: 'レコード 1', exact: true }).waitFor();
           await page.getByRole('button', { name: 'SuzuBase' }).click();
-          await page.getByRole('button', { name: /Gate2 checks · Record 1 · Review/ }).click();
-          await page.getByRole('heading', { name: 'Record 1', exact: true }).waitFor();
+          await page.getByRole('button', { name: /Gate2 checks · レコード 1 · Review/ }).click();
+          await page.getByRole('heading', { name: 'レコード 1', exact: true }).waitFor();
           await checkWidth(page);
           t.diagnostic('390px notification centre open + portal work inbox navigation passed');
         }

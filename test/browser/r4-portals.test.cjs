@@ -9,10 +9,10 @@ const origin = process.env.TEST_WEB_URL ?? 'http://127.0.0.1:5173';
 
 async function signIn(page, identity) {
   await page.goto(origin);
-  await page.getByLabel('Email or login name').fill(identity.email);
-  await page.getByLabel('Password').fill(identity.password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('button', { name: 'Sign out' }).waitFor();
+  await page.getByLabel('メールアドレス').fill(identity.email);
+  await page.getByLabel('パスワード').fill(identity.password);
+  await page.getByRole('button', { name: 'ログイン' }).click();
+  await page.getByRole('button', { name: 'ログアウト' }).waitFor();
 }
 
 test('R4 portals UI: published widget renders for the owner, manager publishes, member sees neither', async () => {
@@ -56,15 +56,15 @@ test('R4 portals UI: published widget renders for the owner, manager publishes, 
     // The published record-list widget renders its data on the home portal.
     await page.getByText('browser-secret-row').waitFor();
     // Portal manager: create a portal, add a rich-text widget, publish it.
-    await page.getByRole('button', { name: 'Portals' }).click();
+    await page.getByRole('button', { name: 'ポータル' }).click();
     await page.getByRole('heading', { name: 'Portals' }).waitFor();
-    await page.getByLabel('New portal name').fill('Browser Portal');
-    await page.getByRole('button', { name: 'Create portal' }).click();
+    await page.getByLabel('新しいポータル名').fill('Browser Portal');
+    await page.getByRole('button', { name: 'ポータルを作成' }).click();
     await page.getByRole('heading', { name: 'Edit: Browser Portal' }).waitFor();
-    await page.getByRole('button', { name: 'Add page' }).click();
+    await page.getByRole('button', { name: 'ページを追加' }).click();
     await page.getByLabel('Widget type').selectOption('rich-text');
-    await page.getByRole('button', { name: 'Add widget' }).click();
-    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await page.getByRole('button', { name: 'ウィジェットを追加' }).click();
+    await page.getByRole('button', { name: '公開', exact: true }).click();
     await page.getByText(/Published version 1/).waitFor();
     await page.getByText('v1 · PUBLISHED').waitFor();
 
@@ -73,7 +73,7 @@ test('R4 portals UI: published widget renders for the owner, manager publishes, 
     await signIn(page2, member);
     // No portal management for non-admins, and the private-space widget is
     // not even rendered for the member.
-    assert.equal(await page2.getByRole('button', { name: 'Portals' }).count(), 0);
+    assert.equal(await page2.getByRole('button', { name: 'ポータル' }).count(), 0);
     assert.equal(await page2.getByText('browser-secret-row').count(), 0);
   } finally {
     await browser.close();

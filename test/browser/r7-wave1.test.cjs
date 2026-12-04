@@ -11,10 +11,10 @@ const PNG_BYTES = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAHgAAABQCAYAAADSm7GJAAABY
 
 async function signIn(page, identity) {
   await page.goto(origin);
-  await page.getByLabel('Email or login name').fill(identity.email);
-  await page.getByLabel('Password').fill(identity.password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('button', { name: 'Sign out' }).waitFor();
+  await page.getByLabel('メールアドレス').fill(identity.email);
+  await page.getByLabel('パスワード').fill(identity.password);
+  await page.getByRole('button', { name: 'ログイン' }).click();
+  await page.getByRole('button', { name: 'ログアウト' }).waitFor();
 }
 
 test('R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse with subtable rows',
@@ -63,34 +63,34 @@ test('R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse wi
       const page = await browser.newPage();
       await signIn(page, admin);
       await page.locator('.app-card').filter({ hasText: /Wave1 Browser App/ }).click();
-      await page.getByRole('button', { name: 'Record 1', exact: true }).waitFor();
+      await page.getByRole('button', { name: 'レコード 1', exact: true }).waitFor();
       // P2: list cards render the server thumbnail for image attachments.
       await page.locator('img.attachment-thumb').first().waitFor();
-      await page.getByRole('button', { name: 'Record 1', exact: true }).click();
-      await page.getByRole('heading', { name: 'Record 1' }).waitFor();
+      await page.getByRole('button', { name: 'レコード 1', exact: true }).click();
+      await page.getByRole('heading', { name: 'レコード 1' }).waitFor();
       // P2: detail view renders the thumbnail too.
       await page.locator('img.attachment-thumb').first().waitFor();
       // P3: record print page shows the authorized values and the
       // comments exclusion note; system fields are not printed as fields.
-      await page.getByRole('button', { name: 'Print', exact: true }).click();
+      await page.getByRole('button', { name: '印刷', exact: true }).click();
       await page.getByText('Comments are not included in this printout.').waitFor();
       assert.ok(await page.getByText('Print me').count() >= 1);
       await page.getByRole('button', { name: 'Back to record' }).click();
-      await page.getByRole('heading', { name: 'Record 1' }).waitFor();
+      await page.getByRole('heading', { name: 'レコード 1' }).waitFor();
       // F5: reuse prefills the new-record form (incl. subtable rows),
       // saving creates a NEW record; the original is untouched.
-      await page.getByRole('button', { name: 'Reuse as new record' }).click();
+      await page.getByRole('button', { name: '新規レコードとして再利用' }).click();
       await page.getByLabel('title').waitFor();
       assert.equal(await page.getByLabel('title').inputValue(), 'Print me');
       assert.ok(await page.evaluate(() =>
         [...document.querySelectorAll('input')].some((input) => input.value === 'Widget')));
-      await page.getByRole('button', { name: 'Save to server' }).click();
-      await page.getByRole('heading', { name: 'Record 2' }).waitFor();
+      await page.getByRole('button', { name: '保存する' }).click();
+      await page.getByRole('heading', { name: 'レコード 2' }).waitFor();
       assert.ok(await page.getByText('Print me').count() >= 1);
       // P4/G7: list print entry renders the current list as a table.
       await page.getByRole('button', { name: 'Wave1 Browser App' }).click();
-      await page.getByRole('button', { name: 'Record 1', exact: true }).waitFor();
-      await page.getByRole('button', { name: 'Print list' }).click();
+      await page.getByRole('button', { name: 'レコード 1', exact: true }).waitFor();
+      await page.getByRole('button', { name: '一覧を印刷' }).click();
       await page.locator('.print-table tbody tr').first().waitFor();
       assert.equal(await page.locator('.print-table tbody tr').count(), 2);
       assert.ok(await page.getByText('2 records').count() >= 1);
@@ -121,13 +121,13 @@ test('R7 wave 1 browser: search-mode list print traverses beyond the first 50 ma
       const page = await browser.newPage();
       await signIn(page, admin);
       await page.locator('.app-card').filter({ hasText: /Wave1 Search Print/ }).click();
-      await page.getByLabel('Search value').waitFor();
-      await page.getByLabel('Search value').fill('PrintBatch');
-      await page.getByRole('button', { name: 'Search', exact: true }).click();
+      await page.getByLabel('検索値').waitFor();
+      await page.getByLabel('検索値').fill('PrintBatch');
+      await page.getByRole('button', { name: '検索', exact: true }).click();
       // The interactive list shows one window (50); the printout must
       // traverse every window and contain all 60 matches (W1-CODE-03).
-      await page.getByRole('button', { name: 'Print list' }).waitFor();
-      await page.getByRole('button', { name: 'Print list' }).click();
+      await page.getByRole('button', { name: '一覧を印刷' }).waitFor();
+      await page.getByRole('button', { name: '一覧を印刷' }).click();
       await page.locator('.print-table tbody tr').first().waitFor();
       assert.equal(await page.locator('.print-table tbody tr').count(), 60);
       assert.ok(await page.getByText('60 records').count() >= 1);

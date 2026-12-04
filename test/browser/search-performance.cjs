@@ -11,25 +11,25 @@ async function main() {
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     await page.goto(origin);
-    await page.getByLabel('Email or login name').fill(fixture.reader.email);
-    await page.getByLabel('Password').fill(fixture.reader.password);
-    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByLabel('メールアドレス').fill(fixture.reader.email);
+    await page.getByLabel('パスワード').fill(fixture.reader.password);
+    await page.getByRole('button', { name: 'ログイン' }).click();
     await page.getByRole('button', { name: /Orders/ }).click();
-    await page.getByText('80000 records', { exact: true }).waitFor();
+    await page.getByText('80000 件', { exact: true }).waitFor();
     async function search(mode, value, expectedRecord, count) {
       await page.locator('select[name=mode]').selectOption(mode);
       const response = page.waitForResponse((result) => result.url().includes('/records/search?'));
       const start = performance.now();
-      await page.getByLabel('Search value').fill(value);
-      await page.getByRole('button', { name: 'Search', exact: true }).click();
+      await page.getByLabel('検索値').fill(value);
+      await page.getByRole('button', { name: '検索', exact: true }).click();
       const result = await response;
       assert.equal(result.status(), 200);
       const output = await result.json();
       assert.equal(Number(output.count), count);
       assert.ok(output.items.every(({ data }) => data[fixture.marker.fieldId] === undefined));
       assert.ok(Number.isFinite(output.databaseRoundTripMs), 'Start the API with SEARCH_TIMING=1');
-      const actionable = expectedRecord === null ? page.getByRole('heading', { name: 'No records found' })
-        : page.getByRole('button', { name: 'Record ' + expectedRecord, exact: true });
+      const actionable = expectedRecord === null ? page.getByRole('heading', { name: 'レコードが見つかりません' })
+        : page.getByRole('button', { name: 'レコード ' + expectedRecord, exact: true });
       await actionable.waitFor();
       return { browserMs: performance.now() - start, databaseMs: output.databaseRoundTripMs };
     }

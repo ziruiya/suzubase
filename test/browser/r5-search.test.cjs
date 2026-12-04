@@ -9,10 +9,10 @@ const origin = process.env.TEST_WEB_URL ?? 'http://127.0.0.1:5173';
 
 async function signIn(page, identity) {
   await page.goto(origin);
-  await page.getByLabel('Email or login name').fill(identity.email);
-  await page.getByLabel('Password').fill(identity.password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('button', { name: 'Sign out' }).waitFor();
+  await page.getByLabel('メールアドレス').fill(identity.email);
+  await page.getByLabel('パスワード').fill(identity.password);
+  await page.getByRole('button', { name: 'ログイン' }).click();
+  await page.getByRole('button', { name: 'ログアウト' }).waitFor();
 }
 
 test('R5 search UI: header search, highlight, open record, in-app full-text search', async () => {
@@ -40,10 +40,10 @@ test('R5 search UI: header search, highlight, open record, in-app full-text sear
     await signIn(page, admin);
 
     // Header global search: type, submit, see the hit with a <mark> highlight.
-    await page.getByRole('searchbox', { name: 'Global search' }).fill('ブラウザ検索');
+    await page.getByRole('searchbox', { name: '全体検索' }).fill('ブラウザ検索');
     await page.locator('.global-search-form button[type="submit"]').click();
-    await page.getByRole('heading', { name: 'Global search' }).waitFor();
-    await page.getByText('1 record found').waitFor();
+    await page.getByRole('heading', { name: '全体検索' }).waitFor();
+    await page.getByText('検索結果 1 件').waitFor();
     await page.locator('.search-result-app', { hasText: 'Search Browser App' }).waitFor();
     const mark = page.locator('.search-snippet mark').first();
     await mark.waitFor();
@@ -54,14 +54,14 @@ test('R5 search UI: header search, highlight, open record, in-app full-text sear
     await page.getByText('ブラウザ検索対象レコード').first().waitFor();
 
     // Back home, open the app, then use the in-app full-text search entry.
-    await page.getByRole('button', { name: 'Applications' }).click();
+    await page.getByRole('button', { name: 'アプリ', exact: true }).click();
     await page.getByRole('button', { name: 'Search Browser App' }).and(page.locator('.app-card')).click();
-    await page.getByRole('button', { name: 'Full-text search in this app' }).click();
-    await page.getByRole('heading', { name: 'Global search' }).waitFor();
+    await page.getByRole('button', { name: 'このアプリ内を全文検索' }).click();
+    await page.getByRole('heading', { name: '全体検索' }).waitFor();
     await page.locator('.search-form input[type="search"]').first().fill('ブラウザコメント');
     await page.locator('form .primary[type="submit"]').click();
-    await page.getByText('1 record found').waitFor();
-    await page.locator('.search-source', { hasText: 'Comment' }).first().waitFor();
+    await page.getByText('検索結果 1 件').waitFor();
+    await page.locator('.search-source', { hasText: 'コメント' }).first().waitFor();
   } finally {
     await browser.close();
   }
