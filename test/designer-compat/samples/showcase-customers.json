@@ -1,0 +1,272 @@
+{
+    "fields": [
+        {
+            "code": "address",
+            "name": "住所",
+            "type": "text",
+            "table": null,
+            "lookup": null,
+            "fieldId": "33d08a3a-2f30-44fa-9a4f-38264d503315",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "code",
+            "name": "顧客コード",
+            "type": "number",
+            "table": null,
+            "lookup": null,
+            "fieldId": "b10a2519-3d90-455d-b1f0-9522a86a6434",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "contact",
+            "name": "担当者名",
+            "type": "text",
+            "table": null,
+            "lookup": null,
+            "fieldId": "944864e7-449d-4706-8c9d-38db8ce6474e",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "email",
+            "name": "メールアドレス",
+            "type": "email",
+            "table": null,
+            "lookup": null,
+            "fieldId": "808f0e55-e7af-4110-9eb5-346bd47768f7",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "industry",
+            "name": "業種",
+            "type": "select",
+            "table": null,
+            "lookup": null,
+            "fieldId": "6634366c-3b56-4179-815e-073895c21990",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "memo",
+            "name": "備考",
+            "type": "multiline",
+            "table": null,
+            "lookup": null,
+            "fieldId": "21c83b6b-aada-4e70-bc42-e2919384f537",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "name",
+            "name": "会社名",
+            "type": "text",
+            "table": null,
+            "lookup": null,
+            "fieldId": "24b7c6c4-8101-4eca-9c35-7b581fa29a68",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "phone",
+            "name": "電話番号",
+            "type": "phone",
+            "table": null,
+            "lookup": null,
+            "fieldId": "05c2ed56-296b-4a71-a836-a5b98f12a5cb",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "prefecture",
+            "name": "都道府県",
+            "type": "select",
+            "table": null,
+            "lookup": null,
+            "fieldId": "8a841862-e145-47ee-b0c2-06914f7f8fe4",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "since",
+            "name": "取引開始日",
+            "type": "date",
+            "table": null,
+            "lookup": null,
+            "fieldId": "7012b211-09e1-4736-8a89-9f5e6db24a0d",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "staff",
+            "name": "担当者",
+            "type": "user",
+            "table": null,
+            "lookup": null,
+            "fieldId": "866db770-f66e-40db-90e4-9b596d2041dc",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "status",
+            "name": "取引状況",
+            "type": "select",
+            "table": null,
+            "lookup": null,
+            "fieldId": "b9039c6a-2b8c-4152-aee3-c0ed2b0e1ca6",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "deal_history",
+            "name": "商談履歴",
+            "type": "related",
+            "table": null,
+            "lookup": null,
+            "fieldId": "3c0a9b7a-4ae1-41c5-ba0f-1db9b737a9ea",
+            "formula": null,
+            "related": {
+                "appId": "55cbf8f8-bfd5-4749-859e-14d7061cd974",
+                "pageSize": 10,
+                "localFieldId": "b10a2519-3d90-455d-b1f0-9522a86a6434",
+                "matchFieldId": "000b918f-0925-4bb1-b99f-af9562731596",
+                "displayFieldIds": [
+                    "7605a1ba-eaf1-4ec3-bbcc-e74eadf6da77"
+                ]
+            },
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "invoice_history",
+            "name": "請求履歴",
+            "type": "related",
+            "table": null,
+            "lookup": null,
+            "fieldId": "7c5a632b-389c-4d1c-8a1e-b897b035cbb3",
+            "formula": null,
+            "related": {
+                "appId": "188afe6d-7b63-4ec1-bc54-71835ab0b10e",
+                "pageSize": 10,
+                "localFieldId": "b10a2519-3d90-455d-b1f0-9522a86a6434",
+                "matchFieldId": "21c72cb2-94d9-487b-967e-bd4a77f6b2a6",
+                "displayFieldIds": [
+                    "d9d27232-a396-4b27-bec1-248269717be4"
+                ]
+            },
+            "required": false,
+            "layoutElement": null
+        }
+    ],
+    "source": "showcase-instance",
+    "appCode": "customers",
+    "appName": "顧客管理",
+    "formLayout": [
+        {
+            "id": "4f894aed-e1ce-4ce9-976e-806a88d0dbb2",
+            "cells": [
+                {
+                    "width": 6,
+                    "fieldId": "b10a2519-3d90-455d-b1f0-9522a86a6434"
+                },
+                {
+                    "width": 6,
+                    "fieldId": "24b7c6c4-8101-4eca-9c35-7b581fa29a68"
+                }
+            ]
+        },
+        {
+            "id": "682b0f25-271a-4573-92e7-b91df68f5688",
+            "cells": [
+                {
+                    "width": 6,
+                    "fieldId": "944864e7-449d-4706-8c9d-38db8ce6474e"
+                },
+                {
+                    "width": 6,
+                    "fieldId": "6634366c-3b56-4179-815e-073895c21990"
+                }
+            ]
+        },
+        {
+            "id": "6cdba762-47b0-41b3-bf92-09ebb9fe3718",
+            "cells": [
+                {
+                    "width": 6,
+                    "fieldId": "8a841862-e145-47ee-b0c2-06914f7f8fe4"
+                },
+                {
+                    "width": 6,
+                    "fieldId": "33d08a3a-2f30-44fa-9a4f-38264d503315"
+                }
+            ]
+        },
+        {
+            "id": "ae4c61f7-9f75-4686-a886-d35a24c81640",
+            "cells": [
+                {
+                    "width": 6,
+                    "fieldId": "05c2ed56-296b-4a71-a836-a5b98f12a5cb"
+                },
+                {
+                    "width": 6,
+                    "fieldId": "808f0e55-e7af-4110-9eb5-346bd47768f7"
+                }
+            ]
+        },
+        {
+            "id": "bf147e90-3910-4618-ba30-c81a049fa311",
+            "cells": [
+                {
+                    "width": 6,
+                    "fieldId": "b9039c6a-2b8c-4152-aee3-c0ed2b0e1ca6"
+                },
+                {
+                    "width": 6,
+                    "fieldId": "866db770-f66e-40db-90e4-9b596d2041dc"
+                }
+            ]
+        },
+        {
+            "id": "e10cf05a-9355-4b0c-82fc-247268bdd8c7",
+            "cells": [
+                {
+                    "width": 6,
+                    "fieldId": "7012b211-09e1-4736-8a89-9f5e6db24a0d"
+                },
+                {
+                    "width": 6,
+                    "fieldId": "21c83b6b-aada-4e70-bc42-e2919384f537"
+                }
+            ]
+        }
+    ],
+    "publishedSchemaVersion": 11
+}

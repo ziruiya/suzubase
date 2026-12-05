@@ -1,0 +1,190 @@
+{
+  "source": "synthetic",
+  "appCode": "synthetic-subtable-formula",
+  "appName": "合成样本・子表与公式",
+  "publishedSchemaVersion": 1,
+  "fields": [
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000021",
+      "code": "customer",
+      "name": "顧客名",
+      "type": "text",
+      "required": true,
+      "layoutElement": null,
+      "formula": null,
+      "lookup": null,
+      "table": null,
+      "related": null
+    },
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000022",
+      "code": "details",
+      "name": "明細",
+      "type": "table",
+      "required": false,
+      "layoutElement": null,
+      "formula": null,
+      "lookup": null,
+      "table": {
+        "fields": [
+          {
+            "fieldId": "00000000-0000-4000-8000-000000000025",
+            "code": "item_name",
+            "name": "品名",
+            "type": "text",
+            "required": true,
+            "uniqueValue": false,
+            "options": [],
+            "formula": null
+          },
+          {
+            "fieldId": "00000000-0000-4000-8000-000000000026",
+            "code": "qty",
+            "name": "数量",
+            "type": "number",
+            "required": false,
+            "uniqueValue": false,
+            "options": [],
+            "formula": null
+          },
+          {
+            "fieldId": "00000000-0000-4000-8000-000000000027",
+            "code": "price",
+            "name": "単価",
+            "type": "number",
+            "required": false,
+            "uniqueValue": false,
+            "options": [],
+            "formula": null
+          },
+          {
+            "fieldId": "00000000-0000-4000-8000-000000000028",
+            "code": "subtotal",
+            "name": "小計",
+            "type": "calculation",
+            "required": false,
+            "uniqueValue": false,
+            "options": [],
+            "formula": [
+              {
+                "kind": "field",
+                "fieldId": "00000000-0000-4000-8000-000000000026"
+              },
+              {
+                "kind": "operator",
+                "operator": "*"
+              },
+              {
+                "kind": "field",
+                "fieldId": "00000000-0000-4000-8000-000000000027"
+              }
+            ]
+          }
+        ],
+        "minRows": 1,
+        "maxRows": 50,
+        "addRows": true,
+        "deleteRows": true,
+        "reorderRows": true
+      },
+      "related": null
+    },
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000023",
+      "code": "total",
+      "name": "合計",
+      "type": "calculation",
+      "required": false,
+      "layoutElement": null,
+      "formula": [
+        {
+          "kind": "function",
+          "name": "SUM",
+          "args": [
+            [
+              {
+                "kind": "field",
+                "fieldId": "00000000-0000-4000-8000-000000000022"
+              }
+            ]
+          ]
+        }
+      ],
+      "lookup": null,
+      "table": null,
+      "related": null
+    },
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000024",
+      "code": "total_taxed",
+      "name": "消費税込合計",
+      "type": "calculation",
+      "required": false,
+      "layoutElement": null,
+      "formula": [
+        {
+          "kind": "function",
+          "name": "ROUND",
+          "args": [
+            [
+              {
+                "kind": "field",
+                "fieldId": "00000000-0000-4000-8000-000000000023"
+              },
+              {
+                "kind": "operator",
+                "operator": "*"
+              },
+              {
+                "kind": "number",
+                "value": "1.1"
+              }
+            ],
+            [
+              {
+                "kind": "number",
+                "value": "0"
+              }
+            ]
+          ]
+        }
+      ],
+      "lookup": null,
+      "table": null,
+      "related": null
+    }
+  ],
+  "formLayout": [
+    {
+      "id": "r1",
+      "cells": [
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000021",
+          "width": 12
+        }
+      ]
+    },
+    {
+      "id": "r2",
+      "cells": [
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000022",
+          "width": 12
+        }
+      ]
+    },
+    {
+      "id": "r3",
+      "cells": [
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000023",
+          "width": 6
+        },
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000024",
+          "width": 6
+        }
+      ]
+    }
+  ]
+}

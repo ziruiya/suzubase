@@ -1,0 +1,189 @@
+{
+    "fields": [
+        {
+            "code": "code",
+            "name": "タスクコード",
+            "type": "number",
+            "table": null,
+            "lookup": null,
+            "fieldId": "19a62b63-3762-4b67-8a82-23dea1984bf9",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "deal_key",
+            "name": "案件コード",
+            "type": "number",
+            "table": null,
+            "lookup": null,
+            "fieldId": "f643736c-3e21-447c-bba3-58d1a19a1d8a",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "deal_lookup",
+            "name": "案件情報",
+            "type": "lookup",
+            "table": null,
+            "lookup": {
+                "appId": "55cbf8f8-bfd5-4749-859e-14d7061cd974",
+                "copies": [
+                    {
+                        "sourceFieldId": "7605a1ba-eaf1-4ec3-bbcc-e74eadf6da77",
+                        "targetFieldId": "c439e3d8-41f4-4216-ad4c-45f39a538934"
+                    }
+                ],
+                "keyFieldId": "8af3ef46-5235-4d82-919b-f593df37298b",
+                "localKeyFieldId": "f643736c-3e21-447c-bba3-58d1a19a1d8a"
+            },
+            "fieldId": "81e2b929-ba2f-4c97-9c19-d7cc0685d088",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "deal_title",
+            "name": "案件名",
+            "type": "text",
+            "table": null,
+            "lookup": null,
+            "fieldId": "c439e3d8-41f4-4216-ad4c-45f39a538934",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "due",
+            "name": "期限",
+            "type": "date",
+            "table": null,
+            "lookup": null,
+            "fieldId": "e3788425-2a11-4799-bf11-f6425a62696a",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "note",
+            "name": "備考",
+            "type": "multiline",
+            "table": null,
+            "lookup": null,
+            "fieldId": "73915989-ec94-4d3b-ae23-6fdc42e969c1",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "priority",
+            "name": "優先度",
+            "type": "select",
+            "table": null,
+            "lookup": null,
+            "fieldId": "7cde41b3-5d53-43ac-92a3-3396e973a40f",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "staff",
+            "name": "担当者",
+            "type": "user",
+            "table": null,
+            "lookup": null,
+            "fieldId": "63a7471e-8943-47ba-974a-014d2d4c19af",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "title",
+            "name": "タスク名",
+            "type": "text",
+            "table": null,
+            "lookup": null,
+            "fieldId": "2c70265f-f009-4bed-8905-b527fdd3851f",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        }
+    ],
+    "source": "showcase-instance",
+    "appCode": "tasks",
+    "appName": "タスク管理",
+    "formLayout": [
+        {
+            "id": "ccb67532-aaec-4ef4-af22-b1fe29defc14",
+            "cells": [
+                {
+                    "width": 6,
+                    "fieldId": "19a62b63-3762-4b67-8a82-23dea1984bf9"
+                },
+                {
+                    "width": 6,
+                    "fieldId": "2c70265f-f009-4bed-8905-b527fdd3851f"
+                }
+            ]
+        },
+        {
+            "id": "5fac9f4b-d19c-4a3b-a9ea-84a4038fd548",
+            "cells": [
+                {
+                    "width": 6,
+                    "fieldId": "f643736c-3e21-447c-bba3-58d1a19a1d8a"
+                },
+                {
+                    "width": 6,
+                    "fieldId": "c439e3d8-41f4-4216-ad4c-45f39a538934"
+                }
+            ]
+        },
+        {
+            "id": "d63f2572-4373-44f6-ae22-886ae206d722",
+            "cells": [
+                {
+                    "width": 6,
+                    "fieldId": "81e2b929-ba2f-4c97-9c19-d7cc0685d088"
+                },
+                {
+                    "width": 6,
+                    "fieldId": "7cde41b3-5d53-43ac-92a3-3396e973a40f"
+                }
+            ]
+        },
+        {
+            "id": "0578bd45-9e32-4171-ada4-c9ea0de387c2",
+            "cells": [
+                {
+                    "width": 6,
+                    "fieldId": "e3788425-2a11-4799-bf11-f6425a62696a"
+                },
+                {
+                    "width": 6,
+                    "fieldId": "63a7471e-8943-47ba-974a-014d2d4c19af"
+                }
+            ]
+        },
+        {
+            "id": "e4cb5523-6f10-4c51-8bb8-af68c2112740",
+            "cells": [
+                {
+                    "width": 6,
+                    "fieldId": "73915989-ec94-4d3b-ae23-6fdc42e969c1"
+                }
+            ]
+        }
+    ],
+    "publishedSchemaVersion": 6
+}

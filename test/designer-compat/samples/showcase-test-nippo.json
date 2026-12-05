@@ -1,0 +1,34 @@
+{
+    "fields": [
+        {
+            "code": "amount",
+            "name": "金額",
+            "type": "number",
+            "table": null,
+            "lookup": null,
+            "fieldId": "66e3dc9f-3fbb-41b4-8304-5beaf0b83272",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        },
+        {
+            "code": "subject",
+            "name": "件名",
+            "type": "text",
+            "table": null,
+            "lookup": null,
+            "fieldId": "07b4b1f2-3992-416f-9fb5-102216849028",
+            "formula": null,
+            "related": null,
+            "required": false,
+            "layoutElement": null
+        }
+    ],
+    "source": "showcase-instance",
+    "appCode": "test-nippo",
+    "appName": "テスト日報",
+    "formLayout": [
+    ],
+    "publishedSchemaVersion": 2
+}

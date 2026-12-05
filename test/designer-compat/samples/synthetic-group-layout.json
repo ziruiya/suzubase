@@ -1,0 +1,191 @@
+{
+  "source": "synthetic",
+  "appCode": "synthetic-group-layout",
+  "appName": "合成样本・分组与版式",
+  "publishedSchemaVersion": 1,
+  "fields": [
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000001",
+      "code": "grp_basic",
+      "name": "基本情報",
+      "type": "layout",
+      "required": false,
+      "layoutElement": {
+        "kind": "group",
+        "text": "基本情報"
+      },
+      "formula": null,
+      "lookup": null,
+      "table": null,
+      "related": null
+    },
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000002",
+      "code": "company",
+      "name": "会社名",
+      "type": "text",
+      "required": true,
+      "layoutElement": null,
+      "formula": null,
+      "lookup": null,
+      "table": null,
+      "related": null
+    },
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000003",
+      "code": "owner",
+      "name": "担当者",
+      "type": "user",
+      "required": false,
+      "layoutElement": null,
+      "formula": null,
+      "lookup": null,
+      "table": null,
+      "related": null
+    },
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000004",
+      "code": "tel",
+      "name": "電話番号",
+      "type": "phone",
+      "required": false,
+      "layoutElement": null,
+      "formula": null,
+      "lookup": null,
+      "table": null,
+      "related": null
+    },
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000005",
+      "code": "lbl_trade",
+      "name": "取引について",
+      "type": "layout",
+      "required": false,
+      "layoutElement": {
+        "kind": "label",
+        "text": "取引について"
+      },
+      "formula": null,
+      "lookup": null,
+      "table": null,
+      "related": null
+    },
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000006",
+      "code": "first_visit",
+      "name": "初回訪問日",
+      "type": "date",
+      "required": false,
+      "layoutElement": null,
+      "formula": null,
+      "lookup": null,
+      "table": null,
+      "related": null
+    },
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000007",
+      "code": "stage",
+      "name": "取引段階",
+      "type": "select",
+      "required": false,
+      "layoutElement": null,
+      "formula": null,
+      "lookup": null,
+      "table": null,
+      "related": null
+    },
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000008",
+      "code": "sep1",
+      "name": "",
+      "type": "layout",
+      "required": false,
+      "layoutElement": {
+        "kind": "separator",
+        "text": ""
+      },
+      "formula": null,
+      "lookup": null,
+      "table": null,
+      "related": null
+    },
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000009",
+      "code": "memo",
+      "name": "備考",
+      "type": "multiline",
+      "required": false,
+      "layoutElement": null,
+      "formula": null,
+      "lookup": null,
+      "table": null,
+      "related": null
+    }
+  ],
+  "formLayout": [
+    {
+      "id": "r1",
+      "groupFieldId": "00000000-0000-4000-8000-000000000001",
+      "cells": [
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000002",
+          "width": 12
+        }
+      ]
+    },
+    {
+      "id": "r2",
+      "groupFieldId": "00000000-0000-4000-8000-000000000001",
+      "cells": [
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000003",
+          "width": 6
+        },
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000004",
+          "width": 6
+        }
+      ]
+    },
+    {
+      "id": "r3",
+      "cells": [
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000005",
+          "width": 12
+        }
+      ]
+    },
+    {
+      "id": "r4",
+      "cells": [
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000006",
+          "width": 6
+        },
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000007",
+          "width": 6
+        }
+      ]
+    },
+    {
+      "id": "r5",
+      "cells": [
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000008",
+          "width": 12
+        }
+      ]
+    },
+    {
+      "id": "r6",
+      "cells": [
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000009",
+          "width": 12
+        }
+      ]
+    }
+  ]
+}

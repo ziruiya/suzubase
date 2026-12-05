@@ -1,0 +1,200 @@
+{
+  "source": "synthetic",
+  "appCode": "synthetic-lookup-formula",
+  "appName": "合成样本・查找关联与复合公式",
+  "publishedSchemaVersion": 1,
+  "fields": [
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000041",
+      "code": "cust_code",
+      "name": "顧客コード",
+      "type": "text",
+      "required": true,
+      "layoutElement": null,
+      "formula": null,
+      "lookup": null,
+      "table": null,
+      "related": null
+    },
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000042",
+      "code": "cust_name",
+      "name": "顧客名",
+      "type": "lookup",
+      "required": false,
+      "layoutElement": null,
+      "formula": null,
+      "lookup": {
+        "appId": "00000000-0000-4000-8000-000000000099",
+        "keyFieldId": "00000000-0000-4000-8000-000000000091",
+        "localKeyFieldId": "00000000-0000-4000-8000-000000000041",
+        "copies": [
+          {
+            "sourceFieldId": "00000000-0000-4000-8000-000000000092",
+            "targetFieldId": "00000000-0000-4000-8000-000000000042"
+          }
+        ]
+      },
+      "table": null,
+      "related": null
+    },
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000043",
+      "code": "amount",
+      "name": "金額",
+      "type": "number",
+      "required": false,
+      "layoutElement": null,
+      "formula": null,
+      "lookup": null,
+      "table": null,
+      "related": null
+    },
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000044",
+      "code": "discount",
+      "name": "割引",
+      "type": "number",
+      "required": false,
+      "layoutElement": null,
+      "formula": null,
+      "lookup": null,
+      "table": null,
+      "related": null
+    },
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000045",
+      "code": "payable",
+      "name": "支払金額",
+      "type": "calculation",
+      "required": false,
+      "layoutElement": null,
+      "formula": [
+        {
+          "kind": "function",
+          "name": "MAX",
+          "args": [
+            [
+              {
+                "kind": "field",
+                "fieldId": "00000000-0000-4000-8000-000000000043"
+              },
+              {
+                "kind": "operator",
+                "operator": "-"
+              },
+              {
+                "kind": "field",
+                "fieldId": "00000000-0000-4000-8000-000000000044"
+              }
+            ],
+            [
+              {
+                "kind": "number",
+                "value": "0"
+              }
+            ]
+          ]
+        }
+      ],
+      "lookup": null,
+      "table": null,
+      "related": null
+    },
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000046",
+      "code": "amount_count",
+      "name": "金額の件数",
+      "type": "calculation",
+      "required": false,
+      "layoutElement": null,
+      "formula": [
+        {
+          "kind": "function",
+          "name": "COUNT",
+          "args": [
+            [
+              {
+                "kind": "field",
+                "fieldId": "00000000-0000-4000-8000-000000000043"
+              }
+            ]
+          ]
+        }
+      ],
+      "lookup": null,
+      "table": null,
+      "related": null
+    },
+    {
+      "fieldId": "00000000-0000-4000-8000-000000000047",
+      "code": "task_list",
+      "name": "関連タスク",
+      "type": "related",
+      "required": false,
+      "layoutElement": null,
+      "formula": null,
+      "lookup": null,
+      "table": null,
+      "related": {
+        "appId": "00000000-0000-4000-8000-000000000098",
+        "pageSize": 10,
+        "localFieldId": "00000000-0000-4000-8000-000000000041",
+        "matchFieldId": "00000000-0000-4000-8000-000000000093",
+        "displayFieldIds": [
+          "00000000-0000-4000-8000-000000000094"
+        ]
+      }
+    }
+  ],
+  "formLayout": [
+    {
+      "id": "r1",
+      "cells": [
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000041",
+          "width": 6
+        },
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000042",
+          "width": 6
+        }
+      ]
+    },
+    {
+      "id": "r2",
+      "cells": [
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000043",
+          "width": 6
+        },
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000044",
+          "width": 6
+        }
+      ]
+    },
+    {
+      "id": "r3",
+      "cells": [
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000045",
+          "width": 6
+        },
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000046",
+          "width": 6
+        }
+      ]
+    },
+    {
+      "id": "r4",
+      "cells": [
+        {
+          "fieldId": "00000000-0000-4000-8000-000000000047",
+          "width": 12
+        }
+      ]
+    }
+  ]
+}
