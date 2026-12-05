@@ -272,7 +272,8 @@ test('DS-3 bilingual entry, eight layouts, sample opt-in, and customer and invoi
         assert.deepEqual(subtotals.sort(), ['2400,400,500', '3000,2400']);
       }
       if (template === templates[0]) {
-        await expectRequest(200, `/apps/${app.id}/records/${list.items[0].id}`, { method: 'DELETE', token });
+        const [{ id, revision }] = list.items;
+        await expectRequest(200, `/apps/${app.id}/records/${id}`, { method: 'DELETE', token, body: { revision } });
         assert.equal((await records(app.id)).items.length, template.count - 1);
       }
       if (fields['粗利']) {
