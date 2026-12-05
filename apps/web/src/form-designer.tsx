@@ -49,6 +49,7 @@ export function FormDesigner({
   const [dragging, setDragging] = useState<DragPayload>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [appName, setAppName] = useState<string>();
   const [error, setError] = useState('');
   const [publishProblems, setPublishProblems] = useState<{ reason?: string; message?: string }[]>();
   const [migrationRequired, setMigrationRequired] = useState(false);
@@ -255,6 +256,25 @@ export function FormDesigner({
     <header className="designer-topbar inline spread">
       <div className="inline">
         <h2>{t('designerTitle')}</h2>
+        {appName === undefined
+          ? <button type="button" aria-label={t('renameApp')} onClick={() => setAppName(app.name)}>{app.name}</button>
+          : <form className="inline" onSubmit={(event) => {
+            event.preventDefault();
+            const name = appName.trim();
+            if (!name) return;
+            void runAction(async () => {
+              if (name !== app.name) {
+                await api(path + '/settings', token, json('PATCH', { name }));
+                await reload();
+              }
+              setAppName(undefined);
+            });
+          }}>
+            <input aria-label={t('appNameLabel')} value={appName} required maxLength={120} autoFocus
+              disabled={busy} onChange={(event) => setAppName(event.target.value)} />
+            <button type="submit" disabled={busy || !appName.trim()}>{t('renameAppSave')}</button>
+            <button type="button" disabled={busy} onClick={() => setAppName(undefined)}>{t('entryCancel')}</button>
+          </form>}
         <span className="designer-state-pill">
           {hasUnpublished ? t('unpublishedNotice') : t('allPublishedNotice')}
         </span>

@@ -61,12 +61,14 @@ export class DesignerEntryController {
         for (const spec of fields) {
           const code = generateUniqueCode(spec.money ? 'money' : spec.type, codes);
           codes.add(code);
-          const table = spec.children?.map((child, index, siblings) => {
+          const childCodes = new Set<string>();
+          const table = spec.children?.map((child) => {
             ids.set(child.key, randomUUID());
+            const code = generateUniqueCode(child.money ? 'money' : child.type, childCodes);
+            childCodes.add(code);
             return {
               fieldId: ids.get(child.key)!, name: child.label.ja, type: child.type,
-              code: generateUniqueCode(child.money ? 'money' : child.type,
-                siblings.slice(0, index).map((prior) => prior.money ? 'money' : prior.type)),
+              code,
               attributes: { labels: child.label, ...(child.money && money) },
               formula: child.product ? multiply(ids, child.product) : null,
             };

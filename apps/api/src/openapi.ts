@@ -2,6 +2,7 @@ import type { OpenAPIObject, OperationObject, ParameterObject, ResponseObject, S
 import { apiTokenActions, fieldTypes, indexPurposes, textSearchModes } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { appHttp } from './app-schema';
+import { designerCreateInput } from './designer-entry';
 import { authHttp } from './identity';
 import { sampleHttp } from './sample';
 import { notificationHttp, systemNotificationHttp } from './notifications';
@@ -383,6 +384,11 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   '/apps': {
     get: { query: z.object({ bin: appHttp.binQuery }), reply: z.array(appSummary) },
     post: { body: appHttp.createAppInput, reply: app, conflict: errorSchema },
+  },
+  '/apps/designer': {
+    get: { reply: z.array(z.object({ id: text, name: z.object({ ja: text, zh: text }),
+      description: z.object({ ja: text, zh: text }), icon: text })) },
+    post: { body: designerCreateInput, reply: app, conflict: errorSchema },
   },
   [applications]: { get: { reply: publishedApp }, delete: { reply: app, conflict: errorSchema } },
   [applications + '/settings']: { get: { reply: app }, patch: { body: appHttp.settingsInput, reply: app, conflict: errorSchema } },
