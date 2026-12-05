@@ -21,7 +21,7 @@ export const formulaFunctionPresentation = {
   LEFT: { zh: '取左侧文字', ja: '左から取り出す', descZh: '从左侧取指定个数的字符', descJa: '左から指定した文字数を取り出す' },
   RIGHT: { zh: '取右侧文字', ja: '右から取り出す', descZh: '从右侧取指定个数的字符', descJa: '右から指定した文字数を取り出す' },
   MID: { zh: '取中间文字', ja: '途中から取り出す', descZh: '从指定位置起取指定个数的字符', descJa: '指定した位置から必要な文字数を取り出す' },
-  LEN: { zh: '文字长度', ja: '文字の長さ', descZh: '计算文字包含的 Unicode 码点数', descJa: '文字列の Unicode コードポイント数を数える' },
+  LEN: { zh: '文字长度', ja: '文字の長さ', descZh: '数一数文字一共有几个字', descJa: '文字が何文字あるかを数える' },
   CONTAINS: { zh: '包含文字', ja: '文字を含むか', descZh: '判断文字是否包含指定的内容', descJa: '指定した文字列が含まれるかを調べる' },
   TODAY: { zh: '今天', ja: '今日', descZh: '取得服务器本地日期', descJa: 'サーバーの現地時刻で今日の日付を取得する' },
   DATE: { zh: '构造日期', ja: '日付を作る', descZh: '用年、月、日构造日期', descJa: '年・月・日から日付を作る' },
