@@ -69,3 +69,13 @@ The standard isolated-process harness reported 0/12 passing files on the baselin
 | `designer-ds1.test.cjs` | — | 1 | New test, blocked during fixture provisioning |
 
 Docker access was denied. A localhost listener probe returned `listen EPERM`, and a standalone Playwright Chromium launch failed with `shutdown: Operation not permitted`. No browser assertions ran. Browser regression status and the DS-1 interaction gate therefore remain unverified. No production stack or data was used for these checks.
+
+## DS-1 drag target rework
+
+The first drag in `test/browser/designer-ds1.test.cjs` started on an unselected Title card. The pointer press focused the card, and focus mounted the field actions above the grid. The captured before-and-during screenshots show the Quantity row shifting down by about 87 px. The pointer aimed at Quantity's original right strip then landed in its row header, outside the insertion target. With no layout edit to commit, the drag ended in the existing saved state and never sent a layout PUT.
+
+The canvas now defers primary mouse selection and focus until click, while retaining keyboard focus selection and the pointer drag sensor. Each card half maps to the same insertion operation as its corresponding strip. Pointer collision gives strips priority over overlapping targets, and both surfaces show the insertion cue. Keyboard collision continues to use the existing strips, row edges, gaps, and group targets. The browser regression asserts the exact right strip above the grouped rows and verifies the saved field order for both card halves.
+
+Web typecheck and production build passed using the installed workspace tools (`tsc --noEmit` and `vite build` from `apps/web`). Static checks passed for collision priority, both halves, gap and group hits, keyboard targeting, canvas transformations, browser-test syntax, and all DS-0 sample checksums. The browser test was left to the coordinator because this sandbox denies localhost access with `EPERM`. Run `node --test test/browser/designer-ds1.test.cjs` against the integration stack.
+
+The rework was committed on `designer-ds1` in a writable clone because this checkout's Git metadata is read-only. Origin SSH could not resolve `github.com`. The incremental bundle at `/tmp/designer-ds1-rework.bundle` uses `5f84699` as its prerequisite.

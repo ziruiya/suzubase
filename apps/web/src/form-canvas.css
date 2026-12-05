@@ -6,12 +6,16 @@
 .canvas-card.lifting { opacity: .35; }
 .canvas-grip { touch-action: none; cursor: grab; }
 .canvas-cell { position: relative; }
-.canvas-edge { position: absolute; z-index: 1; top: 0; bottom: 0; width: .75rem; }
+.canvas-edge, .canvas-half { position: absolute; inset-block: 0; pointer-events: none; }
+.canvas-edge { z-index: 1; width: .75rem; }
 .canvas-edge.before { left: -.25rem; }
 .canvas-edge.after { right: -.25rem; }
-.canvas-edge.is-over { border-inline-start: 3px solid var(--canvas-blue); }
-.canvas-edge.before.is-over ~ .canvas-card { translate: .45rem 0; }
-.canvas-cell:has(.canvas-edge.after.is-over) .canvas-card { translate: -.45rem 0; }
+.canvas-half { width: 50%; }
+.canvas-half.before { left: 0; }
+.canvas-half.after { right: 0; }
+.canvas-edge.is-over, .canvas-edge:has(+ .canvas-half.is-over) { border-inline-start: 3px solid var(--canvas-blue); }
+.canvas-cell:has(.before.is-over) > .canvas-card { translate: .45rem 0; }
+.canvas-cell:has(.after.is-over) > .canvas-card { translate: -.45rem 0; }
 .canvas-gap { min-height: 1.6rem; display: grid; place-items: center; border: 1px dashed transparent; border-radius: .3rem; }
 .canvas-gap > span { visibility: hidden; font-size: .85rem; }
 .canvas-gap.is-over, .canvas-group.is-over { border-color: var(--canvas-blue); background: #eaf2ff; color: #194d99; }

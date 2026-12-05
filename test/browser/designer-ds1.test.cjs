@@ -76,16 +76,27 @@ test('DS-1 edits a published grouped form, persists draft layout and edits formu
     const saved = canvas.locator('[data-layout-status="saved"]');
     const layoutPut = () => page.waitForResponse((response) => response.request().method() === 'PUT' &&
       response.url().endsWith('/api/apps/' + app.id + '/draft/layout') && response.ok());
+    const afterQuantity = canvas.locator('[data-drop="after:' + qty.fieldId + '"]');
     let put = layoutPut();
-    await drag(page, card(title), canvas.locator('[data-drop="after:' + qty.fieldId + '"]'), async () => {
+    await drag(page, card(title), afterQuantity, async () => {
       await canvas.locator('[data-layout-status="dragging"]').waitFor();
-      await canvas.locator('.canvas-edge.is-over').waitFor();
+      await afterQuantity.and(canvas.locator('.is-over')).waitFor();
     });
     await canvas.locator('[data-layout-status="saving"]').waitFor();
     const grouped = (await put).request().postDataJSON();
     assert.deepEqual(grouped.find(({ id }) => id === layout[1].id).cells.map(({ fieldId, width }) => [fieldId, width]),
       [[qty.fieldId, 6], [title.fieldId, 6]]);
     await saved.waitFor();
+
+    for (const [side, expected] of [['before', [title, qty]], ['after', [qty, title]]]) {
+      const half = canvas.locator('[data-drop="half:' + side + ':' + qty.fieldId + '"]');
+      put = layoutPut();
+      await drag(page, card(title), half, () => half.and(canvas.locator('.is-over')).waitFor());
+      const rows = (await put).request().postDataJSON();
+      assert.deepEqual(rows.find(({ id }) => id === layout[1].id).cells.map(({ fieldId }) => fieldId),
+        expected.map(({ fieldId }) => fieldId));
+      await saved.waitFor();
+    }
 
     await card(title).click();
     const handle = canvas.getByRole('slider', { name: '调整字段宽度 · Title' });

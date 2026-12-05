@@ -1,5 +1,5 @@
 import {
-  useEffect, useId, useImperativeHandle, useRef, useState,
+  Fragment, useEffect, useId, useImperativeHandle, useRef, useState,
   type CSSProperties, type PointerEvent, type ReactNode, type Ref,
 } from 'react';
 import {
@@ -32,7 +32,15 @@ function GroupActions({ groups, current, change }: {
   </>;
 }
 
-const collision: CollisionDetection = (args) => args.pointerCoordinates ? pointerWithin(args) : closestCenter(args);
+const collision: CollisionDetection = (args) => {
+  if (!args.pointerCoordinates) return closestCenter({
+    ...args,
+    droppableContainers: args.droppableContainers.filter(({ id }) => !String(id).startsWith('half:')),
+  });
+  const hits = pointerWithin(args);
+  const strip = hits.find(({ id }) => /^(before|after):/.test(String(id)));
+  return strip ? [strip] : hits;
+};
 const noChange = () => undefined;
 
 function CanvasField({ field, app, session }: { field: Field; app: App; session: Session }) {
@@ -84,12 +92,25 @@ function CanvasCard({ children, cell, row, name, selected, select, resize }: {
   }
 
   return <div className="layout-cell canvas-cell" style={{ '--field-width': width } as CSSProperties}>
-    <DropZone id={'before:' + cell.fieldId} className="canvas-edge before" target={{ kind: 'edge', row, field: cell.fieldId, side: 'before' }} />
     <div ref={setNodeRef} {...attributes} {...listeners} aria-label={name} aria-pressed={selected}
       className={'canvas-card' + (selected ? ' selected' : '') + (isDragging ? ' lifting' : '')}
-      data-field={cell.fieldId} data-width={width} onFocus={select} onClick={select}>
+      data-field={cell.fieldId} data-width={width}
+      onFocus={select}
+      onMouseDown={(event) => {
+        // Pointer selection on press would insert the field actions above the drop targets.
+        if (event.button === 0) event.preventDefault();
+      }}
+      onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); select(); }}>
       {children}
     </div>
+    {(['before', 'after'] as const).map((side) => {
+      const target: CanvasTarget = { kind: 'edge', row, field: cell.fieldId, side };
+      const id = side + ':' + cell.fieldId;
+      return <Fragment key={side}>
+        <DropZone id={id} className={'canvas-edge ' + side} target={target} />
+        <DropZone id={'half:' + id} className={'canvas-half ' + side} target={target} />
+      </Fragment>;
+    })}
     {selected && <button type="button" className="canvas-resize" role="slider" aria-label={t('resize') + ' · ' + name}
       aria-valuemin={layoutWidths[0]} aria-valuemax={12} aria-valuenow={width} aria-valuetext={t(`width${width}`)}
       onPointerDown={start} onPointerMove={(event) => {
@@ -116,7 +137,6 @@ function CanvasCard({ children, cell, row, name, selected, select, resize }: {
         if (next) resize(next);
       }}>⋮</button>}
     {preview !== undefined && <output className="canvas-width">{t(`width${preview}`)}</output>}
-    <DropZone id={'after:' + cell.fieldId} className="canvas-edge after" target={{ kind: 'edge', row, field: cell.fieldId, side: 'after' }} />
   </div>;
 }
 
