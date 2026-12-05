@@ -1,15 +1,27 @@
 import { BadRequestException } from '@nestjs/common';
 import Decimal from 'decimal.js';
-import { formulaFunctions, formulaOperators, type FieldAttributes, type FieldType, type Formula, type FormulaToken, type RecordData, type TableConfiguration } from '@suzubase/shared-types';
+import { formulaComparisonOperators, formulaFunctions, formulaOperators, type FieldAttributes, type FieldType, type Formula, type FormulaToken, type RecordData, type TableConfiguration } from '@suzubase/shared-types';
 import { z } from 'zod';
-import { normalizeDecimal, normalizeValue, roundDecimalString } from './field-values';
+import { codePointLength, isDateTimeValue, isDateValue, normalizeDecimal, normalizeValue, roundDecimalString } from './field-values';
 import { identifier } from './validation';
 
 const arithmetic = Decimal.clone({ precision: 220, minE: -220, maxE: 220 });
 // Negative rounding digits can temporarily shift a value another 100 places.
 const roundingArithmetic = arithmetic.clone({ minE: -320, maxE: 320 });
 type Definition = { fieldId: string; type: FieldType; formula: Formula | null; attributes?: FieldAttributes | null; table?: TableConfiguration | null };
-type Operand = { kind: 'number' | 'text'; value: string | null };
+type Operand =
+  | { kind: 'number' | 'text'; value: string | null }
+  | { kind: 'boolean'; value: 'true' | 'false' | null };
+type FunctionName = Extract<FormulaToken, { kind: 'function' }>['name'];
+type Comparison = (typeof formulaComparisonOperators)[number];
+type Operator = (typeof formulaOperators)[number];
+
+const operations = { '+': 'plus', '-': 'minus', '*': 'times', '/': 'dividedBy' } as const;
+const maxTextLength = 10_000;
+
+function isComparison(operator: Operator): operator is Comparison {
+  return (formulaComparisonOperators as readonly Operator[]).includes(operator);
+}
 
 const scalarToken = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('field'), fieldId: identifier }),
@@ -20,7 +32,15 @@ const scalarToken = z.discriminatedUnion('kind', [
 function expressionInput(depth: number): z.ZodType<Formula> {
   return z.array(depth === 0 ? scalarToken : z.union([scalarToken, z.strictObject({
     kind: z.literal('function'), name: z.enum(formulaFunctions),
-    args: z.array(expressionInput(depth - 1)).min(1).max(64),
+    args: z.array(expressionInput(depth - 1)).min(0).max(64),
+  }).superRefine((token, ctx) => {
+    // Preserve early rejection of zero-argument calls such as SUM().
+    if (token.args.length) return;
+    try {
+      callFunction(token, [], true);
+    } catch (error) {
+      ctx.addIssue({ code: 'custom', path: ['args'], message: (error as Error).message });
+    }
   })])).min(1).max(64);
 }
 
@@ -40,9 +60,31 @@ const rounding = {
   ROUNDDOWN: Decimal.ROUND_DOWN,
 } as const;
 
-function callFunction(token: Extract<FormulaToken, { kind: 'function' }>, args: Operand[], validating: boolean): Operand {
+function callFunction(token: Extract<FormulaToken, { kind: 'function' }>, args: Operand[], validating: boolean, now = new Date()): Operand {
   const { name } = token;
   if (!formulaFunctions.includes(name)) throw new Error('Unknown formula function ' + name);
+  switch (name) {
+    case 'IF':
+    case 'IFS':
+    case 'AND':
+    case 'OR':
+    case 'NOT':
+      return callLogic(name, args);
+    case 'CONCAT':
+    case 'LEFT':
+    case 'RIGHT':
+    case 'MID':
+    case 'LEN':
+    case 'CONTAINS':
+      return callText(name, args, validating);
+    case 'TODAY':
+    case 'DATE':
+    case 'YEAR':
+    case 'MONTH':
+    case 'DAY':
+    case 'DATEDIF':
+      return callDate(name, args, validating, now);
+  }
   const rounds = name === 'ROUND' || name === 'ROUNDUP' || name === 'ROUNDDOWN';
   const arity = rounds ? 2 : name === 'ABS' ? 1 : undefined;
   if (!args.length || arity !== undefined && args.length !== arity) {
@@ -79,11 +121,146 @@ function callFunction(token: Extract<FormulaToken, { kind: 'function' }>, args: 
   return { kind: 'number', value };
 }
 
-function evaluate(formula: Formula, readField: (id: string) => Operand, validating = false): Operand {
+function requireArity(name: FunctionName, args: Operand[], count?: number) {
+  if (count === undefined ? args.length === 0 : args.length !== count) {
+    throw new Error(count === undefined ? name + ' requires at least one argument' : name + ' requires ' + count + ' arguments');
+  }
+}
+
+function boolean(value: boolean | null): Operand {
+  return { kind: 'boolean', value: value === null ? null : value ? 'true' : 'false' };
+}
+
+function callLogic(name: 'IF' | 'IFS' | 'AND' | 'OR' | 'NOT', args: Operand[]): Operand {
+  if (name === 'IF') {
+    requireArity(name, args, 3);
+    const [condition, yes, no] = args;
+    if (condition.kind !== 'boolean') throw new Error('IF requires a boolean condition');
+    if (condition.value === null) return { kind: yes.kind === no.kind ? yes.kind : 'text', value: null };
+    return condition.value === 'true' ? yes : no;
+  }
+  if (name === 'IFS') {
+    if (args.length < 2 || args.length % 2 !== 0) throw new Error('IFS requires condition/value pairs');
+    const conditions = args.filter((_, index) => index % 2 === 0);
+    if (conditions.some(({ kind }) => kind !== 'boolean')) throw new Error('IFS requires a boolean condition for each value');
+    const selected = conditions.findIndex(({ value }) => value === 'true');
+    return selected === -1 ? { kind: args[1].kind, value: null } : args[selected * 2 + 1];
+  }
+  requireArity(name, args, name === 'NOT' ? 1 : undefined);
+  if (args.some(({ kind }) => kind !== 'boolean')) throw new Error(name + ' requires boolean arguments');
+  if (args.some(({ value }) => value === null)) return boolean(null);
+  if (name === 'NOT') return boolean(args[0].value === 'false');
+  return boolean(name === 'AND' ? args.every(({ value }) => value === 'true') : args.some(({ value }) => value === 'true'));
+}
+
+function invalidValue(blank: Operand, validating: boolean, message: string): Operand {
+  if (validating) throw new Error(message);
+  return blank;
+}
+
+function callText(name: 'CONCAT' | 'LEFT' | 'RIGHT' | 'MID' | 'LEN' | 'CONTAINS', args: Operand[], validating: boolean): Operand {
+  if (name === 'CONCAT') {
+    requireArity(name, args);
+    let value = '';
+    for (const operand of args) {
+      if (operand.value === null) continue;
+      value += operand.kind === 'number' ? new arithmetic(operand.value).toFixed() : operand.value;
+      if (value.length > maxTextLength) return { kind: 'text', value: null };
+    }
+    return { kind: 'text', value };
+  }
+
+  requireArity(name, args, name === 'LEN' ? 1 : name === 'MID' ? 3 : 2);
+  const [input, second] = args;
+  if (input.kind !== 'text' || name === 'CONTAINS' && second.kind !== 'text') {
+    throw new Error(name + ' requires text arguments');
+  }
+  if (name === 'LEN') return { kind: 'number', value: input.value === null ? null : String(codePointLength(input.value)) };
+  if (name === 'CONTAINS') {
+    return boolean(input.value === null || second.value === null ? null : input.value.includes(second.value));
+  }
+
+  const blank: Operand = { kind: 'text', value: null };
+  const counts = args.slice(1).map(({ kind, value }) => {
+    if (kind !== 'number') throw new Error(name + ' requires numeric counts');
+    return value === null ? null : new arithmetic(value);
+  });
+  if (counts.some((count, index) => count !== null && (!count.isInteger() || count.lt(name === 'MID' && index === 0 ? 1 : 0)))) {
+    return invalidValue(blank, validating, name + ' requires integer counts of at least 0 and a start of at least 1');
+  }
+  if (input.value === null || counts.some((count) => count === null)) return blank;
+  const characters = [...input.value];
+  // Clamp before converting to JS numbers so large Decimal counts stay safe.
+  const index = (count: Decimal) => arithmetic.min(count, characters.length).toNumber();
+  if (name === 'LEFT') return { kind: 'text', value: characters.slice(0, index(counts[0]!)).join('') };
+  if (name === 'RIGHT') return { kind: 'text', value: characters.slice(characters.length - index(counts[0]!)).join('') };
+  const start = index(counts[0]!.minus(1));
+  return { kind: 'text', value: characters.slice(start, start + index(counts[1]!)).join('') };
+}
+
+function formatDate(year: number, month: number, day: number): string {
+  return [String(year).padStart(4, '0'), String(month).padStart(2, '0'), String(day).padStart(2, '0')].join('-');
+}
+
+function callDate(name: 'TODAY' | 'DATE' | 'YEAR' | 'MONTH' | 'DAY' | 'DATEDIF', args: Operand[], validating: boolean, now: Date): Operand {
+  requireArity(name, args, name === 'TODAY' ? 0 : name === 'DATE' ? 3 : name === 'DATEDIF' ? 2 : 1);
+  if (name === 'TODAY') {
+    return { kind: 'text', value: formatDate(now.getFullYear(), now.getMonth() + 1, now.getDate()) };
+  }
+  if (name === 'DATE') {
+    const blank: Operand = { kind: 'text', value: null };
+    if (args.some(({ kind }) => kind !== 'number')) throw new Error('DATE requires numeric year, month and day');
+    const parts = args.map(({ value }) => value === null ? null : new arithmetic(value));
+    const minimums = [0, 1, 1];
+    const maximums = [9999, 12, 31];
+    if (parts.some((part, index) => part !== null && (!part.isInteger() || part.lt(minimums[index]) || part.gt(maximums[index])))) {
+      return invalidValue(blank, validating, 'DATE requires integer parts of a valid calendar date');
+    }
+    if (parts.some((part) => part === null)) return blank;
+    const [year, month, day] = parts.map((part) => part!.toNumber());
+    const value = formatDate(year, month, day);
+    return isDateValue(value) ? { kind: 'text', value } :
+      invalidValue(blank, validating, 'DATE requires a valid calendar date');
+  }
+
+  const blank: Operand = { kind: 'number', value: null };
+  if (args.some(({ kind }) => kind !== 'text')) throw new Error(name + ' requires date text arguments');
+  if (args.some(({ value }) => value !== null && !isDateValue(value) && !isDateTimeValue(value))) {
+    return invalidValue(blank, validating, name + ' requires valid date text');
+  }
+  if (args.some(({ value }) => value === null)) return blank;
+  const first = args[0].value!.slice(0, 10);
+  if (name === 'DATEDIF') {
+    const last = args[1].value!.slice(0, 10);
+    return { kind: 'number', value: String((Date.parse(last) - Date.parse(first)) / 86_400_000) };
+  }
+  const [year, month, day] = first.split('-').map(Number);
+  return { kind: 'number', value: String({ YEAR: year, MONTH: month, DAY: day }[name]) };
+}
+
+function compare(operator: Comparison, left: Operand, right: Operand): Operand {
+  if (left.kind !== right.kind) throw new Error('Comparison requires operands of the same kind');
+  if (left.kind === 'boolean' && operator !== '=' && operator !== '!=') {
+    throw new Error('Boolean comparison requires = or !=');
+  }
+  if (left.value === null || right.value === null) return boolean(null);
+  const order = left.kind === 'number' ? new arithmetic(left.value).cmp(right.value) :
+    left.value < right.value ? -1 : left.value > right.value ? 1 : 0;
+  switch (operator) {
+    case '=': return boolean(order === 0);
+    case '!=': return boolean(order !== 0);
+    case '<': return boolean(order < 0);
+    case '<=': return boolean(order <= 0);
+    case '>': return boolean(order > 0);
+    case '>=': return boolean(order >= 0);
+  }
+}
+
+function evaluate(formula: Formula, readField: (id: string) => Operand, validating = false, now = new Date()): Operand {
   const stack: Operand[] = [];
   for (const token of formula) {
     if (token.kind === 'function') {
-      stack.push(callFunction(token, token.args.map((arg) => evaluate(arg, readField, validating)), validating));
+      stack.push(callFunction(token, token.args.map((arg) => evaluate(arg, readField, validating, now)), validating, now));
       continue;
     }
     if (token.kind !== 'operator') {
@@ -95,13 +272,16 @@ function evaluate(formula: Formula, readField: (id: string) => Operand, validati
     if (!left || !right) throw new Error('An operator needs two operands');
     if (token.operator === '&') {
       const value = (left.value ?? '') + (right.value ?? '');
-      stack.push({ kind: 'text', value: value.length <= 10_000 ? value : null });
+      stack.push({ kind: 'text', value: value.length <= maxTextLength ? value : null });
+      continue;
+    }
+    if (isComparison(token.operator)) {
+      stack.push(compare(token.operator, left, right));
       continue;
     }
     if (left.kind !== 'number' || right.kind !== 'number') throw new Error('Arithmetic requires numeric operands');
-    const operation = { '+': 'plus', '-': 'minus', '*': 'times', '/': 'dividedBy' } as const;
     const value = left.value === null || right.value === null ? null :
-      new arithmetic(left.value)[operation[token.operator]](right.value);
+      new arithmetic(left.value)[operations[token.operator]](right.value);
     stack.push({ kind: 'number', value: value?.isFinite() ? value.toFixed() : null });
   }
   if (stack.length !== 1) throw new Error('A formula must produce one result');
@@ -150,7 +330,7 @@ export function calculateFields(definitions: Definition[], data: RecordData) {
     if (!field.formula) continue;
     const result = evaluate(field.formula, (id) => readOperand(fields, data, id));
     // Text snapshots use the normal text storage format. Numbers arrive
-    // as decimal strings, with no display formatting applied.
+    // as decimal strings and booleans as 'true' or 'false'.
     const value = field.type === 'text' && result.value !== null
       ? normalizeValue('text', result.value, []) ?? null : result.value;
     if (value === null) {

@@ -61,9 +61,13 @@ export const autoNumberHelp = '自動採番は同じ採番範囲で重複しま�
 export const textSearchModes = ['name', 'kana', 'customer-id'] as const;
 export type TextSearchMode = (typeof textSearchModes)[number];
 
-export const formulaOperators = ['+', '-', '*', '/', '&'] as const;
+export const formulaComparisonOperators = ['=', '!=', '<', '<=', '>', '>='] as const;
+export const formulaOperators = ['+', '-', '*', '/', '&', ...formulaComparisonOperators] as const;
 // Supported scalar functions: SUM, MIN, MAX, AVERAGE, COUNT, ROUND, ROUNDUP, ROUNDDOWN, ABS.
-export const formulaFunctions = ['SUM', 'MIN', 'MAX', 'AVERAGE', 'COUNT', 'ROUND', 'ROUNDUP', 'ROUNDDOWN', 'ABS'] as const;
+export const formulaFunctions = ['SUM', 'MIN', 'MAX', 'AVERAGE', 'COUNT', 'ROUND', 'ROUNDUP', 'ROUNDDOWN', 'ABS',
+  'IF', 'IFS', 'AND', 'OR', 'NOT', 'CONCAT', 'LEFT', 'RIGHT', 'MID', 'LEN', 'CONTAINS',
+  'TODAY', 'DATE', 'YEAR', 'MONTH', 'DAY', 'DATEDIF',
+] as const;
 export type FormulaToken =
   | { kind: 'field'; fieldId: string }
   | { kind: 'number' | 'text'; value: string }
