@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { z } from 'zod';
 import {
-  formulaFunctions, formulaOperators, formulaFunctionPresentation, formulaOperatorPresentation,
+  formulaComparisonOperators, formulaFunctions, formulaOperators, formulaFunctionPresentation, formulaOperatorPresentation,
   type FieldDefinition, type Formula, type FormulaToken,
 } from '@suzubase/shared-types';
 import { useLanguage } from './i18n';
@@ -16,40 +16,112 @@ const scalars = z.discriminatedUnion('kind', [
 function expressionSchema(depth: number): z.ZodType<Formula> {
   return z.array(depth === 0 ? scalars : z.union([scalars, z.strictObject({
     kind: z.literal('function'), name: z.enum(formulaFunctions),
-    args: z.array(expressionSchema(depth - 1)).min(1).max(64),
+    args: z.array(expressionSchema(depth - 1)).min(0).max(64),
   })])).min(1).max(64);
 }
 const expressionInput = expressionSchema(8);
 
-function fixedArity(name: (typeof formulaFunctions)[number]) {
-  if (name === 'ABS') return 1;
-  if (name === 'ROUND' || name === 'ROUNDUP' || name === 'ROUNDDOWN') return 2;
+type FunctionName = (typeof formulaFunctions)[number];
+type Operator = (typeof formulaOperators)[number];
+type ResultKind = 'number' | 'text' | 'boolean';
+
+const numericFunctions = ['SUM', 'AVERAGE', 'MAX', 'MIN', 'COUNT', 'ROUND', 'ROUNDUP', 'ROUNDDOWN', 'ABS'] as const;
+const functionGroups = [
+  { zh: '数值', ja: '数値', functions: numericFunctions },
+  { zh: '逻辑', ja: '論理', functions: ['IF', 'IFS', 'AND', 'OR', 'NOT'] },
+  { zh: '文字', ja: '文字列', functions: ['CONCAT', 'LEFT', 'RIGHT', 'MID', 'LEN', 'CONTAINS'] },
+  { zh: '日期', ja: '日付', functions: ['TODAY', 'DATE', 'YEAR', 'MONTH', 'DAY', 'DATEDIF'] },
+] as const satisfies readonly { zh: string; ja: string; functions: readonly FunctionName[] }[];
+
+const fixedArities: Partial<Record<FunctionName, number>> = {
+  ABS: 1, ROUND: 2, ROUNDUP: 2, ROUNDDOWN: 2,
+  IF: 3, NOT: 1, LEFT: 2, RIGHT: 2, MID: 3, LEN: 1, CONTAINS: 2,
+  TODAY: 0, DATE: 3, YEAR: 1, MONTH: 1, DAY: 1, DATEDIF: 2,
+};
+
+function isComparison(operator: Operator) {
+  return (formulaComparisonOperators as readonly Operator[]).includes(operator);
 }
 
-function resultType(tokens: Formula, fields: Reference[]): 'number' | 'text' | undefined {
-  const stack: ('number' | 'text')[] = [];
+function functionResult(name: FunctionName, args: ResultKind[][]): ResultKind[] | undefined {
+  const arity = fixedArities[name];
+  if (arity === undefined ? !args.length : args.length !== arity) return;
+  const all = (kind: ResultKind) => args.every((kinds) => kinds.includes(kind));
+  switch (name) {
+    case 'IF': {
+      if (!args[0].includes('boolean')) return;
+      const branches = new Set([...args[1], ...args[2]]);
+      if (branches.size > 1) branches.add('text'); // A blank condition can produce a text blank.
+      return [...branches];
+    }
+    case 'IFS':
+      if (args.length % 2 !== 0 || args.some((kinds, index) => index % 2 === 0 && !kinds.includes('boolean'))) return;
+      return [...new Set(args.filter((_, index) => index % 2 === 1).flat())];
+    case 'AND':
+    case 'OR':
+    case 'NOT':
+      return all('boolean') ? ['boolean'] : undefined;
+    case 'CONCAT':
+    case 'TODAY':
+      return ['text'];
+    case 'LEFT':
+    case 'RIGHT':
+    case 'MID':
+      return args[0].includes('text') && args.slice(1).every((kinds) => kinds.includes('number')) ? ['text'] : undefined;
+    case 'CONTAINS':
+      return all('text') ? ['boolean'] : undefined;
+    case 'LEN':
+    case 'YEAR':
+    case 'MONTH':
+    case 'DAY':
+    case 'DATEDIF':
+      return all('text') ? ['number'] : undefined;
+    case 'DATE':
+      return all('number') ? ['text'] : undefined;
+    default:
+      return all('number') ? ['number'] : undefined;
+  }
+}
+
+function resultType(tokens: Formula, fields: Reference[]): ResultKind[] | undefined {
+  const stack: ResultKind[][] = [];
   for (const token of tokens) {
     switch (token.kind) {
       case 'field': {
         const field = fields.find((entry) => entry.fieldId === token.fieldId);
         if (!field) return;
-        stack.push(field.type === 'number' ? 'number' : 'text');
+        stack.push([field.type === 'number' ? 'number' : 'text']);
         break;
       }
       case 'operator': {
         const right = stack.pop();
         const left = stack.pop();
-        if (!left || !right || token.operator !== '&' && (left !== 'number' || right !== 'number')) return;
-        stack.push(token.operator === '&' ? 'text' : 'number');
+        if (!left || !right) return;
+        if (token.operator === '&') {
+          stack.push(['text']);
+        } else if (isComparison(token.operator)) {
+          const equality = token.operator === '=' || token.operator === '!=';
+          if (!left.some((kind) => right.includes(kind) && (equality || kind !== 'boolean'))) return;
+          stack.push(['boolean']);
+        } else {
+          if (!left.includes('number') || !right.includes('number')) return;
+          stack.push(['number']);
+        }
         break;
       }
       case 'function': {
-        const arity = fixedArity(token.name);
-        if (arity && token.args.length !== arity || token.args.some((arg) => resultType(arg, fields) !== 'number')) return;
-        stack.push('number');
+        const args: ResultKind[][] = [];
+        for (const argument of token.args) {
+          const kinds = resultType(argument, fields);
+          if (!kinds) return;
+          args.push(kinds);
+        }
+        const kinds = functionResult(token.name, args);
+        if (!kinds) return;
+        stack.push(kinds);
         break;
       }
-      default: stack.push(token.kind);
+      default: stack.push([token.kind]);
     }
   }
   if (stack.length === 1) return stack[0];
@@ -66,17 +138,20 @@ export function FormulaHelp({ addFunction, disabled }: {
 }) {
   const { t, language } = useLanguage();
   return <fieldset className="stack"><legend>{t('functions')}</legend>
-    <p className="muted">{t('numericArguments')}</p>
-    {formulaFunctions.map((id) => {
-      const display = formulaFunctionPresentation[id];
-      return <div key={id} className="inline">
-        <button type="button" disabled={disabled} onClick={() =>
-          addFunction({ kind: 'function', name: id, args: Array.from({ length: fixedArity(id) ?? 1 }, () => []) })}>
-          {display[language]}
-        </button>
-        <small>{language === 'ja' ? display.descJa : display.descZh}</small>
-      </div>;
-    })}
+    {functionGroups.map((group) => <fieldset key={group.zh} className="stack">
+      <legend>{group[language]}</legend>
+      {group.functions.map((id) => {
+        const display = formulaFunctionPresentation[id];
+        return <div key={id} className="inline">
+          <button type="button" disabled={disabled} onClick={() => addFunction({
+            kind: 'function', name: id, args: Array.from({ length: fixedArities[id] ?? (id === 'IFS' ? 2 : 1) }, () => []),
+          })}>
+            {display[language]}
+          </button>
+          <small>{language === 'ja' ? display.descJa : display.descZh}</small>
+        </div>;
+      })}
+    </fieldset>)}
   </fieldset>;
 }
 
@@ -130,6 +205,7 @@ export function FormulaEditor({ name = 'formula', initial, fields, required = fa
           : token.kind === 'function' ? formulaFunctionPresentation[token.name][language]
           : token.kind === 'operator' ? operatorLabel(token.operator)
           : token.kind === 'text' ? '「' + token.value + '」' : token.value;
+        const argumentStep = token.kind === 'function' && token.name === 'IFS' ? 2 : 1;
         return <div key={index} className="formula-token">
           <button type="button" aria-pressed={active && selected === index} onClick={() => focus(address, index)}>{label}</button>
           {token.kind === 'function' && <>
@@ -137,13 +213,13 @@ export function FormulaEditor({ name = 'formula', initial, fields, required = fa
               <span>{t('argument')} {position + 1}</span>
               {render(argument, [...address, index, position])}
             </div>)}
-            {active && selected === index && !fixedArity(token.name) && <>
-              <button type="button" disabled={token.args.length >= 64} onClick={() =>
+            {active && selected === index && fixedArities[token.name] === undefined && <>
+              <button type="button" disabled={token.args.length + argumentStep > 64} onClick={() =>
                 update((items) => items.map((item, position) =>
-                  position === index ? { ...token, args: [...token.args, []] } : item))}>{t('addArgument')}</button>
-              <button type="button" disabled={token.args.length <= 1} onClick={() =>
+                  position === index ? { ...token, args: [...token.args, ...Array.from({ length: argumentStep }, () => [])] } : item))}>{t('addArgument')}</button>
+              <button type="button" disabled={token.args.length <= argumentStep} onClick={() =>
                 update((items) => items.map((item, position) =>
-                  position === index ? { ...token, args: token.args.slice(0, -1) } : item))}>{t('removeArgument')}</button>
+                  position === index ? { ...token, args: token.args.slice(0, -argumentStep) } : item))}>{t('removeArgument')}</button>
             </>}
           </>}
         </div>;
@@ -156,7 +232,7 @@ export function FormulaEditor({ name = 'formula', initial, fields, required = fa
 
   function operatorLabel(operator: (typeof formulaOperators)[number]) {
     const display = formulaOperatorPresentation[operator];
-    return operator === '&' ? display[language] : display.symbol;
+    return operator === '&' || isComparison(operator) ? display[language] : display.symbol;
   }
 
   return <fieldset className="formula-editor stack" lang={language}>
