@@ -63,7 +63,6 @@ export type TextSearchMode = (typeof textSearchModes)[number];
 
 export const formulaComparisonOperators = ['=', '!=', '<', '<=', '>', '>='] as const;
 export const formulaOperators = ['+', '-', '*', '/', '&', ...formulaComparisonOperators] as const;
-// Supported scalar functions: SUM, MIN, MAX, AVERAGE, COUNT, ROUND, ROUNDUP, ROUNDDOWN, ABS.
 export const formulaFunctions = ['SUM', 'MIN', 'MAX', 'AVERAGE', 'COUNT', 'ROUND', 'ROUNDUP', 'ROUNDDOWN', 'ABS',
   'IF', 'IFS', 'AND', 'OR', 'NOT', 'CONCAT', 'LEFT', 'RIGHT', 'MID', 'LEN', 'CONTAINS',
   'TODAY', 'DATE', 'YEAR', 'MONTH', 'DAY', 'DATEDIF',
