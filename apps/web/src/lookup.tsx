@@ -2,8 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { fieldContract, isRecordInput, type LookupConfiguration, type RecordData, type RecordResponse, type ReferencePresentation } from '@suzubase/shared-types';
 import { Conditions } from './conditions';
 import { api, appPath, json, message, type App, type AppSummary, type Field } from './api';
+import { useLanguage } from './i18n';
 
-export function LookupSettings({ token, fields, initial }: { token: string; fields: Field[]; initial?: LookupConfiguration | null }) {
+export function LookupSettings({ token, fields, initial, currentAppId }: {
+  token: string; fields: Field[]; initial?: LookupConfiguration | null; currentAppId?: string;
+}) {
+  const { t } = useLanguage();
   const [apps, setApps] = useState<AppSummary[]>([]);
   const [source, setSource] = useState<Field[]>([]);
   const [appId, setAppId] = useState(initial?.appId ?? '');
@@ -13,8 +17,10 @@ export function LookupSettings({ token, fields, initial }: { token: string; fiel
   const [presentation, setPresentation] = useState<ReferencePresentation>(initial ?? {});
   const [error, setError] = useState('');
   useEffect(() => {
-    void api<AppSummary[]>('/apps', token).then(setApps).catch((error) => setError(message(error)));
-  }, [token]);
+    void api<AppSummary[]>('/apps', token).then((list) =>
+      setApps(currentAppId ? list.filter((entry) => entry.id !== currentAppId) : list),
+    ).catch((error) => setError(message(error)));
+  }, [token, currentAppId]);
   useEffect(() => {
     let active = true;
     if (appId) void api<App>(appPath(appId), token).then(({ fields }) => {
@@ -24,39 +30,40 @@ export function LookupSettings({ token, fields, initial }: { token: string; fiel
   }, [appId, token]);
   const keyType = source.find(({ fieldId }) => fieldId === key)?.type;
   return <fieldset className="stack">
-    <legend>Lookup</legend>
+    <legend>{t('lookupTitle')}</legend>
     <input name="lookup" type="hidden" value={JSON.stringify({ ...presentation, appId, keyFieldId: key, localKeyFieldId: localKey, copies })} />
-    <label>Reference application <select required value={appId} onChange={(event) => {
+    {apps.length === 0 && !error && <p className="muted">{t('lookupNoOtherApps')}</p>}
+    <label>{t('lookupTargetApp')} <select required value={appId} onChange={(event) => {
       setAppId(event.target.value); setPresentation({}); setSource([]); setKey(''); setLocalKey('');
       setCopies([{ sourceFieldId: '', targetFieldId: '' }]); setError('');
-    }}><option value="">Select application</option>{apps.map((app) => <option key={app.id} value={app.id}>{app.name}</option>)}</select></label>
-    <label>Reference key <select required value={key} onChange={(event) => { setKey(event.target.value); setLocalKey(''); }}>
-      <option value="">Select unique field</option>{source.map((field) =>
-        <option key={field.fieldId} value={field.fieldId} disabled={!field.uniqueValue}>{field.name}{!field.uniqueValue && ' (requires uniqueness)'}</option>)}
+    }}><option value="">{t('lookupSelectApp')}</option>{apps.map((app) => <option key={app.id} value={app.id}>{app.name}</option>)}</select></label>
+    <label>{t('lookupTargetKey')} <select required value={key} onChange={(event) => { setKey(event.target.value); setLocalKey(''); }}>
+      <option value="">{t('lookupSelectKey')}</option>{source.map((field) =>
+        <option key={field.fieldId} value={field.fieldId} disabled={!field.uniqueValue}>{field.name}{!field.uniqueValue && `（${t('lookupRequiresUnique')}）`}</option>)}
     </select></label>
-    <label>Local key <select required value={localKey} onChange={(event) => setLocalKey(event.target.value)}>
-      <option value="">Select local field</option>{fields.filter(({ type }) => type === keyType)
+    <label>{t('lookupLocalKey')} <select required value={localKey} onChange={(event) => setLocalKey(event.target.value)}>
+      <option value="">{t('lookupSelectLocalKey')}</option>{fields.filter(({ type }) => type === keyType)
         .map((field) => <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}
     </select></label>
-    <p>コピー先は読み取り専用のスナップショット項目になります。</p>
+    <p className="muted">{t('lookupCopyNote')}</p>
     {copies.map((copy, index) => {
       const sourceType = source.find(({ fieldId }) => fieldId === copy.sourceFieldId)?.type;
       return <div className="inline" key={index}>
-        <label>Copy from <select required value={copy.sourceFieldId} onChange={(event) =>
+        <label>{t('lookupCopyFrom')} <select required value={copy.sourceFieldId} onChange={(event) =>
           setCopies(copies.map((entry, position) => position === index ? { sourceFieldId: event.target.value, targetFieldId: '' } : entry))}>
-          <option value="">Select source field</option>{source.filter(({ type }) => isRecordInput(type) && type !== 'attachment')
+          <option value="">{t('lookupSelectSource')}</option>{source.filter(({ type }) => isRecordInput(type) && type !== 'attachment')
             .map((field) => <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}
         </select></label>
-        <label>Copy to <select required value={copy.targetFieldId} onChange={(event) =>
+        <label>{t('lookupCopyTo')} <select required value={copy.targetFieldId} onChange={(event) =>
           setCopies(copies.map((entry, position) => position === index ? { ...entry, targetFieldId: event.target.value } : entry))}>
-          <option value="">Select destination field</option>{fields.filter((field) =>
+          <option value="">{t('lookupSelectTarget')}</option>{fields.filter((field) =>
             field.type === sourceType && field.fieldId !== localKey && !field.uniqueValue && !field.required)
             .map((field) => <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}
         </select></label>
-        {copies.length > 1 && <button type="button" onClick={() => setCopies(copies.filter((_, position) => position !== index))}>Remove copy</button>}
+        {copies.length > 1 && <button type="button" onClick={() => setCopies(copies.filter((_, position) => position !== index))}>{t('lookupRemoveCopy')}</button>}
       </div>;
     })}
-    <button type="button" onClick={() => setCopies([...copies, { sourceFieldId: '', targetFieldId: '' }])}>Add copy</button>
+    <button type="button" onClick={() => setCopies([...copies, { sourceFieldId: '', targetFieldId: '' }])}>{t('lookupAddCopy')}</button>
     {source.length > 0 && <ReferenceSettings fields={source} value={presentation} onChange={setPresentation} />}
     {error && <p role="alert">{error}</p>}
   </fieldset>;
@@ -65,25 +72,26 @@ export function LookupSettings({ token, fields, initial }: { token: string; fiel
 export function ReferenceSettings({ fields, value, onChange }: {
   fields: Field[]; value: ReferencePresentation; onChange: (value: ReferencePresentation) => void;
 }) {
+  const { t } = useLanguage();
   return <fieldset className="stack">
-    <legend>参照結果の表示</legend>
-    <label>表示フィールド <select multiple value={value.displayFieldIds ?? []} onChange={(event) =>
+    <legend>{t('referenceDisplayTitle')}</legend>
+    <label>{t('referenceDisplayFields')} <select multiple value={value.displayFieldIds ?? []} onChange={(event) =>
       onChange({ ...value, displayFieldIds: Array.from(event.target.selectedOptions, (option) => option.value) })}>
       {fields.filter(({ type }) => !['layout', 'attachment', 'lookup', 'related', 'table'].includes(type)).map((field) =>
         <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}
     </select></label>
     <div className="inline">
-      <label>並び替え <select value={value.sort?.fieldId ?? ''} onChange={(event) => onChange({
+      <label>{t('referenceSortField')} <select value={value.sort?.fieldId ?? ''} onChange={(event) => onChange({
         ...value, sort: event.target.value ? { fieldId: event.target.value, direction: 'asc' } : undefined,
       })}>
-        <option value="">レコード番号</option>{fields.filter(({ type }) => fieldContract[type].sort).map((field) =>
+        <option value="">{t('referenceSortRecordNo')}</option>{fields.filter(({ type }) => fieldContract[type].sort).map((field) =>
           <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}
       </select></label>
-      {value.sort && <label>順序 <select value={value.sort.direction} onChange={(event) => onChange({
+      {value.sort && <label>{t('referenceSortDirection')} <select value={value.sort.direction} onChange={(event) => onChange({
         ...value, sort: { fieldId: value.sort!.fieldId, direction: event.target.value === 'desc' ? 'desc' : 'asc' },
-      })}><option value="asc">昇順</option><option value="desc">降順</option></select></label>}
+      })}><option value="asc">{t('referenceSortAsc')}</option><option value="desc">{t('referenceSortDesc')}</option></select></label>}
     </div>
-    <Conditions conditions={value.conditions ?? []} fields={fields} onChange={(conditions) => onChange({ ...value, conditions })} />
+    <Conditions localized conditions={value.conditions ?? []} fields={fields} onChange={(conditions) => onChange({ ...value, conditions })} />
   </fieldset>;
 }
 

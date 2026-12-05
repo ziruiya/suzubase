@@ -15,7 +15,7 @@ import { ViewSettings } from './view-settings';
 import { IndexSettings } from './index-settings';
 import { CsvExport } from './csv-export';
 import { ExportPanel } from './import-export';
-import { FormCanvas } from './form-canvas';
+import { FormCanvas, type FormCanvasHandle } from './form-canvas';
 import { CategorySettings } from './category-settings';
 import { api, ApiError, appPath, download, json, message, type App, type AppSummary, type Field, type Session } from './api';
 import { ActionsSettings } from './actions-settings';
@@ -294,7 +294,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
 }) {
   const { token } = session;
   const { t } = useLanguage();
-  const canvas = useRef<{ flush: () => Promise<void> }>(null);
+  const canvas = useRef<FormCanvasHandle>(null);
   const [formRevision, setFormRevision] = useState(0);
   const path = appPath(app.id);
   const [tab, setTab] = useState<(typeof tabs)[number]>(initialTab ?? 'Form');

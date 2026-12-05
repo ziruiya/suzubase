@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { fieldContract, relatedCountHelp, type RecordData, type RelatedConfiguration } from '@suzubase/shared-types';
 import { api, appPath, message, type App, type AppSummary, type Field } from './api';
 import { ReferenceSettings } from './lookup';
+import { useLanguage } from './i18n';
 
 export function RelatedSettings({ token, fields, initial }: { token: string; fields: Field[]; initial?: RelatedConfiguration | null }) {
+  const { t } = useLanguage();
   const [config, setConfig] = useState<RelatedConfiguration>(initial ?? {
     appId: '', localFieldId: '', matchFieldId: '', pageSize: 20,
   });
@@ -22,29 +24,30 @@ export function RelatedSettings({ token, fields, initial }: { token: string; fie
   }, [config.appId, token]);
   const local = fields.find(({ fieldId }) => fieldId === config.localFieldId);
   return <fieldset className="stack">
-    <legend>関連レコード</legend>
+    <legend>{t('relatedTitle')}</legend>
     <input type="hidden" name="related" value={JSON.stringify(config)} />
-    <label>Local matching field <select required value={config.localFieldId} onChange={(event) =>
+    {apps.length === 0 && !error && <p className="muted">{t('lookupNoOtherApps')}</p>}
+    <label>{t('relatedLocalField')} <select required value={config.localFieldId} onChange={(event) =>
       setConfig({ ...config, localFieldId: event.target.value, matchFieldId: '' })}>
-      <option value="">Select field</option>
+      <option value="">{t('relatedSelectField')}</option>
       {fields.filter(({ type }) => fieldContract[type].sort).map((field) =>
         <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}
     </select></label>
-    <label>Reference application <select required value={config.appId} onChange={(event) => {
+    <label>{t('relatedTargetApp')} <select required value={config.appId} onChange={(event) => {
       setTarget([]);
       setError('');
       setConfig({ appId: event.target.value, localFieldId: config.localFieldId, matchFieldId: '', pageSize: config.pageSize });
     }}>
-      <option value="">Select application</option>
+      <option value="">{t('lookupSelectApp')}</option>
       {apps.map((app) => <option key={app.id} value={app.id}>{app.name}</option>)}
     </select></label>
-    <label>Reference matching field <select required value={config.matchFieldId} onChange={(event) =>
+    <label>{t('relatedTargetField')} <select required value={config.matchFieldId} onChange={(event) =>
       setConfig({ ...config, matchFieldId: event.target.value })}>
-      <option value="">Select field</option>
+      <option value="">{t('relatedSelectField')}</option>
       {target.filter(({ type }) => type === local?.type).map((field) =>
         <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}
     </select></label>
-    <label>1ページの件数<input required type="number" min={1} max={100} value={config.pageSize || ''} onChange={(event) =>
+    <label>{t('relatedPageSize')}<input required type="number" min={1} max={100} value={config.pageSize || ''} onChange={(event) =>
       setConfig({ ...config, pageSize: Number(event.target.value) })} /></label>
     {target.length > 0 && <ReferenceSettings fields={target} value={config} onChange={(presentation) =>
       setConfig({ ...config, ...presentation })} />}

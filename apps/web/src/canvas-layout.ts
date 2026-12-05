@@ -78,6 +78,14 @@ export function moveCanvasItem(rows: FormLayout, source: CanvasSource, target: C
   return { rows: restoreGroupHeaders(rows, next), spilled };
 }
 
+export function insertCanvasField(rows: FormLayout, fieldId: string, target: CanvasTarget, groupIds: Set<string>) {
+  const effectiveTarget: CanvasTarget = groupIds.has(fieldId) && target.kind !== 'gap'
+    ? { kind: 'gap', before: target.row }
+    : target;
+  const appended: FormLayout = [...rows, { id: crypto.randomUUID(), cells: [{ fieldId, width: 12 }] }];
+  return moveCanvasItem(appended, { kind: 'field', id: fieldId }, effectiveTarget, groupIds);
+}
+
 export function resizeCanvasField(rows: FormLayout, row: Row, field: string, width: LayoutCell['width']) {
   const cells = row.cells.map((cell) => cell.fieldId === field ? { ...cell, width } : cell);
   const retained = [...cells];

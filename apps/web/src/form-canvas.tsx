@@ -33,7 +33,7 @@ function GroupActions({ groups, current, change }: {
   </>;
 }
 
-const collision: CollisionDetection = (args) => {
+export const canvasCollision: CollisionDetection = (args) => {
   if (!args.pointerCoordinates) return closestCenter({
     ...args,
     droppableContainers: args.droppableContainers.filter(({ id }) => !String(id).startsWith('half:')),
@@ -71,8 +71,8 @@ function DragHandle({ source, label }: { source: CanvasSource; label: string }) 
   return <button type="button" className="canvas-grip" ref={setNodeRef} {...attributes} {...listeners} aria-label={label}>⠿ {label}</button>;
 }
 
-function CanvasCard({ children, cell, row, name, selected, select, resize }: {
-  children: ReactNode; cell: LayoutCell; row: string; name: string; selected: boolean;
+function CanvasCard({ children, cell, row, name, selected, flashing, select, resize }: {
+  children: ReactNode; cell: LayoutCell; row: string; name: string; selected: boolean; flashing: boolean;
   select: () => void; resize: (width: LayoutCell['width']) => void;
 }) {
   const { t } = useLanguage();
@@ -94,14 +94,14 @@ function CanvasCard({ children, cell, row, name, selected, select, resize }: {
 
   return <div className="layout-cell canvas-cell" style={{ '--field-width': width } as CSSProperties}>
     <div ref={setNodeRef} {...attributes} {...listeners} aria-label={name} aria-pressed={selected}
-      className={'canvas-card' + (selected ? ' selected' : '') + (isDragging ? ' lifting' : '')}
+      className={'canvas-card' + (selected ? ' selected' : '') + (isDragging ? ' lifting' : '') + (flashing ? ' canvas-flash' : '')}
       data-field={cell.fieldId} data-width={width}
       onFocus={select}
       onMouseDown={(event) => {
         // Pointer selection on press would insert the field actions above the drop targets.
         if (event.button === 0) event.preventDefault();
       }}
-      onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); select(); }}>
+      onClick={(event) => { event.stopPropagation(); event.currentTarget.focus({ preventScroll: true }); select(); }}>
       {children}
     </div>
     {(['before', 'after'] as const).map((side) => {
@@ -142,20 +142,51 @@ function CanvasCard({ children, cell, row, name, selected, select, resize }: {
 }
 
 type History = { past: FormLayout[]; current: FormLayout; future: FormLayout[] };
-type SaveState = 'saving' | 'saved' | 'failed';
+export type SaveState = 'saving' | 'saved' | 'failed';
 
-export function FormCanvas({ fields, saved, save, app, session, busy, ref }: {
+export interface FormCanvasHandle {
+  flush: () => Promise<void>;
+  move: (source: CanvasSource, target: CanvasTarget) => void;
+  currentLayout: () => FormLayout;
+  renderOverlay: (source: CanvasSource) => ReactNode;
+}
+
+export function FormCanvas({
+  fields, saved, save, app, session, busy, ref,
+  selected: controlledSelected, onSelect,
+  justAddedFieldId, onFlashDone,
+  pendingPreview,
+  wrapDnd = true,
+  externalDragging,
+  onStatusChange,
+}: {
   fields: Field[]; saved: FormLayout; save: (value: FormLayout) => Promise<void>; app: App; session: Session; busy?: boolean;
-  ref?: Ref<{ flush: () => Promise<void> }>;
+  ref?: Ref<FormCanvasHandle>;
+  selected?: string;
+  onSelect?: (fieldId?: string) => void;
+  justAddedFieldId?: string;
+  onFlashDone?: () => void;
+  pendingPreview?: { icon: string; name: string };
+  wrapDnd?: boolean;
+  externalDragging?: CanvasSource;
+  onStatusChange?: (status: SaveState) => void;
 }) {
   const { t, language } = useLanguage();
   const [history, setHistory] = useState<History>(() => ({ past: [], current: completeLayout(fields, saved), future: [] }));
   const [preview, setPreview] = useState<'desktop' | 'mobile'>();
-  const [selected, setSelected] = useState<string>();
-  const [dragging, setDragging] = useState<CanvasSource>();
+  const [internalSelected, setInternalSelected] = useState<string>();
+  const [internalDragging, setInternalDragging] = useState<CanvasSource>();
   const [notice, setNotice] = useState<'spill' | 'rowLimit' | 'widthLimit'>();
   const [status, setStatus] = useState<SaveState>('saved');
+  const rootRef = useRef<HTMLElement>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor));
+
+  const selected = onSelect ? controlledSelected : internalSelected;
+  const selectField = (fieldId?: string) => {
+    if (onSelect) onSelect(fieldId);
+    else setInternalSelected(fieldId);
+  };
+  const dragging = externalDragging ?? internalDragging;
   const current = history.current;
   const byId = new Map(fields.map((field) => [field.fieldId, field]));
   const groups = fields.filter((field) => field.layoutElement?.kind === 'group');
@@ -167,6 +198,38 @@ export function FormCanvas({ fields, saved, save, app, session, busy, ref }: {
   const pending = useRef<Promise<void> | null>(null);
   const saveRef = useRef(save);
   saveRef.current = save;
+  const syncedSignature = useRef(JSON.stringify(completeLayout(fields, saved)));
+
+  useEffect(() => {
+    onStatusChange?.(status);
+  }, [status, onStatusChange]);
+
+  // Keep canvas synced when external operations (field add/delete) change saved layout or fields.
+  useEffect(() => {
+    const completed = completeLayout(fields, saved);
+    const nextSignature = JSON.stringify(completed);
+    if (nextSignature === syncedSignature.current) return;
+    syncedSignature.current = nextSignature;
+    if (nextSignature === JSON.stringify(desired.current)) {
+      lastSaved.current = desired.current;
+      return;
+    }
+    lastSaved.current = completed;
+    desired.current = completed;
+    setHistory((prev) => ({ past: prev.past, current: completed, future: [] }));
+    setStatus('saved');
+  }, [fields, saved]);
+
+  // Scroll newly added card into view and clear one-shot flash marker.
+  useEffect(() => {
+    if (!justAddedFieldId) return;
+    const node = rootRef.current?.querySelector(`[data-field="${justAddedFieldId}"]`) as HTMLElement | null;
+    if (node) {
+      node.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    const timer = setTimeout(() => { onFlashDone?.(); }, 1200);
+    return () => clearTimeout(timer);
+  }, [justAddedFieldId, current, onFlashDone]);
 
   function flush(): Promise<void> {
     if (pending.current) return pending.current;
@@ -178,6 +241,7 @@ export function FormCanvas({ fields, saved, save, app, session, busy, ref }: {
           const value = desired.current;
           await saveRef.current(value);
           lastSaved.current = value;
+          syncedSignature.current = JSON.stringify(value);
         }
         setStatus('saved');
       } catch (error) {
@@ -190,7 +254,6 @@ export function FormCanvas({ fields, saved, save, app, session, busy, ref }: {
     return pending.current;
   }
 
-  useImperativeHandle(ref, () => ({ flush }));
   useEffect(() => {
     desired.current = current;
     if (current === lastSaved.current && !pending.current) { setStatus('saved'); return; }
@@ -231,15 +294,95 @@ export function FormCanvas({ fields, saved, save, app, session, busy, ref }: {
   const fieldContent = (field: Field) => <CanvasField
     field={{ ...field, editable: isRecordInput(field.type) && !field.formula && !lookupTargets.has(field.fieldId) }}
     app={app} session={session} />;
-  const seenGroups = new Set<string>();
-  const overlayRow = dragging?.kind === 'row' ? current.find(({ id }) => id === dragging.id)
-    : dragging?.kind === 'group' ? current.find(({ groupFieldId }) => groupFieldId === dragging.id) : undefined;
-  const overlayField = dragging?.kind === 'field' ? byId.get(dragging.id) : undefined;
 
-  return <section className="form-canvas stack" inert={busy} lang={language} tabIndex={0} aria-label={t('layout')} onKeyDown={(event) => {
-    if (event.key.toLowerCase() !== 'z' || !(event.ctrlKey || event.metaKey) || dragging) return;
-    event.preventDefault(); undo(event.shiftKey);
-  }}>
+  function renderOverlay(source: CanvasSource) {
+    const overlayRow = source.kind === 'row' ? current.find(({ id }) => id === source.id)
+      : source.kind === 'group' ? current.find(({ groupFieldId }) => groupFieldId === source.id) : undefined;
+    const overlayField = source.kind === 'field' ? byId.get(source.id) : undefined;
+    if (overlayField) return <div className="canvas-card canvas-overlay">{fieldContent(overlayField)}</div>;
+    if (overlayRow) return <div className="layout-row canvas-overlay canvas-overlay-row">
+      {overlayRow.cells.map(({ fieldId, width }) => {
+        const field = byId.get(fieldId);
+        return field && <div className="layout-cell canvas-card" key={fieldId}
+          style={{ '--field-width': width } as CSSProperties}>{fieldContent(field)}</div>;
+      })}
+    </div>;
+    return null;
+  }
+
+  useImperativeHandle(ref, () => ({
+    flush,
+    move,
+    currentLayout: () => desired.current,
+    renderOverlay,
+  }));
+
+  const seenGroups = new Set<string>();
+
+  const rowsMarkup = <>
+    {current.map((row, index) => {
+      const groupId = row.groupFieldId;
+      const group = groupId && !seenGroups.has(groupId) ? byId.get(groupId) : undefined;
+      if (groupId) seenGroups.add(groupId);
+      const standaloneGroup = row.cells.map(({ fieldId }) => byId.get(fieldId)).find((field) => field?.layoutElement?.kind === 'group');
+      return <div key={row.id}>
+        <DropZone id={'gap:' + row.id} className="canvas-gap"
+          target={{ kind: 'gap', before: row.id, group: groupId && current[index - 1]?.groupFieldId === groupId ? groupId : undefined }}>
+          <span>{t('drop')}</span>
+        </DropZone>
+        {(group || standaloneGroup) && <DropZone id={'group:' + (group ?? standaloneGroup)!.fieldId} className="canvas-group"
+          target={{ kind: 'group', group: (group ?? standaloneGroup)!.fieldId, row: row.id }}>
+          {group && <><LayoutField field={group} /><DragHandle label={t('dragGroup')} source={{ kind: 'group', id: group.fieldId }} /></>}
+          {standaloneGroup && <span>{t('group')} · {standaloneGroup.layoutElement?.text || standaloneGroup.name}</span>}
+        </DropZone>}
+        <section className="canvas-row" data-row={row.id} aria-label={t('row') + ' ' + (index + 1)}>
+          <div className="canvas-row-header inline">
+            <DragHandle label={t('dragRow')} source={{ kind: 'row', id: row.id }} />
+            <button type="button" aria-label={t('up') + ' · ' + t('row')} disabled={index === 0} onClick={() =>
+              move({ kind: 'row', id: row.id }, { kind: 'gap', before: current[index - 1].id, group: groupId })}>↑</button>
+            <button type="button" aria-label={t('down') + ' · ' + t('row')} disabled={index === current.length - 1} onClick={() =>
+              move({ kind: 'row', id: row.id }, { kind: 'gap', before: current[index + 2]?.id, group: groupId })}>↓</button>
+          </div>
+          <DropZone id={'start:' + row.id} className="canvas-row-edge" target={{ kind: 'edge', row: row.id, side: 'before' }} />
+          <div className="layout-row">
+            {row.cells.map((cell) => {
+              const field = byId.get(cell.fieldId);
+              if (!field) return null;
+              return <CanvasCard key={cell.fieldId} name={field.name} cell={cell} row={row.id}
+                selected={selected === cell.fieldId} flashing={justAddedFieldId === cell.fieldId}
+                select={() => selectField(cell.fieldId)}
+                resize={(width) => {
+                  if (width === cell.width) return;
+                  const result = resizeCanvasField(current, row, cell.fieldId, width);
+                  commit(result.rows, result.spilled);
+                }}>{fieldContent(field)}</CanvasCard>;
+            })}
+          </div>
+          <DropZone id={'end:' + row.id} className="canvas-row-edge" target={{ kind: 'edge', row: row.id, side: 'after' }} />
+        </section>
+      </div>;
+    })}
+    {pendingPreview && <div className="canvas-row canvas-pending-row" data-field="__pending__">
+      <div className="canvas-card selected canvas-pending canvas-flash">
+        <div className="form-field">
+          <strong>{pendingPreview.icon} {pendingPreview.name}</strong>
+          <small className="muted">{t('pendingConfigureNote')}</small>
+        </div>
+      </div>
+    </div>}
+    <DropZone id="gap:end" className={'canvas-gap' + (current.length === 0 && !pendingPreview ? ' canvas-empty' : '')} target={{ kind: 'gap' }}>
+      <span>{current.length === 0 && !pendingPreview ? t('emptyCanvasHint') : t('drop')}</span>
+    </DropZone>
+  </>;
+
+  return <section ref={rootRef} className="form-canvas stack" inert={busy} lang={language} tabIndex={0} aria-label={t('layout')}
+    onClick={(event) => {
+      if (event.target === event.currentTarget) selectField(undefined);
+    }}
+    onKeyDown={(event) => {
+      if (event.key.toLowerCase() !== 'z' || !(event.ctrlKey || event.metaKey) || dragging) return;
+      event.preventDefault(); undo(event.shiftKey);
+    }}>
     <h3>{t('layout')}</h3>
     <p className="muted">{t('layoutHelp')}</p>
     <div className="inline">
@@ -277,74 +420,25 @@ export function FormCanvas({ fields, saved, save, app, session, busy, ref }: {
         {groups.length > 0 && !selectedRow.cells.some(({ fieldId }) => groupIds.has(fieldId)) &&
           <GroupActions key={selectedRow.id} groups={groups} current={selectedRow.groupFieldId}
             change={(group) => commit(changeCanvasGroup(current, selectedRow, group))} />}
-
       </div>}
-      <DndContext sensors={sensors} collisionDetection={collision}
+      {wrapDnd ? <DndContext sensors={sensors} collisionDetection={canvasCollision}
         accessibility={{ screenReaderInstructions: { draggable: t('layoutHelp') }, announcements: {
           onDragStart: () => t('dragging'), onDragOver: () => t('drop'),
           onDragEnd: () => '', onDragCancel: () => '',
         } }}
-        onDragStart={({ active }) => setDragging(active.data.current?.source)}
-        onDragCancel={() => setDragging(undefined)}
+        onDragStart={({ active }) => setInternalDragging(active.data.current?.source)}
+        onDragCancel={() => setInternalDragging(undefined)}
         onDragEnd={({ active, over }) => {
-          setDragging(undefined);
+          setInternalDragging(undefined);
           const source = active.data.current?.source as CanvasSource | undefined;
           const target = over?.data.current?.target as CanvasTarget | undefined;
           if (source && target) move(source, target);
         }}>
-        {current.map((row, index) => {
-          const groupId = row.groupFieldId;
-          const group = groupId && !seenGroups.has(groupId) ? byId.get(groupId) : undefined;
-          if (groupId) seenGroups.add(groupId);
-          const standaloneGroup = row.cells.map(({ fieldId }) => byId.get(fieldId)).find((field) => field?.layoutElement?.kind === 'group');
-          return <div key={row.id}>
-            <DropZone id={'gap:' + row.id} className="canvas-gap"
-              target={{ kind: 'gap', before: row.id, group: groupId && current[index - 1]?.groupFieldId === groupId ? groupId : undefined }}>
-              <span>{t('drop')}</span>
-            </DropZone>
-            {(group || standaloneGroup) && <DropZone id={'group:' + (group ?? standaloneGroup)!.fieldId} className="canvas-group"
-              target={{ kind: 'group', group: (group ?? standaloneGroup)!.fieldId, row: row.id }}>
-              {group && <><LayoutField field={group} /><DragHandle label={t('dragGroup')} source={{ kind: 'group', id: group.fieldId }} /></>}
-              {standaloneGroup && <span>{t('group')} · {standaloneGroup.layoutElement?.text || standaloneGroup.name}</span>}
-            </DropZone>}
-            <section className="canvas-row" data-row={row.id} aria-label={t('row') + ' ' + (index + 1)}>
-              <div className="canvas-row-header inline">
-                <DragHandle label={t('dragRow')} source={{ kind: 'row', id: row.id }} />
-                <button type="button" aria-label={t('up') + ' · ' + t('row')} disabled={index === 0} onClick={() =>
-                  move({ kind: 'row', id: row.id }, { kind: 'gap', before: current[index - 1].id, group: groupId })}>↑</button>
-                <button type="button" aria-label={t('down') + ' · ' + t('row')} disabled={index === current.length - 1} onClick={() =>
-                  move({ kind: 'row', id: row.id }, { kind: 'gap', before: current[index + 2]?.id, group: groupId })}>↓</button>
-              </div>
-              <DropZone id={'start:' + row.id} className="canvas-row-edge" target={{ kind: 'edge', row: row.id, side: 'before' }} />
-              <div className="layout-row">
-                {row.cells.map((cell) => {
-                  const field = byId.get(cell.fieldId);
-                  if (!field) return null;
-                  return <CanvasCard key={cell.fieldId} name={field.name} cell={cell} row={row.id}
-                    selected={selected === cell.fieldId} select={() => setSelected(cell.fieldId)}
-                    resize={(width) => {
-                      if (width === cell.width) return;
-                      const result = resizeCanvasField(current, row, cell.fieldId, width);
-                      commit(result.rows, result.spilled);
-                    }}>{fieldContent(field)}</CanvasCard>;
-                })}
-              </div>
-              <DropZone id={'end:' + row.id} className="canvas-row-edge" target={{ kind: 'edge', row: row.id, side: 'after' }} />
-            </section>
-          </div>;
-        })}
-        <DropZone id="gap:end" className="canvas-gap" target={{ kind: 'gap' }}><span>{t('drop')}</span></DropZone>
+        {rowsMarkup}
         <DragOverlay dropAnimation={null}>
-          {overlayField && <div className="canvas-card canvas-overlay">{fieldContent(overlayField)}</div>}
-          {overlayRow && <div className="layout-row canvas-overlay canvas-overlay-row">
-            {overlayRow.cells.map(({ fieldId, width }) => {
-              const field = byId.get(fieldId);
-              return field && <div className="layout-cell canvas-card" key={fieldId}
-                style={{ '--field-width': width } as CSSProperties}>{fieldContent(field)}</div>;
-            })}
-          </div>}
+          {dragging && renderOverlay(dragging)}
         </DragOverlay>
-      </DndContext>
+      </DndContext> : rowsMarkup}
     </>}
   </section>;
 }
