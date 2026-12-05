@@ -1,10 +1,10 @@
-import { and, eq, fileReferences, memberGroups, organizations, records, tenantMembers,
+import { and, eq, fileReferences, memberGroups, organizations, records, recordTableRows, tenantMembers,
   type TenantContext, type TenantTransaction } from '@suzubase/db';
 import { fieldContract, isRecordInput, multiOptionFieldTypes, notificationPlaceholders, optionFieldTypes, type AclConfiguration,
-  type NotificationRule, type FieldDefinition, type FormLayout, type RecordData, type ViewCondition, type ViewConfiguration } from '@suzubase/shared-types';
+  type NotificationRule, type FieldDefinition, type FormLayout, type RecordData, type TableRow, type ViewCondition, type ViewConfiguration } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { normalizeValue } from './field-values';
-import { calculateFields, formulaProblems } from './formula';
+import { calculateFields, formulaProblems, formulaTableIds } from './formula';
 import { normalizeSearch, searchableKinds } from './search-projection';
 import { identifier } from './validation';
 import { layoutWidths } from '@suzubase/shared-types';
@@ -134,6 +134,20 @@ export async function dataPreflight(tx: TenantTransaction, context: TenantContex
     return isRecordInput(field.type) && !field.formula && (old ? destructive || field.required && !old.required : field.required);
   });
   const rows = targets.length || destructive ? await tx.select().from(records).where(scope).orderBy(records.recordNo) : [];
+  const tablesByRecord = new Map<string, Map<string, TableRow[]>>();
+  const aggregateTables = new Set(formulaTableIds(next));
+  if (destructive && recalculate && rows.length && aggregateTables.size) {
+    const storedRows = await tx.select().from(recordTableRows)
+      .where(and(eq(recordTableRows.tenantId, context.tenantId), eq(recordTableRows.appId, appId)));
+    for (const { recordId, fieldId, rowId, data } of storedRows) {
+      if (!aggregateTables.has(fieldId)) continue;
+      const tables = tablesByRecord.get(recordId) ?? new Map<string, TableRow[]>();
+      const table = tables.get(fieldId) ?? [];
+      table.push({ rowId, data });
+      tables.set(fieldId, table);
+      tablesByRecord.set(recordId, tables);
+    }
+  }
   const directoryTypes = new Set(targets.filter(({ type, fieldId }) => type !== previousById.get(fieldId)?.type)
     .map(({ type }) => type));
   const directory = {
@@ -206,7 +220,7 @@ export async function dataPreflight(tx: TenantTransaction, context: TenantContex
         }
       }
       if (recalculate) {
-        calculateFields(next, data);
+        calculateFields(next, data, tablesByRecord.get(row.id));
         for (const field of next) {
           if (field.type !== 'text' || !field.formula || !field.searchMode) continue;
           const value = data[field.fieldId];

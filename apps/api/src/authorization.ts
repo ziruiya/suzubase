@@ -462,11 +462,12 @@ export interface RecordAccess {
 
 export function formulaReferences(fields: FieldDefinition[]) {
   const references = new Map<string, string[]>();
+  const parents = new Map(fields.flatMap((field) => (field.table?.fields ?? []).map((child) => [child.fieldId, field.fieldId])));
   for (const { fieldId, formula } of fields) {
     if (!formula) continue;
     const ids: string[] = [];
     mapFormulaReferences(formula, (id) => {
-      ids.push(id);
+      ids.push(parents.get(id) ?? id);
       return id;
     });
     references.set(fieldId, ids);

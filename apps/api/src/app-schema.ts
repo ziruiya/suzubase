@@ -96,11 +96,37 @@ const relatedInput = z.strictObject({
   ...referencePresentation,
   appId: identifier, localFieldId: identifier, matchFieldId: identifier, pageSize: z.int().min(1).max(100),
 });
+const fieldUnit = z.strictObject({ symbol: z.string().min(1).max(8), position: z.enum(['prefix', 'suffix']) });
+const labelsInput = z.strictObject({ ja: metadata.name, zh: metadata.name });
+const moneyAttributes = {
+  decimalPlaces: z.int().min(0).max(10).optional(),
+  thousandsSeparator: z.boolean().optional(),
+  unit: fieldUnit.optional(),
+};
+const fieldAttributes = z.strictObject({
+  labels: labelsInput.optional(),
+  ...moneyAttributes,
+  selectorCandidates: z.array(identifier.transform((id) => id.toLowerCase())).min(1).optional(),
+  hideName: z.boolean().optional(),
+  defaultValue: z.union([z.string().max(100000), z.array(z.string().max(100000)).max(200)]).nullable().optional(),
+  minLength: z.int().min(0).max(100000).optional(),
+  maxLength: z.int().min(0).max(100000).optional(),
+  minValue: z.string().max(200).optional(),
+  maxValue: z.string().max(200).optional(),
+  roundingMode: z.enum(['half-up', 'floor', 'ceil']).optional(),
+  displayFormat: z.enum(calculationDisplayFormats).optional(),
+  hideFormula: z.boolean().optional(),
+  arrangement: z.enum(['horizontal', 'vertical']).optional(),
+  thumbnailSize: z.union([z.literal(50), z.literal(150), z.literal(250), z.literal(500)]).optional(),
+});
+
 const tableFieldInput = z.strictObject({
   ...metadata, fieldId: identifier, type: z.enum(tableFieldTypes), required: z.boolean().default(false),
   uniqueValue: z.boolean().default(false), options: z.array(option).max(200).default([]),
   formula: formulaInput.nullable().default(null),
-}).refine(({ type, formula, required, uniqueValue, options }) =>
+  attributes: z.strictObject({ labels: labelsInput.optional(), ...moneyAttributes }).nullable().optional(),
+}).refine(({ type, formula, required, uniqueValue, options, attributes }) =>
+  (!attributes || type === 'number' || Object.keys(attributes).every((key) => key === 'labels')) &&
   (type === 'calculation') === Boolean(formula) && !(formula && required) &&
   (!uniqueValue || fieldContract[type].unique) &&
   optionFieldTypes.has(type) === (options.length > 0) && new Set(options.map(({ value }) => value)).size === options.length,
@@ -113,24 +139,6 @@ const tableInput = z.strictObject({
   new Set(fields.map(({ fieldId }) => fieldId)).size === fields.length &&
   new Set(fields.map(({ code }) => code)).size === fields.length,
 { message: 'Check row bounds and duplicate child field IDs or codes' });
-const fieldUnit = z.strictObject({ symbol: z.string().min(1).max(8), position: z.enum(['prefix', 'suffix']) });
-const fieldAttributes = z.strictObject({
-  selectorCandidates: z.array(identifier.transform((id) => id.toLowerCase())).min(1).optional(),
-  hideName: z.boolean().optional(),
-  defaultValue: z.union([z.string().max(100000), z.array(z.string().max(100000)).max(200)]).nullable().optional(),
-  minLength: z.int().min(0).max(100000).optional(),
-  maxLength: z.int().min(0).max(100000).optional(),
-  minValue: z.string().max(200).optional(),
-  maxValue: z.string().max(200).optional(),
-  decimalPlaces: z.int().min(0).max(10).optional(),
-  roundingMode: z.enum(['half-up', 'floor', 'ceil']).optional(),
-  thousandsSeparator: z.boolean().optional(),
-  unit: fieldUnit.optional(),
-  displayFormat: z.enum(calculationDisplayFormats).optional(),
-  hideFormula: z.boolean().optional(),
-  arrangement: z.enum(['horizontal', 'vertical']).optional(),
-  thumbnailSize: z.union([z.literal(50), z.literal(150), z.literal(250), z.literal(500)]).optional(),
-});
 
 const lengthAttributeTypes = new Set(['text', 'multiline', 'url', 'phone', 'email']);
 const selectorTypes = ['user', 'organization', 'group'] as const;
@@ -277,9 +285,15 @@ export interface SpaceTemplateBuildOutcome {
 export class AppSchemaService {
   constructor(private readonly authorization: AuthorizationService) {}
 
-  async createApp(context: TenantContext, { template, spaceId, ...input }: z.infer<typeof createAppInput>) {
+  private inTransaction<T>(context: TenantContext, transaction: TenantTransaction | undefined,
+    operation: (tx: TenantTransaction) => Promise<T>,
+  ) {
+    return transaction ? operation(transaction) : withTenantTransaction(context, operation);
+  }
+
+  async createApp(context: TenantContext, { template, spaceId, ...input }: z.infer<typeof createAppInput>, transaction?: TenantTransaction) {
     try {
-      return await withTenantTransaction(context, async (tx) => {
+      return await this.inTransaction(context, transaction, async (tx) => {
         if (!await this.authorization.canCreateApp(tx, context)) throw new ForbiddenException('Permission denied');
         if (spaceId) {
           const access = await this.authorization.spaceAccess(tx, context, spaceId);
@@ -580,10 +594,11 @@ export class AppSchemaService {
         await tx.insert(appVersions).values({ ...identity, version: 1 });
         await tx.insert(appCounters).values(identity);
         const definitions = await this.getFields(tx, context, appId, source.publishedSchemaVersion);
-        const fieldMapping = new Map(definitions.map(({ fieldId }) => [fieldId, randomUUID()]));
+        const fieldMapping = new Map(definitions.flatMap(({ fieldId, table }) =>
+          [fieldId, ...(table?.fields.map((child) => child.fieldId) ?? [])]).map((id) => [id, randomUUID()]));
         for (const { fieldId, code, name, type, required, uniqueValue, options, autoNumber, searchMode, formula, layoutElement, attributes, lookup, related, table } of definitions) {
           const copiedId = fieldMapping.get(fieldId)!;
-          const rowFields = new Map(table?.fields.map(({ fieldId }) => [fieldId, randomUUID()]));
+          const rowFields = fieldMapping;
           await tx.insert(fields).values({
             ...identity, fieldId: copiedId, code, name, type, required, uniqueValue, options, searchMode, layoutElement, attributes, introducedIn: 1,
             table: table && { ...table, fields: table.fields.map((child) => ({
@@ -741,7 +756,8 @@ export class AppSchemaService {
     // (its runtime grant is column-scoped by design).
     const fieldMappings = new Map(structures.map((structure) => [
       structure.sourceAppId,
-      new Map(structure.fields.map(({ fieldId }) => [fieldId, randomUUID()])),
+      new Map(structure.fields.flatMap(({ fieldId, table }) =>
+        [fieldId, ...(table?.fields.map((child) => child.fieldId) ?? [])]).map((id) => [id, randomUUID()])),
     ]));
     const appMapping = new Map<string, string>();
     const shells = new Map<string, { appId: string; code: string }>();
@@ -819,7 +835,7 @@ export class AppSchemaService {
             type = 'text'; related = null;
           }
         }
-        const rowFields = new Map(table?.fields.map((child) => [child.fieldId, randomUUID()]));
+        const rowFields = fieldMapping;
         await tx.insert(fields).values({
           ...identity, fieldId: fieldMapping.get(fieldId)!, code: fieldCode, name, type,
           required, uniqueValue, options, searchMode, layoutElement, attributes, introducedIn: 1,
@@ -1118,9 +1134,9 @@ export class AppSchemaService {
     return version;
   }
 
-  async addField(context: TenantContext, appId: string, input: z.infer<typeof fieldInput>) {
+  async addField(context: TenantContext, appId: string, input: z.infer<typeof fieldInput>, transaction?: TenantTransaction) {
     try {
-      return await withTenantTransaction(context, async (tx) => {
+      return await this.inTransaction(context, transaction, async (tx) => {
         const app = await this.managedApp(tx, context, appId);
         const version = await this.beginDraft(tx, context, app);
         const identity = { tenantId: context.tenantId, appId };
@@ -1262,8 +1278,8 @@ export class AppSchemaService {
     });
   }
 
-  async saveLayout(context: TenantContext, appId: string, formLayout: FormLayout) {
-    return withTenantTransaction(context, async (tx) => {
+  async saveLayout(context: TenantContext, appId: string, formLayout: FormLayout, transaction?: TenantTransaction) {
+    return this.inTransaction(context, transaction, async (tx) => {
       const app = await this.managedApp(tx, context, appId);
       const version = await this.beginDraft(tx, context, app);
       if (!validLayout(formLayout, await this.getFields(tx, context, appId, version))) {
@@ -1307,8 +1323,8 @@ export class AppSchemaService {
     return result;
   }
 
-  async publish(context: TenantContext, appId: string, migration?: MigrationStrategy) {
-    const result = await withTenantTransaction(context, async (tx) => {
+  async publish(context: TenantContext, appId: string, migration?: MigrationStrategy, transaction?: TenantTransaction) {
+    const result = await this.inTransaction(context, transaction, async (tx) => {
       await lockSchemaChanges(tx, context);
       const app = await this.managedApp(tx, context, appId);
       const version = app.draftSchemaVersion;

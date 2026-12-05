@@ -869,7 +869,7 @@ export class ImportExecutionService {
       ...field,
       fieldId: fieldMap.assign('field', field.fieldId),
       formula: field.formula
-        ? mapFormulaReferences(field.formula, (id) => fieldMap.get('field', id) ?? id)
+        ? mapFormulaReferences(field.formula, (id) => fieldMap.get('field', id) ?? fieldMap.get('tableField', id) ?? id)
         : field.formula,
       autoNumber: field.autoNumber ? {
         ...field.autoNumber,

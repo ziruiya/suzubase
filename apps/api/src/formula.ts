@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import Decimal from 'decimal.js';
-import { formulaComparisonOperators, formulaFunctions, formulaOperators, type FieldAttributes, type FieldType, type Formula, type FormulaToken, type RecordData, type TableConfiguration } from '@suzubase/shared-types';
+import { formulaComparisonOperators, formulaFunctions, formulaOperators, type FieldAttributes, type FieldType, type Formula, type FormulaToken, type RecordData, type TableConfiguration, type TableRow } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { codePointLength, isDateTimeValue, isDateValue, normalizeDecimal, normalizeValue, roundDecimalString } from './field-values';
 import { identifier } from './validation';
@@ -259,11 +259,14 @@ function compare(operator: Comparison, left: Operand, right: Operand): Operand {
   }
 }
 
-function evaluate(formula: Formula, readField: (id: string) => Operand, validating = false, now = new Date()): Operand {
+function evaluate(formula: Formula, readField: (id: string) => Operand, validating = false, now = new Date(), readColumnSum?: (id: string) => Operand | undefined): Operand {
   const stack: Operand[] = [];
   for (const token of formula) {
     if (token.kind === 'function') {
-      stack.push(callFunction(token, token.args.map((arg) => evaluate(arg, readField, validating, now)), validating, now));
+      const onlyArgument = token.args.length === 1 && token.args[0].length === 1 ? token.args[0][0] : undefined;
+      const columnSum = token.name === 'SUM' && onlyArgument?.kind === 'field' ? readColumnSum?.(onlyArgument.fieldId) : undefined;
+      stack.push(columnSum ?? callFunction(token,
+        token.args.map((arg) => evaluate(arg, readField, validating, now, readColumnSum)), validating, now));
       continue;
     }
     if (token.kind !== 'operator') {
@@ -301,9 +304,30 @@ function readOperand(fields: ReadonlyMap<string, Definition>, data: RecordData, 
   return { kind: numeric ? 'number' : 'text', value: numeric && value !== null ? normalizeDecimal(value) ?? null : value };
 }
 
+function tableColumns(definitions: Definition[]) {
+  return new Map(definitions.flatMap((table) => (table.table?.fields ?? []).map((column) =>
+    [column.fieldId, { tableId: table.fieldId, type: column.type }] as const)));
+}
+
+export function formulaTableIds(definitions: Definition[]) {
+  const columns = tableColumns(definitions);
+  const tableIds = new Set<string>();
+  for (const field of definitions) {
+    if (!field.formula) continue;
+    mapFormulaReferences(field.formula, (id) => {
+      const column = columns.get(id);
+      if (column) tableIds.add(column.tableId);
+      return id;
+    });
+  }
+  return [...tableIds];
+}
+
 export function formulaProblems(draft: Definition[], published: Definition[]) {
   const current = new Map(draft.map((field) => [field.fieldId, field]));
   const previous = new Map(published.map((field) => [field.fieldId, field.type]));
+  const columns = tableColumns(draft);
+  const oldColumns = tableColumns(published);
   const problems: { fieldId: string; reason: string }[] = [];
   for (const field of draft) {
     if (field.table) {
@@ -319,7 +343,17 @@ export function formulaProblems(draft: Definition[], published: Definition[]) {
           throw new Error('Formula references a deleted field or changed field type ' + id);
         }
         return readOperand(current, {}, id);
-      }, true);
+      }, true, undefined, (id) => {
+        if (current.has(id)) return undefined;
+        const column = columns.get(id);
+        if (!column) return undefined;
+        const old = oldColumns.get(id);
+        if (old && (old.tableId !== column.tableId || old.type !== column.type) ||
+            !['number', 'calculation'].includes(column.type)) {
+          throw new Error('SUM requires an unchanged numeric subtable column');
+        }
+        return { kind: 'number', value: null };
+      });
     } catch (error) {
       problems.push({ fieldId: field.fieldId, reason: (error as Error).message });
     }
@@ -327,11 +361,21 @@ export function formulaProblems(draft: Definition[], published: Definition[]) {
   return problems;
 }
 
-export function calculateFields(definitions: Definition[], data: RecordData) {
+export function calculateFields(definitions: Definition[], data: RecordData,
+  tables: ReadonlyMap<string, TableRow[]> = new Map(),
+) {
+  const columns = tableColumns(definitions);
   const fields = new Map(definitions.map((field) => [field.fieldId, field]));
   for (const field of definitions) {
     if (!field.formula) continue;
-    const result = evaluate(field.formula, (id) => readOperand(fields, data, id));
+    const result = evaluate(field.formula, (id) => readOperand(fields, data, id), false, undefined, (id) => {
+      if (fields.has(id)) return undefined;
+      const column = columns.get(id);
+      if (!column) return undefined;
+      const rows = tables.get(column.tableId) ?? [];
+      const total = rows.reduce((sum, row) => sum.plus(row.data[id] ?? '0'), new arithmetic(0));
+      return { kind: 'number', value: total.toFixed() };
+    });
     // Text snapshots use the normal text storage format. Numbers arrive
     // as decimal strings and booleans as 'true' or 'false'.
     const value = field.type === 'text' && result.value !== null

@@ -122,7 +122,7 @@ export const tableRowLimit = 1000;
  */
 export const tableFieldTypes = ['text', 'multiline', 'number', 'calculation', 'radio', 'checkbox', 'select',
   'multiselect', 'date', 'time', 'datetime', 'url', 'user', 'organization', 'group', 'attachment'] as const;
-export type TableField = Pick<FieldDefinition, 'fieldId' | 'code' | 'name' | 'required' | 'uniqueValue' | 'options' | 'formula'> &
+export type TableField = Pick<FieldDefinition, 'fieldId' | 'code' | 'name' | 'required' | 'uniqueValue' | 'options' | 'formula' | 'attributes'> &
   { type: (typeof tableFieldTypes)[number] };
 export interface TableConfiguration {
   fields: TableField[];
@@ -153,6 +153,7 @@ export const defaultNowSentinel = '$$now';
  * format (canonical decimal strings for numbers, option values for choices).
  */
 export interface FieldAttributes {
+  labels?: { ja: string; zh: string };
   /** Allowed tenant directory IDs for a user, organization, or group field. */
   selectorCandidates?: string[];
   hideName?: boolean;
@@ -252,3 +253,12 @@ export type IndexPurpose = (typeof indexPurposes)[number];
 export const boundedSortTypes: ReadonlySet<FieldType> = new Set([
   'number', 'radio', 'select', 'date', 'time', 'datetime', 'email', 'user', 'organization', 'group', 'autoNumber',
 ]);
+
+export function generateUniqueCode(base: string, existingCodes: Iterable<string>): string {
+  const taken = new Set(existingCodes);
+  const cleanBase = base.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, 'f_').slice(0, 48) || 'field';
+  if (!taken.has(cleanBase)) return cleanBase;
+  let counter = 2;
+  while (taken.has(`${cleanBase}_${counter}`)) counter += 1;
+  return `${cleanBase}_${counter}`;
+}

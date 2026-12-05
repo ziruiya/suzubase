@@ -26,7 +26,7 @@ import { enqueueSearchEvent, projectSearchValues } from './search-projection';
 import { prepareTableRows, replaceTableRows, tableRowScope } from './table-rows';
 import { attachInitialWorkflow, initialWorkflow } from './workflow-data';
 import { uniqueKey } from './schema-preflight';
-import { calculateFields } from './formula';
+import { formulaTableIds, calculateFields } from './formula';
 import { applyFieldDefaults, codePointLength, compareDecimals, normalizeDecimal, normalizeValue } from './field-values';
 import { identifier, parseInput } from './validation';
 import { SamplePolicy, clientIp, isFreeTextFieldType, isSampleGuest } from './sample';
@@ -310,7 +310,7 @@ export class RecordService {
       if (number) data[field.fieldId] = number;
     }
     const references = await this.resolveLookups(tx, context, fields, data);
-    calculateFields(fields, data);
+    calculateFields(fields, data, tables.replacements);
     const [counter] = await tx.update(appCounters).set({ lastValue: sql`${appCounters.lastValue} + 1` })
       .where(counterScope).returning({ recordNo: appCounters.lastValue });
     const initial = app.workflowEnabled ? await initialWorkflow(tx, identity) : undefined;
@@ -363,7 +363,8 @@ export class RecordService {
     const current = await this.findRecord(tx, context, appId, entry.id, 'edit', false, true);
     const definitions = await this.appSchema.getFields(tx, context, appId, current.schemaVersion);
     const tableIds = Object.keys(tables);
-    const before = await this.readTableRows(tx, context, appId, entry.id, tableIds);
+    const aggregateTables = formulaTableIds(definitions);
+    const before = await this.readTableRows(tx, context, appId, entry.id, [...new Set([...tableIds, ...aggregateTables])]);
     const candidate: RecordData = {};
     for (const fieldId of tableIds) {
       const table = definitions.find((field) => field.fieldId === fieldId)?.table;
@@ -378,13 +379,15 @@ export class RecordService {
     const { replacements, changes } = await prepareTableRows(definitions, candidate, before, false, (type, value) =>
       this.validDirectoryValue(tx, context, type, value));
     const scope = { tenantId: context.tenantId, appId, recordId: entry.id };
-    const [updated] = await tx.update(records).set({ revision: sql`${records.revision} + 1`,
+    const data = { ...current.data };
+    if (aggregateTables.length) calculateFields(definitions, data, new Map([...before, ...replacements]));
+    const [updated] = await tx.update(records).set({ ...(aggregateTables.length && { data }), revision: sql`${records.revision} + 1`,
       updatedBy: context.userId, updatedAt: sql`clock_timestamp()` }).where(and(eq(records.tenantId, scope.tenantId),
       eq(records.appId, scope.appId), eq(records.id, scope.recordId), eq(records.revision, current.revision))).returning();
     if (!updated) throw new ConflictException('The parent record changed. Run preflight again.');
     await replaceTableRows(tx, scope, replacements);
     await this.reconcileFiles(tx, context, serializeRecord(updated), replacements, undefined, 'update');
-    await writeRecordEvent(tx, context, serializeRecord(updated), 'updated', changes, 'import');
+    await writeRecordEvent(tx, context, serializeRecord(updated), 'updated', [...fieldChanges(current.data, data), ...changes], 'import');
     await enqueueSearchEvent(tx, context.tenantId, 'record', appId, entry.id);
   }
 
@@ -689,7 +692,7 @@ export class RecordService {
         throw new ConflictException('Lookup values changed. Preview again before confirming.');
       }
       const tableIds = definitions.filter((field) => field.table && Object.hasOwn(candidate, field.fieldId)).map(({ fieldId }) => fieldId);
-      const before = await this.readTableRows(tx, context, appId, recordId, tableIds);
+      const before = await this.readTableRows(tx, context, appId, recordId, [...new Set([...tableIds, ...formulaTableIds(definitions)])]);
       const tables = await prepareTableRows(definitions, candidate, before, false, (type, value) =>
         this.validDirectoryValue(tx, context, type, value));
       const categoryIds = 'data' in input ? (input as z.infer<typeof updateInput>).categoryIds : undefined;
@@ -704,7 +707,7 @@ export class RecordService {
       for (const [id, value] of Object.entries(current.data)) {
         if (inputTypes.get(id) === 'autoNumber') data[id] = value;
       }
-      calculateFields(definitions, data);
+      calculateFields(definitions, data, new Map([...before, ...tables.replacements]));
       const [row] = await tx.update(records).set({
         data, revision: sql`${records.revision} + 1`, updatedBy: context.userId, updatedAt: sql`clock_timestamp()`,
       }).where(and(
