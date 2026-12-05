@@ -70,7 +70,7 @@ export async function prepareTableRows(
             result = undefined;
           }
         } else {
-          result = value === '' ? '' : normalizeValue(field.type, value, options, field.attributes);
+          result = value === '' ? '' : normalizeValue(field.type, value, options, field.attributes ?? undefined);
         }
         const prefix = 'Row ' + (index + 1) + ' · ' + field.name + ' · ';
         if (result === undefined || result !== oldValue && !await directory(field.type, result)) error(fieldId, prefix + 'invalid value');
