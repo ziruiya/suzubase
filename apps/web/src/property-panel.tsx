@@ -1,0 +1,617 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import {
+  calculationDisplayFormats, fieldContract, isRecordInput, multiOptionFieldTypes, optionFieldTypes,
+  type FieldAttributes, type FieldOption, type FieldType, type FormLayout, type Formula, type ViewConfiguration,
+} from '@suzubase/shared-types';
+import { api, appPath, message, type App, type Field } from './api';
+import { generateUniqueCode, generateUniqueName, generateOptionValue, type ComponentDefinition } from './component-catalog';
+import { FormulaEditor, readFormula } from './formula-editor';
+import { useLanguage, type MessageKey } from './i18n';
+import { LookupSettings } from './lookup';
+import { RelatedSettings } from './related';
+import { directoryType, type DirectoryType, type SelectorOptions } from './selector-options';
+import { TableSettings, tableSettings } from './table-settings';
+
+const lengthTypes = new Set<FieldType>(['text', 'multiline', 'url', 'phone', 'email']);
+const defaultTypes = new Set<FieldType>([
+  'text', 'multiline', 'url', 'phone', 'email', 'number', 'radio', 'select', 'checkbox', 'multiselect',
+  'date', 'time', 'datetime', 'user', 'organization', 'group',
+]);
+
+const displayFormatLabels: Record<(typeof calculationDisplayFormats)[number], MessageKey> = {
+  plain: 'formatPlain',
+  grouped: 'formatGrouped',
+  date: 'formatDate',
+  datetime: 'formatDatetime',
+  time: 'formatTime',
+  durationHm: 'formatDurationHm',
+  durationDhm: 'formatDurationDhm',
+};
+
+function SelectorCandidatePicker({ type, selected, onChange, path, token }: {
+  type: DirectoryType; selected: string[]; onChange: (next: string[]) => void; path: string; token: string;
+}) {
+  const { t } = useLanguage();
+  const [directory, setDirectory] = useState<SelectorOptions>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const abort = new AbortController();
+    void api<SelectorOptions>(path + '/workflow/directory', token, { signal: abort.signal })
+      .then((result) => { if (!abort.signal.aborted) setDirectory(result); })
+      .catch((entry) => { if (!abort.signal.aborted) setError(message(entry)); });
+    return () => abort.abort();
+  }, [path, token]);
+  if (!directory) return <p role="status" className="muted">{error || t('selectorLoading')}</p>;
+  const options = directory[type];
+  return <label>{t('selectorCandidatesLabel')}
+    <select multiple value={selected} onChange={(event) =>
+      onChange(Array.from(event.target.selectedOptions, (option) => option.value))}>
+      {options.map(({ id, name, disabled }) => <option key={id} value={id}>
+        {name}{disabled ? t('inactiveOption') : ''}
+      </option>)}
+      {selected.filter((id) => !options.some((option) => option.id === id)).map((id) =>
+        <option key={id} value={id}>{t('selectorUnavailable')}</option>)}
+    </select>
+  </label>;
+}
+
+function formulaReferencesField(formula: Formula | null | undefined, targetFieldId: string): boolean {
+  if (!formula) return false;
+  return formula.some((token) =>
+    (token.kind === 'field' && token.fieldId === targetFieldId) ||
+    (token.kind === 'function' && token.args.some((arg) => formulaReferencesField(arg, targetFieldId))),
+  );
+}
+
+function computeFieldImpact(field: Field, fields: Field[], layout: FormLayout, views: ViewConfiguration) {
+  const formulaRefs = fields.some((other) => other.fieldId !== field.fieldId && formulaReferencesField(other.formula, field.fieldId));
+  const lookupRefs = fields.some((other) =>
+    other.fieldId !== field.fieldId && (
+      other.lookup?.localKeyFieldId === field.fieldId ||
+      other.lookup?.copies.some((copy) => copy.targetFieldId === field.fieldId)
+    ),
+  );
+  const relatedRefs = fields.some((other) => other.fieldId !== field.fieldId && other.related?.localFieldId === field.fieldId);
+  const viewRefs = views.views.some((view) =>
+    view.columns.some((col) => col.fieldId === field.fieldId) ||
+    (view.aggregateFields ?? []).includes(field.fieldId) ||
+    view.pastDateFieldId === field.fieldId ||
+    view.sort?.fieldId === field.fieldId ||
+    view.conditions.some((cond) => cond.fieldId === field.fieldId) ||
+    view.calendar?.dateFieldId === field.fieldId ||
+    view.calendar?.titleFieldId === field.fieldId,
+  );
+  const groupRefs = field.layoutElement?.kind === 'group' && layout.some((row) => row.groupFieldId === field.fieldId);
+  return { formulaRefs, lookupRefs, relatedRefs, viewRefs, groupRefs };
+}
+
+function isFieldInDefaultListView(field: Field, views: ViewConfiguration): boolean {
+  if (field.type === 'layout' || field.type === 'related') return false;
+  const defaultView = views.views.find((view) => view.id === views.defaultId);
+  if (!defaultView || defaultView.columns.length === 0) return true;
+  return defaultView.columns.some((col) => col.fieldId === field.fieldId);
+}
+
+function SelectedFieldEditor({
+  field, fields, layout, views, app, token, busy, onSave, onDelete,
+}: {
+  field: Field;
+  fields: Field[];
+  layout: FormLayout;
+  views: ViewConfiguration;
+  app: App;
+  token: string;
+  busy: boolean;
+  onSave: (patch: Record<string, unknown>, listVisible?: boolean) => Promise<void>;
+  onDelete: () => Promise<void>;
+}) {
+  const { t, language } = useLanguage();
+  const path = appPath(app.id);
+  const initialAttrs = field.attributes ?? {};
+  const [name, setName] = useState(field.name);
+  const [editedType, setEditedType] = useState<FieldType>(field.type);
+  const [required, setRequired] = useState(field.required);
+  const [showInList, setShowInList] = useState(() => isFieldInDefaultListView(field, views));
+  const [options, setOptions] = useState<FieldOption[]>(() => field.options);
+  const serverOptionMap = new Map(field.options.map((opt) => [opt.value, opt]));
+  const [layoutText, setLayoutText] = useState(field.layoutElement?.text ?? field.name);
+
+  // Advanced attributes state
+  const [hideName, setHideName] = useState(!!initialAttrs.hideName);
+  const [uniqueValue, setUniqueValue] = useState(field.uniqueValue);
+  const [searchMode, setSearchMode] = useState(field.searchMode ?? '');
+  const [selectorCandidates, setSelectorCandidates] = useState<string[]>(initialAttrs.selectorCandidates ?? []);
+  const [defaultNow, setDefaultNow] = useState(initialAttrs.defaultValue === '$$now');
+  const [defaultScalar, setDefaultScalar] = useState(() =>
+    typeof initialAttrs.defaultValue === 'string' && initialAttrs.defaultValue !== '$$now' ? initialAttrs.defaultValue : '');
+  const [defaultMulti, setDefaultMulti] = useState<string[]>(() =>
+    Array.isArray(initialAttrs.defaultValue) ? initialAttrs.defaultValue : []);
+  const [minLength, setMinLength] = useState(initialAttrs.minLength !== undefined ? String(initialAttrs.minLength) : '');
+  const [maxLength, setMaxLength] = useState(initialAttrs.maxLength !== undefined ? String(initialAttrs.maxLength) : '');
+  const [minValue, setMinValue] = useState(initialAttrs.minValue ?? '');
+  const [maxValue, setMaxValue] = useState(initialAttrs.maxValue ?? '');
+  const [decimalPlaces, setDecimalPlaces] = useState(initialAttrs.decimalPlaces !== undefined ? String(initialAttrs.decimalPlaces) : '');
+  const [roundingMode, setRoundingMode] = useState<NonNullable<FieldAttributes['roundingMode']>>(initialAttrs.roundingMode ?? 'half-up');
+  const [thousandsSeparator, setThousandsSeparator] = useState(!!initialAttrs.thousandsSeparator);
+  const [unitSymbol, setUnitSymbol] = useState(initialAttrs.unit?.symbol ?? '');
+  const [unitPosition, setUnitPosition] = useState<'prefix' | 'suffix'>(initialAttrs.unit?.position ?? 'suffix');
+  const [displayFormat, setDisplayFormat] = useState(initialAttrs.displayFormat ?? '');
+  const [hideFormula, setHideFormula] = useState(!!initialAttrs.hideFormula);
+  const [arrangement, setArrangement] = useState<'horizontal' | 'vertical'>(initialAttrs.arrangement ?? 'horizontal');
+  const [thumbnailSize, setThumbnailSize] = useState(initialAttrs.thumbnailSize ? String(initialAttrs.thumbnailSize) : '');
+
+  const [error, setError] = useState('');
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  // Delete confirmation & impact state
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [checkingImpact, setCheckingImpact] = useState(false);
+  const [recordCount, setRecordCount] = useState<string | null>(null);
+
+  const isOptionType = optionFieldTypes.has(editedType);
+  const canRequire = isRecordInput(editedType) && editedType !== 'table' && !(editedType === 'text' && Boolean(field.formula));
+  const canShowInList = editedType !== 'layout' && editedType !== 'related';
+
+  function buildAttributes(): FieldAttributes | null {
+    const attrs: FieldAttributes = {};
+    if (directoryType(editedType) && selectorCandidates.length) {
+      attrs.selectorCandidates = selectorCandidates;
+    }
+    if (isRecordInput(editedType) && hideName) attrs.hideName = true;
+    if (defaultTypes.has(editedType)) {
+      if (['date', 'time', 'datetime'].includes(editedType) && defaultNow) {
+        attrs.defaultValue = '$$now';
+      } else if (multiOptionFieldTypes.has(editedType)) {
+        const valid = defaultMulti.filter((val) => options.some((opt) => opt.value === val && !opt.disabled));
+        if (valid.length) attrs.defaultValue = valid;
+      } else if (defaultScalar.trim()) {
+        attrs.defaultValue = defaultScalar.trim();
+      }
+    }
+    if (lengthTypes.has(editedType)) {
+      if (minLength !== '') attrs.minLength = Number(minLength);
+      if (maxLength !== '') attrs.maxLength = Number(maxLength);
+    }
+    if (editedType === 'number') {
+      if (minValue.trim()) attrs.minValue = minValue.trim();
+      if (maxValue.trim()) attrs.maxValue = maxValue.trim();
+    }
+    if (editedType === 'number' || editedType === 'calculation') {
+      if (decimalPlaces !== '') attrs.decimalPlaces = Number(decimalPlaces);
+      if (roundingMode !== 'half-up') attrs.roundingMode = roundingMode;
+      if (thousandsSeparator) attrs.thousandsSeparator = true;
+      if (unitSymbol.trim()) attrs.unit = { symbol: unitSymbol.trim(), position: unitPosition };
+    }
+    if (editedType === 'calculation') {
+      if (displayFormat) attrs.displayFormat = displayFormat as FieldAttributes['displayFormat'];
+      if (hideFormula) attrs.hideFormula = true;
+    }
+    if ((editedType === 'radio' || editedType === 'checkbox') && arrangement !== 'horizontal') {
+      attrs.arrangement = arrangement;
+    }
+    if (editedType === 'attachment' && thumbnailSize) {
+      attrs.thumbnailSize = Number(thumbnailSize) as FieldAttributes['thumbnailSize'];
+    }
+    return Object.keys(attrs).length ? attrs : null;
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError('');
+    setSavedNotice(false);
+    const values = new FormData(event.currentTarget);
+    try {
+      const formula = editedType === 'calculation' || (editedType === 'text' && values.has('formula'))
+        ? readFormula(values, 'formula', t('invalidFormula'))
+        : undefined;
+      const patch: Record<string, unknown> = {
+        name: name.trim(),
+        type: editedType,
+        required: canRequire ? required : false,
+        uniqueValue: fieldContract[editedType].unique && !(editedType === 'text' && formula) ? uniqueValue : false,
+        options: isOptionType ? options.map((opt) => ({
+          value: opt.value,
+          label: opt.label.trim() || opt.value,
+          disabled: opt.disabled,
+        })) : [],
+        attributes: buildAttributes(),
+        ...(editedType === 'table' && { table: tableSettings(values, t('invalidFormula')) }),
+        ...(editedType === 'related' && { related: JSON.parse(String(values.get('related'))) }),
+        ...(editedType === 'lookup' && { lookup: JSON.parse(String(values.get('lookup'))) }),
+        ...((editedType === 'calculation' || (editedType === 'text' && formula !== undefined)) && { formula: formula ?? null }),
+        ...(editedType === 'layout' && field.layoutElement && {
+          layoutElement: field.layoutElement.kind === 'separator' || field.layoutElement.kind === 'blank'
+            ? { kind: field.layoutElement.kind }
+            : { kind: field.layoutElement.kind, text: layoutText.trim() || name.trim() },
+        }),
+        ...(editedType === 'text' && { searchMode: searchMode || null }),
+      };
+      const initialInList = isFieldInDefaultListView(field, views);
+      await onSave(patch, canShowInList && showInList !== initialInList ? showInList : undefined);
+      setSavedNotice(true);
+    } catch (err) {
+      setError(message(err));
+    }
+  }
+
+  async function startDelete() {
+    setConfirmDelete(true);
+    setCheckingImpact(true);
+    try {
+      const result = await api<{ count: string }>(path + '/records/aggregates', token);
+      setRecordCount(result.count);
+    } catch {
+      setRecordCount(null);
+    } finally {
+      setCheckingImpact(false);
+    }
+  }
+
+  const impact = computeFieldImpact(field, fields, layout, views);
+  const initialInList = isFieldInDefaultListView(field, views);
+
+  return <div className="stack property-editor">
+    <form className="stack" onSubmit={(event) => void handleSubmit(event)}>
+      {/* Tier 1: 基本設定 */}
+      <section className="property-tier property-tier-basic stack" aria-label={t('tierBasic')}>
+        <h4>{t('tierBasic')}</h4>
+        <label>{t('fieldNameLabel')}
+          <input required maxLength={120} value={name} onChange={(event) => {
+            setName(event.target.value);
+            setSavedNotice(false);
+          }} />
+        </label>
+        {canRequire && <label className="option">
+          <input type="checkbox" checked={required} onChange={(event) => {
+            setRequired(event.target.checked);
+            setSavedNotice(false);
+          }} /> {t('requiredLabel')}
+        </label>}
+        {canShowInList && <label className="option">
+          <input type="checkbox" checked={showInList} onChange={(event) => {
+            setShowInList(event.target.checked);
+            setSavedNotice(false);
+          }} /> {t('showInListLabel')}
+        </label>}
+
+        {isOptionType && <>
+          <label>{t('presentationLabel')}
+            <select value={editedType} onChange={(event) => {
+              setEditedType(event.target.value as FieldType);
+              setSavedNotice(false);
+            }}>
+              <option value="select">{language === 'ja' ? '選択肢（単一）' : '下拉单选'}</option>
+              <option value="radio">{language === 'ja' ? '選択肢（ボタン）' : '单选按钮'}</option>
+              <option value="checkbox">{language === 'ja' ? 'チェックボックス' : '复选框'}</option>
+              <option value="multiselect">{language === 'ja' ? '複数選択リスト' : '多选列表'}</option>
+            </select>
+          </label>
+          <div className="stack">
+            <span className="field-sublabel">{t('optionsHeading')}</span>
+            {options.map((option, index) => {
+              const serverOption = serverOptionMap.get(option.value);
+              const lockedDisabled = !!serverOption?.disabled;
+              return <div key={option.value} className="option-row inline">
+                <input required aria-label={`${t('optionLabelPlaceholder')} ${index + 1}`}
+                  value={option.label}
+                  placeholder={t('optionLabelPlaceholder')}
+                  onChange={(event) => {
+                    setOptions((prev) => prev.map((entry, pos) => pos === index ? { ...entry, label: event.target.value } : entry));
+                    setSavedNotice(false);
+                  }} />
+                {serverOption ? <label className="option">
+                  <input type="checkbox" checked={option.disabled} disabled={lockedDisabled}
+                    onChange={(event) => {
+                      setOptions((prev) => prev.map((entry, pos) => pos === index ? { ...entry, disabled: event.target.checked } : entry));
+                      setSavedNotice(false);
+                    }} /> {t('deactivateOption')}
+                </label> : options.length > 1 && <button type="button" onClick={() => {
+                  setOptions((prev) => prev.filter((_, pos) => pos !== index));
+                  setSavedNotice(false);
+                }}>{t('removeNewOption')}</button>}
+              </div>;
+            })}
+            <button type="button" onClick={() => {
+              const value = generateOptionValue(options.map((opt) => opt.value));
+              setOptions((prev) => [...prev, {
+                value,
+                label: `${language === 'ja' ? '選択肢' : '选项'}${prev.length + 1}`,
+                disabled: false,
+              }]);
+              setSavedNotice(false);
+            }}>{t('addOptionBtn')}</button>
+          </div>
+        </>}
+
+        {(editedType === 'number' || editedType === 'calculation') && <label>{t('decimalPlacesLabel')}
+          <input type="number" min={0} max={10} value={decimalPlaces} onChange={(event) => {
+            setDecimalPlaces(event.target.value);
+            setSavedNotice(false);
+          }} />
+        </label>}
+
+        {editedType === 'calculation' && <FormulaEditor key={field.fieldId + ':calc'}
+          initial={field.formula} fields={fields.filter((other) => other.fieldId !== field.fieldId)} required />}
+
+        {editedType === 'layout' && (field.layoutElement?.kind === 'label' || field.layoutElement?.kind === 'group') &&
+          <label>{t('displayTextLabel')}
+            <input maxLength={120} value={layoutText} onChange={(event) => {
+              setLayoutText(event.target.value);
+              setSavedNotice(false);
+            }} />
+          </label>}
+
+        {editedType === 'lookup' && <LookupSettings token={token}
+          fields={fields.filter((other) => other.fieldId !== field.fieldId)} initial={field.lookup} currentAppId={app.id} />}
+        {editedType === 'related' && <RelatedSettings token={token}
+          fields={fields.filter((other) => other.fieldId !== field.fieldId)} initial={field.related} />}
+        {editedType === 'table' && <TableSettings initial={field.table} />}
+        {editedType === 'autoNumber' && field.autoNumber && <div className="stack">
+          <p className="muted">{t('autoNumberImmutableNote')}</p>
+          <p className="muted">
+            {t('autoNumberPrefixLabel')}: {field.autoNumber.prefix || '—'} · {t('autoNumberPaddingLabel')}: {field.autoNumber.padding}
+          </p>
+        </div>}
+      </section>
+
+      {/* Tier 2: 詳細設定 (default collapsed) */}
+      <details className="property-tier property-tier-advanced">
+        <summary>{t('tierAdvanced')}</summary>
+        <div className="stack property-tier-body">
+          <div className="stack">
+            <label>{t('managementNumberLabel')}
+              <input readOnly disabled value={field.code} />
+            </label>
+            <small className="muted">{t('managementNumberHelp')}</small>
+          </div>
+
+          {isRecordInput(editedType) && <label className="option">
+            <input type="checkbox" checked={hideName} onChange={(event) => setHideName(event.target.checked)} /> {t('hideNameLabel')}
+          </label>}
+
+          {fieldContract[editedType].unique && !(editedType === 'text' && field.formula) && <label className="option">
+            <input type="checkbox" checked={uniqueValue} onChange={(event) => setUniqueValue(event.target.checked)} /> {t('uniqueValueLabel')}
+          </label>}
+
+          {directoryType(editedType) && <SelectorCandidatePicker key={editedType} type={editedType}
+            selected={selectorCandidates} onChange={setSelectorCandidates} path={path} token={token} />}
+
+          {defaultTypes.has(editedType) && <>
+            {multiOptionFieldTypes.has(editedType) ? <div className="stack">
+              <span className="field-sublabel">{t('defaultValueLabel')}</span>
+              <small className="muted">{t('defaultMultiHelp')}</small>
+              {options.filter((opt) => !opt.disabled).map((opt) => <label key={opt.value} className="option">
+                <input type="checkbox" checked={defaultMulti.includes(opt.value)} onChange={(event) =>
+                  setDefaultMulti((prev) => event.target.checked ? [...prev, opt.value] : prev.filter((val) => val !== opt.value))} />
+                {opt.label}
+              </label>)}
+            </div> : isOptionType ? <label>{t('defaultValueLabel')}
+              <select value={defaultScalar} onChange={(event) => setDefaultScalar(event.target.value)}>
+                <option value="">{t('chooseOption')}</option>
+                {options.filter((opt) => !opt.disabled).map((opt) =>
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+              </select>
+            </label> : <label>{t('defaultValueLabel')}
+              <input value={defaultScalar} disabled={defaultNow} onChange={(event) => setDefaultScalar(event.target.value)} />
+            </label>}
+            {['date', 'time', 'datetime'].includes(editedType) && <label className="option">
+              <input type="checkbox" checked={defaultNow} onChange={(event) => setDefaultNow(event.target.checked)} /> {t('defaultNowLabel')}
+            </label>}
+          </>}
+
+          {lengthTypes.has(editedType) && <>
+            <label>{t('minLengthLabel')} <input type="number" min={0} max={100000} value={minLength}
+              onChange={(event) => setMinLength(event.target.value)} /></label>
+            <label>{t('maxLengthLabel')} <input type="number" min={0} max={100000} value={maxLength}
+              onChange={(event) => setMaxLength(event.target.value)} /></label>
+          </>}
+
+          {editedType === 'number' && <>
+            <label>{t('minValueLabel')} <input value={minValue} onChange={(event) => setMinValue(event.target.value)} /></label>
+            <label>{t('maxValueLabel')} <input value={maxValue} onChange={(event) => setMaxValue(event.target.value)} /></label>
+          </>}
+
+          {(editedType === 'number' || editedType === 'calculation') && <>
+            <label>{t('roundingModeLabel')} <select value={roundingMode}
+              onChange={(event) => setRoundingMode(event.target.value as NonNullable<FieldAttributes['roundingMode']>)}>
+              <option value="half-up">{t('roundingHalfUp')}</option>
+              <option value="floor">{t('roundingFloor')}</option>
+              <option value="ceil">{t('roundingCeil')}</option>
+            </select></label>
+            <label className="option">
+              <input type="checkbox" checked={thousandsSeparator} onChange={(event) => setThousandsSeparator(event.target.checked)} /> {t('thousandsSeparatorLabel')}
+            </label>
+            <label>{t('unitSymbolLabel')} <input maxLength={8} value={unitSymbol} onChange={(event) => setUnitSymbol(event.target.value)} /></label>
+            <label>{t('unitPositionLabel')} <select value={unitPosition}
+              onChange={(event) => setUnitPosition(event.target.value === 'prefix' ? 'prefix' : 'suffix')}>
+              <option value="suffix">{t('unitSuffix')}</option>
+              <option value="prefix">{t('unitPrefix')}</option>
+            </select></label>
+          </>}
+
+          {editedType === 'calculation' && <>
+            <label>{t('displayFormatLabel')} <select value={displayFormat}
+              onChange={(event) => setDisplayFormat(event.target.value)}>
+              <option value="">{t('formatPlain')}</option>
+              {calculationDisplayFormats.map((fmt) => <option key={fmt} value={fmt}>{t(displayFormatLabels[fmt])}</option>)}
+            </select></label>
+            <label className="option">
+              <input type="checkbox" checked={hideFormula} onChange={(event) => setHideFormula(event.target.checked)} /> {t('hideFormulaLabel')}
+            </label>
+          </>}
+
+          {(editedType === 'radio' || editedType === 'checkbox') && <label>{t('arrangementLabel')}
+            <select value={arrangement} onChange={(event) => setArrangement(event.target.value === 'vertical' ? 'vertical' : 'horizontal')}>
+              <option value="horizontal">{t('arrangementHorizontal')}</option>
+              <option value="vertical">{t('arrangementVertical')}</option>
+            </select>
+          </label>}
+
+          {editedType === 'attachment' && <label>{t('thumbnailSizeLabel')}
+            <select value={thumbnailSize} onChange={(event) => setThumbnailSize(event.target.value)}>
+              <option value="">{t('thumbnailDefault')}</option>
+              <option value="50">50</option>
+              <option value="150">150</option>
+              <option value="250">250</option>
+              <option value="500">500</option>
+            </select>
+          </label>}
+
+          {editedType === 'text' && <label>{t('searchModeLabel')}
+            <select value={searchMode} onChange={(event) => setSearchMode(event.target.value)}>
+              <option value="">{t('searchModeNone')}</option>
+              <option value="name">{t('searchModeName')}</option>
+              <option value="kana">{t('searchModeKana')}</option>
+              <option value="customer-id">{t('searchModeCustomerId')}</option>
+            </select>
+          </label>}
+        </div>
+      </details>
+
+      {error && <p role="alert" className="error">{error}</p>}
+      {savedNotice && !error && <p role="status" className="notice">{t('savedFieldNotice')}</p>}
+      <div className="inline">
+        <button type="submit" className="primary" disabled={busy}>{t('saveFieldBtn')}</button>
+        {canShowInList && showInList !== initialInList && <span className="muted">·</span>}
+      </div>
+    </form>
+
+    {/* Tier 3: 削除 */}
+    <section className="property-tier property-tier-delete stack" aria-label={t('tierDelete')}>
+      {!confirmDelete ? <button type="button" className="subtle-danger" disabled={busy} onClick={() => void startDelete()}>
+        {t('deleteFieldBtn')}
+      </button> : <div className="delete-confirm stack" role="region" aria-label={t('deleteConfirmTitle')}>
+        <strong>{t('deleteConfirmTitle')}</strong>
+        {checkingImpact ? <p className="muted">{t('deleteCheckingImpact')}</p> : <ul className="impact-list">
+          {recordCount !== null && Number(recordCount) > 0
+            ? <li>{t('deleteRecordCountPrefix')}{recordCount}{t('deleteRecordCountUnit')} — {t('deleteImpactRecords')}</li>
+            : recordCount !== null && <li>{t('deleteImpactNoRecords')}</li>}
+          {impact.formulaRefs && <li>{t('deleteImpactFormula')}</li>}
+          {impact.lookupRefs && <li>{t('deleteImpactLookup')}</li>}
+          {impact.relatedRefs && <li>{t('deleteImpactRelated')}</li>}
+          {impact.viewRefs && <li>{t('deleteImpactView')}</li>}
+          {impact.groupRefs && <li>{t('deleteImpactGroup')}</li>}
+        </ul>}
+        <div className="inline">
+          <button type="button" className="danger" disabled={busy} onClick={() => void onDelete()}>{t('deleteConfirmBtn')}</button>
+          <button type="button" disabled={busy} onClick={() => setConfirmDelete(false)}>{t('deleteCancelBtn')}</button>
+        </div>
+      </div>}
+    </section>
+  </div>;
+}
+
+function PendingFieldConfigurator({
+  pending, fields, app, token, busy, onComplete, onDiscard,
+}: {
+  pending: ComponentDefinition;
+  fields: Field[];
+  app: App;
+  token: string;
+  busy: boolean;
+  onComplete: (payload: Record<string, unknown>) => Promise<void>;
+  onDiscard: () => void;
+}) {
+  const { t, language } = useLanguage();
+  const [name, setName] = useState(() => generateUniqueName(pending.name[language], fields.map((f) => f.name)));
+  const [error, setError] = useState('');
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError('');
+    const values = new FormData(event.currentTarget);
+    try {
+      const code = generateUniqueCode(pending.type, fields.map((f) => f.code));
+      const payload: Record<string, unknown> = {
+        name: name.trim(),
+        code,
+        type: pending.type,
+        required: false,
+        ...(pending.type === 'lookup' && { lookup: JSON.parse(String(values.get('lookup'))) }),
+        ...(pending.type === 'related' && { related: JSON.parse(String(values.get('related'))) }),
+      };
+      await onComplete(payload);
+    } catch (err) {
+      setError(message(err));
+    }
+  }
+
+  return <form className="stack" onSubmit={(event) => void submit(event)}>
+    <h4>{t('tierBasic')}</h4>
+    <p className="muted">{t('pendingConfigureNote')}</p>
+    <label>{t('fieldNameLabel')}
+      <input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} />
+    </label>
+    {pending.type === 'lookup' && <LookupSettings token={token} fields={fields} currentAppId={app.id} />}
+    {pending.type === 'related' && <RelatedSettings token={token} fields={fields} />}
+    {error && <p role="alert" className="error">{error}</p>}
+    <div className="inline">
+      <button type="submit" className="primary" disabled={busy}>{t('saveAndAddBtn')}</button>
+      <button type="button" disabled={busy} onClick={onDiscard}>{t('discardPendingBtn')}</button>
+    </div>
+  </form>;
+}
+
+export function PropertyPanel({
+  app, token, fields, layout, views, selectedField, pendingItem, busy,
+  onSaveField, onDeleteField, onCompletePending, onDiscardPending,
+}: {
+  app: App;
+  token: string;
+  fields: Field[];
+  layout: FormLayout;
+  views: ViewConfiguration;
+  selectedField?: Field;
+  pendingItem?: ComponentDefinition;
+  busy: boolean;
+  onSaveField: (fieldId: string, patch: Record<string, unknown>, listVisible?: boolean) => Promise<void>;
+  onDeleteField: (fieldId: string) => Promise<void>;
+  onCompletePending: (payload: Record<string, unknown>) => Promise<void>;
+  onDiscardPending: () => void;
+}) {
+  const { t } = useLanguage();
+
+  return <aside className="property-panel stack" aria-label={t('propertyPanelTitle')}>
+    <h3>{t('propertyPanelTitle')}</h3>
+    {pendingItem ? (
+      <PendingFieldConfigurator key={pendingItem.id} pending={pendingItem} fields={fields} app={app} token={token}
+        busy={busy} onComplete={onCompletePending} onDiscard={onDiscardPending} />
+    ) : selectedField ? (
+      <SelectedFieldEditor
+        key={selectedField.fieldId}
+        field={selectedField}
+        fields={fields}
+        layout={layout}
+        views={views}
+        app={app}
+        token={token}
+        busy={busy}
+        onSave={(patch, listVisible) => onSaveField(selectedField.fieldId, patch, listVisible)}
+        onDelete={() => onDeleteField(selectedField.fieldId)}
+      />
+    ) : (
+      <div className="stack property-empty">
+        <section className="app-info-card stack" aria-label={t('appInfoHeading')}>
+          <h4>{t('appInfoHeading')}</h4>
+          <div className="inline">
+            <span className="app-icon" aria-hidden="true">{app.icon || app.name.slice(0, 1) || 'S'}</span>
+            <div className="stack app-info-text">
+              <strong>{app.name}</strong>
+              <small className="muted">{app.description || t('appNoDescription')}</small>
+            </div>
+          </div>
+        </section>
+        <section className="how-to-pick stack" aria-label={t('howToPickTitle')}>
+          <h4>{t('howToPickTitle')}</h4>
+          <p className="muted">{t('howToPickIntro')}</p>
+          <ul className="how-to-pick-list">
+            <li>{t('howToPickText')}</li>
+            <li>{t('howToPickChoice')}</li>
+            <li>{t('howToPickNumber')}</li>
+            <li>{t('howToPickLink')}</li>
+          </ul>
+        </section>
+      </div>
+    )}
+  </aside>;
+}

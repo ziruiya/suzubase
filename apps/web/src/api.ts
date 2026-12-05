@@ -45,6 +45,7 @@ export interface Field {
 }
 
 export interface App extends AppSummary, ViewConfiguration {
+  icon?: string | null;
   schemaVersion: number;
   commentsEnabled: boolean;
   adminMemo?: string;

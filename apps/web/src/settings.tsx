@@ -1,10 +1,7 @@
 import { directoryType, type DirectoryType, type SelectorOptions } from './selector-options';
-import { autoNumberHelp, calculationDisplayFormats, fieldContract, fieldTypes, isRecordInput, layoutKinds, multiOptionFieldTypes, optionFieldTypes, type FieldAttributes, type FieldType, type FormLayout, type ViewConfiguration } from '@suzubase/shared-types';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { LookupSettings } from './lookup';
-import { RelatedSettings } from './related';
-import { TableSettings, tableSettings } from './table-settings';
-import { FormulaEditor, readFormula } from './formula-editor';
+import { calculationDisplayFormats, isRecordInput, multiOptionFieldTypes, type FieldAttributes, type FieldType, type FormLayout, type ViewConfiguration } from '@suzubase/shared-types';
+import { useEffect, useState, type FormEvent } from 'react';
+import { FormDesigner } from './form-designer';
 import { LanguageSwitcher, useLanguage } from './i18n';
 import { PermissionsSettings } from './permissions-settings';
 import { NotificationSettings } from './notification-settings';
@@ -15,7 +12,6 @@ import { ViewSettings } from './view-settings';
 import { IndexSettings } from './index-settings';
 import { CsvExport } from './csv-export';
 import { ExportPanel } from './import-export';
-import { FormCanvas, type FormCanvasHandle } from './form-canvas';
 import { CategorySettings } from './category-settings';
 import { api, ApiError, appPath, download, json, message, type App, type AppSummary, type Field, type Session } from './api';
 import { ActionsSettings } from './actions-settings';
@@ -293,22 +289,21 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
   initialTab?: (typeof tabs)[number];
 }) {
   const { token } = session;
-  const { t } = useLanguage();
-  const canvas = useRef<FormCanvasHandle>(null);
-  const [formRevision, setFormRevision] = useState(0);
   const path = appPath(app.id);
   const [tab, setTab] = useState<(typeof tabs)[number]>(initialTab ?? 'Form');
   const [draft, setDraft] = useState<Draft>();
-  const [type, setType] = useState<FieldType>('text');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [preflight, setPreflight] = useState<unknown>();
   const [migration, setMigration] = useState('');
   const [workflowFallback, setWorkflowFallback] = useState(false);
-  const [editing, setEditing] = useState<Field>();
   const definitions = draft?.version ? draft.fields : draft?.publishedFields ?? app.fields;
   const layout = draft?.formLayout ?? app.formLayout;
+  const views: ViewConfiguration = {
+    defaultId: draft ? draft.defaultId : app.defaultId,
+    views: draft ? draft.views : app.views,
+  };
   async function refreshDraft() {
     setDraft(await api<Draft>(path + '/draft', token));
   }
@@ -320,112 +315,27 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
     setBusy(true);
     try { await action(); } catch (error) { setError(message(error)); } finally { setBusy(false); }
   }
-  function add(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const input = new FormData(form);
-    void run(async () => {
-      await canvas.current?.flush().catch(() => { throw new Error(t('failed')); });
-      const options = optionFieldTypes.has(type) ? String(input.get('options')).split('\n').filter(Boolean).map((entry) => {
-        const separator = entry.indexOf('=');
-        return separator < 0 ? { value: entry, label: entry } : { value: entry.slice(0, separator), label: entry.slice(separator + 1) };
-      }) : [];
-      const attributes = attributesFromForm(input, type);
-      const formula = readFormula(input, 'formula', t('invalidFormula'));
-      await api(path + '/fields', token, json('POST', {
-        name: input.get('name'), code: input.get('code'), type, required: input.has('required'), options,
-        ...(attributes && { attributes }),
-        ...(type === 'table' && { table: tableSettings(input, t('invalidFormula')) }),
-        ...(type === 'related' && { related: JSON.parse(String(input.get('related'))) }),
-        ...(type === 'lookup' && { lookup: JSON.parse(String(input.get('lookup'))) }),
-        ...((type === 'calculation' || type === 'text') && formula && { formula }),
-        ...(type === 'layout' && { layoutElement: {
-          kind: input.get('layoutKind'), text: String(input.get('layoutText')).trim() || undefined,
-        } }),
-        ...(type === 'autoNumber' && { autoNumber: {
-          prefix: input.get('prefix'), scopeFieldId: input.get('scope') || null, nextValue: input.get('next'),
-          padding: Number(input.get('padding')), enabled: input.has('enabled'),
-        } }),
-        ...(type === 'text' && input.get('search') && { searchMode: input.get('search') }),
-      }));
-      form.reset();
-      setFormRevision((revision) => revision + 1);
-      setType('text');
-      await refreshDraft();
-      setNotice('Field added to the schema draft.');
-    });
-  }
-
-  function leaveCanvas(next: () => void) {
-    if (!canvas.current) { next(); return; }
-    void canvas.current.flush().then(next).catch(() => setError(t('failed')));
-  }
 
   const active = narrow ? 'Form' : tab;
   return <section className="panel stack">
-    <div className="inline spread"><h2>{narrow ? 'Form settings' : 'App settings'}</h2>
-      <div className="inline"><LanguageSwitcher /><button type="button" onClick={() => leaveCanvas(onClose)}>Back to records</button></div></div>
+    {active !== 'Form' && <div className="inline spread"><h2>App settings</h2>
+      <div className="inline"><LanguageSwitcher /><button type="button" onClick={onClose}>Back to records</button></div></div>}
     {!narrow && <nav className="tabs" aria-label="App settings">{tabs.map((item) =>
-      <button key={item} aria-current={active === item ? 'page' : undefined} onClick={() => leaveCanvas(() => setTab(item))}>{item}</button>)}</nav>}
-    {notice && <p role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}
-    {active === 'Form' && <>
-      <p className="muted">Draft status · {draft?.status ?? 'No draft'}</p>
-      <ul className="plain">{definitions.map((field) =>
-        <li className="inline" key={field.fieldId}>{field.name} <span className="muted">· {field.type}</span>
-          {!narrow && <button type="button" disabled={busy} onClick={() => setEditing(field)}>Edit {field.name}</button>}
-        </li>)}</ul>
-      {editing && !narrow && <FieldEditor key={editing.fieldId} field={editing} path={path} token={token} fields={definitions} busy={busy} close={() => setEditing(undefined)}
-        save={(patch) => void run(async () => {
-          await canvas.current?.flush().catch(() => { throw new Error(t('failed')); });
-          await api(path + '/draft/fields/' + editing.fieldId, token, patch ? json('PATCH', patch) : json('DELETE'));
-          setEditing(undefined); await refreshDraft();
-        })} />}
-      {!narrow && draft && <FormCanvas ref={canvas} key={app.id + ':' + app.schemaVersion + ':' + definitions.map(({ fieldId }) => fieldId).join(':')}
-        fields={definitions} saved={layout} app={app} session={session} busy={busy}
-        save={async (value) => {
-          await api(path + '/draft/layout', token, json('PUT', value));
-          await refreshDraft();
-        }} />}
-      {!narrow && !draft?.version && app.schemaVersion > 1 && <button disabled={busy} type="button" onClick={() => void run(async () => {
-        await api(path + '/rollback-display', token, json('POST'));
-        await reload(); await refreshDraft(); setNotice('Previous layout and views restored.');
-      })}>Restore previous layout and views</button>}
-      <form className="stack" onSubmit={add}>
-        <label>Field name <input name="name" required maxLength={120} /></label>
-        <label>Field code <input name="code" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
-        <label>Field type <select value={type} onChange={(event) => setType(event.target.value as FieldType)}>
-          {fieldTypes.map((type) => <option key={type}>{type}</option>)}
-        </select></label>
-        {isRecordInput(type) && type !== 'table' && <label className="option"><input type="checkbox" name="required" /> Required</label>}
-        {type === 'lookup' && <LookupSettings token={token} fields={definitions} />}
-        {type === 'related' && <RelatedSettings token={token} fields={definitions} />}
-        {type === 'table' && <TableSettings />}
-        {optionFieldTypes.has(type) && <label>Options, one value=label per line <textarea name="options" required /></label>}
-        {type === 'text' && <label>Search use <select name="search"><option value="">None</option>
-          <option value="name">Name</option><option value="kana">Name kana</option><option value="customer-id">Customer ID</option>
-        </select></label>}
-        {(type === 'calculation' || type === 'text') &&
-          <FormulaEditor key={type + ':' + formRevision} fields={definitions} required={type === 'calculation'} />}
-        {type === 'layout' && <>
-          <label>Element <select name="layoutKind">{layoutKinds.map((kind) => <option key={kind}>{kind}</option>)}</select></label>
-          <label>Display text <input name="layoutText" maxLength={120} /></label>
-        </>}
-        {type === 'autoNumber' && <>
-          <p>{autoNumberHelp}</p>
-          <label>Prefix <input name="prefix" /></label>
-          <label>Next value <input name="next" defaultValue="1" required /></label>
-          <label>Padding <input name="padding" type="number" min={0} max={32} defaultValue={4} required /></label>
-          <label>Scope <select name="scope"><option value="">Application</option>{(draft?.fields.length ? draft.fields : app.fields)
-            .filter(({ type }) => type === 'text' || type === 'number').map((field) =>
-              <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}</select></label>
-          <label className="option"><input type="checkbox" name="enabled" defaultChecked /> Enabled</label>
-        </>}
-        <AttributeFields key={type} type={type} path={path} token={token} />
-        <button type="submit" disabled={busy}>Add field to draft</button>
-      </form>
-      <details><summary>Field help</summary><p>Dropdowns do not replace categories. They have no parent-child hierarchy,
-        cannot classify a record under multiple nodes, and cannot filter by hierarchy.</p></details>
-    </>}
+      <button key={item} aria-current={active === item ? 'page' : undefined} onClick={() => setTab(item)}>{item}</button>)}</nav>}
+    {active !== 'Form' && notice && <p role="status">{notice}</p>}
+    {error && <p className="error" role="alert">{error}</p>}
+    {active === 'Form' && draft && <FormDesigner
+      app={app}
+      session={session}
+      definitions={definitions}
+      layout={layout}
+      views={views}
+      hasUnpublished={!!draft.version}
+      narrow={narrow}
+      refreshDraft={refreshDraft}
+      reload={reload}
+      onClose={onClose}
+    />}
     {active === 'Views' && <ViewSettings workflowStates={app.workflowStates} configuration={draft ?? app} fields={definitions} path={path}
       session={session} refresh={refreshDraft} />}
     {active === 'Charts' && <ChartSettings app={app} token={token} fields={definitions} path={path} refresh={refreshDraft} />}
@@ -484,10 +394,9 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
     {active === 'Integrations' && <IntegrationsPanel app={app} session={session} openTab={(tab) => setTab(tab as (typeof tabs)[number])} />}
     {active === 'Indexes' && <IndexSettings app={app} session={session} />}
     {active === 'Import / export' && <div className="stack"><CsvSettings key={app.id} app={app} session={session} /><ExportPanel app={app} session={session} /></div>}
-    {(active === 'Form' || active === 'Views' || active === 'Categories' || active === 'Permissions' || active === 'Notifications') && draft?.version && <div className="inline">
+    {(active === 'Views' || active === 'Categories' || active === 'Permissions' || active === 'Notifications') && draft?.version && <div className="inline">
       <button className="primary" disabled={busy} onClick={() => void run(async () => {
         setPreflight(undefined);
-        await canvas.current?.flush().catch(() => { throw new Error(t('failed')); });
         try {
           const result = await api<{ migrationReport?: unknown; resolvedDependencies?: unknown[] }>(path + '/publish', token,
             json('POST', migration || workflowFallback ? { migration: { incompatible: migration || 'reject',
@@ -514,83 +423,8 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
       {!narrow && <label className="option"><input type="checkbox" checked={workflowFallback} onChange={(event) =>
         setWorkflowFallback(event.target.checked)} /> Route affected open workflows to the administrator pool</label>}
     </div>}
-    {preflight !== undefined && <details open><summary>Publication report</summary><pre>{JSON.stringify(preflight, null, 2)}</pre></details>}
+    {active !== 'Form' && preflight !== undefined && <details open><summary>Publication report</summary><pre>{JSON.stringify(preflight, null, 2)}</pre></details>}
   </section>;
-}
-
-function FieldEditor({ field, fields, path, token, busy, close, save }: {
-  field: Field; fields: Field[]; path: string; token: string; busy: boolean; close: () => void; save: (patch: Record<string, unknown> | null) => void;
-}) {
-  const { t } = useLanguage();
-  const [type, setType] = useState(field.type);
-  const [confirm, setConfirm] = useState(false);
-  const [error, setError] = useState('');
-  return <form className="stack" onSubmit={(event) => {
-    event.preventDefault();
-    const values = new FormData(event.currentTarget);
-    try {
-      const options = field.type === type ? field.options.map((option) => ({
-        ...option, label: values.get('label:' + option.value), disabled: values.has('disabled:' + option.value) || option.disabled,
-      })) : [];
-      if (optionFieldTypes.has(type)) {
-        for (const entry of String(values.get('newOptions')).split('\n').filter(Boolean)) {
-          const separator = entry.indexOf('=');
-          options.push({ value: separator < 0 ? entry : entry.slice(0, separator),
-            label: separator < 0 ? entry : entry.slice(separator + 1), disabled: false });
-        }
-      }
-      const formula = readFormula(values, 'formula', t('invalidFormula'));
-      save({ name: values.get('name'), code: values.get('code'), type, required: values.has('required'), options,
-        uniqueValue: values.has('unique'),
-        attributes: attributesFromForm(values, type) ?? null,
-        ...(type === 'table' && { table: tableSettings(values, t('invalidFormula')) }),
-        ...(type === 'related' && { related: JSON.parse(String(values.get('related'))) }),
-        ...(type === 'lookup' && { lookup: JSON.parse(String(values.get('lookup'))) }),
-        ...((type === 'calculation' || type === 'text') && { formula }),
-        ...(type === 'layout' && { layoutElement: { kind: values.get('kind'), ...(values.get('layoutText') && { text: values.get('layoutText') }) } }),
-      });
-    } catch (error) {
-      setError(message(error));
-    }
-  }}>
-    <h3>Edit {field.name}</h3>
-    <label>Name <input name="name" defaultValue={field.name} required /></label>
-    <label>Code <input name="code" defaultValue={field.code} required /></label>
-    <label>Type <select value={type} onChange={(event) => setType(event.target.value as FieldType)}>
-      {fieldTypes.filter((type) => type === field.type || (isRecordInput(type) && type !== 'attachment' && type !== 'table' &&
-        !['attachment', 'autoNumber', 'table'].includes(field.type))).map((type) => <option key={type}>{type}</option>)}
-    </select></label>
-    {isRecordInput(type) && type !== 'table' && <label className="option"><input type="checkbox" name="required" defaultChecked={field.required} /> Required</label>}
-    {fieldContract[type].unique && <label className="option"><input type="checkbox" name="unique" defaultChecked={field.uniqueValue} /> Unique</label>}
-    {type === 'lookup' && <LookupSettings token={token} fields={fields} initial={field.lookup} />}
-    {type === 'related' && <RelatedSettings token={token} fields={fields} initial={field.related} />}
-    {type === 'table' && <TableSettings initial={field.table} />}
-    {(type === 'calculation' || type === 'text') &&
-      <FormulaEditor key={type} initial={field.formula} fields={fields.filter((other) => other.fieldId !== field.fieldId)}
-        required={type === 'calculation'} />}
-    <AttributeFields key={type} type={type} initial={field.type === type ? field.attributes : null} path={path} token={token} />
-    {type === 'layout' && field.layoutElement && <>
-      <label>Element <select name="kind" defaultValue={field.layoutElement.kind}>
-        {layoutKinds.map((kind) => <option key={kind}>{kind}</option>)}</select></label>
-      <label>Display text <input name="layoutText" defaultValue={field.layoutElement.text} /></label>
-    </>}
-    {optionFieldTypes.has(type) && <>
-      {type === field.type && field.options.map((option) => <fieldset key={option.value}>
-        <legend>{option.value}</legend>
-        <label>Label <input name={'label:' + option.value} defaultValue={option.label} required /></label>
-        <label className="option"><input type="checkbox" name={'disabled:' + option.value}
-          defaultChecked={option.disabled} disabled={option.disabled} /> Deactivate</label>
-      </fieldset>)}
-      <label>Add options, one value=label per line <textarea name="newOptions" /></label>
-    </>}
-    {error && <p role="alert">{error}</p>}
-    <div className="inline">
-      <button type="submit" disabled={busy}>Save field to draft</button>
-      <button type="button" onClick={close}>Cancel</button>
-      {confirm ? <button type="button" disabled={busy} onClick={() => save(null)}>Confirm deletion of {field.name}</button>
-        : <button type="button" disabled={busy} onClick={() => setConfirm(true)}>Delete field</button>}
-    </div>
-  </form>;
 }
 
 function CsvSettings({ app, session }: { app: App; session: Session }) {
