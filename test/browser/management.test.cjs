@@ -38,7 +38,7 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     const canvas = page.locator('.form-canvas');
     const rows = canvas.locator('.canvas-row');
     const card = (name) => canvas.getByRole('button', { name, exact: true });
-    const amountRow = rows.filter({ has: card('Amount') });
+    const amountRow = rows.filter({ has: page.getByRole('button', { name: 'Amount', exact: true }) });
     const source = card('Title');
     const target = canvas.locator('[data-drop="after:' + fields.amount.fieldId + '"]');
     await source.scrollIntoViewIfNeeded();

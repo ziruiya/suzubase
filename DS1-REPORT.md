@@ -85,3 +85,9 @@ The rework was committed on `designer-ds1` in a writable clone because this chec
 The group select now uses the same localized group label for its visible text and explicit `aria-label`, so option text is excluded from exact label matching. The audit found no other label-wrapped selects in `form-canvas.tsx`. Layout, group behavior, and the browser test were unchanged.
 
 Web typecheck and production build passed (`npm run typecheck` and `npm run build` from `apps/web`). Vite emitted two non-fatal Zod annotation warnings. The browser test was not rerun for this rework.
+
+## DS-1 rework 3
+
+The management browser test now uses a page-rooted exact Amount button locator in the canvas row filter. Playwright evaluates the inner locator relative to each candidate row, so the lookup can find the Amount button within that row. The drag, undo, redo, and save checks retain their existing expectations.
+
+`node --check test/browser/management.test.cjs` passed.
