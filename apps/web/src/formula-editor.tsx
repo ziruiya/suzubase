@@ -6,7 +6,8 @@ import {
 } from '@suzubase/shared-types';
 import { useLanguage } from './i18n';
 
-type Reference = Pick<FieldDefinition, 'fieldId' | 'name' | 'type' | 'formula'>;
+type Reference = Pick<FieldDefinition, 'fieldId' | 'name' | 'type' | 'formula' | 'table'>;
+type ColumnReference = Pick<Reference, 'fieldId' | 'name'>;
 const scalars = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('field'), fieldId: z.string() }),
   z.strictObject({ kind: z.literal('number'), value: z.string().max(200).regex(/^[+-]?\d+(?:\.\d+)?$(?![\s\S])/u) }),
@@ -83,7 +84,7 @@ function functionResult(name: FunctionName, args: ResultKind[][]): ResultKind[] 
   }
 }
 
-function resultType(tokens: Formula, fields: Reference[]): ResultKind[] | undefined {
+function resultType(tokens: Formula, fields: Reference[], columns: ColumnReference[]): ResultKind[] | undefined {
   const stack: ResultKind[][] = [];
   for (const token of tokens) {
     switch (token.kind) {
@@ -110,9 +111,14 @@ function resultType(tokens: Formula, fields: Reference[]): ResultKind[] | undefi
         break;
       }
       case 'function': {
+        const only = token.args.length === 1 && token.args[0].length === 1 ? token.args[0][0] : undefined;
+        if (token.name === 'SUM' && only?.kind === 'field' && columns.some(({ fieldId }) => fieldId === only.fieldId)) {
+          stack.push(['number']);
+          break;
+        }
         const args: ResultKind[][] = [];
         for (const argument of token.args) {
-          const kinds = resultType(argument, fields);
+          const kinds = resultType(argument, fields, columns);
           if (!kinds) return;
           args.push(kinds);
         }
@@ -168,8 +174,11 @@ export function FormulaEditor({ name = 'formula', initial, fields, required = fa
   const [kind, setKind] = useState<'number' | 'text'>('number');
   const references = fields.filter((field) =>
     !field.formula && !['layout', 'calculation', 'attachment', 'richText', 'related', 'table'].includes(field.type));
+  const columns = fields.flatMap((table) => (table.table?.fields ?? [])
+    .filter(({ type }) => type === 'number' || type === 'calculation')
+    .map(({ fieldId, name }) => ({ fieldId, name: table.name + ' / ' + name })));
   const valid = !unreadable && (!tokens.length ? !required :
-    expressionInput.safeParse(tokens).success && !!resultType(tokens, references));
+    expressionInput.safeParse(tokens).success && !!resultType(tokens, references, columns));
 
   function update(change: (sequence: Formula) => Formula) {
     function visit(sequence: Formula, depth: number): Formula {
@@ -201,7 +210,7 @@ export function FormulaEditor({ name = 'formula', initial, fields, required = fa
     return <div className="formula-sequence">
       {sequence.map((token, index) => {
         const label = token.kind === 'field'
-          ? references.find((field) => token.fieldId === field.fieldId)?.name || t('unnamedField')
+          ? [...references, ...columns].find((field) => token.fieldId === field.fieldId)?.name || t('unnamedField')
           : token.kind === 'function' ? formulaFunctionPresentation[token.name][language]
           : token.kind === 'operator' ? operatorLabel(token.operator)
           : token.kind === 'text' ? '「' + token.value + '」' : token.value;
@@ -255,6 +264,10 @@ export function FormulaEditor({ name = 'formula', initial, fields, required = fa
       {references.map((field) => <button type="button" key={field.fieldId}
         onClick={() => insert({ kind: 'field', fieldId: field.fieldId })}>{field.name || t('unnamedField')}</button>)}
     </div></fieldset>
+    {columns.length > 0 && <fieldset><legend>{t('columnTotals')}</legend><div className="inline">
+      {columns.map(({ fieldId, name }) => <button type="button" key={fieldId} disabled={path.length >= 16}
+        onClick={() => insert({ kind: 'function', name: 'SUM', args: [[{ kind: 'field', fieldId }]] })}>{name}</button>)}
+    </div></fieldset>}
     <fieldset><legend>{t('operators')}</legend><div className="inline">
       {formulaOperators.map((operator) => <button type="button" key={operator}
         title={formulaOperatorPresentation[operator][language]} onClick={() => insert({ kind: 'operator', operator })}>{operatorLabel(operator)}</button>)}
