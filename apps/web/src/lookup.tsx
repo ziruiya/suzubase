@@ -175,8 +175,8 @@ export function LookupRefresh({ path, token, onSaved }: { path: string; token: s
   </div>;
 }
 
-export function LookupPreview({ path, token, fieldId, value, recordId, disabled }: {
-  path: string; token: string; fieldId: string; value: string; recordId?: string; disabled: boolean;
+export function LookupPreview({ path, token, fieldId, value, recordId, disabled, actionLabel }: {
+  path: string; token: string; fieldId: string; value: string; recordId?: string; disabled: boolean; actionLabel?: string;
 }) {
   const [preview, setPreview] = useState<{ value: string; changes: Changes }>();
   const [error, setError] = useState('');
@@ -188,7 +188,7 @@ export function LookupPreview({ path, token, fieldId, value, recordId, disabled 
       void api<{ changes: Changes }>(path, token, json('POST', { fieldId, key: value, recordId }))
         .then(({ changes }) => setPreview({ value, changes })).catch((error) => { setPreview(undefined); setError(message(error)); })
         .finally(() => setBusy(false));
-    }}>最新の情報を取得</button>
+    }}>{actionLabel ?? '最新の情報を取得'}</button>
     {preview?.value === value && <LookupChanges changes={preview.changes} />}
     {error && <p role="alert">{error}</p>}
   </div>;

@@ -1,3 +1,4 @@
+import type { Translate } from './i18n';
 import DOMPurify from 'dompurify';
 import { useEffect, useRef, useState } from 'react';
 
@@ -20,8 +21,8 @@ export function RichTextValue({ html }: { html: string }) {
   return <div className="rich-text-value" dangerouslySetInnerHTML={{ __html: clean(html) }} />;
 }
 
-export function RichTextEditor({ id, html, disabled, onChange }: {
-  id: string; html: string; disabled: boolean; onChange: (value: string) => void;
+export function RichTextEditor({ id, html, disabled, onChange, translate }: {
+  id: string; html: string; disabled: boolean; translate?: Translate; onChange: (value: string) => void;
 }) {
   const editor = useRef<HTMLDivElement>(null);
   const selection = useRef<Range | null>(null);
@@ -52,14 +53,14 @@ export function RichTextEditor({ id, html, disabled, onChange }: {
   }
 
   return <div className="stack">
-    <div className="inline" role="group" aria-label="書式設定">
-      <button type="button" disabled={disabled} onClick={() => format('formatBlock', 'p')}>段落</button>
-      <button type="button" disabled={disabled} onClick={() => format('bold')}>太字</button>
-      <button type="button" disabled={disabled} onClick={() => format('insertUnorderedList')}>箇条書き</button>
-      <button type="button" disabled={disabled} onClick={() => format('insertOrderedList')}>番号付きリスト</button>
-      <label>リンク URL <input value={link} onChange={(event) => setLink(event.target.value)} disabled={disabled} /></label>
+    <div className="inline" role="group" aria-label={translate?.('formatting') ?? '書式設定'}>
+      <button type="button" disabled={disabled} onClick={() => format('formatBlock', 'p')}>{translate?.('paragraph') ?? '段落'}</button>
+      <button type="button" disabled={disabled} onClick={() => format('bold')}>{translate?.('bold') ?? '太字'}</button>
+      <button type="button" disabled={disabled} onClick={() => format('insertUnorderedList')}>{translate?.('bullets') ?? '箇条書き'}</button>
+      <button type="button" disabled={disabled} onClick={() => format('insertOrderedList')}>{translate?.('numberedList') ?? '番号付きリスト'}</button>
+      <label>{translate?.('linkUrl') ?? 'リンク URL'} <input value={link} onChange={(event) => setLink(event.target.value)} disabled={disabled} /></label>
       <button type="button" disabled={disabled || !/^https?:\/\/\S+$/i.test(link.trim())}
-        onClick={() => { format('createLink', link.trim()); setLink(''); }}>リンクを追加</button>
+        onClick={() => { format('createLink', link.trim()); setLink(''); }}>{translate?.('addLink') ?? 'リンクを追加'}</button>
     </div>
     <div id={id} ref={editor} role="textbox" aria-multiline="true" aria-labelledby={id + '-label'}
       className="rich-text-editor" contentEditable={!disabled}

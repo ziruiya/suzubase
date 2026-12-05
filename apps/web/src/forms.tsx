@@ -1,3 +1,4 @@
+import type { Translate } from './i18n';
 import { Temporal } from '@js-temporal/polyfill';
 import { customizationV1FieldSupport, multiOptionFieldTypes, normalizeCustomizationFieldValue, optionFieldTypes, type CategoryNode, type FormLayout, type RecordData, type RecordResponse, type TableField, type TableRow } from '@suzubase/shared-types';
 import { useEffect, useRef, useState } from 'react';
@@ -147,10 +148,10 @@ export function displayValue(field: Field, value: string, timeZone: string, dire
 }
 
 export function RuntimeField({
-  field, value, onChange, session, app, onPending, disabled, directory, controlId,
+  field, value, onChange, session, app, onPending, disabled, directory, controlId, translate,
 }: {
   field: Field; value: string; onChange: (value: string) => void; session: Session; app: App;
-  onPending: (names: string[]) => void; disabled: boolean; directory?: SelectorOptions; controlId?: string;
+  onPending: (names: string[]) => void; disabled: boolean; directory?: SelectorOptions; controlId?: string; translate?: Translate;
 }) {
   const [pending, setPending] = useState<{ file: File; error?: string }[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -191,14 +192,14 @@ export function RuntimeField({
   if (directoryType(field.type)) {
     const options = directory?.byField?.[field.fieldId] ?? directory?.[field.type];
     return <select id={id} value={value} disabled={disabled || !options} onChange={(event) => onChange(event.target.value)}>
-      <option value="">{options ? '選択してください' : '読み込み中…'}</option>
+      <option value="">{options ? translate?.('chooseOption') ?? '選択してください' : translate?.('loadingOptions') ?? '読み込み中…'}</option>
       {value && !options?.some(({ id }) => id === value) && <option value={value}>{value}</option>}
       {options?.map(({ id, name, disabled }) => <option key={id} value={id} disabled={disabled}>
         {name}{disabled ? '（利用停止）' : ''}
       </option>)}
     </select>;
   }
-  if (field.type === 'richText') return <RichTextEditor id={id} html={value} disabled={disabled} onChange={onChange} />;
+  if (field.type === 'richText') return <RichTextEditor id={id} html={value} disabled={disabled} onChange={onChange} translate={translate} />;
   if (field.type === 'multiline') return <textarea id={id} rows={5} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} />;
   if (multiOptionFieldTypes.has(field.type)) {
     return <div id={id} role="group" aria-labelledby={id + '-label'} style={field.attributes?.arrangement === 'vertical' ? { display: 'grid', justifyItems: 'start' } : undefined}>{field.options.map((option) =>
@@ -206,21 +207,21 @@ export function RuntimeField({
         <input type="checkbox" checked={values.includes(option.value)} disabled={disabled || option.disabled}
           onChange={(event) => onChange(JSON.stringify(event.target.checked
             ? [...values, option.value] : values.filter((id) => id !== option.value)))} /> {option.label}
-        {option.disabled ? '（無効な選択肢）' : ''}
+        {option.disabled ? translate?.('inactiveOption') ?? '（無効な選択肢）' : ''}
       </label>)}</div>;
   }
   if (field.type === 'radio') {
     return <div id={id} role="group" aria-labelledby={id + '-label'} style={field.attributes?.arrangement === 'vertical' ? { display: 'grid', justifyItems: 'start' } : undefined}>{field.options.map((option) =>
       <label className="option" key={option.value}>
         <input type="radio" name={id} checked={value === option.value} disabled={disabled || option.disabled}
-          onChange={() => onChange(option.value)} /> {option.label}{option.disabled ? '（無効な選択肢）' : ''}
+          onChange={() => onChange(option.value)} /> {option.label}{option.disabled ? translate?.('inactiveOption') ?? '（無効な選択肢）' : ''}
       </label>)}</div>;
   }
   if (field.type === 'select') {
     return <select id={id} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled}>
-      <option value="">選択してください</option>
+      <option value="">{translate?.('chooseOption') ?? '選択してください'}</option>
       {field.options.map((option) => <option key={option.value} value={option.value} disabled={option.disabled}>
-        {option.label}{option.disabled ? '（無効な選択肢）' : ''}
+        {option.label}{option.disabled ? translate?.('inactiveOption') ?? '（無効な選択肢）' : ''}
       </option>)}
     </select>;
   }
@@ -228,7 +229,7 @@ export function RuntimeField({
     return <div className="attachment">
       <input id={id} type="file" multiple accept="image/png,image/jpeg,application/pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/csv,text/markdown" disabled={uploading || disabled}
         onChange={(event) => { void upload(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
-      <label htmlFor={id + '-camera'}>写真を撮る</label>
+      <label htmlFor={id + '-camera'}>{translate?.('camera') ?? '写真を撮る'}</label>
       <input id={id + '-camera'} type="file" accept="image/*" capture="environment" disabled={uploading || disabled}
         onChange={(event) => { void upload(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
       {values.map((fileId, index) => <div key={fileId} className="inline">
@@ -266,9 +267,9 @@ function runtimeChild(child: TableField, editable: boolean): Field {
   return { ...child, editable: editable && child.type !== 'calculation', layoutElement: null, searchMode: null, autoNumber: null };
 }
 
-function Subtable({ field, value, session, app, directory, disabled, creating, onChange }: {
+export function Subtable({ field, value, session, app, directory, disabled, creating, onChange, emptyLabel }: {
   field: Field; value: string; session: Session; app: App; directory?: SelectorOptions;
-  disabled?: boolean; creating?: boolean; onChange?: (value: string) => void;
+  disabled?: boolean; creating?: boolean; onChange?: (value: string) => void; emptyLabel?: string;
 }) {
   const table = field.table!;
   const rows = tableRows(value);
@@ -279,7 +280,7 @@ function Subtable({ field, value, session, app, directory, disabled, creating, o
     onChange?.(JSON.stringify(copy));
   }
   return <div className="stack">
-    {rows.length === 0 && <p>行がありません</p>}
+    {rows.length === 0 && <p>{emptyLabel ?? '行がありません'}</p>}
     {rows.map((row, index) => <details className="panel" key={row.rowId}>
       <summary>Row {index + 1}</summary>
       <div className="stack">

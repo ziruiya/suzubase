@@ -1,3 +1,4 @@
+import { LanguageProvider } from './i18n';
 import { CsvExport } from './csv-export';
 import { formatDecimal } from './decimal-format';
 import { categoryPath, fieldContract, isRecordInput, type FormLayout, type RecordData, type RecordResponse } from '@suzubase/shared-types';
@@ -827,7 +828,7 @@ function Root() {
 createRoot(document.getElementById('root')!).render(
   <PageLoadBoundary>
     <Suspense fallback={<div role="status">Loading…</div>}>
-      <Root />
+      <LanguageProvider><Root /></LanguageProvider>
     </Suspense>
   </PageLoadBoundary>,
 );

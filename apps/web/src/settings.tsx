@@ -1,9 +1,11 @@
 import { directoryType, type DirectoryType, type SelectorOptions } from './selector-options';
 import { autoNumberHelp, calculationDisplayFormats, fieldContract, fieldTypes, isRecordInput, layoutKinds, multiOptionFieldTypes, optionFieldTypes, type FieldAttributes, type FieldType, type FormLayout, type ViewConfiguration } from '@suzubase/shared-types';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { LookupSettings } from './lookup';
 import { RelatedSettings } from './related';
-import { FormulaHelp, TableSettings, tableSettings } from './table-settings';
+import { TableSettings, tableSettings } from './table-settings';
+import { FormulaEditor, readFormula } from './formula-editor';
+import { LanguageSwitcher, useLanguage } from './i18n';
 import { PermissionsSettings } from './permissions-settings';
 import { NotificationSettings } from './notification-settings';
 import { WorkflowSettings } from './workflow-settings';
@@ -13,7 +15,7 @@ import { ViewSettings } from './view-settings';
 import { IndexSettings } from './index-settings';
 import { CsvExport } from './csv-export';
 import { ExportPanel } from './import-export';
-import { LayoutDesigner } from './form-layout';
+import { FormCanvas } from './form-canvas';
 import { CategorySettings } from './category-settings';
 import { api, ApiError, appPath, download, json, message, type App, type AppSummary, type Field, type Session } from './api';
 import { ActionsSettings } from './actions-settings';
@@ -291,6 +293,9 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
   initialTab?: (typeof tabs)[number];
 }) {
   const { token } = session;
+  const { t } = useLanguage();
+  const canvas = useRef<{ flush: () => Promise<void> }>(null);
+  const [formRevision, setFormRevision] = useState(0);
   const path = appPath(app.id);
   const [tab, setTab] = useState<(typeof tabs)[number]>(initialTab ?? 'Form');
   const [draft, setDraft] = useState<Draft>();
@@ -320,19 +325,20 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
     const form = event.currentTarget;
     const input = new FormData(form);
     void run(async () => {
+      await canvas.current?.flush().catch(() => { throw new Error(t('failed')); });
       const options = optionFieldTypes.has(type) ? String(input.get('options')).split('\n').filter(Boolean).map((entry) => {
         const separator = entry.indexOf('=');
         return separator < 0 ? { value: entry, label: entry } : { value: entry.slice(0, separator), label: entry.slice(separator + 1) };
       }) : [];
       const attributes = attributesFromForm(input, type);
-      const formula = String(input.get('formula') ?? '').trim();
+      const formula = readFormula(input, 'formula', t('invalidFormula'));
       await api(path + '/fields', token, json('POST', {
         name: input.get('name'), code: input.get('code'), type, required: input.has('required'), options,
         ...(attributes && { attributes }),
-        ...(type === 'table' && { table: tableSettings(input) }),
+        ...(type === 'table' && { table: tableSettings(input, t('invalidFormula')) }),
         ...(type === 'related' && { related: JSON.parse(String(input.get('related'))) }),
         ...(type === 'lookup' && { lookup: JSON.parse(String(input.get('lookup'))) }),
-        ...((type === 'calculation' || type === 'text') && formula && { formula: JSON.parse(formula) }),
+        ...((type === 'calculation' || type === 'text') && formula && { formula }),
         ...(type === 'layout' && { layoutElement: {
           kind: input.get('layoutKind'), text: String(input.get('layoutText')).trim() || undefined,
         } }),
@@ -343,18 +349,24 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
         ...(type === 'text' && input.get('search') && { searchMode: input.get('search') }),
       }));
       form.reset();
+      setFormRevision((revision) => revision + 1);
       setType('text');
       await refreshDraft();
       setNotice('Field added to the schema draft.');
     });
   }
 
+  function leaveCanvas(next: () => void) {
+    if (!canvas.current) { next(); return; }
+    void canvas.current.flush().then(next).catch(() => setError(t('failed')));
+  }
+
   const active = narrow ? 'Form' : tab;
   return <section className="panel stack">
     <div className="inline spread"><h2>{narrow ? 'Form settings' : 'App settings'}</h2>
-      <button type="button" onClick={onClose}>Back to records</button></div>
+      <div className="inline"><LanguageSwitcher /><button type="button" onClick={() => leaveCanvas(onClose)}>Back to records</button></div></div>
     {!narrow && <nav className="tabs" aria-label="App settings">{tabs.map((item) =>
-      <button key={item} aria-current={active === item ? 'page' : undefined} onClick={() => setTab(item)}>{item}</button>)}</nav>}
+      <button key={item} aria-current={active === item ? 'page' : undefined} onClick={() => leaveCanvas(() => setTab(item))}>{item}</button>)}</nav>}
     {notice && <p role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}
     {active === 'Form' && <>
       <p className="muted">Draft status · {draft?.status ?? 'No draft'}</p>
@@ -364,13 +376,15 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
         </li>)}</ul>
       {editing && !narrow && <FieldEditor key={editing.fieldId} field={editing} path={path} token={token} fields={definitions} busy={busy} close={() => setEditing(undefined)}
         save={(patch) => void run(async () => {
+          await canvas.current?.flush().catch(() => { throw new Error(t('failed')); });
           await api(path + '/draft/fields/' + editing.fieldId, token, patch ? json('PATCH', patch) : json('DELETE'));
           setEditing(undefined); await refreshDraft();
         })} />}
-      {!narrow && <LayoutDesigner key={definitions.map(({ fieldId }) => fieldId).join(':')} fields={definitions} saved={layout}
+      {!narrow && draft && <FormCanvas ref={canvas} key={app.id + ':' + app.schemaVersion + ':' + definitions.map(({ fieldId }) => fieldId).join(':')}
+        fields={definitions} saved={layout} app={app} session={session} busy={busy}
         save={async (value) => {
           await api(path + '/draft/layout', token, json('PUT', value));
-          await refreshDraft(); setNotice('Layout saved to the schema draft.');
+          await refreshDraft();
         }} />}
       {!narrow && !draft?.version && app.schemaVersion > 1 && <button disabled={busy} type="button" onClick={() => void run(async () => {
         await api(path + '/rollback-display', token, json('POST'));
@@ -390,18 +404,8 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
         {type === 'text' && <label>Search use <select name="search"><option value="">None</option>
           <option value="name">Name</option><option value="kana">Name kana</option><option value="customer-id">Customer ID</option>
         </select></label>}
-        {(type === 'calculation' || type === 'text') && <>
-          <label>{type === 'text' ? 'Formula tokens (optional)' : 'Formula tokens'}
-            <textarea key={type} name="formula" required={type === 'calculation'} aria-describedby="formula-help" />
-          </label>
-          <p id="formula-help">Enter a JSON list with operands before the operator. Example for 2 + 3</p>
-          <pre>{JSON.stringify([{ kind: 'number', value: '2' }, { kind: 'number', value: '3' }, { kind: 'operator', operator: '+' }])}</pre>
-          <FormulaHelp />
-          <p>Use a token with kind "field" and one of these field IDs. Use &amp; to join text.</p>
-          <ul>{definitions
-            .filter(({ type, formula }) => !formula && !['layout', 'calculation', 'attachment', 'richText', 'related', 'table'].includes(type))
-            .map((field) => <li key={field.fieldId}>{field.name} <code>{field.fieldId}</code></li>)}</ul>
-        </>}
+        {(type === 'calculation' || type === 'text') &&
+          <FormulaEditor key={type + ':' + formRevision} fields={definitions} required={type === 'calculation'} />}
         {type === 'layout' && <>
           <label>Element <select name="layoutKind">{layoutKinds.map((kind) => <option key={kind}>{kind}</option>)}</select></label>
           <label>Display text <input name="layoutText" maxLength={120} /></label>
@@ -483,6 +487,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
     {(active === 'Form' || active === 'Views' || active === 'Categories' || active === 'Permissions' || active === 'Notifications') && draft?.version && <div className="inline">
       <button className="primary" disabled={busy} onClick={() => void run(async () => {
         setPreflight(undefined);
+        await canvas.current?.flush().catch(() => { throw new Error(t('failed')); });
         try {
           const result = await api<{ migrationReport?: unknown; resolvedDependencies?: unknown[] }>(path + '/publish', token,
             json('POST', migration || workflowFallback ? { migration: { incompatible: migration || 'reject',
@@ -516,6 +521,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
 function FieldEditor({ field, fields, path, token, busy, close, save }: {
   field: Field; fields: Field[]; path: string; token: string; busy: boolean; close: () => void; save: (patch: Record<string, unknown> | null) => void;
 }) {
+  const { t } = useLanguage();
   const [type, setType] = useState(field.type);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState('');
@@ -533,14 +539,14 @@ function FieldEditor({ field, fields, path, token, busy, close, save }: {
             label: separator < 0 ? entry : entry.slice(separator + 1), disabled: false });
         }
       }
-      const formula = String(values.get('formula') ?? '').trim();
+      const formula = readFormula(values, 'formula', t('invalidFormula'));
       save({ name: values.get('name'), code: values.get('code'), type, required: values.has('required'), options,
         uniqueValue: values.has('unique'),
         attributes: attributesFromForm(values, type) ?? null,
-        ...(type === 'table' && { table: tableSettings(values) }),
+        ...(type === 'table' && { table: tableSettings(values, t('invalidFormula')) }),
         ...(type === 'related' && { related: JSON.parse(String(values.get('related'))) }),
         ...(type === 'lookup' && { lookup: JSON.parse(String(values.get('lookup'))) }),
-        ...((type === 'calculation' || type === 'text') && { formula: formula ? JSON.parse(formula) : null }),
+        ...((type === 'calculation' || type === 'text') && { formula }),
         ...(type === 'layout' && { layoutElement: { kind: values.get('kind'), ...(values.get('layoutText') && { text: values.get('layoutText') }) } }),
       });
     } catch (error) {
@@ -559,17 +565,9 @@ function FieldEditor({ field, fields, path, token, busy, close, save }: {
     {type === 'lookup' && <LookupSettings token={token} fields={fields} initial={field.lookup} />}
     {type === 'related' && <RelatedSettings token={token} fields={fields} initial={field.related} />}
     {type === 'table' && <TableSettings initial={field.table} />}
-    {(type === 'calculation' || type === 'text') && <>
-      <label>{type === 'text' ? 'Formula tokens (optional)' : 'Formula tokens'}
-        <textarea key={type} name="formula" defaultValue={field.formula ? JSON.stringify(field.formula, null, 2) : ''}
-          required={type === 'calculation'} />
-      </label>
-      <FormulaHelp />
-      <p>Use &amp; to join text. Choose a field ID for tokens with kind "field".</p>
-      <ul>{fields.filter((other) => other.fieldId !== field.fieldId && !other.formula &&
-        !['layout', 'calculation', 'attachment', 'richText', 'related', 'table'].includes(other.type))
-        .map((other) => <li key={other.fieldId}>{other.name} <code>{other.fieldId}</code></li>)}</ul>
-    </>}
+    {(type === 'calculation' || type === 'text') &&
+      <FormulaEditor key={type} initial={field.formula} fields={fields.filter((other) => other.fieldId !== field.fieldId)}
+        required={type === 'calculation'} />}
     <AttributeFields key={type} type={type} initial={field.type === type ? field.attributes : null} path={path} token={token} />
     {type === 'layout' && field.layoutElement && <>
       <label>Element <select name="kind" defaultValue={field.layoutElement.kind}>

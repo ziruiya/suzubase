@@ -1,0 +1,329 @@
+import {
+  useEffect, useId, useImperativeHandle, useRef, useState,
+  type CSSProperties, type PointerEvent, type ReactNode, type Ref,
+} from 'react';
+import {
+  DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, pointerWithin,
+  useDraggable, useDroppable, useSensor, useSensors, type CollisionDetection,
+} from '@dnd-kit/core';
+import { isRecordInput, layoutWidths, type FormLayout, type LayoutCell } from '@suzubase/shared-types';
+import { appPath, type App, type Field, type Session } from './api';
+import { changeCanvasGroup, moveCanvasItem, resizeCanvasField, widthOf,
+  type CanvasSource, type CanvasTarget } from './canvas-layout';
+import { completeLayout, FormGrid, LayoutField } from './form-layout';
+import { RuntimeField, Subtable } from './forms';
+import { LookupPreview } from './lookup';
+import { useLanguage } from './i18n';
+import './form-canvas.css';
+
+function GroupActions({ groups, current, change }: {
+  groups: Field[]; current?: string; change: (group?: string) => void;
+}) {
+  const { t } = useLanguage();
+  const [choice, setChoice] = useState('');
+  return <>
+    <label>{t('group')} <select value={choice} onChange={(event) => setChoice(event.target.value)}>
+      <option value="">{t('chooseGroup')}</option>
+      {groups.filter(({ fieldId }) => fieldId !== current).map((field) =>
+        <option key={field.fieldId} value={field.fieldId}>{field.layoutElement?.text || field.name}</option>)}
+    </select></label>
+    <button type="button" disabled={!choice} onClick={() => { change(choice); setChoice(''); }}>{t('joinGroup')}</button>
+    {current && <button type="button" onClick={() => change()}>{t('leaveGroup')}</button>}
+  </>;
+}
+
+const collision: CollisionDetection = (args) => args.pointerCoordinates ? pointerWithin(args) : closestCenter(args);
+const noChange = () => undefined;
+
+function CanvasField({ field, app, session }: { field: Field; app: App; session: Session }) {
+  const id = useId();
+  const { t } = useLanguage();
+  if (field.type === 'layout') return <LayoutField field={field} />;
+  return <div inert className="form-field">
+    <label htmlFor={id} id={id + '-label'}>{field.attributes?.hideName ? '' : field.name}{field.required ? ' *' : ''}</label>
+    {field.table ? <Subtable field={field} value="" app={app} session={session} disabled emptyLabel={t('emptyTable')} />
+      : field.lookup ? <LookupPreview path={appPath(app.id) + '/records/lookup-preview'} token={session.token}
+        fieldId={field.fieldId} value="" disabled actionLabel={t('fetchLookup')} />
+      : field.related ? <output id={id}>—</output>
+      : <RuntimeField controlId={id} field={field} value="" session={session} app={app} disabled
+        translate={t} onChange={noChange} onPending={noChange} />}
+  </div>;
+}
+
+function DropZone({ id, target, className, children }: {
+  id: string; target: CanvasTarget; className: string; children?: ReactNode;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id, data: { target } });
+  return <div ref={setNodeRef} data-drop={id} className={className + (isOver ? ' is-over' : '')}>{children}</div>;
+}
+
+function DragHandle({ source, label }: { source: CanvasSource; label: string }) {
+  const { setNodeRef, attributes, listeners } = useDraggable({ id: source.kind + ':' + source.id, data: { source } });
+  return <button type="button" className="canvas-grip" ref={setNodeRef} {...attributes} {...listeners} aria-label={label}>⠿ {label}</button>;
+}
+
+function CanvasCard({ children, cell, row, name, selected, select, resize }: {
+  children: ReactNode; cell: LayoutCell; row: string; name: string; selected: boolean;
+  select: () => void; resize: (width: LayoutCell['width']) => void;
+}) {
+  const { t } = useLanguage();
+  const source: CanvasSource = { kind: 'field', id: cell.fieldId };
+  const { setNodeRef, attributes, listeners, isDragging } = useDraggable({ id: 'field:' + cell.fieldId, data: { source } });
+  const [preview, setPreview] = useState<LayoutCell['width']>();
+  const gesture = useRef<{ x: number; unit: number; width: LayoutCell['width'] } | null>(null);
+  const width = preview ?? cell.width;
+
+  function start(event: PointerEvent<HTMLButtonElement>) {
+    event.stopPropagation();
+    const grid = event.currentTarget.closest('.layout-row');
+    if (!grid) return;
+    const gap = Number.parseFloat(getComputedStyle(grid).columnGap) || 0;
+    gesture.current = { x: event.clientX, unit: (grid.getBoundingClientRect().width + gap) / 12, width: cell.width };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setPreview(cell.width);
+  }
+
+  return <div className="layout-cell canvas-cell" style={{ '--field-width': width } as CSSProperties}>
+    <DropZone id={'before:' + cell.fieldId} className="canvas-edge before" target={{ kind: 'edge', row, field: cell.fieldId, side: 'before' }} />
+    <div ref={setNodeRef} {...attributes} {...listeners} aria-label={name} aria-pressed={selected}
+      className={'canvas-card' + (selected ? ' selected' : '') + (isDragging ? ' lifting' : '')}
+      data-field={cell.fieldId} data-width={width} onFocus={select} onClick={select}>
+      {children}
+    </div>
+    {selected && <button type="button" className="canvas-resize" role="slider" aria-label={t('resize') + ' · ' + name}
+      aria-valuemin={layoutWidths[0]} aria-valuemax={12} aria-valuenow={width} aria-valuetext={t(`width${width}`)}
+      onPointerDown={start} onPointerMove={(event) => {
+        const drag = gesture.current;
+        if (!drag) return;
+        const wanted = cell.width + (event.clientX - drag.x) / drag.unit;
+        drag.width = layoutWidths.reduce((best, option) => Math.abs(option - wanted) < Math.abs(best - wanted) ? option : best);
+        setPreview(drag.width);
+      }} onLostPointerCapture={() => { gesture.current = null; setPreview(undefined); }}
+      onPointerUp={() => {
+        if (gesture.current) resize(gesture.current.width);
+        gesture.current = null;
+        setPreview(undefined);
+      }} onKeyDown={(event) => {
+        if (event.key === 'Escape' && gesture.current) {
+          gesture.current = null; setPreview(undefined);
+          return;
+        }
+        const offset = event.key === 'ArrowRight' || event.key === 'ArrowUp' ? 1 :
+          event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -1 : 0;
+        if (!offset) return;
+        event.preventDefault();
+        const next = layoutWidths[layoutWidths.indexOf(cell.width) + offset];
+        if (next) resize(next);
+      }}>⋮</button>}
+    {preview !== undefined && <output className="canvas-width">{t(`width${preview}`)}</output>}
+    <DropZone id={'after:' + cell.fieldId} className="canvas-edge after" target={{ kind: 'edge', row, field: cell.fieldId, side: 'after' }} />
+  </div>;
+}
+
+type History = { past: FormLayout[]; current: FormLayout; future: FormLayout[] };
+type SaveState = 'saving' | 'saved' | 'failed';
+
+export function FormCanvas({ fields, saved, save, app, session, busy, ref }: {
+  fields: Field[]; saved: FormLayout; save: (value: FormLayout) => Promise<void>; app: App; session: Session; busy?: boolean;
+  ref?: Ref<{ flush: () => Promise<void> }>;
+}) {
+  const { t, language } = useLanguage();
+  const [history, setHistory] = useState<History>(() => ({ past: [], current: completeLayout(fields, saved), future: [] }));
+  const [preview, setPreview] = useState<'desktop' | 'mobile'>();
+  const [selected, setSelected] = useState<string>();
+  const [dragging, setDragging] = useState<CanvasSource>();
+  const [notice, setNotice] = useState<'spill' | 'rowLimit' | 'widthLimit'>();
+  const [status, setStatus] = useState<SaveState>('saved');
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor));
+  const current = history.current;
+  const byId = new Map(fields.map((field) => [field.fieldId, field]));
+  const groups = fields.filter((field) => field.layoutElement?.kind === 'group');
+  const groupIds = new Set(groups.map(({ fieldId }) => fieldId));
+  const rowIndex = current.findIndex(({ cells }) => cells.some(({ fieldId }) => fieldId === selected));
+  const selectedRow = current[rowIndex];
+  const lastSaved = useRef(current);
+  const desired = useRef(current);
+  const pending = useRef<Promise<void> | null>(null);
+  const saveRef = useRef(save);
+  saveRef.current = save;
+
+  function flush(): Promise<void> {
+    if (pending.current) return pending.current;
+    if (desired.current === lastSaved.current) return Promise.resolve();
+    setStatus('saving');
+    pending.current = (async () => {
+      try {
+        while (desired.current !== lastSaved.current) {
+          const value = desired.current;
+          await saveRef.current(value);
+          lastSaved.current = value;
+        }
+        setStatus('saved');
+      } catch (error) {
+        setStatus('failed');
+        throw error;
+      } finally {
+        pending.current = null;
+      }
+    })();
+    return pending.current;
+  }
+
+  useImperativeHandle(ref, () => ({ flush }));
+  useEffect(() => {
+    desired.current = current;
+    if (current === lastSaved.current && !pending.current) { setStatus('saved'); return; }
+    setStatus('saving');
+    const timer = setTimeout(() => { void flush().catch(noChange); }, 450);
+    return () => clearTimeout(timer);
+  }, [current]);
+  useEffect(() => () => { void flush().catch(noChange); }, []);
+
+  function commit(rows: FormLayout, spilled = false) {
+    if (rows.length > 500) { setNotice('rowLimit'); return; }
+    if (rows.some(({ cells }) => widthOf(cells) > 12)) { setNotice('widthLimit'); return; }
+    if (JSON.stringify(rows) === JSON.stringify(current)) return;
+    desired.current = rows;
+    setNotice(spilled ? 'spill' : undefined);
+    setHistory({ past: [...history.past, current], current: rows, future: [] });
+  }
+
+  function undo(redo: boolean) {
+    const { past, future } = history;
+    if (redo && future.length) {
+      desired.current = future[0];
+      setHistory({ past: [...past, current], current: future[0], future: future.slice(1) });
+    }
+    if (!redo && past.length) {
+      desired.current = past.at(-1)!;
+      setHistory({ past: past.slice(0, -1), current: past.at(-1)!, future: [current, ...future] });
+    }
+    setNotice(undefined);
+  }
+
+  function move(source: CanvasSource, target: CanvasTarget) {
+    const result = moveCanvasItem(current, source, target, groupIds);
+    commit(result.rows, result.spilled);
+  }
+
+  const lookupTargets = new Set(fields.flatMap(({ lookup }) => lookup?.copies.map(({ targetFieldId }) => targetFieldId) ?? []));
+  const fieldContent = (field: Field) => <CanvasField
+    field={{ ...field, editable: isRecordInput(field.type) && !field.formula && !lookupTargets.has(field.fieldId) }}
+    app={app} session={session} />;
+  const seenGroups = new Set<string>();
+  const overlayRow = dragging?.kind === 'row' ? current.find(({ id }) => id === dragging.id)
+    : dragging?.kind === 'group' ? current.find(({ groupFieldId }) => groupFieldId === dragging.id) : undefined;
+  const overlayField = dragging?.kind === 'field' ? byId.get(dragging.id) : undefined;
+
+  return <section className="form-canvas stack" inert={busy} lang={language} tabIndex={0} aria-label={t('layout')} onKeyDown={(event) => {
+    if (event.key.toLowerCase() !== 'z' || !(event.ctrlKey || event.metaKey) || dragging) return;
+    event.preventDefault(); undo(event.shiftKey);
+  }}>
+    <h3>{t('layout')}</h3>
+    <p className="muted">{t('layoutHelp')}</p>
+    <div className="inline">
+      <button type="button" aria-pressed={preview === 'desktop'} onClick={() => setPreview(preview === 'desktop' ? undefined : 'desktop')}>{t('desktop')}</button>
+      <button type="button" aria-pressed={preview === 'mobile'} onClick={() => setPreview(preview === 'mobile' ? undefined : 'mobile')}>{t('mobile')}</button>
+      {preview && <button type="button" onClick={() => setPreview(undefined)}>{t('editLayout')}</button>}
+      <button type="button" disabled={!history.past.length || !!dragging} onClick={() => undo(false)}>{t('undo')}</button>
+      <button type="button" disabled={!history.future.length || !!dragging} onClick={() => undo(true)}>{t('redo')}</button>
+    </div>
+    <div className="inline">
+      <output data-layout-status={dragging ? 'dragging' : status}>{t(dragging ? 'dragging' : status)}</output>
+      {status === 'failed' && <button type="button" onClick={() => void flush().catch(noChange)}>{t('retry')}</button>}
+    </div>
+    {notice && <p className="notice" role={notice === 'spill' ? 'status' : 'alert'}>{t(notice)}</p>}
+    {preview ? <div className={'layout-preview' + (preview === 'mobile' ? ' phone' : '')} aria-label={t(preview)}>
+      <FormGrid fields={fields} layout={current} render={fieldContent} />
+    </div> : <>
+      {selected && selectedRow && <div className="inline canvas-actions" aria-label={byId.get(selected)?.name}>
+        {([-1, 1] as const).map((offset) => {
+          const neighbor = selectedRow.cells[selectedRow.cells.findIndex(({ fieldId }) => fieldId === selected) + offset];
+          const adjacent = current[rowIndex + offset];
+          const source: CanvasSource = { kind: 'field', id: selected };
+          return <span key={offset} className="inline">
+            <button type="button" disabled={!neighbor && !adjacent} onClick={() => {
+              if (neighbor) move(source, { kind: 'edge', row: selectedRow.id, field: neighbor.fieldId, side: offset < 0 ? 'before' : 'after' });
+              else move(source, {
+                kind: 'gap', before: offset < 0 ? adjacent.id : current[rowIndex + 2]?.id, group: selectedRow.groupFieldId,
+              });
+            }}>{t(offset < 0 ? 'up' : 'down')}</button>
+            <button type="button" disabled={!adjacent} onClick={() => move(source, {
+              kind: 'edge', row: adjacent.id, side: 'after',
+            })}>{t(offset < 0 ? 'previousRow' : 'nextRow')}</button>
+          </span>;
+        })}
+        {groups.length > 0 && !selectedRow.cells.some(({ fieldId }) => groupIds.has(fieldId)) &&
+          <GroupActions key={selectedRow.id} groups={groups} current={selectedRow.groupFieldId}
+            change={(group) => commit(changeCanvasGroup(current, selectedRow, group))} />}
+
+      </div>}
+      <DndContext sensors={sensors} collisionDetection={collision}
+        accessibility={{ screenReaderInstructions: { draggable: t('layoutHelp') }, announcements: {
+          onDragStart: () => t('dragging'), onDragOver: () => t('drop'),
+          onDragEnd: () => '', onDragCancel: () => '',
+        } }}
+        onDragStart={({ active }) => setDragging(active.data.current?.source)}
+        onDragCancel={() => setDragging(undefined)}
+        onDragEnd={({ active, over }) => {
+          setDragging(undefined);
+          const source = active.data.current?.source as CanvasSource | undefined;
+          const target = over?.data.current?.target as CanvasTarget | undefined;
+          if (source && target) move(source, target);
+        }}>
+        {current.map((row, index) => {
+          const groupId = row.groupFieldId;
+          const group = groupId && !seenGroups.has(groupId) ? byId.get(groupId) : undefined;
+          if (groupId) seenGroups.add(groupId);
+          const standaloneGroup = row.cells.map(({ fieldId }) => byId.get(fieldId)).find((field) => field?.layoutElement?.kind === 'group');
+          return <div key={row.id}>
+            <DropZone id={'gap:' + row.id} className="canvas-gap"
+              target={{ kind: 'gap', before: row.id, group: groupId && current[index - 1]?.groupFieldId === groupId ? groupId : undefined }}>
+              <span>{t('drop')}</span>
+            </DropZone>
+            {(group || standaloneGroup) && <DropZone id={'group:' + (group ?? standaloneGroup)!.fieldId} className="canvas-group"
+              target={{ kind: 'group', group: (group ?? standaloneGroup)!.fieldId, row: row.id }}>
+              {group && <><LayoutField field={group} /><DragHandle label={t('dragGroup')} source={{ kind: 'group', id: group.fieldId }} /></>}
+              {standaloneGroup && <span>{t('group')} · {standaloneGroup.layoutElement?.text || standaloneGroup.name}</span>}
+            </DropZone>}
+            <section className="canvas-row" data-row={row.id} aria-label={t('row') + ' ' + (index + 1)}>
+              <div className="canvas-row-header inline">
+                <DragHandle label={t('dragRow')} source={{ kind: 'row', id: row.id }} />
+                <button type="button" aria-label={t('up') + ' · ' + t('row')} disabled={index === 0} onClick={() =>
+                  move({ kind: 'row', id: row.id }, { kind: 'gap', before: current[index - 1].id, group: groupId })}>↑</button>
+                <button type="button" aria-label={t('down') + ' · ' + t('row')} disabled={index === current.length - 1} onClick={() =>
+                  move({ kind: 'row', id: row.id }, { kind: 'gap', before: current[index + 2]?.id, group: groupId })}>↓</button>
+              </div>
+              <DropZone id={'start:' + row.id} className="canvas-row-edge" target={{ kind: 'edge', row: row.id, side: 'before' }} />
+              <div className="layout-row">
+                {row.cells.map((cell) => {
+                  const field = byId.get(cell.fieldId);
+                  if (!field) return null;
+                  return <CanvasCard key={cell.fieldId} name={field.name} cell={cell} row={row.id}
+                    selected={selected === cell.fieldId} select={() => setSelected(cell.fieldId)}
+                    resize={(width) => {
+                      if (width === cell.width) return;
+                      const result = resizeCanvasField(current, row, cell.fieldId, width);
+                      commit(result.rows, result.spilled);
+                    }}>{fieldContent(field)}</CanvasCard>;
+                })}
+              </div>
+              <DropZone id={'end:' + row.id} className="canvas-row-edge" target={{ kind: 'edge', row: row.id, side: 'after' }} />
+            </section>
+          </div>;
+        })}
+        <DropZone id="gap:end" className="canvas-gap" target={{ kind: 'gap' }}><span>{t('drop')}</span></DropZone>
+        <DragOverlay dropAnimation={null}>
+          {overlayField && <div className="canvas-card canvas-overlay">{fieldContent(overlayField)}</div>}
+          {overlayRow && <div className="layout-row canvas-overlay canvas-overlay-row">
+            {overlayRow.cells.map(({ fieldId, width }) => {
+              const field = byId.get(fieldId);
+              return field && <div className="layout-cell canvas-card" key={fieldId}
+                style={{ '--field-width': width } as CSSProperties}>{fieldContent(field)}</div>;
+            })}
+          </div>}
+        </DragOverlay>
+      </DndContext>
+    </>}
+  </section>;
+}

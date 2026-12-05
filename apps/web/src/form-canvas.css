@@ -1,0 +1,33 @@
+.form-canvas { --canvas-blue: #2463cb; }
+.canvas-row, .canvas-card { border: 1px solid #ccd3df; border-radius: .45rem; padding: .55rem; }
+.canvas-row-header { margin-bottom: .4rem; }
+.canvas-card { height: 100%; touch-action: none; cursor: grab; background: var(--surface, white); transition: translate 120ms ease; }
+.canvas-card.selected { outline: 2px solid var(--canvas-blue); outline-offset: -2px; }
+.canvas-card.lifting { opacity: .35; }
+.canvas-grip { touch-action: none; cursor: grab; }
+.canvas-cell { position: relative; }
+.canvas-edge { position: absolute; z-index: 1; top: 0; bottom: 0; width: .75rem; }
+.canvas-edge.before { left: -.25rem; }
+.canvas-edge.after { right: -.25rem; }
+.canvas-edge.is-over { border-inline-start: 3px solid var(--canvas-blue); }
+.canvas-edge.before.is-over ~ .canvas-card { translate: .45rem 0; }
+.canvas-cell:has(.canvas-edge.after.is-over) .canvas-card { translate: -.45rem 0; }
+.canvas-gap { min-height: 1.6rem; display: grid; place-items: center; border: 1px dashed transparent; border-radius: .3rem; }
+.canvas-gap > span { visibility: hidden; font-size: .85rem; }
+.canvas-gap.is-over, .canvas-group.is-over { border-color: var(--canvas-blue); background: #eaf2ff; color: #194d99; }
+.canvas-gap.is-over > span { visibility: visible; }
+.canvas-group { display: flex; align-items: center; gap: .75rem; border: 1px dashed #ccd3df; border-radius: .4rem; padding: .35rem .65rem; margin-bottom: .35rem; }
+.canvas-group h3 { margin: 0; }
+.canvas-resize { position: absolute; z-index: 2; right: .25rem; top: 50%; translate: 0 -50%; cursor: ew-resize; touch-action: none; }
+.canvas-width { position: absolute; right: .4rem; bottom: .25rem; background: #eaf2ff; color: #194d99; padding: .2rem .4rem; border-radius: .25rem; }
+.canvas-overlay { opacity: .72; pointer-events: none; }
+.form-canvas .layout-preview.phone .layout-cell + .layout-cell { margin-top: .65rem; }
+.formula-editor, .formula-editor fieldset { min-width: 0; }
+.formula-sequence { display: flex; flex-wrap: wrap; gap: .4rem; align-items: flex-start; }
+.formula-token { border: 1px solid #ccd3df; border-radius: .4rem; padding: .25rem; overflow-wrap: anywhere; }
+.formula-token button { white-space: normal; }
+.formula-argument { border-inline-start: 2px solid #ccd3df; padding-inline-start: .4rem; margin: .25rem 0; }
+.formula-editor button[aria-pressed="true"] { outline: 2px solid #2463cb; outline-offset: -2px; }
+.canvas-row-edge { height: .35rem; border-radius: .2rem; }
+.canvas-row-edge.is-over { background: var(--canvas-blue); }
+.canvas-overlay-row { width: min(36rem, 75vw); }
