@@ -79,3 +79,9 @@ The canvas now defers primary mouse selection and focus until click, while retai
 Web typecheck and production build passed using the installed workspace tools (`tsc --noEmit` and `vite build` from `apps/web`). Static checks passed for collision priority, both halves, gap and group hits, keyboard targeting, canvas transformations, browser-test syntax, and all DS-0 sample checksums. The browser test was left to the coordinator because this sandbox denies localhost access with `EPERM`. Run `node --test test/browser/designer-ds1.test.cjs` against the integration stack.
 
 The rework was committed on `designer-ds1` in a writable clone because this checkout's Git metadata is read-only. Origin SSH could not resolve `github.com`. The incremental bundle at `/tmp/designer-ds1-rework.bundle` uses `5f84699` as its prerequisite.
+
+## DS-1 group select accessible name
+
+The group select now uses the same localized group label for its visible text and explicit `aria-label`, so option text is excluded from exact label matching. The audit found no other label-wrapped selects in `form-canvas.tsx`. Layout, group behavior, and the browser test were unchanged.
+
+Web typecheck and production build passed (`npm run typecheck` and `npm run build` from `apps/web`). Vite emitted two non-fatal Zod annotation warnings. The browser test was not rerun for this rework.

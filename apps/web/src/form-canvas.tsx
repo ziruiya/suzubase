@@ -21,8 +21,9 @@ function GroupActions({ groups, current, change }: {
 }) {
   const { t } = useLanguage();
   const [choice, setChoice] = useState('');
+  const groupLabel = t('group');
   return <>
-    <label>{t('group')} <select value={choice} onChange={(event) => setChoice(event.target.value)}>
+    <label>{groupLabel} <select aria-label={groupLabel} value={choice} onChange={(event) => setChoice(event.target.value)}>
       <option value="">{t('chooseGroup')}</option>
       {groups.filter(({ fieldId }) => fieldId !== current).map((field) =>
         <option key={field.fieldId} value={field.fieldId}>{field.layoutElement?.text || field.name}</option>)}
