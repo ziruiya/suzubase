@@ -1,8 +1,8 @@
-import { LanguageProvider } from './i18n';
+import { LanguageProvider, localizedField, useLanguage } from './i18n';
 import { CsvExport } from './csv-export';
 import { formatDecimal } from './decimal-format';
 import { categoryPath, fieldContract, isRecordInput, type FormLayout, type RecordData, type RecordResponse } from '@suzubase/shared-types';
-import { Component, lazy, Suspense, useCallback, useEffect, useState, type ErrorInfo, type FormEvent, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useState, type ErrorInfo, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ApiError, appPath, download, json, message, type App, type AppSummary, type Field, type Profile, type Session } from './api';
 import { removeDrafts } from './drafts';
@@ -181,16 +181,19 @@ export function formatAggregate(value: string | null): string {
   return formatDecimal(value);
 }
 
-function Records({ appId, initialRecord, initialSettingsTab, session, narrow, leave, refreshUnread, prefill, navigate, onFullTextSearch }: { appId: string; initialRecord?: string; initialSettingsTab?: 'Notifications' | 'Automation'; refreshUnread: () => void; session: Session; narrow: boolean; leave: () => void; prefill?: RecordData; navigate?: (appId: string, prefill?: RecordData) => void; onFullTextSearch?: () => void }) {
-  const [app, setApp] = useState<App>();
-  const selectors = useSelectorOptions(app, session);
+function Records({ appId, initialRecord, initialSettingsTab, session, narrow, leave, refreshUnread, prefill, navigate, onFullTextSearch }: { appId: string; initialRecord?: string; initialSettingsTab?: 'Notifications' | 'Automation' | 'Form'; refreshUnread: () => void; session: Session; narrow: boolean; leave: () => void; prefill?: RecordData; navigate?: (appId: string, prefill?: RecordData) => void; onFullTextSearch?: () => void }) {
+  const { language } = useLanguage();
+  const [rawApp, setApp] = useState<App>();
+  const app = useMemo(() => rawApp && { ...rawApp, fields: rawApp.fields.map((field) => localizedField(field, language)) }, [rawApp, language]);
+  const selectors = useSelectorOptions(rawApp, session);
   const [view, setView] = useState<string>();
   const [category, setCategory] = useState<string>();
   const [items, setItems] = useState<Item[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [total, setTotal] = useState<string>();
   const [summary, setSummary] = useState<{ fieldId: string; sum: string | null; average: string | null }[]>([]);
-  const [form, setForm] = useState<RecordForm>();
+  const [rawForm, setForm] = useState<RecordForm>();
+  const form = useMemo(() => rawForm && { ...rawForm, fields: rawForm.fields.map((field) => localizedField(field, language)) }, [rawForm, language]);
   const [history, setHistory] = useState<History>();
   const [historyFilter, setHistoryFilter] = useState({ kind: '', fieldId: '' });
   const loadHistory = (filter = historyFilter) => {
@@ -716,7 +719,7 @@ function Root() {
   const [sample, setSample] = useState<SampleInfo>();
   const [adminLogin, setAdminLogin] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
-  const [current, setCurrent] = useState<{ appId: string; recordId?: string; prefill?: RecordData; settingsTab?: 'Notifications' | 'Automation' }>();
+  const [current, setCurrent] = useState<{ appId: string; recordId?: string; prefill?: RecordData; settingsTab?: 'Notifications' | 'Automation' | 'Form' }>();
   const [spaceId, setSpaceId] = useState<string>();
   const [security, setSecurity] = useState(false);
   const [directory, setDirectory] = useState(false);
@@ -804,7 +807,7 @@ function Root() {
           prefill={current.prefill} navigate={(appId, prefill) => setCurrent({ appId, prefill })}
           onFullTextSearch={() => setGlobalSearch({ q: '', appId: current.appId })} />
         : <div className="stack">
-            <PortalHome session={session} navigate={(appId, recordId) => setCurrent({ appId, recordId })}
+            <PortalHome session={session} navigate={(appId, recordId, settingsTab) => setCurrent({ appId, recordId, settingsTab })}
               openSpace={setSpaceId} onOpenNotifications={() => setNotificationOpen(true)} />
             {session.profile.isAdmin && <DeletedSpaces session={session} />}
             {session.profile.canManageRecycleBin && <DeletedApps session={session} />}

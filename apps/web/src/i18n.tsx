@@ -1,8 +1,21 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import type { FieldType } from '@suzubase/shared-types';
+import type { FieldDefinition, FieldType } from '@suzubase/shared-types';
 
 export type Language = 'ja' | 'zh';
 const messages = {
+  entryCreate: ['新しいアプリ', '新建应用'],
+  entryHeading: ['どんなアプリを作りますか？', '想做一个什么样的应用？'],
+  entryIntro: ['空白から始めるか、用途に合うテンプレートを選んでください。', '可以从空白开始，也可以选择适合用途的模板。'],
+  entryBlank: ['空白から作る', '从空白开始'],
+  entryCancel: ['キャンセル', '取消'],
+  entrySamples: ['サンプルデータも入れる（あとから消せます）', '同时放入示例数据（之后可以删）'],
+  entrySubmit: ['このテンプレートで作る', '用这个模板创建'],
+  entryLoading: ['読み込み中…', '正在加载…'],
+  entryCreating: ['アプリを作成中…', '正在创建应用…'],
+  entryLoadError: ['テンプレートを読み込めませんでした。', '无法加载模板。'],
+  entryCreateError: ['アプリを作成できませんでした。もう一度お試しください。', '无法创建应用，请重试。'],
+  entryRetry: ['再読み込み', '重新加载'],
+  entryImport: ['ファイルから作る', '从文件创建'],
   language: ['言語', '语言'],
   layout: ['フォームのレイアウト', '表单布局'],
   layoutHelp: ['項目をドラッグして並べ替えます。行の移動には行のハンドルを使います。', '拖动字段调整布局，拖动行手柄移动整行。'],
@@ -335,4 +348,19 @@ export function LanguageSwitcher() {
     <option value="ja">日本語</option>
     <option value="zh">中文</option>
   </select></label>;
+}
+
+export function localizedField<T extends FieldDefinition>(field: T, language: Language): T {
+  const label = field.attributes?.labels?.[language];
+  if (!label && !field.table) return field;
+  return {
+    ...field,
+    ...(label && {
+      name: label,
+      ...(field.layoutElement?.kind === 'group' && { layoutElement: { ...field.layoutElement, text: label } }),
+    }),
+    ...(field.table && { table: { ...field.table, fields: field.table.fields.map((child) => ({
+      ...child, name: child.attributes?.labels?.[language] ?? child.name,
+    })) } }),
+  };
 }

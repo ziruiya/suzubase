@@ -154,6 +154,10 @@ function SelectedFieldEditor({
 
   function buildAttributes(): FieldAttributes | null {
     const attrs: FieldAttributes = {};
+    if (initialAttrs.labels) {
+      const label = field.layoutElement?.kind === 'group' ? layoutText.trim() || name.trim() : name.trim();
+      if (label) attrs.labels = { ...initialAttrs.labels, [language]: label };
+    }
     if (directoryType(editedType) && selectorCandidates.length) {
       attrs.selectorCandidates = selectorCandidates;
     }
@@ -204,8 +208,9 @@ function SelectedFieldEditor({
       const formula = editedType === 'calculation' || (editedType === 'text' && values.has('formula'))
         ? readFormula(values, 'formula', t('invalidFormula'))
         : undefined;
+      const attributes = buildAttributes();
       const patch: Record<string, unknown> = {
-        name: name.trim(),
+        name: attributes?.labels?.ja ?? name.trim(),
         type: editedType,
         required: canRequire ? required : false,
         uniqueValue: fieldContract[editedType].unique && !(editedType === 'text' && formula) ? uniqueValue : false,
@@ -214,15 +219,24 @@ function SelectedFieldEditor({
           label: opt.label.trim() || opt.value,
           disabled: opt.disabled,
         })) : [],
-        attributes: buildAttributes(),
-        ...(editedType === 'table' && { table: tableSettings(values, t('invalidFormula')) }),
+        attributes,
+        ...(editedType === 'table' && { table: (() => {
+          const table = tableSettings(values, t('invalidFormula'));
+          return { ...table, fields: table.fields.map((child) => {
+            const original = field.table?.fields.find(({ fieldId }) => fieldId === child.fieldId);
+            const attrs = original?.attributes;
+            if (!attrs) return child;
+            const labels = attrs.labels && { ...attrs.labels, [language]: child.name };
+            return { ...child, name: labels?.ja ?? child.name, attributes: child.type === 'number' ? { ...attrs, labels } : { labels } };
+          }) };
+        })() }),
         ...(editedType === 'related' && { related: JSON.parse(String(values.get('related'))) }),
         ...(editedType === 'lookup' && { lookup: JSON.parse(String(values.get('lookup'))) }),
         ...((editedType === 'calculation' || (editedType === 'text' && formula !== undefined)) && { formula: formula ?? null }),
         ...(editedType === 'layout' && field.layoutElement && {
           layoutElement: field.layoutElement.kind === 'separator' || field.layoutElement.kind === 'blank'
             ? { kind: field.layoutElement.kind }
-            : { kind: field.layoutElement.kind, text: layoutText.trim() || name.trim() },
+            : { kind: field.layoutElement.kind, text: attributes?.labels?.ja ?? (layoutText.trim() || name.trim()) },
         }),
         ...(editedType === 'text' && searchMode && { searchMode }),
       };
@@ -568,7 +582,7 @@ export function PropertyPanel({
   onCompletePending: (payload: Record<string, unknown>) => Promise<void>;
   onDiscardPending: () => void;
 }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
 
   return <aside className="property-panel stack" aria-label={t('propertyPanelTitle')}>
     <h3>{t('propertyPanelTitle')}</h3>
@@ -577,7 +591,7 @@ export function PropertyPanel({
         busy={busy} onComplete={onCompletePending} onDiscard={onDiscardPending} />
     ) : selectedField ? (
       <SelectedFieldEditor
-        key={selectedField.fieldId}
+        key={selectedField.fieldId + (selectedField.attributes?.labels ? language : '')}
         field={selectedField}
         fields={fields}
         layout={layout}

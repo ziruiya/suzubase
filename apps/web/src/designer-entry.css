@@ -1,0 +1,29 @@
+.designer-entry { padding: 1rem; gap: 1rem; }
+.designer-entry header p { margin: .4rem 0 0; }
+.designer-entry-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: .75rem;
+}
+.designer-entry .designer-entry-card {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: .45rem;
+  padding: 1rem;
+  text-align: left;
+  white-space: normal;
+}
+.designer-entry-card > span { font-size: 1.4rem; line-height: 1; }
+.designer-entry .designer-entry-card[aria-pressed="true"] {
+  border-color: currentColor;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.designer-entry .designer-entry-blank {
+  grid-auto-flow: column;
+  justify-content: start;
+  align-items: center;
+  gap: .75rem;
+  min-height: 4rem;
+}
+.designer-entry-actions { padding-block: .6rem; }

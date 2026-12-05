@@ -1,3 +1,5 @@
+import { generateUniqueCode } from '@suzubase/shared-types';
+export { generateUniqueCode };
 import type { FieldAttributes, FieldOption, FieldType, LayoutElement } from '@suzubase/shared-types';
 import type { Field } from './api';
 import { componentCategories, type Language } from './i18n';
@@ -280,15 +282,6 @@ export const componentCatalog: readonly ComponentDefinition[] = [
 ];
 
 export const categoryOrder: readonly CategoryKey[] = ['common', 'input', 'selection', 'integration', 'layout', 'system'];
-
-export function generateUniqueCode(base: string, existingCodes: Iterable<string>): string {
-  const taken = new Set(existingCodes);
-  const cleanBase = base.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, 'f_').slice(0, 48) || 'field';
-  if (!taken.has(cleanBase)) return cleanBase;
-  let counter = 2;
-  while (taken.has(`${cleanBase}_${counter}`)) counter += 1;
-  return `${cleanBase}_${counter}`;
-}
 
 export function generateUniqueName(base: string, existingNames: Iterable<string>): string {
   const taken = new Set(existingNames);

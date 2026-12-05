@@ -2,7 +2,7 @@ import { directoryType, type DirectoryType, type SelectorOptions } from './selec
 import { calculationDisplayFormats, isRecordInput, multiOptionFieldTypes, type FieldAttributes, type FieldType, type FormLayout, type ViewConfiguration } from '@suzubase/shared-types';
 import { useEffect, useState, type FormEvent } from 'react';
 import { FormDesigner } from './form-designer';
-import { LanguageSwitcher, useLanguage } from './i18n';
+import { localizedField, LanguageSwitcher, useLanguage } from './i18n';
 import { PermissionsSettings } from './permissions-settings';
 import { NotificationSettings } from './notification-settings';
 import { WorkflowSettings } from './workflow-settings';
@@ -289,6 +289,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
   initialTab?: (typeof tabs)[number];
 }) {
   const { token } = session;
+  const { language } = useLanguage();
   const path = appPath(app.id);
   const [tab, setTab] = useState<(typeof tabs)[number]>(initialTab ?? 'Form');
   const [draft, setDraft] = useState<Draft>();
@@ -298,7 +299,8 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
   const [preflight, setPreflight] = useState<unknown>();
   const [migration, setMigration] = useState('');
   const [workflowFallback, setWorkflowFallback] = useState(false);
-  const definitions = draft?.version ? draft.fields : draft?.publishedFields ?? app.fields;
+  const definitions = (draft?.version ? draft.fields : draft?.publishedFields ?? app.fields)
+    .map((field) => localizedField(field, language));
   const layout = draft?.formLayout ?? app.formLayout;
   const views: ViewConfiguration = {
     defaultId: draft ? draft.defaultId : app.defaultId,

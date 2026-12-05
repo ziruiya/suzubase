@@ -1,3 +1,5 @@
+import { DesignerEntry } from './designer-entry';
+import { useLanguage } from './i18n';
 import type { AggregateResult, ChartDefinition } from '@suzubase/shared-types';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api, appPath, json, message, type AppSummary, type Field, type Session } from './api';
@@ -45,7 +47,7 @@ type WidgetOutcome =
   | { state: 'missing-target' }
   | { state: 'unknown-type' };
 
-type Navigate = (appId: string, recordId?: string) => void;
+type Navigate = (appId: string, recordId?: string, settingsTab?: 'Form') => void;
 
 const WIDGET_TITLES: Record<string, string> = {
   'announcements': 'Announcements',
@@ -215,7 +217,6 @@ function SpaceListView({ session, data, openSpace, reload }: {
   </div>;
 }
 
-interface TemplateInfo { id: string; name: string; category: string; description: string; creates: string[] }
 
 interface CreationPreviewColumn { header: string; name: string; type: string; mixed: boolean; note: string | null; samples: string[] }
 interface CreationPreview { kind: string; encoding: string | null; rowCount: number; columns: CreationPreviewColumn[] }
@@ -333,8 +334,8 @@ function AppGridView({ session, widget, data, navigate, favorites }: {
 }) {
   const { token, profile } = session;
   const [creating, setCreating] = useState(false);
-  const [templates, setTemplates] = useState<TemplateInfo[]>([]);
-  const [spaces, setSpaces] = useState<SpaceSummary[]>([]);
+  const [importing, setImporting] = useState(false);
+  const { t } = useLanguage();
   const [error, setError] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [selectedGroup, setSelectedGroup] = useState('');
@@ -350,23 +351,8 @@ function AppGridView({ session, widget, data, navigate, favorites }: {
     (!favoritesOnly || app.isFavorite) && (!groupId || app.groupId === groupId));
   const canFavorite = !profile.guest && !profile.sampleGuest;
   const canCreate = profile.isAdmin || profile.canCreateApps || profile.allowAppCreation;
-  useEffect(() => {
-    if (!creating) return;
-    void api<TemplateInfo[]>('/templates', token).then(setTemplates).catch(() => undefined);
-    void api<SpaceSummary[]>('/spaces', token).then(setSpaces).catch(() => undefined);
-  }, [creating]);
-  async function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    try {
-      const app = await api<AppSummary>('/apps', token, json('POST', {
-        code: formData.get('code'), name: formData.get('name'),
-        ...(formData.get('template') && { template: formData.get('template') }),
-        ...(formData.get('spaceId') && { spaceId: formData.get('spaceId') }),
-      }));
-      navigate(app.id);
-    } catch (error) { setError(message(error)); }
-  }
+  if (creating && canCreate) return <DesignerEntry token={token} onCancel={() => setCreating(false)}
+    onCreate={(appId) => navigate(appId, undefined, 'Form')} />;
   return <div className="stack">
     <div className="toolbar">
       {canFavorite && <label className="option"><input type="checkbox" checked={favoritesOnly}
@@ -377,28 +363,13 @@ function AppGridView({ session, widget, data, navigate, favorites }: {
         {[...groups].sort(([, a], [, b]) => a.localeCompare(b)).map(([id, name]) =>
           <option key={id} value={id}>{name}</option>)}
       </select></label>}
-      {widget.config.showCreate !== false && canCreate &&
-        <button className="primary" onClick={() => setCreating(!creating)}>{creating ? 'キャンセル' : '新しいアプリ'}</button>}
+      {widget.config.showCreate !== false && canCreate && <>
+        <button className="primary" onClick={() => setCreating(true)}>{t('entryCreate')}</button>
+        <button type="button" aria-expanded={importing} onClick={() => setImporting(!importing)}>{t('entryImport')}</button>
+      </>}
     </div>
     {error && <p className="error" role="alert">{error}</p>}
-    {creating && <form className="panel stack" onSubmit={(event) => void create(event)}>
-      <label>名前<input name="name" required /></label>
-      <label>アプリコード<input name="code" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
-      {spaces.length > 0 && <label>スペース<select name="spaceId">
-        <option value="">スペースなし（テナント直下）</option>
-        {spaces.map((space) => <option key={space.id} value={space.id}>{space.name}</option>)}
-      </select></label>}
-      <fieldset className="stack"><legend>テンプレート</legend>
-        <label className="option"><input type="radio" name="template" value="" defaultChecked /> 空白のアプリ</label>
-        {templates.map((template) => <label className="option" key={template.id}>
-          <input type="radio" name="template" value={template.id} />
-          <span><strong>{template.name}</strong> <small className="muted">{template.category} · {template.creates.join(' + ')}</small>
-          <br /><small>{template.description}</small></span>
-        </label>)}
-      </fieldset>
-      <button className="primary">アプリを作成</button>
-    </form>}
-    {creating && canCreate && <CreateFromFile token={token} navigate={navigate} />}
+    {importing && canCreate && <CreateFromFile token={token} navigate={navigate} />}
     <div className="app-grid">{visible.map((app) =>
       <div className="app-grid-item" key={app.id}>
         <button type="button" className="app-card" onClick={() => navigate(app.id)}>
