@@ -5,7 +5,7 @@ import {
 import type { FormLayout, ViewConfiguration } from '@suzubase/shared-types';
 import { api, ApiError, appPath, json, message, type App, type Field, type Session } from './api';
 import { insertCanvasField, type CanvasSource, type CanvasTarget } from './canvas-layout';
-import { buildNewFieldPayload, type ComponentDefinition } from './component-catalog';
+import { buildNewFieldPayload, generateUniqueCode, type ComponentDefinition } from './component-catalog';
 import { ComponentPanel } from './component-panel';
 import { canvasCollision, FormCanvas, type FormCanvasHandle } from './form-canvas';
 import { completeLayout } from './form-layout';
@@ -77,6 +77,27 @@ export function FormDesigner({
     }
   }
 
+  async function postFieldWithUniqueCode(payload: Record<string, unknown>, baseCode: string): Promise<Field> {
+    const taken = new Set(definitions.map((f) => f.code));
+    let candidate = String(payload.code || generateUniqueCode(baseCode, taken));
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      try {
+        return await api<Field>(path + '/fields', token, json('POST', { ...payload, code: candidate }));
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409 && attempt < 9) {
+          taken.add(candidate);
+          const match = /_(\d+)$/.exec(candidate);
+          const nextNum = match ? Number(match[1]) + 1 : 2;
+          const stem = match ? candidate.slice(0, match.index) : candidate;
+          candidate = generateUniqueCode(`${stem.slice(0, 40)}_${nextNum}`, taken);
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw new Error(t('failed'));
+  }
+
   async function handleAdd(item: ComponentDefinition, target: CanvasTarget) {
     setError('');
     setNotice('');
@@ -90,7 +111,7 @@ export function FormDesigner({
       await flushCanvas();
       const baseLayout = canvasRef.current?.currentLayout() ?? completeLayout(definitions, layout);
       const payload = buildNewFieldPayload(item, definitions, language);
-      const created = await api<Field>(path + '/fields', token, json('POST', payload));
+      const created = await postFieldWithUniqueCode(payload, item.preset ?? item.layoutKind ?? item.type);
       const nextGroupIds = new Set([
         ...definitions.filter((f) => f.layoutElement?.kind === 'group').map((f) => f.fieldId),
         ...(created.layoutElement?.kind === 'group' ? [created.fieldId] : []),
@@ -116,7 +137,7 @@ export function FormDesigner({
     try {
       await flushCanvas();
       const baseLayout = canvasRef.current?.currentLayout() ?? completeLayout(definitions, layout);
-      const created = await api<Field>(path + '/fields', token, json('POST', payload));
+      const created = await postFieldWithUniqueCode(payload, pendingAdd.item.type);
       const groupIds = new Set(definitions.filter((f) => f.layoutElement?.kind === 'group').map((f) => f.fieldId));
       const inserted = insertCanvasField(baseLayout, created.fieldId, pendingAdd.target, groupIds);
       await api(path + '/draft/layout', token, json('PUT', inserted.rows));

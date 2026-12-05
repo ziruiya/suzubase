@@ -224,7 +224,7 @@ function SelectedFieldEditor({
             ? { kind: field.layoutElement.kind }
             : { kind: field.layoutElement.kind, text: layoutText.trim() || name.trim() },
         }),
-        ...(editedType === 'text' && { searchMode: searchMode || null }),
+        ...(editedType === 'text' && searchMode && { searchMode }),
       };
       const initialInList = isFieldInDefaultListView(field, views);
       await onSave(patch, canShowInList && showInList !== initialInList ? showInList : undefined);
@@ -472,7 +472,6 @@ function SelectedFieldEditor({
       {savedNotice && !error && <p role="status" className="notice">{t('savedFieldNotice')}</p>}
       <div className="inline">
         <button type="submit" className="primary" disabled={busy}>{t('saveFieldBtn')}</button>
-        {canShowInList && showInList !== initialInList && <span className="muted">·</span>}
       </div>
     </form>
 

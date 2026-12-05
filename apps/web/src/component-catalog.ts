@@ -73,7 +73,7 @@ export const componentCatalog: readonly ComponentDefinition[] = [
     type: 'attachment',
     icon: '📎',
     name: { ja: 'ファイル', zh: '附件' },
-    description: { ja: '写真や資料PDFなどを添付して保存したいときに使います', zh: '用于上传照片、文档或表格等文件' },
+    description: { ja: '写真や書類などのファイルを添付して保存したいときに使います', zh: '用于上传照片、文档或表格等文件' },
   },
   {
     id: 'common-user',
@@ -123,7 +123,7 @@ export const componentCatalog: readonly ComponentDefinition[] = [
     type: 'url',
     icon: '🔗',
     name: { ja: 'リンク', zh: '链接' },
-    description: { ja: 'Webサイトや社内資料のアドレスを貼るときに使います', zh: '用于保存网页地址或在线文档链接' },
+    description: { ja: 'ウェブサイトや社内資料のアドレスを貼るときに使います', zh: '用于保存网页地址或在线文档链接' },
   },
   {
     id: 'input-money',

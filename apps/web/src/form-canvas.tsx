@@ -330,10 +330,16 @@ export function FormCanvas({
           target={{ kind: 'gap', before: row.id, group: groupId && current[index - 1]?.groupFieldId === groupId ? groupId : undefined }}>
           <span>{t('drop')}</span>
         </DropZone>
-        {(group || standaloneGroup) && <DropZone id={'group:' + (group ?? standaloneGroup)!.fieldId} className="canvas-group"
+        {(group || standaloneGroup) && <DropZone id={'group:' + (group ?? standaloneGroup)!.fieldId} className={'canvas-group' + (group && selected === group.fieldId ? ' selected' : '')}
           target={{ kind: 'group', group: (group ?? standaloneGroup)!.fieldId, row: row.id }}>
-          {group && <><LayoutField field={group} /><DragHandle label={t('dragGroup')} source={{ kind: 'group', id: group.fieldId }} /></>}
-          {standaloneGroup && <span>{t('group')} · {standaloneGroup.layoutElement?.text || standaloneGroup.name}</span>}
+          {group && <><div className="canvas-group-title" data-field={group.fieldId} onClick={(event) => {
+            event.stopPropagation();
+            selectField(group.fieldId);
+          }}><LayoutField field={group} /></div><DragHandle label={t('dragGroup')} source={{ kind: 'group', id: group.fieldId }} /></>}
+          {standaloneGroup && <span className="canvas-group-title" onClick={(event) => {
+            event.stopPropagation();
+            selectField(standaloneGroup.fieldId);
+          }}>{t('group')} · {standaloneGroup.layoutElement?.text || standaloneGroup.name}</span>}
         </DropZone>}
         <section className="canvas-row" data-row={row.id} aria-label={t('row') + ' ' + (index + 1)}>
           <div className="canvas-row-header inline">
@@ -377,7 +383,10 @@ export function FormCanvas({
 
   return <section ref={rootRef} className="form-canvas stack" inert={busy} lang={language} tabIndex={0} aria-label={t('layout')}
     onClick={(event) => {
-      if (event.target === event.currentTarget) selectField(undefined);
+      if (event.target === event.currentTarget ||
+        (event.target instanceof HTMLElement && !event.target.closest('.canvas-card, .canvas-group, .canvas-actions, button, input, select, textarea, label, a'))) {
+        selectField(undefined);
+      }
     }}
     onKeyDown={(event) => {
       if (event.key.toLowerCase() !== 'z' || !(event.ctrlKey || event.metaKey) || dragging) return;

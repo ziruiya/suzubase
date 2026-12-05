@@ -45,3 +45,5 @@
 .canvas-gap.canvas-empty.is-over > span { color: #194d99; }
 .canvas-card .layout-blank { min-height: 2rem; border: 1px dashed #d3dce8; border-radius: .3rem; background: #f9fbfd; }
 .canvas-card.canvas-pending { border-style: dashed; background: #f4f9ff; }
+.canvas-group-title { cursor: pointer; }
+.canvas-group.selected { outline: 2px solid var(--canvas-blue); outline-offset: 2px; border-radius: .4rem; }

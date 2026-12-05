@@ -195,7 +195,7 @@ export function RuntimeField({
       <option value="">{options ? translate?.('chooseOption') ?? '選択してください' : translate?.('loadingOptions') ?? '読み込み中…'}</option>
       {value && !options?.some(({ id }) => id === value) && <option value={value}>{value}</option>}
       {options?.map(({ id, name, disabled }) => <option key={id} value={id} disabled={disabled}>
-        {name}{disabled ? '（利用停止）' : ''}
+        {name}{disabled ? (translate?.('inactiveOption') ?? '（利用停止）') : ''}
       </option>)}
     </select>;
   }
