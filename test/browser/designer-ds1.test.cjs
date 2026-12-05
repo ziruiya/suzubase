@@ -136,8 +136,8 @@ test('DS-1 edits a published grouped form, persists draft layout and edits formu
     assert.equal((await put).request().postDataJSON().at(-1).groupFieldId, undefined);
     await saved.waitFor();
 
-    await button('Edit Total').click();
-    const formula = page.locator('.formula-editor').first();
+    await card(total).click();
+    const formula = page.locator('.property-panel .formula-editor').first();
     await formula.getByRole('button', { name: 'Quantity', exact: true }).first().click();
     await formula.getByRole('button', { name: '删除选中的令牌' }).click();
     await formula.getByRole('button', { name: '求和', exact: true }).click();
@@ -145,13 +145,11 @@ test('DS-1 edits a published grouped form, persists draft layout and edits formu
     await formula.getByRole('button', { name: 'Quantity', exact: true }).click();
     const patch = page.waitForResponse((response) => response.request().method() === 'PATCH' &&
       response.url().endsWith('/draft/fields/' + total.fieldId) && response.ok());
-    await page.locator('form').filter({ has: page.getByRole('heading', { name: 'Edit Total' }) })
-      .getByRole('button', { name: 'Save field to draft', exact: true }).click();
+    await page.locator('.property-panel').getByRole('button', { name: '保存设置', exact: true }).click();
     assert.deepEqual((await patch).request().postDataJSON().formula,
       [{ kind: 'function', name: 'SUM', args: [[{ kind: 'field', fieldId: qty.fieldId }]] }]);
-    await button('Edit Lines').click();
-    const childFormula = page.locator('form').filter({ has: page.getByRole('heading', { name: 'Edit Lines' }) })
-      .locator('.formula-editor');
+    await card(table).click();
+    const childFormula = page.locator('.property-panel .formula-editor');
     await childFormula.getByRole('button', { name: 'Units', exact: true }).first().waitFor();
     await childFormula.getByRole('button', { name: '清空公式' }).click();
     await childFormula.getByRole('button', { name: '绝对值', exact: true }).click();
@@ -159,8 +157,7 @@ test('DS-1 edits a published grouped form, persists draft layout and edits formu
     await childFormula.getByRole('button', { name: 'Units', exact: true }).click();
     const childPatch = page.waitForResponse((response) => response.request().method() === 'PATCH' &&
       response.url().endsWith('/draft/fields/' + table.fieldId) && response.ok());
-    await page.locator('form').filter({ has: page.getByRole('heading', { name: 'Edit Lines' }) })
-      .getByRole('button', { name: 'Save field to draft', exact: true }).click();
+    await page.locator('.property-panel').getByRole('button', { name: '保存设置', exact: true }).click();
     const [units, lineTotal] = (await childPatch).request().postDataJSON().table.fields;
     assert.deepEqual(lineTotal.formula, [{ kind: 'function', name: 'ABS', args: [[{ kind: 'field', fieldId: units.fieldId }]] }]);
   } finally {
