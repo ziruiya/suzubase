@@ -185,11 +185,14 @@ function callText(name: 'CONCAT' | 'LEFT' | 'RIGHT' | 'MID' | 'LEN' | 'CONTAINS'
     if (kind !== 'number') throw new Error(name + ' requires numeric counts');
     return value === null ? null : new arithmetic(value);
   });
+  const { value } = input;
+  const hasBlank = value === null || counts.some((count) => count === null);
+  if (!validating && hasBlank) return blank;
   if (counts.some((count, index) => count !== null && (!count.isInteger() || count.lt(name === 'MID' && index === 0 ? 1 : 0)))) {
-    return invalidValue(blank, validating, name + ' requires integer counts of at least 0 and a start of at least 1');
+    throw new Error(name + ' requires integer counts of at least 0 and a start of at least 1');
   }
-  if (input.value === null || counts.some((count) => count === null)) return blank;
-  const characters = [...input.value];
+  if (hasBlank) return blank;
+  const characters = [...value];
   // Clamp before converting to JS numbers so large Decimal counts stay safe.
   const index = (count: Decimal) => arithmetic.min(count, characters.length).toNumber();
   if (name === 'LEFT') return { kind: 'text', value: characters.slice(0, index(counts[0]!)).join('') };
