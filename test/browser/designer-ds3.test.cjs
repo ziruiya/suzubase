@@ -233,17 +233,30 @@ test('DS-3 bilingual entry, eight layouts, sample opt-in, and customer and invoi
     await entry.getByText('客户管理', { exact: true }).click();
     assert.equal(await entry.getByRole('checkbox', { name: '同时放入示例数据（之后可以删）' }).isChecked(), false);
     await button('用这个模板创建').waitFor();
-    await entry.getByLabel('语言').selectOption('ja');
-    const blank = await create(() => button('空白から作る').click());
+    const blank = await create(() => button('从空白开始').click());
+    assert.equal(blank.name, '新建应用');
     assert.deepEqual((await get('/apps/' + blank.id + '/draft')).publishedFields, []);
     assert.equal(await canvas.locator('[data-field]').count(), 0);
+    await canvas.getByText('将左侧组件拖到这里，或点击左侧组件直接添加。').waitFor();
+    await designer.getByRole('button', { name: '修改应用名称' }).click();
+    await designer.getByLabel('应用名称', { exact: true }).fill('架空の白紙');
+    const renamed = page.waitForResponse((response) => response.request().method() === 'PATCH' &&
+      new URL(response.url()).pathname === `/api/apps/${blank.id}/settings`);
+    await button('保存名称').click();
+    assert.equal((await (await renamed).json()).name, '架空の白紙');
+    await designer.getByLabel('语言').selectOption('ja');
 
     for (const template of templates) {
       await portal();
       await openEntry();
       const app = await select(template, true);
       assert.equal(app.name, template.names[0]);
-      const fields = verifyStructure(await get('/apps/' + app.id + '/draft'), template);
+      const draft = await get('/apps/' + app.id + '/draft');
+      const fields = verifyStructure(draft, template);
+      assert.deepEqual(await canvas.locator('.canvas-row[data-row]').evaluateAll((rows) =>
+        rows.map((row) => [...row.querySelectorAll('.canvas-card[data-field]')].map((card) => ({
+          fieldId: card.dataset.field, width: Number(card.dataset.width),
+        })))), draft.formLayout.map(({ cells }) => cells.map(({ fieldId, width }) => ({ fieldId, width }))));
       const list = await records(app.id);
       assert.equal(list.items.length, template.count, template.names[0]);
       if (template.children) {
@@ -257,6 +270,10 @@ test('DS-3 bilingual entry, eight layouts, sample opt-in, and customer and invoi
         }
         assert.deepEqual(totals.sort(), ['3300', '5400']);
         assert.deepEqual(subtotals.sort(), ['2400,400,500', '3000,2400']);
+      }
+      if (template === templates[0]) {
+        await expectRequest(200, `/apps/${app.id}/records/${list.items[0].id}`, { method: 'DELETE', token });
+        assert.equal((await records(app.id)).items.length, template.count - 1);
       }
       if (fields['粗利']) {
         assert.deepEqual(list.items.map(({ data }) => data[fields['粗利'].fieldId]).sort(), ['12000', '54000', '60000']);
