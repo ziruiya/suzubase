@@ -325,7 +325,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await signIn(mobile, admin);
     await mobile.getByRole('button', { name: 'R2 Custom Browser' }).and(mobile.locator('.app-card')).click();
-    await mobile.getByText('Customization is disabled on mobile screens.').waitFor();
+    await mobile.getByText('モバイル画面ではカスタマイズは無効です。').waitFor();
     await mobile.close();
 
     await page.getByRole('button', { name: 'ログアウト' }).click();

@@ -74,7 +74,7 @@ test('G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen
           const bar = page.locator('.workflow-actions');
           assert.equal(await bar.evaluate((element) => getComputedStyle(element).position), 'sticky');
           await page.getByRole('button', { name: 'Approve step' }).click();
-          const confirm = page.getByRole('dialog', { name: 'Confirm workflow action' });
+          const confirm = page.getByRole('dialog', { name: 'ワークフロー操作の確認' });
           await confirm.waitFor();
           assert.match(await confirm.innerText(), /レコード 1 · Open → Review/);
           const confirmBox = await confirm.boundingBox();

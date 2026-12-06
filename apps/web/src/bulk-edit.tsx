@@ -82,7 +82,7 @@ export function BulkEdit({ app, path, rows, session, done, close, directory }: {
       {field && <div className="stack">
         <label className="option"><input type="checkbox" checked={clear} onChange={(event) => setClear(event.target.checked)} /> {t('f1ClearField')}</label>
         {!clear && <>
-          <label htmlFor={'field-' + field.fieldId} id={'field-' + field.fieldId + '-label'}>New value for {field.name}</label>
+          <label htmlFor={'field-' + field.fieldId} id={'field-' + field.fieldId + '-label'}>{t('f1NewFieldValue', { name: field.name })}</label>
           <RuntimeField key={field.fieldId} field={field} value={value} onChange={setValue} onPending={(names) => setPending(names.length > 0)}
             session={session} app={app} disabled={busy} directory={directory} />
         </>}

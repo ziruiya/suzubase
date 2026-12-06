@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import { api, type Session } from './api';
 
@@ -197,6 +198,7 @@ export function CustomizationRuntime({
   appId, session, event, payload, active = true, stylesEnabled = true, desktopSupported = true,
   onFieldSet, onSubmitRequest,
 }: Props) {
+  const { t } = useLanguage();
   const frame = useRef<HTMLIFrameElement>(null);
   const frameTimeout = useRef<number | undefined>(undefined);
   const resourceFingerprint = useRef<string | undefined>(undefined);
@@ -515,13 +517,13 @@ export function CustomizationRuntime({
     }, '*');
   }, [appId, event]);
 
-  return <section aria-label="Desktop customization" className="customization-runtime">
-    {busy && active && desktopSupported && <p role="status">Loading isolated customization…</p>}
-    {!desktopSupported && <p role="status">Customization is disabled on mobile screens.</p>}
-    {failed && <p role="alert">Customization is unavailable; the normal page remains active.</p>}
+  return <section aria-label={t('f1DesktopCustomization')} className="customization-runtime">
+    {busy && active && desktopSupported && <p role="status">{t('f1CustomizationLoading')}</p>}
+    {!desktopSupported && <p role="status">{t('f1CustomizationMobile')}</p>}
+    {failed && <p role="alert">{t('f1CustomizationUnavailable')}</p>}
     <iframe
       ref={frame}
-      title="SuzuBase isolated customization"
+      title={t('f1CustomizationFrame')}
       sandbox="allow-scripts"
       style={{ display: 'none', width: 0, height: 0, border: 0 }}
     />

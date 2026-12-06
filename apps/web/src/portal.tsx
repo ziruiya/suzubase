@@ -295,8 +295,8 @@ function CreateFromFile({ token, navigate }: { token: string; navigate: Navigate
         setEncoding(event.target.value);
         if (payload) void runPreview(payload, event.target.value);
       }}>
-        <option value="utf-8">UTF-8</option>
-        <option value="shift_jis">Shift_JIS</option>
+        <option value="utf-8">{t('f1Utf8')}</option>
+        <option value="shift_jis">{t('f1ShiftJis')}</option>
       </select></label>}
       <table className="data-table"><thead><tr><th>{t('f1Column')}</th><th>{t('f1FieldName')}</th><th>{t('f1Type')}</th><th>{t('f1Samples')}</th></tr></thead>
         <tbody>{preview.columns.map((column, index) => <tr key={column.header}>

@@ -65,6 +65,11 @@ const runStatusLabels: Partial<Record<string, MessageKey>> = {
   BLOCKED_CYCLE: 'f1BlockedCycle',
   CHAIN_DEPTH_EXCEEDED: 'f1ChainDepth',
   CHAIN_PAUSED: 'f1ChainPaused',
+  PENDING: 'f1Pending',
+  SKIPPED: 'f1Skipped',
+  RETRY_SCHEDULED: 'f1Queued',
+  DELIVERY_UNCERTAIN: 'f1DeliveryUncertain',
+  PERMANENT_FAILED: 'f1PermanentFailure',
   MANUAL_REVIEW_REQUIRED: 'f1ManualReview',
 };
 
@@ -257,8 +262,8 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
         <thead><tr><th>{t('f1Rule')}</th><th>{t('f1Enabled')}</th><th>{t('f1Success')}</th><th>{t('f1Failure')}</th><th>{t('f1Skipped')}</th>
           <th>{t('f1LastStatus')}</th><th>{t('f1LastRun')}</th><th>{t('f1LastError')}</th></tr></thead>
         <tbody>{summary.rules.map((rule) => <tr key={rule.ruleId}>
-          <td>{rule.name}{rule.authPausedAt && <span className="badge" title={'Authorization paused since ' + rule.authPausedAt + '. Re-approve an execution grant to resume.'}> {t('f1AuthorizationPaused')}</span>}</td><td>{rule.enabled ? t('f1Yes') : 'No'}</td><td>{rule.succeeded}</td>
-          <td>{rule.failed}</td><td>{rule.skipped}</td><td>{rule.lastStatus ?? '—'}</td>
+          <td>{rule.name}{rule.authPausedAt && <span className="badge" title={'Authorization paused since ' + rule.authPausedAt + '. Re-approve an execution grant to resume.'}> {t('f1AuthorizationPaused')}</span>}</td><td>{t(rule.enabled ? 'f1Yes' : 'f1No')}</td><td>{rule.succeeded}</td>
+          <td>{rule.failed}</td><td>{rule.skipped}</td><td>{rule.lastStatus ? statusLabel(rule.lastStatus) : '—'}</td>
           <td>{formatTime(rule.lastRunAt)}</td><td>{rule.lastError ?? '—'}</td>
         </tr>)}</tbody>
       </table></div>
@@ -346,7 +351,7 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
       <div className="inline"><button type="submit" className="primary" disabled={busy}>{t('f1SaveEndpoint')}</button></div>
     </form>
     <div className="automation-scroll"><table>
-      <thead><tr><th>{t('f1Name')}</th><th>URL</th><th>{t('f1Policy')}</th><th>{t('f1KeyVersion')}</th><th>{t('f1Validated')}</th><th></th></tr></thead>
+      <thead><tr><th>{t('f1Name')}</th><th>{t('f1Url')}</th><th>{t('f1Policy')}</th><th>{t('f1KeyVersion')}</th><th>{t('f1Validated')}</th><th></th></tr></thead>
       <tbody>{endpoints.map((endpoint) => <tr key={endpoint.id}>
         <td>{endpoint.name}</td><td>{endpoint.url}</td><td>{policyLabel(endpoint.policy)}</td>
         <td>{endpoint.keyVersion}{endpoint.previousKeyVersion ? ' (previous ' + endpoint.previousKeyVersion + ')' : ''}</td>
@@ -368,7 +373,7 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
     </div>
     <div className="automation-scroll"><table>
       <thead><tr><th>{t('f1CreatedAt')}</th><th>{t('f1DeliveryId')}</th><th>{t('f1Endpoint')}</th><th>{t('f1Policy')}</th><th>{t('viewWorkflow')}</th>
-        <th>{t('f1Attempts')}</th><th>HTTP</th><th>{t('f1LastError')}</th><th>{t('f1NextAttempt')}</th><th></th></tr></thead>
+        <th>{t('f1Attempts')}</th><th>{t('f1Http')}</th><th>{t('f1LastError')}</th><th>{t('f1NextAttempt')}</th><th></th></tr></thead>
       <tbody>{deliveries.map((delivery) => <tr key={delivery.id}>
         <td>{formatTime(delivery.createdAt)}</td><td>{delivery.deliveryId}</td>
         <td>{delivery.endpointUrl ?? '—'}</td><td>{delivery.policy ? policyLabel(delivery.policy) : '—'}</td><td>{statusLabel(delivery.status)}</td>
@@ -380,7 +385,7 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
     </table></div>
     {!deliveries.length && <p className="muted">{t('f1NoWebhookDeliveries')}</p>}
     {attempts.length > 0 && <div className="automation-scroll"><table>
-      <thead><tr><th>Delivery</th><th>{t('f1Attempt')}</th><th>{t('f1KeyVersion')}</th><th>{t('f1Result')}</th><th>HTTP</th><th>{t('f1Error')}</th><th>{t('f1StartedAt')}</th></tr></thead>
+      <thead><tr><th>{t('f1Delivery')}</th><th>{t('f1Attempt')}</th><th>{t('f1KeyVersion')}</th><th>{t('f1Result')}</th><th>{t('f1Http')}</th><th>{t('f1Error')}</th><th>{t('f1StartedAt')}</th></tr></thead>
       <tbody>{attempts.map((attempt) => <tr key={attempt.id}>
         <td>{deliveries.find((d) => d.id === attempt.deliveryRowId)?.deliveryId ?? attempt.deliveryRowId}</td>
         <td>{attempt.attemptNumber}</td><td>{attempt.keyVersion ?? '—'}</td><td>{attempt.outcome}</td>

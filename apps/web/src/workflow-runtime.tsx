@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import type { RecordResponse } from '@suzubase/shared-types';
 import { api, appPath, json, message, type AppSummary, type Session } from './api';
@@ -19,6 +20,7 @@ type Task = { appId: string; appName: string; recordId: string; recordNo: string
 type TaskPage = { items: Task[]; next: string | null };
 
 export function WorkflowDetail({ record, session, refresh }: { record: RecordResponse; session: Session; refresh: () => void }) {
+  const { t } = useLanguage();
   const [workflow, setWorkflow] = useState<Runtime>();
   const [choice, setChoice] = useState<Choice>();
   const [error, setError] = useState('');
@@ -73,16 +75,16 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
   const sharedReason = workflow.actions.length > 1 && workflow.actions[0].reason
     && workflow.actions.every((action) => action.reason === workflow.actions[0].reason)
     ? workflow.actions[0].reason : null;
-  return <section className="stack" aria-label="Workflow">
+  return <section className="stack" aria-label={t('f1TabWorkflow')}>
     <h2>{workflow.state.name}</h2>
     {workflow.state.instructions && <p style={{ whiteSpace: 'pre-wrap' }}>{workflow.state.instructions}</p>}
     {workflow.attentionReason && <p role="status" className="notice">{workflow.attentionReason}</p>}
-    <p>担当者：{workflow.assignees.map(({ name, disabled }) => name + (disabled ? '（利用停止）' : '')).join('、') || 'なし'}</p>
+    <p>{t('f1AssigneeLabel')}{workflow.assignees.map(({ name, disabled }) => name + (disabled ? '（利用停止）' : '')).join('、') || 'なし'}</p>
     {notice && <p role="status" className="notice">{notice}</p>}
     {workflow.countersign?.map((instance) => <div className="notice stack" key={instance.instanceId}>
-      <p><strong>合議中 · {instance.actionName}</strong></p>
-      <p>合意 · {instance.agreed.map(({ name }) => name).join('、') || 'まだいません'}</p>
-      <p>回答待ち · {instance.pending.map(({ name }) => name).join('、') || '—'}</p>
+      <p><strong>{t('f1CountersignPending')} {instance.actionName}</strong></p>
+      <p>{t('f1Agreed')} {instance.agreed.map(({ name }) => name).join('、') || 'まだいません'}</p>
+      <p>{t('f1WaitingResponses')} {instance.pending.map(({ name }) => name).join('、') || '—'}</p>
     </div>)}
     {error && !choice && <p role="alert">{error}</p>}
     {sharedReason && <p className="notice">{sharedReason}</p>}
@@ -101,16 +103,16 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
         setDirectory(options);
         setAssignees(workflow.assignees.filter(({ disabled }) => !disabled).map(({ id }) => id));
       }).catch((error) => setError(message(error)));
-    }}>担当者を変更</button>}
+    }}>{t('f1ChangeAssignee')}</button>}
     {assignees && <fieldset className="stack">
       <legend>レコード {record.recordNo} の担当者変更</legend>
-      <label>担当者<select multiple value={assignees} onChange={(event) =>
+      <label>{t('f1Assignees')}<select multiple value={assignees} onChange={(event) =>
         setAssignees(Array.from(event.target.selectedOptions, ({ value }) => value))}>
         {directory?.user.filter(({ disabled }) => !disabled).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
       </select></label>
       <div className="inline">
-        <button type="button" disabled={busy || !assignees.length} onClick={() => void submit('/reassign', { userIds: assignees })}>担当者を保存</button>
-        <button type="button" disabled={busy} onClick={() => setAssignees(undefined)}>キャンセル</button>
+        <button type="button" disabled={busy || !assignees.length} onClick={() => void submit('/reassign', { userIds: assignees })}>{t('f1SaveAssignees')}</button>
+        <button type="button" disabled={busy} onClick={() => setAssignees(undefined)}>{t('f1Cancel')}</button>
       </div>
     </fieldset>}
     {workflow.repairStates.length > 0 && !repairing && <button type="button" disabled={busy} onClick={() => {
@@ -119,7 +121,7 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
         setDirectory(options);
         setRepairing(true);
       }).catch((error) => setError(message(error)));
-    }}>プロセスを修復</button>}
+    }}>{t('f1RepairWorkflow')}</button>}
     {repairing && <form className="notice stack" onSubmit={(event) => {
       event.preventDefault();
       const values = new FormData(event.currentTarget);
@@ -128,33 +130,33 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
         ...(users.length > 0 && { userIds: users }) });
     }}>
       <h3>レコード {record.recordNo} の修復</h3>
-      <p>現在のステータス：{workflow.state.name}</p>
-      <label>移動先のステータス<select name="state" required defaultValue="">
-        <option value="">ステータスを選択</option>
+      <p>{t('f1CurrentStateColon')}{workflow.state.name}</p>
+      <label>{t('f1TargetState')}<select name="state" required defaultValue="">
+        <option value="">{t('f1ChooseState')}</option>
         {workflow.repairStates.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
       </select></label>
-      <label>担当者（任意） <select name="assignees" multiple>
+      <label>{t('f1OptionalAssignee')} <select name="assignees" multiple>
         {directory?.user.filter(({ disabled }) => !disabled).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
       </select></label>
-      <p className="muted">担当者を空欄にすると、移動先ステータスのルールに従います。</p>
-      <label>理由<textarea name="reason" required maxLength={2000} /></label>
+      <p className="muted">{t('f1RepairAssigneesHelp')}</p>
+      <label>{t('f1Reason')}<textarea name="reason" required maxLength={2000} /></label>
       <div className="inline">
-        <button type="submit" className="danger" disabled={busy}>修復の確認</button>
-        <button type="button" disabled={busy} onClick={() => setRepairing(false)}>キャンセル</button>
+        <button type="submit" className="danger" disabled={busy}>{t('f1ConfirmRepair')}</button>
+        <button type="button" disabled={busy} onClick={() => setRepairing(false)}>{t('f1Cancel')}</button>
       </div>
     </form>}
     <button type="button" aria-expanded={history !== undefined} onClick={() => {
       if (history) { setHistory(undefined); return; }
       void api<WorkflowEvent[]>(path + '/history', token).then(setHistory).catch((error) => setError(message(error)));
     }}>{history ? 'ワークフロー履歴を隠す' : 'ワークフロー履歴を表示'}</button>
-    {history && <ol className="history" aria-label="Workflow history">{history.map((event) => <li key={event.eventId}>
+    {history && <ol className="history" aria-label={t('f1WorkflowHistory')}>{history.map((event) => <li key={event.eventId}>
       <strong>{event.kind === 'WORKFLOW_REPAIR' ? 'ワークフロー修復' : event.action ??
         (event.kind === 'workflow-reassigned' ? '担当者変更' : event.kind === 'workflow-pool' ? '管理者レビュー' : 'ワークフロー開始')}</strong> · {event.actor}
       <time>{new Date(event.occurredAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</time>
       <div>{event.from ? event.from + ' → ' : ''}{event.to}</div>
       {event.reason && <p>{event.reason}</p>}
     </li>)}</ol>}
-    {choice && <dialog className="workflow-confirm" aria-label="Confirm workflow action" ref={dialog} onCancel={(event) => {
+    {choice && <dialog className="workflow-confirm" aria-label={t('f1ConfirmWorkflowAction')} ref={dialog} onCancel={(event) => {
       event.preventDefault();
       if (!busy) setChoice(undefined);
     }}>
@@ -164,7 +166,7 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
         <p>レコード {record.recordNo} · {workflow.state.name} → {choice.target.name}</p>
         {error && <p role="alert">{error}</p>}
         <div className="inline">
-          <button type="button" disabled={busy} onClick={() => setChoice(undefined)}>キャンセル</button>
+          <button type="button" disabled={busy} onClick={() => setChoice(undefined)}>{t('f1Cancel')}</button>
           <button type="button" className="primary" disabled={busy} onClick={() =>
             void submit('/actions', { action_id: choice.id })}>{choice.name} を確定</button>
         </div>
@@ -176,6 +178,7 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
 export function Tasks({ token, apps, appId, unassigned, open }: {
   token: string; apps?: AppSummary[]; appId?: string; unassigned?: boolean; open: (appId: string, recordId: string) => void;
 }) {
+  const { t } = useLanguage();
   const [filterApp, setFilterApp] = useState('');
   const [state, setState] = useState('');
   const [after, setAfter] = useState<string>();
@@ -198,29 +201,29 @@ export function Tasks({ token, apps, appId, unassigned, open }: {
   return <section className="stack" aria-label={unassigned ? '担当者がいないレコード' : '自分のタスク'}>
     <h2>{unassigned ? '担当者がいないレコード' : '自分のタスク'}</h2>
     <div className="inline">
-      {apps && <label>アプリ<select value={filterApp} onChange={(event) => {
+      {apps && <label>{t('f1Application')}<select value={filterApp} onChange={(event) => {
         setAfter(undefined);
         setFilterApp(event.target.value);
-      }}><option value="">すべてのアプリ</option>{apps.map(({ id, name }) =>
+      }}><option value="">{t('f1AllApps')}</option>{apps.map(({ id, name }) =>
         <option value={id} key={id}>{name}</option>)}</select></label>}
       <form className="inline" onSubmit={(event) => {
         event.preventDefault();
         setAfter(undefined);
         setState(String(new FormData(event.currentTarget).get('state')));
       }}>
-        <label>ステータスコード<input name="state" pattern="[a-z][a-z0-9_\-]{0,63}" maxLength={64} /></label>
-        <button type="submit">絞り込み</button>
+        <label>{t('f1StateIdentifier')}<input name="state" pattern="[a-z][a-z0-9_\-]{0,63}" maxLength={64} /></label>
+        <button type="submit">{t('viewFilters')}</button>
       </form>
     </div>
-    {error ? <p role="alert">{error}</p>  : !page ? <p role="status">読み込み中…</p> : <>
-      {!page.items.length && <p>レコードはありません</p>}
+    {error ? <p role="alert">{error}</p>  : !page ? <p role="status">{t('f1Loading')}</p> : <>
+      {!page.items.length && <p>{t('f1NoRecords')}</p>}
       <ul className="plain stack">{page.items.map((item) => <li key={item.recordId}>
         <button type="button" onClick={() => open(item.appId, item.recordId)}>
           {appId ? '' : item.appName + ' · '}レコード {item.recordNo} · {item.stateName}
         </button>
       </li>)}</ul>
-      {after && <button type="button" onClick={() => setAfter(undefined)}>最初のページ</button>}
-      {page.next && <button type="button" onClick={() => setAfter(page.next!)}>次のページ</button>}
+      {after && <button type="button" onClick={() => setAfter(undefined)}>{t('f1FirstPage')}</button>}
+      {page.next && <button type="button" onClick={() => setAfter(page.next!)}>{t('f1NextPage')}</button>}
     </>}
   </section>;
 }

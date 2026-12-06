@@ -95,7 +95,7 @@ export function EmailPreferences({ token }: { token: string }) {
       <label>{t('f1Format')}<select value={prefs.emailFormat} disabled={!prefs.emailEnabled}
         onChange={(event) => void save({ ...prefs, emailFormat: event.target.value as EmailPrefs['emailFormat'] })}>
         <option value="text">{t('f1PlainText')}</option>
-        <option value="html">HTML</option>
+        <option value="html">{t('f1Html')}</option>
       </select></label>
     </>}
   </fieldset>;

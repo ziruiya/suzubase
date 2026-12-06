@@ -174,11 +174,10 @@ function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken
   const pending = job.pending ?? {};
   return <div className="panel stack">
     <h3>{job.sourceAppCode ?? job.id}</h3>
-    <p>Status: {job.status} · Stage: {job.stage} · Completion: {job.completion ?? '—'}</p>
+    <p>{t('f1ImportProgress', { status: job.status, stage: job.stage, completion: job.completion ?? '—' })}</p>
     {job.error && <p role="alert" className="error">{job.error}</p>}
     {job.duplicateOf && !job.duplicateConfirmed && <div className="stack" role="alert">
-      <p>This package was already imported by job {job.duplicateOf}. Importing it again creates a
-        second copy of the application. This is never done silently.</p>
+      <p>{t('f1ImportDuplicate', { job: job.duplicateOf })}</p>
       <button type="button" disabled={busy} onClick={() => void run(async () => {
         await api(jobPath(job.id) + '/mappings', token, json('PUT', { confirmDuplicate: true }));
       })}>{t('f1ConfirmImportCopy')}</button>
@@ -264,15 +263,13 @@ function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken
       <ul>{pending.droppedAcl.map((entry, index) => <li key={index}>
         {entry.layer} · {entry.action} · {entry.subjectKind} {entry.sourceSubjectId} {t('f1Unmapped')}</li>)}</ul></div>}
     {!!pending.automation?.manualActions?.length && <div className="stack" role="alert">
-      <h4>Manual actions required after import ({pending.automation.manualActions.length} outstanding)</h4>
+      <h4>{t('f1MigrationActionsDue', { count: pending.automation.manualActions.length })}</h4>
       <p className="error">{t('f1PendingMigrationHelp')}</p>
       <ul>{pending.automation.manualActions.map((entry, index) => <li key={index}>
         {entry.kind === 'webhook-credential'
-          ? <>Webhook credential to supply: endpoint &quot;{entry.name}&quot; ({entry.url})
-              — supply a signing secret for this endpoint before it can deliver.</>
+          ? <>{t('f1RestoreWebhookSecret', { name: entry.name ?? '—', url: entry.url ?? '—' })}</>
           : entry.kind === 'grant-reauthorization'
-            ? <>Automation grant to re-approve: rule {entry.sourceRuleId} v{entry.version}
-                — re-run preflight and re-approve the grant in the target; imported grants never take effect.</>
+            ? <>{t('f1RestoreAutomationGrant', { rule: entry.sourceRuleId ?? '—', version: entry.version ?? '—' })}</>
             : <>{entry.kind}: {entry.name ?? entry.sourceRuleId ?? ''}{entry.note ? ' — ' + entry.note : ''}</>}
       </li>)}</ul>
     </div>}
@@ -280,13 +277,13 @@ function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken
       <table><thead><tr><th>{t('f1ComparedObject')}</th><th>{t('f1Source')}</th><th>{t('f1Target')}</th><th>{t('f1Match')}</th></tr></thead>
         <tbody>{Object.keys(report.counts.source).map((key) => <tr key={key}>
           <td>{key}</td><td>{report.counts.source[key]}</td><td>{report.counts.target[key] ?? '—'}</td>
-          <td>{report.counts.matches[key] ? 'yes' : 'no'}</td></tr>)}</tbody></table>
-      <p>Attachments verified: {report.verification.attachments.checked}
-        · failed: {report.verification.attachments.failed.length}
-        · References checked: {report.verification.references.checked}
-        · missing: {report.verification.references.missing.length}
-        · ACL samples consistent: {report.verification.acl.consistent ? 'yes' : 'no'}
-        · Notification/outbox events produced: {report.verification.outboxEventsProduced}</p>
+          <td>{t(report.counts.matches[key] ? 'f1Yes' : 'f1No')}</td></tr>)}</tbody></table>
+      <p>{t('f1MigrationVerificationSummary', {
+        attachments: report.verification.attachments.checked, failed: report.verification.attachments.failed.length,
+        references: report.verification.references.checked, missing: report.verification.references.missing.length,
+        permissions: t(report.verification.acl.consistent ? 'f1Yes' : 'f1No'),
+        events: report.verification.outboxEventsProduced,
+      })}</p>
       <p>{report.difference.hashNote}</p>
       {!!report.difference.notInherited.length && <><h5>{t('f1NotInherited')}</h5>
         <ul>{report.difference.notInherited.map((entry, index) => <li key={index}>

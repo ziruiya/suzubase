@@ -100,8 +100,8 @@ test('G1-13 Chromium viewports, field ACL, date controls, upload retry and draft
             revision: sample.revision, data: { ...sample.data, [fields.secret.fieldId]: 'Changed on server' },
           });
           await page.getByRole('button', { name: '保存する' }).click();
-          await page.getByRole('region', { name: 'Record version conflict' }).waitFor();
-          assert.match(await page.getByRole('region', { name: 'Record version conflict' }).innerText(), /サーバーのリビジョン 2/);
+          await page.getByRole('region', { name: 'レコードのバージョンの競合' }).waitFor();
+          assert.match(await page.getByRole('region', { name: 'レコードのバージョンの競合' }).innerText(), /サーバーのリビジョン 2/);
           await page.getByRole('button', { name: '自分の変更を最新バージョンにコピー' }).click();
           assert.equal(await page.getByLabel('secret', { exact: true }).inputValue(), 'Changed on server');
           await page.getByRole('button', { name: '保存する' }).click();

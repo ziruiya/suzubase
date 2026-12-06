@@ -75,7 +75,7 @@ test('R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse wi
       await page.getByRole('button', { name: '印刷', exact: true }).click();
       await page.getByText('Comments are not included in this printout.').waitFor();
       assert.ok(await page.getByText('Print me').count() >= 1);
-      await page.getByRole('button', { name: 'Back to record' }).click();
+      await page.getByRole('button', { name: 'レコードに戻る' }).click();
       await page.getByRole('heading', { name: 'レコード 1' }).waitFor();
       // F5: reuse prefills the new-record form (incl. subtable rows),
       // saving creates a NEW record; the original is untouched.

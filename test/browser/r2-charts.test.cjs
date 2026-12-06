@@ -46,8 +46,8 @@ test('R2 charts UI: ad hoc aggregation renders, saved chart opens from the list,
     // selecting the saved chart from the list is a real change that runs it.
     await page.getByRole('combobox', { name: 'グラフ', exact: true }).selectOption('adhoc');
     await page.getByRole('combobox', { name: 'グラフ', exact: true }).selectOption({ label: 'Deals by status' });
-    await page.locator('svg[aria-label="Column chart"]').waitFor();
-    assert.ok(await page.locator('svg[aria-label="Column chart"] rect').count() >= 2);
+    await page.locator('svg[aria-label="縦棒グラフ"]').waitFor();
+    assert.ok(await page.locator('svg[aria-label="縦棒グラフ"] rect').count() >= 2);
 
     // Switching the rendering type re-renders the same data as a table.
     await page.getByLabel('表示形式').selectOption('table');
@@ -62,7 +62,7 @@ test('R2 charts UI: ad hoc aggregation renders, saved chart opens from the list,
     await page.getByLabel('集計').selectOption('sum');
     await page.getByLabel('フィールド').selectOption(amount.fieldId);
     await page.getByRole('button', { name: '集計', exact: true }).click();
-    await page.locator('svg[aria-label="Bar chart"]').waitFor();
+    await page.locator('svg[aria-label="横棒グラフ"]').waitFor();
 
     // Settings → Charts: create a chart in the draft.
     await page.getByRole('button', { name: 'レコード一覧に戻る' }).click();

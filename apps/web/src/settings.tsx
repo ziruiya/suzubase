@@ -295,7 +295,7 @@ function CustomizationSettings({ app, session }: { app: App; session: Session })
     </li>)}</ul>
     <form className="stack" onSubmit={submit}>
       <label>{t('f1Name')} <input name="name" required maxLength={120} /></label>
-      <label>{t('f1Type')} <select name="kind"><option value="javascript">JavaScript</option><option value="css">CSS</option></select></label>
+      <label>{t('f1Type')} <select name="kind"><option value="javascript">{t('f1JavaScript')}</option><option value="css">{t('f1Css')}</option></select></label>
       <label>{t('f1Content')} <textarea name="content" required maxLength={2097152} rows={12} /></label>
       <label>{t('f1SortOrder')} <input name="sortOrder" type="number" min={0} max={100000} defaultValue={0} /></label>
       <label className="option"><input name="enabled" type="checkbox" defaultChecked /> {t('f1Enabled')}</label>

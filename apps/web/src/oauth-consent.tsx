@@ -1,4 +1,4 @@
-import { useLanguage, type MessageKey } from './i18n';
+import { oauthScopeLabels, useLanguage } from './i18n';
 import { useEffect, useState } from 'react';
 import { api, json, message } from './api';
 
@@ -16,18 +16,6 @@ interface ConsentView {
   redirectUri: string;
   expiresAt: string;
 }
-
-const scopeLabels: Partial<Record<string, MessageKey>> = {
-  'records:view': 'f1OAuthRecordsView',
-  'records:add': 'f1OAuthRecordsAdd',
-  'records:edit': 'f1OAuthRecordsEdit',
-  'records:delete': 'f1OAuthRecordsDelete',
-  'comments:view': 'f1OAuthCommentsView',
-  'comments:add': 'f1OAuthCommentsAdd',
-  'files:view': 'f1OAuthFilesView',
-  'schema:view': 'f1OAuthSchemaView',
-  'workflow:execute': 'f1OAuthWorkflow',
-};
 
 export function OAuthConsent({ token, search }: { token: string; search: string }) {
   const { t } = useLanguage();
@@ -82,7 +70,7 @@ export function OAuthConsent({ token, search }: { token: string; search: string 
     <p>{t('f1OAuthAccess', { name: view.client.name })}</p>
     <h2>{t('f1RequestedPermissions')}</h2>
     <ul>{view.scopes.map((entry) => <li key={entry.scope}>{
-      scopeLabels[entry.scope] ? t(scopeLabels[entry.scope]!) : entry.description
+      oauthScopeLabels[entry.scope] ? t(oauthScopeLabels[entry.scope]!) : entry.description
     }</li>)}</ul>
     <h2>{t('f1Applications')}</h2>
     <p>{t('f1OAuthAppsHelp')}</p>

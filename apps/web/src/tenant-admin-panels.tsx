@@ -1,4 +1,4 @@
-import { useLanguage } from './i18n';
+import { oauthScopeLabels, useLanguage } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, download, json, message, type Session } from './api';
 
@@ -200,8 +200,8 @@ export function PermissionOverviewPanel({ session, members, organizations }: Pan
     <form className="inline" onSubmit={(event) => void lookup(event)}>
       <label>{t('f1PermissionSubject')} <select value={subject} onChange={(event) => setSubject(event.target.value)} required>
         <option value="">{t('f1Select')}</option>
-        <optgroup label="Users">{members.map((member) => <option key={member.id} value={'userId:' + member.id}>{member.label}</option>)}</optgroup>
-        <optgroup label="Organizations">{organizations.map((org) => <option key={org.id} value={'organizationId:' + org.id}>{org.name}</option>)}</optgroup>
+        <optgroup label={t('f1User')}>{members.map((member) => <option key={member.id} value={'userId:' + member.id}>{member.label}</option>)}</optgroup>
+        <optgroup label={t('f1Organization')}>{organizations.map((org) => <option key={org.id} value={'organizationId:' + org.id}>{org.name}</option>)}</optgroup>
       </select></label>
       <button>{t('f1LookUp')}</button>
     </form>
@@ -402,7 +402,7 @@ export function IpPolicyPanel({ session }: PanelProps) {
         onChange={(event) => setEnabled(event.target.checked)} /> IP制限を有効にする</label>
       <div className="stack">
         {rules.map((rule, index) => <div className="inline" key={index}>
-          <label>CIDR <input value={rule.cidr} placeholder="203.0.113.0/24"
+          <label>{t('f1Cidr')} <input value={rule.cidr} placeholder="203.0.113.0/24"
             onChange={(event) => setRules(rules.map((row, i) => i === index ? { ...row, cidr: event.target.value } : row))} /></label>
           <label>メモ <input value={rule.note}
             onChange={(event) => setRules(rules.map((row, i) => i === index ? { ...row, note: event.target.value } : row))} /></label>
@@ -439,18 +439,18 @@ export function UsagePanel({ session }: PanelProps) {
     <h3>{t('f1Usage')}</h3>
     {error && <p role="alert">{error}</p>}
     {data && <>
-      <p><small>As of {new Date(data.generatedAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</small></p>
+      <p><small>{t('f1AsOf', { date: new Date(data.generatedAt).toLocaleString(undefined, { timeZone: session.profile.timeZone }) })}</small></p>
       <ul className="plain stack">
-        <li>Records: <strong>{data.records.total}</strong></li>
-        <li>File storage (retained objects): <strong>{mb(data.storageBytes.total)}</strong>
-          <small> (applications {mb(data.storageBytes.apps)} · spaces {mb(data.storageBytes.spaces)})</small></li>
-        <li>Members: <strong>{data.members.total}</strong><small> ({data.members.disabled} disabled)</small></li>
-        <li>Guests: <strong>{data.guests.activeMemberships}</strong> active memberships<small> ({data.guests.pendingInvitations} invitations pending)</small></li>
-        <li>Spaces: <strong>{data.spaces.total}</strong> · Applications: <strong>{data.apps.total}</strong><small> ({data.apps.archived} archived)</small></li>
-        <li>Notifications: <strong>{data.notifications.total}</strong><small> ({data.notifications.unread} unread)</small></li>
-        <li>Audit events: <strong>{data.auditEvents.total}</strong></li>
+        <li>{t('viewRecords')} <strong>{data.records.total}</strong></li>
+        <li>{t('f1RetainedStorage')} <strong>{mb(data.storageBytes.total)}</strong>
+          <small> {t('f1StorageBreakdown', { apps: mb(data.storageBytes.apps), spaces: mb(data.storageBytes.spaces) })}</small></li>
+        <li>{t('f1Members')} <strong>{data.members.total}</strong><small> {t('f1DisabledMembers', { count: data.members.disabled })}</small></li>
+        <li>{t('f1Guest')} <strong>{data.guests.activeMemberships}</strong> {t('f1GuestUsage', { count: data.guests.pendingInvitations })}</li>
+        <li>{t('f1Spaces')} <strong>{data.spaces.total}</strong> · {t('f1Applications')} <strong>{data.apps.total}</strong><small> {t('f1ArchivedAppsCount', { count: data.apps.archived })}</small></li>
+        <li>{t('f1Notifications')} <strong>{data.notifications.total}</strong><small> {t('f1UnreadCountInfo', { count: data.notifications.unread })}</small></li>
+        <li>{t('f1AuditEvents')} <strong>{data.auditEvents.total}</strong></li>
       </ul>
-      <h4>Records by application</h4>
+      <h4>{t('f1RecordsByApp')}</h4>
       <ul className="plain stack">{data.records.byApp.map((row) => <li key={row.appId}>{row.name}: {row.count}</li>)}</ul>
     </>}
   </section>;
@@ -463,6 +463,7 @@ type Inventory = {
 
 // T10 (R7-J): read-only administrative inventory of spaces and templates.
 export function AdminInventoryPanel({ session }: PanelProps) {
+  const { t } = useLanguage();
   const { token } = session;
   const { data, error, reload } = useLoad<Inventory>('/tenant/inventory', token);
   const [notice, setNotice] = useState('');
@@ -475,8 +476,8 @@ export function AdminInventoryPanel({ session }: PanelProps) {
       setNotice('Template deleted.');
     } catch (error) { setNotice(message(error)); }
   }
-  return <section className="stack" aria-label="Spaces and templates inventory">
-    <h3>Spaces &amp; templates</h3>
+  return <section className="stack" aria-label={t('f1Inventory')}>
+    <h3>{t('f1SpacesAndTemplates')}</h3>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {data && <>
@@ -487,7 +488,7 @@ export function AdminInventoryPanel({ session }: PanelProps) {
       <h4>Space templates ({data.templates.length})</h4>
       <ul className="plain stack">{data.templates.map((template) => <li className="panel inline spread" key={template.id}>
         <span><strong>{template.name}</strong> <small>{template.appCount} apps · by {template.createdByName ?? 'unknown'} · {new Date(template.createdAt).toLocaleDateString()}</small></span>
-        <button type="button" onClick={() => void deleteTemplate(template.id, template.name)}>Delete template</button>
+        <button type="button" onClick={() => void deleteTemplate(template.id, template.name)}>{t('f1DeleteTemplate')}</button>
       </li>)}</ul>
     </>}
   </section>;
@@ -548,37 +549,37 @@ export function OAuthClientsPanel({ session }: PanelProps) {
   }
 
   return <section className="stack">
-    <h2>OAuth clients</h2>
-    <p>External applications connect through the authorization-code flow with PKCE. A confidential client secret is shown exactly once; rotating a secret or disabling a client revokes all of its grants and tokens immediately.</p>
+    <h2>{t('f1OAuthClients')}</h2>
+    <p>{t('f1OAuthClientsHelp')}</p>
     {error && <p role="alert">{error}</p>}
-    {secret && <p>New client secret (shown once): <code>{secret}</code></p>}
+    {secret && <p>{t('f1SecretShownOnce')} <code>{secret}</code></p>}
     {clients === undefined ? <p>{t('f1Loading')}</p> : <ul className="stack">
       {clients.map((client) => <li key={client.id}>
         <strong>{client.name}</strong> <code>{client.clientId}</code> ({client.clientType}, {client.enabled ? 'enabled' : 'disabled'})
-        <br />Redirect URIs: {client.redirectUris.join(', ')}
-        <br />Scopes: {client.allowedScopes.join(', ')}
+        <br />{t('f1RedirectUris')} {client.redirectUris.join(', ')}
+        <br />{t('f1OAuthScopes')} {client.allowedScopes.map((scope) => t(oauthScopeLabels[scope] ?? 'f1Unknown')).join(' · ')}
         {client.enabled && <div>
-          {client.clientType === 'confidential' && <button disabled={busy} onClick={() => void act(client, 'rotate-secret')}>Rotate secret</button>}{' '}
+          {client.clientType === 'confidential' && <button disabled={busy} onClick={() => void act(client, 'rotate-secret')}>{t('f1RotateSecret')}</button>}{' '}
           <button disabled={busy} onClick={() => void act(client, 'disable')}>{t('f1Disable')}</button>
         </div>}
       </li>)}
     </ul>}
     <form className="stack" onSubmit={(event) => void create(event)}>
-      <h3>Register a client</h3>
+      <h3>{t('f1RegisterClient')}</h3>
       <label>{t('f1Name')} <input name="name" required maxLength={200} /></label>
-      <label>Type <select name="clientType">
-        <option value="confidential">Confidential (server-side, has a secret)</option>
-        <option value="public">Public (no secret)</option>
+      <label>{t('f1Type')} <select name="clientType">
+        <option value="confidential">{t('f1ConfidentialClient')}</option>
+        <option value="public">{t('f1PublicClient')}</option>
       </select></label>
-      <label>Redirect URIs (one per line, exact match)
+      <label>{t('f1RedirectUrisHelp')}
         <textarea name="redirectUris" required rows={3} /></label>
       <fieldset>
-        <legend>Allowed scopes</legend>
+        <legend>{t('f1AllowedScopes')}</legend>
         {OAUTH_SCOPE_OPTIONS.map((scope) => <label key={scope}>
-          <input type="checkbox" name={'scope:' + scope} defaultChecked={scope === 'records:view'} /> {scope}
+          <input type="checkbox" name={'scope:' + scope} defaultChecked={scope === 'records:view'} /> {t(oauthScopeLabels[scope] ?? 'f1Unknown')}
         </label>)}
       </fieldset>
-      <button disabled={busy}>Register</button>
+      <button disabled={busy}>{t('f1Register')}</button>
     </form>
   </section>;
 }
@@ -605,13 +606,13 @@ export function OAuthGrantsPanel({ session }: PanelProps) {
     } catch (caught) { setError(message(caught)); }
   }
   return <section className="stack">
-    <h2>Connected applications</h2>
-    <p>These external applications currently hold your authorization. Revoking takes effect immediately.</p>
+    <h2>{t('f1ConnectedApps')}</h2>
+    <p>{t('f1ConnectedAppsHelp')}</p>
     {error && <p role="alert">{error}</p>}
-    {grants === undefined ? <p>{t('f1Loading')}</p> : grants.length === 0 ? <p>No connected applications.</p> : <ul className="stack">
+    {grants === undefined ? <p>{t('f1Loading')}</p> : grants.length === 0 ? <p>{t('f1NoConnectedApps')}</p> : <ul className="stack">
       {grants.map((grant) => <li key={grant.id}>
         <strong>{grant.clientName}</strong> <code>{grant.clientId}</code>
-        <br />Scopes: {grant.scopes.join(', ')} · Applications: {grant.appIds.length}
+        <br />{t('f1OAuthScopes')} {grant.scopes.map((scope) => t(oauthScopeLabels[scope] ?? 'f1Unknown')).join(' · ')} · {t('f1Applications')} {grant.appIds.length}
         <div><button onClick={() => void revoke(grant)}>{t('f1Revoke')}</button></div>
       </li>)}
     </ul>}

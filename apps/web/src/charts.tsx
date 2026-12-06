@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import {
   fieldContract, type AggregateGroupKey, type AggregateMeasure, type AggregateResult, type AggregateResultRow,
   type ChartDefinition, type ChartStyle, type ChartType, type ViewCondition,
@@ -109,6 +110,7 @@ export function ChartRenderer({ fields, type, style, groupBy, measures, result, 
   measures: AggregateMeasure[]; result?: AggregateResult; crosstab?: CrosstabBundle;
   timeZone: string; directory?: SelectorOptions;
 }) {
+  const { t } = useLanguage();
   if (type === 'crosstab' && crosstab) return <CrosstabTable fields={fields} groupBy={groupBy} bundle={crosstab} timeZone={timeZone} directory={directory} />;
   if (!result) return <p className="muted">データがありません。</p>;
   if (type === 'table' || type === 'crosstab') return <AggregateTable fields={fields} groupBy={groupBy} measures={measures} result={result} timeZone={timeZone} directory={directory} />;
@@ -135,7 +137,7 @@ export function ChartRenderer({ fields, type, style, groupBy, measures, result, 
     let angle = -Math.PI / 2;
     const cx = 150; const cy = 150; const r = 130;
     return <div className="inline chart-wrap">
-      <svg viewBox="0 0 300 300" width="300" height="300" role="img" aria-label="Pie chart">
+      <svg viewBox="0 0 300 300" width="300" height="300" role="img" aria-label={t('f1PieChart')}>
         {total === 0 ? <circle cx={cx} cy={cy} r={r} fill="#e5e7eb" />
           : shown.map(({ v, i }, index) => {
             const sweep = (v / total) * Math.PI * 2;
@@ -155,7 +157,7 @@ export function ChartRenderer({ fields, type, style, groupBy, measures, result, 
 
   if (type === 'bar') {
     const groupH = plotH / categories.length;
-    return <svg viewBox={`0 0 ${width} ${height}`} className="chart" role="img" aria-label="Bar chart">
+    return <svg viewBox={`0 0 ${width} ${height}`} className="chart" role="img" aria-label={t('f1BarChart')}>
       {categories.map((label, i) => {
         let offset = 0;
         return <g key={i}>
@@ -180,7 +182,7 @@ export function ChartRenderer({ fields, type, style, groupBy, measures, result, 
 
   if (type === 'column') {
     const groupW = plotW / categories.length;
-    return <svg viewBox={`0 0 ${width} ${height}`} className="chart" role="img" aria-label="Column chart">
+    return <svg viewBox={`0 0 ${width} ${height}`} className="chart" role="img" aria-label={t('f1ColumnChart')}>
       {categories.map((label, i) => {
         let offset = 0;
         return <g key={i}>
@@ -204,7 +206,7 @@ export function ChartRenderer({ fields, type, style, groupBy, measures, result, 
   // line / spline / area / surface
   const smooth = type === 'spline' || type === 'surface';
   const filled = type === 'area' || type === 'surface';
-  return <svg viewBox={`0 0 ${width} ${height}`} className="chart" role="img" aria-label="Line chart">
+  return <svg viewBox={`0 0 ${width} ${height}`} className="chart" role="img" aria-label={t('f1LineChart')}>
     {series.map((s, si) => {
       let baseline = categories.map(() => 0);
       if (type === 'surface' || style === 'stacked' || style === 'percent-stacked') {
@@ -266,6 +268,7 @@ function AggregateTable({ fields, groupBy, measures, result, timeZone, directory
 function CrosstabTable({ fields, groupBy, bundle, timeZone, directory }: {
   fields: Field[]; groupBy: AggregateGroupKey[]; bundle: CrosstabBundle; timeZone: string; directory?: SelectorOptions;
 }) {
+  const { t } = useLanguage();
   const rowField = fields.find(({ fieldId }) => fieldId === groupBy[0]?.fieldId);
   const colField = fields.find(({ fieldId }) => fieldId === groupBy[1]?.fieldId);
   const cellMap = new Map(bundle.cells.rows.map((row) => [JSON.stringify(row.keys), row.measures]));
@@ -273,7 +276,7 @@ function CrosstabTable({ fields, groupBy, bundle, timeZone, directory }: {
     <table className="data-table"><thead><tr>
       <th>{rowField?.name} \ {colField?.name}</th>
       {bundle.colTotals.rows.map((row, i) => <th key={i}>{keyLabel(colField, row.keys[0], timeZone, directory)}</th>)}
-      <th>Total</th>
+      <th>{t('f1Total')}</th>
     </tr></thead><tbody>
       {bundle.rowTotals.rows.map((rowTotal, i) => <tr key={i}>
         <th>{keyLabel(rowField, rowTotal.keys[0], timeZone, directory)}</th>

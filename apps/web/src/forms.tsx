@@ -1,4 +1,4 @@
-import type { Translate } from './i18n';
+import { useLanguage, type MessageKey, type Translate } from './i18n';
 import { Temporal } from '@js-temporal/polyfill';
 import { customizationV1FieldSupport, multiOptionFieldTypes, normalizeCustomizationFieldValue, optionFieldTypes, type CategoryNode, type FormLayout, type RecordData, type RecordResponse, type TableField, type TableRow } from '@suzubase/shared-types';
 import { useEffect, useRef, useState } from 'react';
@@ -16,9 +16,9 @@ import { AttachmentThumbs } from './thumbs';
 import { CustomizationRuntime } from './customization-runtime';
 
 type SaveState = 'editing' | 'local draft saved' | 'submitting' | 'success' | 'failed-retryable' | 'version conflict';
-const statusText: Record<SaveState, string> = {
-  editing: '編集中', 'local draft saved': '下書きをこの端末に保存しました', submitting: '送信中…',
-  success: 'サーバーに保存しました', 'failed-retryable': '保存に失敗しました。編集内容は保持されています。', 'version conflict': 'バージョン競合が発生しました',
+const statusText: Record<SaveState, MessageKey> = {
+  editing: 'f1RecordEditing', 'local draft saved': 'f1DraftSavedLocal', submitting: 'f1Submitting',
+  success: 'f1RecordSaved', 'failed-retryable': 'f1SaveRetryable', 'version conflict': 'f1VersionConflict',
 };
 
 function parseArray(value: string) {
@@ -156,6 +156,7 @@ export function RuntimeField({
   field: Field; value: string; onChange: (value: string) => void; session: Session; app: App;
   onPending: (names: string[]) => void; disabled: boolean; directory?: SelectorOptions; controlId?: string; translate?: Translate;
 }) {
+  const { t } = useLanguage();
   const [pending, setPending] = useState<{ file: File; error?: string }[]>([]);
   const [uploading, setUploading] = useState(false);
   const values = parseArray(value);
@@ -236,15 +237,15 @@ export function RuntimeField({
       <input id={id + '-camera'} type="file" accept="image/*" capture="environment" disabled={uploading || disabled}
         onChange={(event) => { void upload(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
       {values.map((fileId, index) => <div key={fileId} className="inline">
-        <span>添付ファイル {index + 1}</span>
+        <span>{t('f1Attachment')} {index + 1}</span>
         <button type="button" disabled={uploading || disabled}
-          onClick={() => onChange(JSON.stringify(values.filter((id) => id !== fileId)))}>削除</button>
+          onClick={() => onChange(JSON.stringify(values.filter((id) => id !== fileId)))}>{t('f1Delete')}</button>
       </div>)}
-      {uploading && <p role="status">アップロード中…</p>}
+      {uploading && <p role="status">{t('f1Uploading')}</p>}
       {pending.map(({ file, error }, index) => <p key={index} role="alert">{file.name} · {error}</p>)}
       {pending.length > 0 && <div className="inline">
-        <button type="button" disabled={uploading || disabled} onClick={() => void upload(pending.map(({ file }) => file))}>アップロードを再試行</button>
-        <button type="button" disabled={uploading || disabled} onClick={() => { setPending([]); onPending([]); }}>失敗したアップロードを破棄</button>
+        <button type="button" disabled={uploading || disabled} onClick={() => void upload(pending.map(({ file }) => file))}>{t('f1RetryUpload')}</button>
+        <button type="button" disabled={uploading || disabled} onClick={() => { setPending([]); onPending([]); }}>{t('f1DiscardFailedUpload')}</button>
       </div>}
     </div>;
   }
@@ -274,6 +275,7 @@ export function Subtable({ field, value, session, app, directory, disabled, crea
   field: Field; value: string; session: Session; app: App; directory?: SelectorOptions;
   disabled?: boolean; creating?: boolean; onChange?: (value: string) => void; emptyLabel?: string;
 }) {
+  const { t } = useLanguage();
   const table = field.table!;
   const rows = tableRows(value);
   const canEdit = field.editable && !!onChange && !disabled;
@@ -285,7 +287,7 @@ export function Subtable({ field, value, session, app, directory, disabled, crea
   return <div className="stack">
     {rows.length === 0 && <p>{emptyLabel ?? '行がありません'}</p>}
     {rows.map((row, index) => <details className="panel" key={row.rowId}>
-      <summary>Row {index + 1}</summary>
+      <summary>{t('f1Row')} {index + 1}</summary>
       <div className="stack">
         {table.fields.map((child) => {
           const id = 'row-' + row.rowId + '-field-' + child.fieldId;
@@ -299,16 +301,16 @@ export function Subtable({ field, value, session, app, directory, disabled, crea
         })}
         {canEdit && <div className="inline">
           {(creating || table.reorderRows) && <>
-            <button type="button" disabled={index === 0} onClick={() => move(index, -1)}>上へ移動</button>
-            <button type="button" disabled={index === rows.length - 1} onClick={() => move(index, 1)}>下へ移動</button>
+            <button type="button" disabled={index === 0} onClick={() => move(index, -1)}>{t('f1RowUp')}</button>
+            <button type="button" disabled={index === rows.length - 1} onClick={() => move(index, 1)}>{t('f1RowDown')}</button>
           </>}
           {(creating || table.deleteRows) && <button type="button" disabled={rows.length <= table.minRows}
-            onClick={() => onChange?.(JSON.stringify(rows.filter(({ rowId }) => rowId !== row.rowId)))}>行を削除</button>}
+            onClick={() => onChange?.(JSON.stringify(rows.filter(({ rowId }) => rowId !== row.rowId)))}>{t('f1RemoveRow')}</button>}
         </div>}
       </div>
     </details>)}
     {canEdit && (creating || table.addRows) && <button type="button" disabled={rows.length >= table.maxRows}
-      onClick={() => onChange?.(JSON.stringify([...rows, { rowId: crypto.randomUUID(), data: {} }]))}>行を追加</button>}
+      onClick={() => onChange?.(JSON.stringify([...rows, { rowId: crypto.randomUUID(), data: {} }]))}>{t('f1AddRow')}</button>}
   </div>;
 }
 
@@ -320,6 +322,7 @@ export function lookupDisplay(field: Field, data: RecordData): string {
 }
 
 export function RecordValues({ fields, layout, record, session, app, directory, onRefresh }: { onRefresh?: (record: RecordResponse) => void; directory?: SelectorOptions; fields: Field[]; layout: FormLayout; record: RecordResponse; session: Session; app: App }) {
+  const { t } = useLanguage();
   const [error, setError] = useState('');
   return <div className="record-values">
     <FormGrid fields={fields} layout={layout} render={(field) => <dl className="value-row">
@@ -333,7 +336,7 @@ export function RecordValues({ fields, layout, record, session, app, directory, 
       </> : field.type === 'attachment'
         ? <>{parseArray(record.data[field.fieldId]).map((id, index) => <button key={id} type="button"
           onClick={() => void download(appPath(app.id) + '/files/' + id, session.token, 'attachment-' + (index + 1))
-            .catch((error) => setError(message(error)))}>添付ファイル {index + 1} をダウンロード</button>)}
+            .catch((error) => setError(message(error)))}>{t('f1DownloadAttachment', { number: index + 1 })}</button>)}
           {app.thumbnailsEnabled !== false &&
             <AttachmentThumbs appId={app.id} field={field} value={record.data[field.fieldId]} session={session} />}</>
         : field.type === 'richText' && record.data[field.fieldId]
@@ -352,6 +355,7 @@ export function RecordEditor({
   desktopSupported?: boolean;
   onSaved: (record: RecordResponse) => void; onCancel: () => void;
 }) {
+  const { t } = useLanguage();
   const newId = useRef('new:' + crypto.randomUUID());
   const replayKey = useRef(crypto.randomUUID());
   const pending = useRef(new Map<string, string[]>());
@@ -425,11 +429,11 @@ export function RecordEditor({
     setError('');
     form.clearErrors();
     if (guest && !turnstileToken.current) {
-      setError('保存の前に、本人確認（Turnstile）を完了してください。');
+      setError(t('f1CompleteVerification'));
       return;
     }
     if ([...pending.current.values()].some((names) => names.length) || reselect.length) {
-      setError('保留中の添付ファイルを再試行するか破棄してから保存してください。');
+      setError(t('f1PendingAttachment'));
       return;
     }
     const data: RecordData = {};
@@ -519,12 +523,12 @@ export function RecordEditor({
       }}
     />
     <div className="inline spread"><h2>{record ? 'レコードの編集' + (recordTitle ? '（' + recordTitle + '）' : '') : 'レコードの新規作成'}</h2>
-      <button type="button" onClick={onCancel} disabled={busy}>キャンセル</button></div>
-    <p role="status">{statusText[state]}</p>
+      <button type="button" onClick={onCancel} disabled={busy}>{t('f1Cancel')}</button></div>
+    <p role="status">{t(statusText[state])}</p>
     {error && <p role="alert" className="error">{error}</p>}
-    {recovery && <section className="notice" aria-label="Recover local draft">
-      <p>{recovery.scope[4] === scope[4] ? '保存された下書きがあります。' :
-        'フォームのバージョンが変わっています。該当する項目だけを復元し、送信前に現在のフォームをご確認ください。'}</p>
+    {recovery && <section className="notice" aria-label={t('f1RecoverDraft')}>
+      <p>{recovery.scope[4] === scope[4] ? t('f1DraftAvailable') :
+        t('f1DraftFormChanged')}</p>
       <div className="inline">
         <button type="button" onClick={() => {
           const changedOnServer = baseline && recovery.revision !== baseline.revision;
@@ -538,19 +542,19 @@ export function RecordEditor({
           setReselect(recovery.pendingFiles.map(({ name }) => name));
           activeDraft.current = recovery;
           setRecovery(undefined);
-        }}>下書きを復元</button>
+        }}>{t('f1RestoreDraft')}</button>
         <button type="button" onClick={() => {
           void removeDrafts((draft) => draft.key === recovery.key).catch(() => undefined);
           setRecovery(undefined);
-        }}>下書きを破棄</button>
+        }}>{t('f1DiscardDraft')}</button>
       </div>
     </section>}
     {reselect.length > 0 && <div className="notice">
-      <p>必要に応じて、これらのファイルを選び直してください。下書きに残っているのはファイル名のみです：{reselect.join(', ')}</p>
-      <button type="button" onClick={() => setReselect([])}>確認してファイルを選択</button>
+      <p>{t('f1ReselectFiles')}{reselect.join(', ')}</p>
+      <button type="button" onClick={() => setReselect([])}>{t('f1ConfirmReselectFiles')}</button>
     </div>}
-    {latest && <section className="notice" aria-label="Record version conflict">
-      <h3>サーバーのリビジョン {latest.revision}</h3>
+    {latest && <section className="notice" aria-label={t('f1RecordConflict')}>
+      <h3>{t('f1ServerRevision', { revision: latest.revision })}</h3>
       <dl className="conflict">
         {fields.filter(({ fieldId }) => (latest.data[fieldId] ?? '') !== (form.getValues(fieldId) ?? '')).map((field) =>
           <div key={field.fieldId}><dt>{field.name}</dt><dd>サーバー側 · {latest.data[field.fieldId] || '—'}</dd>
@@ -563,7 +567,7 @@ export function RecordEditor({
         setBaseline(latest);
         setLatest(undefined);
         setState('editing');
-      }}>自分の変更を最新バージョンにコピー</button>
+      }}>{t('f1CopyMyChanges')}</button>
     </section>}
     <FormGrid fields={fields} layout={layout} render={(field) => <div className="form-field">
       <label htmlFor={'field-' + field.fieldId} id={'field-' + field.fieldId + '-label'}>{field.attributes?.hideName ? '' : field.name}{field.required ? ' *' : ''}</label>
@@ -576,7 +580,7 @@ export function RecordEditor({
         path={appPath(app.id) + '/records/lookup-preview'} disabled={busy}
         value={watchedValues[field.lookup.localKeyFieldId] ?? ''} />
       {fields.some((key) => key.fieldId === field.lookup!.localKeyFieldId && key.editable) &&
-        <button type="button" disabled={busy} onClick={() => setSelecting(field)}>参照レコードを選択</button>}
+        <button type="button" disabled={busy} onClick={() => setSelecting(field)}>{t('f1ChooseReference')}</button>}
       </> :
       <Controller name={field.fieldId} control={form.control} defaultValue="" render={({ field: input, fieldState }) => <>
         <RuntimeField field={field} value={input.value ?? ''} session={session} app={app} disabled={busy} directory={directory}
@@ -593,28 +597,25 @@ export function RecordEditor({
         setSelecting(undefined);
       }} />}
     {app.categories?.enabled && orderedCategories.length > 0 && <fieldset className="stack">
-      <legend>カテゴリ</legend>
+      <legend>{t('f1Category')}</legend>
       {orderedCategories.map(({ node, depth }) => <label className="option" key={node.id} style={{ marginLeft: depth * 20 }}>
         <input type="checkbox" checked={categoryIds.includes(node.id)} disabled={busy}
           onChange={(event) => setCategoryIds((previous) => event.target.checked
             ? [...previous, node.id] : previous.filter((id) => id !== node.id))} /> {node.name}
       </label>)}
     </fieldset>}
-    <p className="muted">日時は {profile.timeZone} で表示・入力します。</p>
-    {allowDraft ? <details><summary>下書きについて</summary>
-      <p>下書きはこのブラウザに保存され、{profile.draftExpiryHours / 24} 日で期限切れになります。サインアウトすると下書きは消去されます。
-        この保存領域は、同じブラウザを使える他の人も参照できます。パスワードやトークンをレコード項目に入力しないでください。
-        プライベートブラウズやサイトデータの消去で下書きが消えることがあります。ファイル項目はアップロード済み ID またはファイル名のみを保持します。
-        下書きを復元するときは、未アップロードのファイルを選び直してください。</p>
-    </details> : <p className="muted">ローカル下書きは設定で無効になっています。</p>}
+    <p className="muted">{t('f1RecordTimeZone', { zone: profile.timeZone })}</p>
+    {allowDraft ? <details><summary>{t('f1AboutDrafts')}</summary>
+      <p>{t('f1DraftExpiry', { days: profile.draftExpiryHours / 24 })}</p>
+    </details> : <p className="muted">{t('f1LocalDraftsDisabled')}</p>}
     {guest && <div className="stack">
-      <p className="muted">サンプル環境：テキスト項目は読み取り専用です。変更できるのはプルダウン・数値・日付などの構造化項目のみです。送信前に本人確認（Turnstile）が必要です。</p>
+      <p className="muted">{t('f1SampleEditHelp')}</p>
       {siteKey && <Turnstile siteKey={siteKey} resetSignal={turnstileReset}
         onToken={(token) => { turnstileToken.current = token; }} />}
     </div>}
     <div className="save-bar inline" style={{ bottom: focusInset }}>
-      {allowDraft && <button type="button" disabled={busy} onClick={() => void saveDraft()}>下書きを保存</button>}
-      <button className="primary" disabled={busy || Boolean(latest)} type="submit">保存する</button>
+      {allowDraft && <button type="button" disabled={busy} onClick={() => void saveDraft()}>{t('f1SaveDraft')}</button>}
+      <button className="primary" disabled={busy || Boolean(latest)} type="submit">{t('f1SaveRecord')}</button>
     </div>
   </form>;
 }
