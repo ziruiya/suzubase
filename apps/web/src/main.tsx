@@ -1,12 +1,13 @@
+import { RecordList, recordTitle, type ListPage, type ListTotals } from './record-list';
 import { LanguageProvider, localizedField, useLanguage } from './i18n';
 import { CsvExport } from './csv-export';
 import { formatDecimal } from './decimal-format';
 import { categoryPath, fieldContract, isRecordInput, type FormLayout, type RecordData, type RecordResponse } from '@suzubase/shared-types';
-import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useState, type ErrorInfo, type FormEvent, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ApiError, appPath, download, json, message, type App, type AppSummary, type Field, type Profile, type Session } from './api';
 import { removeDrafts } from './drafts';
-import { displayValue, lookupDisplay, normalizeInForm, RecordEditor, RecordValues, RuntimeField } from './forms';
+import { displayValue, normalizeInForm, RecordEditor, RecordValues, RuntimeField } from './forms';
 import { useSelectorOptions } from './selector-options';
 import { NotificationCenter, useDesktopNotifications, useUnread } from './notification-center';
 import { AttachmentThumbs } from './thumbs';
@@ -166,15 +167,7 @@ function SampleLanding({ info, onLogin, onAdmin }: {
 }
 
 
-/**
- * Display title of a record: the value of the app's name field
- * (searchMode 'name'), if the record has one.
- */
-export function recordTitle(fields: Field[], data: RecordData): string | undefined {
-  const field = fields.find(({ searchMode }) => searchMode === 'name');
-  const value = field ? data[field.fieldId] : undefined;
-  return value ? value : undefined;
-}
+export { recordTitle } from './record-list';
 
 /** Aggregate values arrive as raw decimal strings; show them grouped and rounded. */
 export function formatAggregate(value: string | null): string {
@@ -182,15 +175,18 @@ export function formatAggregate(value: string | null): string {
 }
 
 function Records({ appId, initialRecord, initialSettingsTab, session, narrow, leave, refreshUnread, prefill, navigate, onFullTextSearch }: { appId: string; initialRecord?: string; initialSettingsTab?: 'Notifications' | 'Automation' | 'Form'; refreshUnread: () => void; session: Session; narrow: boolean; leave: () => void; prefill?: RecordData; navigate?: (appId: string, prefill?: RecordData) => void; onFullTextSearch?: () => void }) {
-  const { language } = useLanguage();
+  const { language, t } = useLanguage();
   const [rawApp, setApp] = useState<App>();
   const app = useMemo(() => rawApp && { ...rawApp, fields: rawApp.fields.map((field) => localizedField(field, language)) }, [rawApp, language]);
   const selectors = useSelectorOptions(rawApp, session);
-  const [view, setView] = useState<string>();
+  const [chosenView, setView] = useState<string>();
+  const view = app?.views.some(({ id }) => id === chosenView) ? chosenView : undefined;
+  const listRequest = useRef<AbortController | undefined>(undefined);
   const [category, setCategory] = useState<string>();
   const [items, setItems] = useState<Item[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [total, setTotal] = useState<string>();
+  const [viewTotals, setViewTotals] = useState<ListTotals>();
   const [summary, setSummary] = useState<{ fieldId: string; sum: string | null; average: string | null }[]>([]);
   const [rawForm, setForm] = useState<RecordForm>();
   const form = useMemo(() => rawForm && { ...rawForm, fields: rawForm.fields.map((field) => localizedField(field, language)) }, [rawForm, language]);
@@ -258,14 +254,20 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
 
   async function load(after?: string) {
     if (!app) return;
+    listRequest.current?.abort();
+    const request = new AbortController();
+    listRequest.current = request;
+    const { signal } = request;
     setBusy(true); setError('');
+    if (!after) setViewTotals(undefined);
     const params = new URLSearchParams(view ? { view } : {});
     if (category) params.set('category', category);
     try {
       if (search) {
         const output = await api<{ items: Item[]; count: string }>(root + '/search?' + new URLSearchParams({
           ...search, ...(view && { view }),
-        }), token);
+        }), token, { signal });
+        if (signal.aborted) return;
         setItems(output.items); setTotal(output.count); setSummary([]); setCursor(null);
         return;
       }
@@ -275,23 +277,30 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       const numbers = target?.aggregateFields ?? app.fields.filter((field) => fieldContract[field.type].aggregate && !codeLike(field)).slice(0, 3).map(({ fieldId }) => fieldId);
       if (numbers.length) all.set('fields', numbers.join(','));
       if (after) params.set('after', after);
-      const result = await api<{ items: Item[]; nextCursor: string | null }>(root + '?' + params, token);
+      const result = await api<ListPage>(root + '?' + params, token, { signal });
+      if (signal.aborted) return;
       setItems((previous) => after ? [...previous, ...result.items] : result.items);
       setCursor(result.nextCursor);
       if (!after) {
-        setTotal(undefined);
+        setTotal(result.totals?.count);
         setSummary([]);
-        const aggregate = await api<{ count: string; fields: typeof summary }>(root + '/aggregates?' + all, token);
+        setViewTotals(result.totals);
+        if (result.totals) return;
+        const aggregate = await api<{ count: string; fields: typeof summary }>(root + '/aggregates?' + all, token, { signal });
+        if (signal.aborted) return;
         setTotal(aggregate.count); setSummary(aggregate.fields);
       }
     } catch (error) {
-      setError(message(error));
+      if (!signal.aborted) setError(message(error));
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   }
 
-  useEffect(() => { if (screen === 'list' && app) void load(); }, [app, screen, view, search, category]);
+  useEffect(() => {
+    if (screen === 'list' && app) void load();
+    return () => listRequest.current?.abort();
+  }, [app, screen, view, search, category]);
 
   async function open(id: string, where: 'detail' | 'edit' = 'detail') {
     setError(''); setHistory(undefined); setArchive(undefined);
@@ -361,19 +370,6 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
 
   const canCreate = app.can.create && !app.archivedAt;
   const selectedView = app.views.find(({ id }) => id === (view ?? app.defaultId));
-  const columns = selectedView?.columns.length
-    ? selectedView.columns.map(({ fieldId }) => app.fields.find((field) => field.fieldId === fieldId)!).filter(Boolean)
-    : (() => {
-        // Default cards follow the form layout order (not the raw field list,
-        // which arrives code-sorted) and skip related fields: they have no
-        // value of their own and would render as a misleading empty dash.
-        const order = new Map<string, number>();
-        (app.formLayout ?? []).flatMap((row) => row.cells ?? []).forEach((cell, index) => {
-          if (!order.has(cell.fieldId)) order.set(cell.fieldId, index);
-        });
-        return app.fields.filter(({ type }) => type !== 'layout' && type !== 'related')
-          .sort((a, b) => (order.get(a.fieldId) ?? 9999) - (order.get(b.fieldId) ?? 9999));
-      })();
   // R1-01 inline editing (F2/F10): double-click a card value to edit it in place.
   const inlineAllowed = !!app.inlineEditEnabled && !session.profile.sampleGuest && app.can.edit && !app.archivedAt;
   const inlineExcluded = ['table', 'lookup', 'related', 'calculation', 'autoNumber', 'attachment', 'richText', 'layout'];
@@ -584,9 +580,9 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
         timeZone={session.profile.timeZone} directory={selectors.options} close={() => setChartsOpen(false)} />}
       {app.archivedAt && <p className="notice">このアプリはアーカイブされています。</p>}
       <div className="toolbar">
-        {app.views.length > 0 && <label>ビュー<select value={view ?? app.defaultId ?? ''}
+        {app.views.length > 0 && <label>{app.views.some((entry) => entry.list) ? t('viewsTab') : 'ビュー'}<select aria-label={app.views.some((entry) => entry.list) ? t('viewsTab') : undefined} value={view ?? app.defaultId ?? ''}
           onChange={(event) => setView(event.target.value || undefined)}>
-          {!app.defaultId && <option value="">すべてのレコード</option>}
+          {!app.defaultId && <option value="">{app.views.some((entry) => entry.list) ? t('viewAllRecords') : 'すべてのレコード'}</option>}
           {app.views.map((view) => <option key={view.id} value={view.id}>{view.name}</option>)}
         </select></label>}
         {app.categories?.enabled && app.categories.nodes.length > 0 && <label>カテゴリ<select value={category ?? ''}
@@ -610,7 +606,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
         </form>}
       </div>
       <div className="inline spread">
-        <p role="status">{busy ? '読み込み中…' : total === undefined ? '' : total + ' 件'}</p>
+        <p role="status">{busy ? selectedView?.list ? t('entryLoading') : '読み込み中…' : total === undefined ? '' : total + ' ' + (selectedView?.list ? t('viewRecordsCount') : '件')}</p>
         {items.length > 0 && <button onClick={() => setScreen('print-list')}>一覧を印刷</button>}
         {app.can.export && <CsvExport path={base + '/csv/export'} token={token} onError={setError}
           filters={{ ...(view && { view }), ...(search && { field: search.field, query: search.query, mode: search.mode }) }}
@@ -639,16 +635,10 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
           </div>)}
         </div>
         {calendarTruncated && <p className="muted">今月は最初の1,000件のみ表示しています。</p>}
-      </section> : items.length > 0 ? <section aria-label="Records" className="record-grid">{items.map((record) =>
-        <article className="record-card" key={record.id}>
-          <button className="record-link" onClick={() => { setFeedback(''); void open(record.id); }}>{recordTitle(app.fields, record.data) ?? 'レコード ' + record.recordNo}</button>
-          {record.status && app.workflowStates.some(({ code }) => code === record.status) &&
-            <p>ステータス：{app.workflowStates.find(({ code }) => code === record.status)?.name}</p>}
-          <dl className={selectedView?.columns.length ? 'view-columns' : undefined}>{columns.map((field, columnIndex) => <div key={field.fieldId}
-            className={selectedView?.freezeFirstColumn && columnIndex === 0 ? 'frozen-column' : undefined}
-            style={selectedView?.columns.length ? { flexBasis: selectedView.columns.find(({ fieldId }) => fieldId === field.fieldId)?.width } : undefined}>
-            <dt>{field.attributes?.hideName ? '' : field.name}</dt>
-            <dd>{inlineEdit?.recordId === record.id && inlineEdit.fieldId === field.fieldId
+      </section> : (items.length > 0 || (selectedView?.list && !!viewTotals?.summaries.length)) ? <RecordList
+        app={app} session={session} view={selectedView} items={items} directory={selectors.options}
+        totals={viewTotals} onOpen={(record) => { setFeedback(''); void open(record.id); }}
+        renderValue={(record, field, value) => inlineEdit?.recordId === record.id && inlineEdit.fieldId === field.fieldId
               ? <span className="inline"><RuntimeField field={field} value={inlineEdit.value} session={session} app={app}
                   directory={selectors.options} disabled={false} onPending={() => undefined}
                   onChange={(value) => setInlineEdit({ recordId: record.id, fieldId: field.fieldId, value })} />
@@ -657,23 +647,16 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
               : <span onDoubleClick={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? () =>
                   setInlineEdit({ recordId: record.id, fieldId: field.fieldId, value: record.data[field.fieldId] ?? '' }) : undefined}
                 title={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? 'ダブルクリックで編集' : undefined}>
-                {field.table ? record.data[field.fieldId] ? record.data[field.fieldId] + ' 行' : '—' : field.lookup
-                  ? (record.data[field.lookup.localKeyFieldId] ? lookupDisplay(field, record.data) : '—')
-                  : record.data[field.fieldId]
-                    ? displayValue(field, record.data[field.fieldId], session.profile.timeZone, selectors.options)
-                    : '—'}</span>}
-              {field.type === 'attachment' && app.thumbnailsEnabled !== false &&
-                <AttachmentThumbs appId={app.id} field={field} value={record.data[field.fieldId]} session={session} />}</dd>
-          </div>)}</dl>
-        </article>)}</section> : !busy && <section className="panel stack">
-          <h2>レコードが見つかりません</h2>
+                {value}</span>}
+      /> : !busy && <section className="panel stack">
+          <h2>{selectedView?.list ? t('viewEmpty') : 'レコードが見つかりません'}</h2>
           <div className="inline">
             {search && <button onClick={() => setSearch(undefined)}>絞り込みをクリア</button>}
             {canCreate && <button className="primary" onClick={() => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); }}>レコードを追加</button>}
           </div>
         </section>}
       {search && items.length > 0 && <div><button onClick={() => setSearch(undefined)}>絞り込みをクリア</button></div>}
-      {cursor && <div><button onClick={() => void load(cursor!)} disabled={busy}>さらに読み込む</button></div>}
+      {cursor && <div><button onClick={() => void load(cursor!)} disabled={busy}>{selectedView?.list ? t('viewMore') : 'さらに読み込む'}</button></div>}
     </>}
     </div>
   </div>;

@@ -289,9 +289,11 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
   initialTab?: (typeof tabs)[number];
 }) {
   const { token } = session;
-  const { language } = useLanguage();
+  const { language, t } = useLanguage();
   const path = appPath(app.id);
   const [tab, setTab] = useState<(typeof tabs)[number]>(initialTab ?? 'Form');
+  const [viewPending, setViewPending] = useState(false);
+  const [legacyViews, setLegacyViews] = useState(false);
   const [draft, setDraft] = useState<Draft>();
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -323,7 +325,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
     {active !== 'Form' && <div className="inline spread"><h2>App settings</h2>
       <div className="inline"><LanguageSwitcher /><button type="button" onClick={onClose}>Back to records</button></div></div>}
     {!narrow && <nav className="tabs" aria-label="App settings">{tabs.map((item) =>
-      <button key={item} aria-current={active === item ? 'page' : undefined} onClick={() => setTab(item)}>{item}</button>)}</nav>}
+      <button key={item} aria-current={active === item ? 'page' : undefined} onClick={() => { setTab(item); setViewPending(false); setLegacyViews(false); }}>{item === 'Views' ? t('viewsTab') : item}</button>)}</nav>}
     {active !== 'Form' && notice && <p role="status">{notice}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     {active === 'Form' && draft && <FormDesigner
@@ -338,8 +340,8 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
       reload={reload}
       onClose={onClose}
     />}
-    {active === 'Views' && <ViewSettings workflowStates={app.workflowStates} configuration={draft ?? app} fields={definitions} path={path}
-      session={session} refresh={refreshDraft} />}
+    {active === 'Views' && <ViewSettings app={app} configuration={views} fields={definitions} path={path}
+      session={session} refresh={refreshDraft} onPending={setViewPending} onLegacy={setLegacyViews} />}
     {active === 'Charts' && <ChartSettings app={app} token={token} fields={definitions} path={path} refresh={refreshDraft} />}
     {active === 'Categories' && <CategorySettings app={app} token={token} />}
     {active === 'Workflow' && <WorkflowSettings app={app} token={token} fields={definitions} />}
@@ -397,7 +399,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
     {active === 'Indexes' && <IndexSettings app={app} session={session} />}
     {active === 'Import / export' && <div className="stack"><CsvSettings key={app.id} app={app} session={session} /><ExportPanel app={app} session={session} /></div>}
     {(active === 'Views' || active === 'Categories' || active === 'Permissions' || active === 'Notifications') && draft?.version && <div className="inline">
-      <button className="primary" disabled={busy} onClick={() => void run(async () => {
+      <button className="primary" disabled={busy || (active === 'Views' && viewPending)} onClick={() => void run(async () => {
         setPreflight(undefined);
         try {
           const result = await api<{ migrationReport?: unknown; resolvedDependencies?: unknown[] }>(path + '/publish', token,
@@ -408,7 +410,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
           } : result.migrationReport);
           setWorkflowFallback(false);
           setMigration('');
-          await refreshDraft(); await reload(); setNotice('Draft preflight passed and the schema was published.');
+          await refreshDraft(); await reload(); setNotice(active === 'Views' && !legacyViews ? t('viewPublished') : 'Draft preflight passed and the schema was published.');
         } catch (error) {
           if (error instanceof ApiError && error.status === 409) {
             setPreflight(error.body);
@@ -416,7 +418,8 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
           }
           throw error;
         }
-      })}>Preflight and publish</button>
+      })}>{active === 'Views' && !legacyViews ? t('viewPublish') : 'Preflight and publish'}</button>
+      {active === 'Views' && viewPending && <p>{t('viewPending')}</p>}
       {!narrow && <label>Data migration <select value={migration} onChange={(event) => setMigration(event.target.value)}>
         <option value="">None selected</option>
         <option value="reject">Migrate compatible values</option>

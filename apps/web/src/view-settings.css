@@ -1,0 +1,13 @@
+.view-designer-grid {
+  display: grid;
+  grid-template-columns: minmax(15rem, 1fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 1rem;
+}
+.view-designer fieldset { min-width: 0; }
+.view-builder-row { padding: .45rem 0; border-bottom: 1px solid var(--line, #d8dee7); }
+.view-drag { cursor: grab; padding: .3rem; font-size: 1.1rem; }
+.view-preview { min-width: 0; }
+@media (max-width: 800px) {
+  .view-designer-grid { grid-template-columns: minmax(0, 1fr); }
+}

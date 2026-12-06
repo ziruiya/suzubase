@@ -46,11 +46,14 @@ export function normalizeInForm(field: Field, value: string, timeZone: string): 
   return value;
 }
 
+export function dateTimeInputValue(value: string, timeZone: string) {
+  return value.endsWith('Z')
+    ? Temporal.Instant.from(value).toZonedDateTimeISO(timeZone).toPlainDateTime().toString({ smallestUnit: 'second' })
+    : value;
+}
+
 function inputValue(field: Field, value: string, timeZone: string) {
-  if (field.type === 'datetime' && value.endsWith('Z')) {
-    return Temporal.Instant.from(value).toZonedDateTimeISO(timeZone).toPlainDateTime().toString({ smallestUnit: 'second' });
-  }
-  return value;
+  return field.type === 'datetime' ? dateTimeInputValue(value, timeZone) : value;
 }
 
 /** R1-00 display formatting for number/calculation values. No attributes = raw stored value (legacy). */
