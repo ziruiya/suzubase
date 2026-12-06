@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { WorkflowDefinition } from '@suzubase/shared-types';
 import { api, appPath, json, message, type App, type Session } from './api';
@@ -21,6 +22,7 @@ const statusLabel: Record<BatchOutcome['status'], string> = {
 export function WorkflowBatch({ app, rows, session, close }: {
   app: App; rows: Row[]; session: Session; close: () => void;
 }) {
+  const { t } = useLanguage();
   const { token } = session;
   const base = appPath(app.id);
   const [definition, setDefinition] = useState<WorkflowDefinition>();
@@ -69,29 +71,28 @@ export function WorkflowBatch({ app, rows, session, close }: {
     }
   }
 
-  return <section className="panel stack" aria-label="Batch workflow actions">
-    <div className="inline spread"><h2>Batch workflow actions</h2><button onClick={close}>Close</button></div>
+  return <section className="panel stack" aria-label={t('f1BatchWorkflow')}>
+    <div className="inline spread"><h2>{t('f1BatchWorkflow')}</h2><button onClick={close}>{t('f1Close')}</button></div>
     {!definition ? <p role="status">{error || 'No published workflow for this application.'}</p> : <form className="stack" onSubmit={(event) => void submit(event)}>
-      <fieldset className="stack" disabled={busy}><legend>Displayed records</legend>
+      <fieldset className="stack" disabled={busy}><legend>{t('f1DisplayedRecords')}</legend>
         {rows.slice(0, 100).map(({ id, recordNo }) => <label key={id} className="option">
           <input type="checkbox" checked={selection.includes(id)} onChange={(event) =>
-            setSelection((current) => event.target.checked ? [...current, id] : current.filter((value) => value !== id))} /> Record {recordNo}
+            setSelection((current) => event.target.checked ? [...current, id] : current.filter((value) => value !== id))} /> {t('viewRecord')} {recordNo}
         </label>)}
       </fieldset>
-      <label>Action <select value={actionId} required onChange={(event) => setActionId(event.target.value)}>
-        <option value="">Choose an action</option>
+      <label>{t('f1WorkflowAction')} <select value={actionId} required onChange={(event) => setActionId(event.target.value)}>
+        <option value="">{t('f1ChooseAction')}</option>
         {definition.actions.map((action) => <option key={action.id} value={action.id}>
           {action.name} ({definition.states.find(({ id }) => id === action.fromStateId)?.name} → {
             definition.states.find(({ id }) => id === action.toStateId)?.name}){action.executorMode === 'all' ? ' · countersign' : ''}
         </option>)}
       </select></label>
-      <p className="muted">Every record is re-checked on its own: permissions, conditions and countersign
-        rules apply exactly as for a single execution. Records already in the target state are reported, never advanced twice.</p>
-      <button type="submit" disabled={!actionId || !selection.length || busy}>Run for selected records</button>
+      <p className="muted">{t('f1BatchWorkflowHelp')}</p>
+      <button type="submit" disabled={!actionId || !selection.length || busy}>{t('f1RunSelected')}</button>
     </form>}
     {error && <p role="alert">{error}</p>}
     {summary && <p role="status">{summary}</p>}
-    {results.length > 0 && <ul aria-label="Batch workflow results">{results.map((outcome) =>
-      <li key={outcome.recordId}>Record {outcome.recordNo} · {statusLabel[outcome.status]}{outcome.error ? ' — ' + outcome.error : ''}</li>)}</ul>}
+    {results.length > 0 && <ul aria-label={t('f1BatchWorkflowResults')}>{results.map((outcome) =>
+      <li key={outcome.recordId}>{t('viewRecord')} {outcome.recordNo} · {statusLabel[outcome.status]}{outcome.error ? ' — ' + outcome.error : ''}</li>)}</ul>}
   </section>;
 }

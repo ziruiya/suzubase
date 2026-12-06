@@ -91,7 +91,7 @@ export function ReferenceSettings({ fields, value, onChange }: {
         ...value, sort: { fieldId: value.sort!.fieldId, direction: event.target.value === 'desc' ? 'desc' : 'asc' },
       })}><option value="asc">{t('referenceSortAsc')}</option><option value="desc">{t('referenceSortDesc')}</option></select></label>}
     </div>
-    <Conditions localized conditions={value.conditions ?? []} fields={fields} onChange={(conditions) => onChange({ ...value, conditions })} />
+    <Conditions conditions={value.conditions ?? []} fields={fields} onChange={(conditions) => onChange({ ...value, conditions })} />
   </fieldset>;
 }
 

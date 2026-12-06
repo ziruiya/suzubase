@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import { type FormEvent } from 'react';
 import { download, message } from './api';
 
@@ -9,6 +10,7 @@ export function CsvExport({ path, token, filters, csvLabel = 'Export CSV', zipLa
   zipLabel?: string;
   onError: (error: string) => void;
 }) {
+  const { t } = useLanguage();
   function exportCsv(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     onError('');
@@ -21,18 +23,18 @@ export function CsvExport({ path, token, filters, csvLabel = 'Export CSV', zipLa
   }
 
   return <form className="inline" onSubmit={exportCsv}>
-    <label>Encoding <select name="encoding">
+    <label>{t('f1TextEncoding')} <select name="encoding">
       <option value="utf-8">UTF-8</option>
       <option value="shift_jis">Shift JIS</option>
     </select></label>
-    <label>Delimiter <select name="delimiter">
-      <option value="comma">Comma</option>
-      <option value="tab">Tab</option>
-      <option value="semicolon">Semicolon</option>
+    <label>{t('f1Delimiter')} <select name="delimiter">
+      <option value="comma">{t('f1Comma')}</option>
+      <option value="tab">{t('f1TabDelimiter')}</option>
+      <option value="semicolon">{t('f1Semicolon')}</option>
     </select></label>
-    <label>Date format <select name="dateFormat">
+    <label>{t('f1DateFormat')} <select name="dateFormat">
       <option value="iso">ISO</option>
-      <option value="local">Local (YYYY/MM/DD)</option>
+      <option value="local">{t('f1LocalDateFormat')}</option>
     </select></label>
     <button type="submit">{csvLabel}</button>
     <button type="submit" name="attachments" value="true">{zipLabel}</button>

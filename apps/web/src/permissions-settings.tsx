@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import { appActions, fieldActions, recordActions, type AclConfiguration, type RecordSubject,
   type AclSubject, type ViewCondition } from '@suzubase/shared-types';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -25,6 +26,7 @@ function Subject({ subject, fields, directory, allowField, onChange }: {
   subject: RecordSubject; fields: Field[]; directory?: DirectoryData; allowField: boolean;
   onChange: (subject: RecordSubject) => void;
 }) {
+  const { t } = useLanguage();
   const choices = [...subjects, ...(allowField ? ['creator', 'user-field', 'organization-field', 'group-field'] as const : [])];
   const directoryOptions = subject.kind === 'user' ? directory?.members.map(({ id, label }) => ({ id, name: label }))
     : subject.kind === 'organization' ? directory?.organizations : subject.kind === 'group' ? directory?.groups
@@ -32,20 +34,21 @@ function Subject({ subject, fields, directory, allowField, onChange }: {
         : undefined;
   const needsId = subject.kind !== 'everyone' && subject.kind !== 'creator';
   return <>
-    <label>Subject type <select value={subject.kind} onChange={(event) =>
+    <label>{t('f1PermissionSubjectType')} <select value={subject.kind} onChange={(event) =>
       onChange(subjectForKind(event.target.value as RecordSubject['kind']))}>
       {choices.map((kind) => <option key={kind} value={kind}>{kind}</option>)}
     </select></label>
-    {!needsId ? null : directoryOptions ? <label>Subject <select aria-label="Subject" value={'id' in subject ? subject.id : ''} required onChange={(event) => onChange({ ...subject, id: event.target.value } as RecordSubject)}>
-      <option value="">Select subject</option>
+    {!needsId ? null : directoryOptions ? <label>{t('f1PermissionSubject')} <select aria-label={t('f1PermissionSubject')} value={'id' in subject ? subject.id : ''} required onChange={(event) => onChange({ ...subject, id: event.target.value } as RecordSubject)}>
+      <option value="">{t('f1SelectSubject')}</option>
       {'id' in subject && subject.id && !directoryOptions.some(({ id }) => id === subject.id) && <option value={subject.id}>{subject.id}</option>}
       {directoryOptions.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-    </select></label> : <label>Subject ID <input value={subject.id} required onChange={(event) => onChange({ ...subject, id: event.target.value })} /></label>}
+    </select></label> : <label>{t('f1PermissionSubjectId')} <input value={subject.id} required onChange={(event) => onChange({ ...subject, id: event.target.value })} /></label>}
   </>;
 }
 
 function Actions<T extends string>({ actions, value, onChange }: { actions: readonly T[]; value: T; onChange: (value: T) => void }) {
-  return <label>Action <select value={value} onChange={(event) => onChange(event.target.value as T)}>
+  const { t } = useLanguage();
+  return <label>{t('f1WorkflowAction')} <select value={value} onChange={(event) => onChange(event.target.value as T)}>
     {actions.map((action) => <option key={action} value={action}>{action}</option>)}
   </select></label>;
 }
@@ -53,6 +56,7 @@ function Actions<T extends string>({ actions, value, onChange }: { actions: read
 export function PermissionsSettings({ app, fields, session, refresh }: {
   app: App; fields: Field[]; session: Session; refresh: () => Promise<void>;
 }) {
+  const { t } = useLanguage();
   const root = appPath(app.id);
   const [acl, setAcl] = useState<DraftAcl>();
   const [directory, setDirectory] = useState<DirectoryData>();
@@ -107,19 +111,19 @@ export function PermissionsSettings({ app, fields, session, refresh }: {
       void run(async () => {
         await api(root + '/draft/acl', session.token, json('PUT', acl));
         await refresh();
-        setStatus('Permissions saved to the draft.');
+        setStatus(t('f1PermissionsSaved'));
       });
     }}>
-      <fieldset className="stack"><legend>Application permissions</legend>
+      <fieldset className="stack"><legend>{t('f1AppPermissions')}</legend>
         {acl.app.map((rule, i) => <div className="inline" key={i}>
           <Actions actions={appActions} value={rule.action} onChange={(action) => change('app', i, { ...rule, action })} />
           <Subject subject={rule.subject} fields={fields} directory={directory} allowField={false}
             onChange={(subject) => change('app', i, { ...rule, subject: subject as AclSubject })} />
-          <button type="button" onClick={() => change('app', i, null)}>Remove application rule</button>
+          <button type="button" onClick={() => change('app', i, null)}>{t('f1RemoveAppRule')}</button>
         </div>)}
-        <button type="button" onClick={() => change('app', acl.app.length, { action: 'view', subject: { kind: 'user', id: '' } })}>Add application rule</button>
+        <button type="button" onClick={() => change('app', acl.app.length, { action: 'view', subject: { kind: 'user', id: '' } })}>{t('f1AddAppRule')}</button>
       </fieldset>
-      <fieldset className="stack"><legend>Record permissions</legend>
+      <fieldset className="stack"><legend>{t('f1RecordPermissions')}</legend>
         {acl.record.map((rule, i) => <div className="panel stack" key={i}>
           <div className="inline">
             <Actions actions={recordActions} value={rule.action} onChange={(action) => change('record', i, { ...rule, action })} />
@@ -128,45 +132,45 @@ export function PermissionsSettings({ app, fields, session, refresh }: {
           </div>
           <Conditions conditions={rule.conditions} fields={fields}
             onChange={(conditions) => change('record', i, { ...rule, conditions })} />
-          <button type="button" onClick={() => change('record', i, null)}>Remove record rule</button>
+          <button type="button" onClick={() => change('record', i, null)}>{t('f1RemoveRecordRule')}</button>
         </div>)}
         <button type="button" onClick={() => change('record', acl.record.length, {
           action: 'view', subject: { kind: 'user', id: '' }, conditions: [],
-        })}>Add record rule</button>
+        })}>{t('f1AddRecordRule')}</button>
       </fieldset>
-      <fieldset className="stack"><legend>Field permissions</legend>
+      <fieldset className="stack"><legend>{t('f1FieldPermissions')}</legend>
         {acl.field.map((rule, i) => <div className="inline" key={i}>
-          <label>Field <select value={rule.fieldId} required onChange={(event) => change('field', i, { ...rule, fieldId: event.target.value })}>
-            <option value="">Choose field</option>
+          <label>{t('f1Field')} <select value={rule.fieldId} required onChange={(event) => change('field', i, { ...rule, fieldId: event.target.value })}>
+            <option value="">{t('f1ChooseField')}</option>
             {fields.map(({ fieldId, name }) => <option key={fieldId} value={fieldId}>{name}</option>)}
           </select></label>
           <Actions actions={fieldActions} value={rule.action} onChange={(action) => change('field', i, { ...rule, action })} />
           <Subject subject={rule.subject} fields={fields} directory={directory} allowField={false}
             onChange={(subject) => change('field', i, { ...rule, subject: subject as AclSubject })} />
-          <button type="button" onClick={() => change('field', i, null)}>Remove field rule</button>
+          <button type="button" onClick={() => change('field', i, null)}>{t('f1RemoveFieldRule')}</button>
         </div>)}
         <button type="button" disabled={!fields.length} onClick={() => change('field', acl.field.length, {
           fieldId: '', action: 'view', subject: { kind: 'user', id: '' },
-        })}>Add field rule</button>
+        })}>{t('f1AddFieldRule')}</button>
       </fieldset>
-      <button type="submit" disabled={busy}>Save permissions to draft</button>
+      <button type="submit" disabled={busy}>{t('f1SavePermissionsDraft')}</button>
     </form>}
     <form className="stack" onSubmit={evaluate}>
-      <h3>Preview published permissions</h3>
-      {directory ? <label>Target user <select name="user" required><option value="">Select user</option>
+      <h3>{t('f1PreviewPermissions')}</h3>
+      {directory ? <label>{t('f1TargetUser')} <select name="user" required><option value="">{t('f1SelectUser')}</option>
         {directory.members.filter(({ disabledAt }) => !disabledAt).map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-      </select></label> : <label>Target user ID <input name="user" required /></label>}
-      <label>Preview scope <select value={mode} onChange={(event) => setMode(event.target.value as typeof mode)}>
-        <option value="record">Record ID</option><option value="conditions">Matching records</option><option value="app">Application</option>
+      </select></label> : <label>{t('f1TargetUserId')} <input name="user" required /></label>}
+      <label>{t('f1PreviewScope')} <select value={mode} onChange={(event) => setMode(event.target.value as typeof mode)}>
+        <option value="record">{t('f1RecordId')}</option><option value="conditions">{t('f1MatchingRecords')}</option><option value="app">{t('f1Application')}</option>
       </select></label>
-      {mode === 'record' && <label>Record ID <input name="record" required /></label>}
+      {mode === 'record' && <label>{t('f1RecordId')} <input name="record" required /></label>}
       {mode === 'conditions' && <Conditions fields={app.fields} conditions={conditions} onChange={setConditions} />}
-      <button disabled={busy || (mode === 'conditions' && !conditions.length)}>Evaluate permissions</button>
+      <button disabled={busy || (mode === 'conditions' && !conditions.length)}>{t('f1EvaluatePermissions')}</button>
     </form>
-    {preview && <section className="stack" aria-label="Permission preview result">
-      {preview.matchedRecords !== undefined && <p>{preview.matchedRecords} records matched the conditions.</p>}
-      <Decisions title="Application" decisions={preview.app} />
-      <Decisions title="Records" decisions={preview.record} />
+    {preview && <section className="stack" aria-label={t('f1PermissionPreviewResult')}>
+      {preview.matchedRecords !== undefined && <p>{t('f1PermissionMatched', { count: preview.matchedRecords })}</p>}
+      <Decisions title={t('f1Application')} decisions={preview.app} />
+      <Decisions title={t('viewRecords')} decisions={preview.record} />
       {Object.entries(preview.fields).map(([id, decisions]) =>
         <Decisions key={id} title={fields.find(({ fieldId }) => fieldId === id)?.name ?? id} decisions={decisions} />)}
     </section>}
@@ -174,10 +178,11 @@ export function PermissionsSettings({ app, fields, session, refresh }: {
 }
 
 function Decisions({ title, decisions }: { title: string; decisions: Record<string, Decision> }) {
+  const { t } = useLanguage();
   return <details open>
     <summary>{title}</summary>
     <dl>{Object.entries(decisions).map(([action, { allowed, matched, allowedRecords }]) => <div key={action}>
-      <dt>{action}</dt><dd>{allowed ? 'Allowed' : 'Denied'}{allowedRecords !== undefined && ' · ' + allowedRecords + ' records'}
+      <dt>{action}</dt><dd>{allowed ? t('f1Allowed') : t('f1Denied')}{allowedRecords !== undefined && ' · ' + t('f1PermittedRecords', { count: allowedRecords })}
         {matched.length > 0 && <ul>{matched.map((rule) => <li key={rule}>{rule}</li>)}</ul>}</dd>
     </div>)}</dl>
   </details>;

@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import { useRef, useState, type FormEvent } from 'react';
 import { api, json, message, type App, type Session } from './api';
 import type { SelectorOptions } from './selector-options';
@@ -20,6 +21,7 @@ function resultMessage(outcome: Outcome) {
 export function BulkEdit({ app, path, rows, session, done, close, directory }: {
   app: App; directory?: SelectorOptions; path: string; rows: Row[]; session: Session; done: () => Promise<void>; close: () => void;
 }) {
+  const { t } = useLanguage();
   const [selection, setSelection] = useState<string[]>([]);
   const [fieldId, setFieldId] = useState('');
   const [value, setValue] = useState('');
@@ -62,23 +64,23 @@ export function BulkEdit({ app, path, rows, session, done, close, directory }: {
     }
   }
 
-  return <section className="panel stack" aria-label="一括編集">
-    <div className="inline spread"><h2>一括編集</h2><button onClick={close}>Close batch edit</button></div>
+  return <section className="panel stack" aria-label={t('f1BulkEdit')}>
+    <div className="inline spread"><h2>{t('f1BulkEdit')}</h2><button onClick={close}>{t('f1CloseBatchEdit')}</button></div>
     <form className="stack" onSubmit={(event) => void submit(event)}>
-      <fieldset className="stack" disabled={busy}><legend>Displayed records</legend>
+      <fieldset className="stack" disabled={busy}><legend>{t('f1DisplayedRecords')}</legend>
         {rows.slice(0, 100).map(({ id, recordNo }) => <label key={id} className="option">
           <input type="checkbox" checked={selection.includes(id)} onChange={(event) =>
-            setSelection((current) => event.target.checked ? [...current, id] : current.filter((value) => value !== id))} /> Record {recordNo}
+            setSelection((current) => event.target.checked ? [...current, id] : current.filter((value) => value !== id))} /> {t('viewRecord')} {recordNo}
         </label>)}
       </fieldset>
-      <label>Field to edit <select value={fieldId} required onChange={(event) => {
+      <label>{t('f1FieldToEdit')} <select value={fieldId} required onChange={(event) => {
         setFieldId(event.target.value); setValue(''); setPending(false);
       }}>
-        <option value="">Choose field</option>
+        <option value="">{t('f1ChooseField')}</option>
         {fields.map(({ fieldId, name }) => <option key={fieldId} value={fieldId}>{name}</option>)}
       </select></label>
       {field && <div className="stack">
-        <label className="option"><input type="checkbox" checked={clear} onChange={(event) => setClear(event.target.checked)} /> Clear this field</label>
+        <label className="option"><input type="checkbox" checked={clear} onChange={(event) => setClear(event.target.checked)} /> {t('f1ClearField')}</label>
         {!clear && <>
           <label htmlFor={'field-' + field.fieldId} id={'field-' + field.fieldId + '-label'}>New value for {field.name}</label>
           <RuntimeField key={field.fieldId} field={field} value={value} onChange={setValue} onPending={(names) => setPending(names.length > 0)}
@@ -87,10 +89,10 @@ export function BulkEdit({ app, path, rows, session, done, close, directory }: {
       </div>}
       {guest && siteKey && <Turnstile siteKey={siteKey} resetSignal={turnstileReset}
         onToken={(token) => { turnstileToken.current = token; }} />}
-      <button type="submit" disabled={!field || !selection.length || busy || pending && !clear}>Update selected records</button>
+      <button type="submit" disabled={!field || !selection.length || busy || pending && !clear}>{t('f1UpdateSelected')}</button>
     </form>
     {error && <p role="alert">{error}</p>}
-    {results.length > 0 && <ul aria-label="Batch results">{results.map((outcome) =>
-      <li key={outcome.id}>Record {outcome.recordNo} · {resultMessage(outcome)}</li>)}</ul>}
+    {results.length > 0 && <ul aria-label={t('f1BatchResults')}>{results.map((outcome) =>
+      <li key={outcome.id}>{t('viewRecord')} {outcome.recordNo} · {resultMessage(outcome)}</li>)}</ul>}
   </section>;
 }

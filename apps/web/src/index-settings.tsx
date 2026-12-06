@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import { boundedSortTypes, fieldContract, indexPurposes, type IndexPurpose } from '@suzubase/shared-types';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, appPath, json, message, type App, type Session } from './api';
@@ -10,6 +11,7 @@ type Job = {
 };
 
 export function IndexSettings({ app, session }: { app: App; session: Session }) {
+  const { t } = useLanguage();
   const path = appPath(app.id) + '/indexes';
   const [jobs, setJobs] = useState<Job[]>([]);
   const [purpose, setPurpose] = useState<IndexPurpose>('filter');
@@ -50,34 +52,34 @@ export function IndexSettings({ app, session }: { app: App; session: Session }) 
   }
 
   return <section className="stack">
-    <h3>Runtime indexes</h3>
+    <h3>{t('f1RuntimeIndexes')}</h3>
     <form className="stack" onSubmit={declare}>
-      <label>Query use <select value={purpose} onChange={(event) => setPurpose(event.target.value as IndexPurpose)}>
+      <label>{t('f1QueryUse')} <select value={purpose} onChange={(event) => setPurpose(event.target.value as IndexPurpose)}>
         {indexPurposes.map((use) => <option key={use} value={use}>{use}</option>)}
       </select></label>
-      <label>Published field <select name="field" key={purpose} required>
-        <option value="">Choose a field</option>
+      <label>{t('f1PublishedField')} <select name="field" key={purpose} required>
+        <option value="">{t('f1ChooseField')}</option>
         {eligible.map(({ fieldId, name }) => <option value={fieldId} key={fieldId}>{name}</option>)}
       </select></label>
-      <label>Build reason <input name="reason" required maxLength={250} /></label>
-      <button type="submit" disabled={busy || !eligible.length}>Queue index build</button>
+      <label>{t('f1BuildReason')} <input name="reason" required maxLength={250} /></label>
+      <button type="submit" disabled={busy || !eligible.length}>{t('f1QueueIndexBuild')}</button>
     </form>
-    <div className="inline"><button type="button" disabled={busy} onClick={() => void run(refresh)}>Refresh index states</button></div>
+    <div className="inline"><button type="button" disabled={busy} onClick={() => void run(refresh)}>{t('f1RefreshIndexStates')}</button></div>
     {error && <p className="error" role="alert">{error}</p>}
     {jobs.map((job) => <article key={job.id} className="panel stack">
       <h4>{job.fieldName} · {job.purpose}</h4>
-      <p role="status">{job.retiredAt ? 'Retired' : job.retireRequested ? 'Retirement queued' : job.state}</p>
-      <dl><dt>Reason</dt><dd>{job.reason}</dd><dt>Last used</dt>
-        <dd>{job.lastUsedAt ? new Date(job.lastUsedAt).toLocaleString() : 'No recorded use'}</dd></dl>
+      <p role="status">{job.retiredAt ? t('f1IndexRetired') : job.retireRequested ? t('f1IndexRetireQueued') : job.state}</p>
+      <dl><dt>{t('f1Reason')}</dt><dd>{job.reason}</dd><dt>{t('f1LastUsed')}</dt>
+        <dd>{job.lastUsedAt ? new Date(job.lastUsedAt).toLocaleString() : t('f1IndexUnused')}</dd></dl>
       {job.retireReason && <p>{job.retireReason}</p>}
       {job.failureReason && <p className="error">{job.failureReason}</p>}
       {job.problems.length > 0 && <ul>{job.problems.map(({ recordNo, value, reason }) =>
-        <li key={recordNo}>Record {recordNo} · {reason}{value !== null && <> · <code>{value}</code></>}</li>)}</ul>}
+        <li key={recordNo}>{t('viewRecord')} {recordNo} · {reason}{value !== null && <> · <code>{value}</code></>}</li>)}</ul>}
       {!job.retiredAt && !job.retireRequested && <div className="inline">
         {job.state === 'failed' && <button type="button" disabled={busy}
-          onClick={() => void run(() => api(path + '/' + job.id + '/retry', session.token, json('POST')))}>Retry build</button>}
+          onClick={() => void run(() => api(path + '/' + job.id + '/retry', session.token, json('POST')))}>{t('f1RetryBuild')}</button>}
         <button type="button" disabled={busy}
-          onClick={() => void run(() => api(path + '/' + job.id, session.token, json('DELETE')))}>Retire index</button>
+          onClick={() => void run(() => api(path + '/' + job.id, session.token, json('DELETE')))}>{t('f1RetireIndex')}</button>
       </div>}
     </article>)}
   </section>;

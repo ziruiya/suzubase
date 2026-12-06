@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import type { CategoryConfiguration, CategoryNode } from '@suzubase/shared-types';
 import { useEffect, useState } from 'react';
 import { api, appPath, json, message, type App } from './api';
@@ -9,6 +10,7 @@ import { api, appPath, json, message, type App } from './api';
  * Deleting a node that still has records is refused by the API.
  */
 export function CategorySettings({ app, token }: { app: App; token: string }) {
+  const { t } = useLanguage();
   const path = appPath(app.id) + '/draft/categories';
   const [configuration, setConfiguration] = useState<CategoryConfiguration>();
   const [newName, setNewName] = useState('');
@@ -70,7 +72,7 @@ export function CategorySettings({ app, token }: { app: App; token: string }) {
     try {
       const saved = await api<CategoryConfiguration>(path, token, json('PUT', configuration));
       setConfiguration(saved);
-      setNotice('Category draft saved. Publish the app to apply it.');
+      setNotice(t('f1CategoryDraftSaved'));
     } catch (error) { setError(message(error)); } finally { setBusy(false); }
   }
 
@@ -78,31 +80,29 @@ export function CategorySettings({ app, token }: { app: App; token: string }) {
     <div className="inline" style={{ marginLeft: depth * 24 }}>
       <input aria-label={'Category name ' + node.name} value={node.name} maxLength={64}
         onChange={(event) => rename(node.id, event.target.value)} />
-      <button type="button" disabled={busy} onClick={() => move(node.id, -1)}>Move up</button>
-      <button type="button" disabled={busy} onClick={() => move(node.id, 1)}>Move down</button>
+      <button type="button" disabled={busy} onClick={() => move(node.id, -1)}>{t('f1MoveUp')}</button>
+      <button type="button" disabled={busy} onClick={() => move(node.id, 1)}>{t('f1MoveDown')}</button>
       <button type="button" disabled={busy} onClick={() => {
         const name = window.prompt('New subcategory name');
         if (name) add(node.id, name);
-      }}>Add subcategory</button>
-      <button type="button" disabled={busy} onClick={() => remove(node.id)}>Delete</button>
+      }}>{t('f1AddSubcategory')}</button>
+      <button type="button" disabled={busy} onClick={() => remove(node.id)}>{t('f1Delete')}</button>
     </div>
     <ul className="plain">{childrenOf(node.id).map((child) => renderNode(child, depth + 1))}</ul>
   </li>;
 
   return <div className="stack">
-    <p className="muted">Categories classify records (multiple per record). Filtering by a
-      category includes its subcategories. Disabling hides the tree from record forms and
-      filters without deleting it or any record assignments.</p>
+    <p className="muted">{t('f1CategoriesHelp')}</p>
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <label className="option"><input type="checkbox" checked={configuration.enabled}
-      onChange={(event) => setConfiguration({ ...configuration, enabled: event.target.checked })} /> Categories enabled</label>
+      onChange={(event) => setConfiguration({ ...configuration, enabled: event.target.checked })} /> {t('f1CategoriesEnabled')}</label>
     <ul className="plain">{childrenOf(null).map((node) => renderNode(node, 0))}</ul>
     <form className="inline" onSubmit={(event) => { event.preventDefault(); add(null, newName); setNewName(''); }}>
-      <label>New top-level category <input value={newName} maxLength={64}
+      <label>{t('f1TopLevelCategory')} <input value={newName} maxLength={64}
         onChange={(event) => setNewName(event.target.value)} /></label>
-      <button type="submit" disabled={busy || !newName.trim()}>Add category</button>
+      <button type="submit" disabled={busy || !newName.trim()}>{t('f1AddCategory')}</button>
     </form>
-    <div><button className="primary" disabled={busy} onClick={() => void save()}>Save category draft</button></div>
+    <div><button className="primary" disabled={busy} onClick={() => void save()}>{t('f1SaveCategoryDraft')}</button></div>
   </div>;
 }

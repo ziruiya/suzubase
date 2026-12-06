@@ -70,7 +70,7 @@ export function LegacyViewSettings({ configuration, fields, workflowStates, path
             <option key={fieldId} value={fieldId}>{name}</option>)}
         </select></label>
       </div>}
-      <Conditions localized fields={fields} conditions={view.conditions} onChange={(conditions) => setView({ ...view, conditions })} />
+      <Conditions fields={fields} conditions={view.conditions} onChange={(conditions) => setView({ ...view, conditions })} />
       {!!workflowStates.length && <div className="inline">
         <label>{t('viewWorkflow')} <select value={view.workflowState ?? ''} onChange={(event) =>
           setView({ ...view, workflowState: event.target.value || undefined })}>
