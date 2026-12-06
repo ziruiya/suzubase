@@ -2,7 +2,7 @@ import { generateUniqueCode } from '@suzubase/shared-types';
 export { generateUniqueCode };
 import type { FieldAttributes, FieldOption, FieldType, LayoutElement } from '@suzubase/shared-types';
 import type { Field } from './api';
-import { componentCategories, type Language } from './i18n';
+import { componentNames, type componentCategories, type Language } from './i18n';
 
 export type CategoryKey = keyof typeof componentCategories;
 
@@ -162,7 +162,7 @@ export const componentCatalog: readonly ComponentDefinition[] = [
     description: { ja: '太字や箇条書きを使って読みやすく文章を整えたいときに使います', zh: '支持加粗、列表和链接，适合编写格式清晰的说明或纪要' },
   },
 
-  // 選択（4）
+  // 選択（5）
   {
     id: 'selection-select',
     category: 'selection',
@@ -196,6 +196,14 @@ export const componentCatalog: readonly ComponentDefinition[] = [
     description: { ja: 'タグや分類など、複数の項目をコンパクトに選べます', zh: '适合标签或分类较多时紧凑地选择多个选项' },
   },
 
+  {
+    id: 'selection-group',
+    category: 'selection',
+    type: 'group',
+    icon: '◎',
+    name: { ja: componentNames.group[0], zh: componentNames.group[1] },
+    description: { ja: '担当チームなど、登録済みのユーザーグループを選ぶときに使います', zh: '用于从已注册的用户组中选择负责团队等' },
+  },
   // 連携（3）
   {
     id: 'integration-lookup',
