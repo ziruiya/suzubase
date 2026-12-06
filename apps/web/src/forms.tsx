@@ -1,4 +1,4 @@
-import { useLanguage, type MessageKey, type Translate } from './i18n';
+import { translate as translateMessage, useLanguage, type MessageKey, type Translate } from './i18n';
 import { Temporal } from '@js-temporal/polyfill';
 import { customizationV1FieldSupport, multiOptionFieldTypes, normalizeCustomizationFieldValue, optionFieldTypes, type CategoryNode, type FormLayout, type RecordData, type RecordResponse, type TableField, type TableRow } from '@suzubase/shared-types';
 import { useEffect, useRef, useState } from 'react';
@@ -133,7 +133,7 @@ export function defaultRecordValues(fields: Field[], timeZone: string): RecordDa
 export function displayValue(field: Field, value: string, timeZone: string, directory?: SelectorOptions) {
   if (directoryType(field.type)) {
     const option = directory?.[field.type].find(({ id }) => id === value);
-    return option ? option.name + (option.disabled ? '（利用停止）' : '') : value;
+    return option ? option.name + (option.disabled ? translateMessage('f1cInactive') : '') : value;
   }
   if (field.type === 'number' || field.type === 'calculation') return formatNumeric(field, value);
   if (field.type === 'richText') return richTextSummary(value);
@@ -141,12 +141,12 @@ export function displayValue(field: Field, value: string, timeZone: string, dire
     const values = multiOptionFieldTypes.has(field.type) ? parseArray(value) : [value];
     return values.map((id) => {
       const option = field.options.find(({ value }) => value === id);
-      return option?.disabled || !option ? (option?.label ?? id) + '（無効な選択肢）' : option.label;
+      return option?.disabled || !option ? (option?.label ?? id) + translateMessage('inactiveOption') : option.label;
     }).join(', ');
   }
   if (field.type === 'date') return value.slice(0, 10).replaceAll('-', '/');
   if (field.type === 'datetime') return inputValue(field, value, timeZone).replace('T', ' ').replace(/^(\d{4})-(\d{2})-(\d{2})/, '$1/$2/$3');
-  if (field.type === 'attachment') return parseArray(value).length ? parseArray(value).length + ' 件の添付ファイル' : '';
+  if (field.type === 'attachment') return parseArray(value).length ? translateMessage('f1cAttachmentCount', { count: parseArray(value).length }) : '';
   return value;
 }
 
@@ -157,6 +157,7 @@ export function RuntimeField({
   onPending: (names: string[]) => void; disabled: boolean; directory?: SelectorOptions; controlId?: string; translate?: Translate;
 }) {
   const { t } = useLanguage();
+  const label = translate ?? t;
   const [pending, setPending] = useState<{ file: File; error?: string }[]>([]);
   const [uploading, setUploading] = useState(false);
   const values = parseArray(value);
@@ -196,14 +197,14 @@ export function RuntimeField({
   if (directoryType(field.type)) {
     const options = directory?.byField?.[field.fieldId] ?? directory?.[field.type];
     return <select id={id} value={value} disabled={disabled || !options} onChange={(event) => onChange(event.target.value)}>
-      <option value="">{options ? translate?.('chooseOption') ?? '選択してください' : translate?.('loadingOptions') ?? '読み込み中…'}</option>
+      <option value="">{options ? label('chooseOption') : label('loadingOptions')}</option>
       {value && !options?.some(({ id }) => id === value) && <option value={value}>{value}</option>}
       {options?.map(({ id, name, disabled }) => <option key={id} value={id} disabled={disabled}>
-        {name}{disabled ? (translate?.('inactiveOption') ?? '（利用停止）') : ''}
+        {name}{disabled ? label('inactiveOption') : ''}
       </option>)}
     </select>;
   }
-  if (field.type === 'richText') return <RichTextEditor id={id} html={value} disabled={disabled} onChange={onChange} translate={translate} />;
+  if (field.type === 'richText') return <RichTextEditor id={id} html={value} disabled={disabled} onChange={onChange} translate={label} />;
   if (field.type === 'multiline') return <textarea id={id} rows={5} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} />;
   if (multiOptionFieldTypes.has(field.type)) {
     return <div id={id} role="group" aria-labelledby={id + '-label'} style={field.attributes?.arrangement === 'vertical' ? { display: 'grid', justifyItems: 'start' } : undefined}>{field.options.map((option) =>
@@ -211,21 +212,21 @@ export function RuntimeField({
         <input type="checkbox" checked={values.includes(option.value)} disabled={disabled || option.disabled}
           onChange={(event) => onChange(JSON.stringify(event.target.checked
             ? [...values, option.value] : values.filter((id) => id !== option.value)))} /> {option.label}
-        {option.disabled ? translate?.('inactiveOption') ?? '（無効な選択肢）' : ''}
+        {option.disabled ? label('inactiveOption') : ''}
       </label>)}</div>;
   }
   if (field.type === 'radio') {
     return <div id={id} role="group" aria-labelledby={id + '-label'} style={field.attributes?.arrangement === 'vertical' ? { display: 'grid', justifyItems: 'start' } : undefined}>{field.options.map((option) =>
       <label className="option" key={option.value}>
         <input type="radio" name={id} checked={value === option.value} disabled={disabled || option.disabled}
-          onChange={() => onChange(option.value)} /> {option.label}{option.disabled ? translate?.('inactiveOption') ?? '（無効な選択肢）' : ''}
+          onChange={() => onChange(option.value)} /> {option.label}{option.disabled ? label('inactiveOption') : ''}
       </label>)}</div>;
   }
   if (field.type === 'select') {
     return <select id={id} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled}>
-      <option value="">{translate?.('chooseOption') ?? '選択してください'}</option>
+      <option value="">{label('chooseOption')}</option>
       {field.options.map((option) => <option key={option.value} value={option.value} disabled={option.disabled}>
-        {option.label}{option.disabled ? translate?.('inactiveOption') ?? '（無効な選択肢）' : ''}
+        {option.label}{option.disabled ? label('inactiveOption') : ''}
       </option>)}
     </select>;
   }
@@ -233,7 +234,7 @@ export function RuntimeField({
     return <div className="attachment">
       <input id={id} type="file" multiple accept="image/png,image/jpeg,application/pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/csv,text/markdown" disabled={uploading || disabled}
         onChange={(event) => { void upload(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
-      <label htmlFor={id + '-camera'}>{translate?.('camera') ?? '写真を撮る'}</label>
+      <label htmlFor={id + '-camera'}>{label('camera')}</label>
       <input id={id + '-camera'} type="file" accept="image/*" capture="environment" disabled={uploading || disabled}
         onChange={(event) => { void upload(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
       {values.map((fileId, index) => <div key={fileId} className="inline">
@@ -285,7 +286,7 @@ export function Subtable({ field, value, session, app, directory, disabled, crea
     onChange?.(JSON.stringify(copy));
   }
   return <div className="stack">
-    {rows.length === 0 && <p>{emptyLabel ?? '行がありません'}</p>}
+    {rows.length === 0 && <p>{emptyLabel ?? t('emptyTable')}</p>}
     {rows.map((row, index) => <details className="panel" key={row.rowId}>
       <summary>{t('f1Row')} {index + 1}</summary>
       <div className="stack">
@@ -294,7 +295,7 @@ export function Subtable({ field, value, session, app, directory, disabled, crea
           return <div className="form-field" key={child.fieldId}>
             <label htmlFor={id} id={id + '-label'}>{child.name}{child.required ? ' *' : ''}</label>
             <RuntimeField controlId={id} field={runtimeChild(child, field.editable && !!onChange)} value={row.data[child.fieldId] ?? ''}
-              session={session} app={app} directory={directory} disabled={!!disabled} onPending={() => undefined}
+              session={session} app={app} directory={directory} disabled={!!disabled} translate={t} onPending={() => undefined}
               onChange={(next) => onChange?.(JSON.stringify(rows.map((item) => item.rowId === row.rowId
                 ? { ...item, data: { ...item.data, [child.fieldId]: next } } : item)))} />
           </div>;
@@ -318,7 +319,7 @@ export function Subtable({ field, value, session, app, directory, disabled, crea
 export function lookupDisplay(field: Field, data: RecordData): string {
   const key = data[field.lookup!.localKeyFieldId] ?? '—';
   const copies = (field.lookup!.copies ?? []).map((copy) => data[copy.targetFieldId]).filter(Boolean);
-  return copies.length ? `${key}（${copies.join('・')}）` : key;
+  return copies.length ? translateMessage('f1cLookupDisplay', { key, copies: copies.join(translateMessage('f1cLookupSep')) }) : key;
 }
 
 export function RecordValues({ fields, layout, record, session, app, directory, onRefresh }: { onRefresh?: (record: RecordResponse) => void; directory?: SelectorOptions; fields: Field[]; layout: FormLayout; record: RecordResponse; session: Session; app: App }) {
@@ -522,7 +523,7 @@ export function RecordEditor({
         return true;
       }}
     />
-    <div className="inline spread"><h2>{record ? 'レコードの編集' + (recordTitle ? '（' + recordTitle + '）' : '') : 'レコードの新規作成'}</h2>
+    <div className="inline spread"><h2>{record ? (recordTitle ? t('f1cEditRecordNamed', { title: recordTitle }) : t('f1cEditRecord')) : t('f1cNewRecord')}</h2>
       <button type="button" onClick={onCancel} disabled={busy}>{t('f1Cancel')}</button></div>
     <p role="status">{t(statusText[state])}</p>
     {error && <p role="alert" className="error">{error}</p>}
@@ -557,8 +558,8 @@ export function RecordEditor({
       <h3>{t('f1ServerRevision', { revision: latest.revision })}</h3>
       <dl className="conflict">
         {fields.filter(({ fieldId }) => (latest.data[fieldId] ?? '') !== (form.getValues(fieldId) ?? '')).map((field) =>
-          <div key={field.fieldId}><dt>{field.name}</dt><dd>サーバー側 · {latest.data[field.fieldId] || '—'}</dd>
-            <dd>編集中の値 · {form.getValues(field.fieldId) || '—'}</dd></div>)}
+          <div key={field.fieldId}><dt>{field.name}</dt><dd>{t('f1cServerValue')} · {latest.data[field.fieldId] || '—'}</dd>
+            <dd>{t('f1cEditingValue')} · {form.getValues(field.fieldId) || '—'}</dd></div>)}
       </dl>
       <button type="button" onClick={() => {
         const values = editableValues(form.getValues());
@@ -584,6 +585,7 @@ export function RecordEditor({
       </> :
       <Controller name={field.fieldId} control={form.control} defaultValue="" render={({ field: input, fieldState }) => <>
         <RuntimeField field={field} value={input.value ?? ''} session={session} app={app} disabled={busy} directory={directory}
+          translate={t}
           onChange={(value) => { input.onChange(value); if (!latest) setState('editing'); }}
           onPending={(names) => pending.current.set(field.fieldId, names)} />
         {fieldState.error && <p role="alert" className="error">{fieldState.error.message}</p>}

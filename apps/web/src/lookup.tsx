@@ -101,6 +101,7 @@ export function ReferenceSelector({ path, token, fieldId, keyFieldId, recordId, 
   path: string; token: string; fieldId: string; keyFieldId: string; recordId?: string;
   select: (value: string) => void; close: () => void;
 }) {
+  const { t } = useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState({ query: '', after: undefined as string | undefined });
@@ -119,23 +120,23 @@ export function ReferenceSelector({ path, token, fieldId, keyFieldId, recordId, 
   function submit(after?: string) {
     setPage(undefined); setError(''); setSearch({ query: after ? search.query : query, after });
   }
-  return <dialog ref={dialog} className="reference-selector" aria-label="参照レコードを選択" onCancel={close}>
+  return <dialog ref={dialog} className="reference-selector" aria-label={t('f1ChooseReference')} onCancel={close}>
     <div className="stack">
-      <div className="inline spread"><h2>参照レコードを選択</h2><button type="button" onClick={close}>キャンセル</button></div>
+      <div className="inline spread"><h2>{t('f1ChooseReference')}</h2><button type="button" onClick={close}>{t('f1Cancel')}</button></div>
       <div className="inline">
-        <label>参照キーで検索 <input value={query} onChange={(event) => setQuery(event.target.value)}
+        <label>{t('f1cSearchByRefKey')} <input value={query} onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); submit(); } }} /></label>
-        <button type="button" onClick={() => submit()}>検索</button>
+        <button type="button" onClick={() => submit()}>{t('f1cSearch')}</button>
       </div>
-      {error ? <p role="alert">{error}</p> : !page ? <p role="status">読み込み中…</p> : <>
-        {page.items.length === 0 && <p>レコードが見つかりません</p>}
+      {error ? <p role="alert">{error}</p> : !page ? <p role="status">{t('f1Loading')}</p> : <>
+        {page.items.length === 0 && <p>{t('f1NoRecordsFound')}</p>}
         <ul className="plain stack">{page.items.map((item) => <li key={item[keyFieldId]} className="panel stack">
           <dl>{page.columns.map(({ fieldId, name }) => <div key={fieldId} className="value-row">
             <dt>{name}</dt><dd>{item[fieldId] ?? '—'}</dd>
           </div>)}</dl>
-          <button type="button" onClick={() => select(item[keyFieldId])}>選択</button>
+          <button type="button" onClick={() => select(item[keyFieldId])}>{t('f1cSelect')}</button>
         </li>)}</ul>
-        {page.next && <button type="button" onClick={() => submit(page.next!)}>次のページ</button>}
+        {page.next && <button type="button" onClick={() => submit(page.next!)}>{t('f1NextPage')}</button>}
       </>}
     </div>
   </dialog>;
@@ -152,6 +153,7 @@ export function LookupChanges({ changes, compare }: { changes: Changes; compare?
 }
 
 export function LookupRefresh({ path, token, onSaved }: { path: string; token: string; onSaved: (record: RecordResponse) => void }) {
+  const { t } = useLanguage();
   const [preview, setPreview] = useState<Refresh>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -176,8 +178,8 @@ export function LookupRefresh({ path, token, onSaved }: { path: string; token: s
   return <div className="stack">
     {preview && <LookupChanges changes={preview.changes} compare />}
     <div className="inline">
-      <button type="button" disabled={busy} onClick={() => void run()}>{preview ? 'この内容で更新する' : '更新内容を確認'}</button>
-      {preview && <button type="button" disabled={busy} onClick={() => setPreview(undefined)}>キャンセル</button>}
+      <button type="button" disabled={busy} onClick={() => void run()}>{preview ? t('f1cApplyRefresh') : t('f1cCheckRefresh')}</button>
+      {preview && <button type="button" disabled={busy} onClick={() => setPreview(undefined)}>{t('f1Cancel')}</button>}
     </div>
     {error && <p role="alert">{error}</p>}
   </div>;
@@ -186,6 +188,7 @@ export function LookupRefresh({ path, token, onSaved }: { path: string; token: s
 export function LookupPreview({ path, token, fieldId, value, recordId, disabled, actionLabel }: {
   path: string; token: string; fieldId: string; value: string; recordId?: string; disabled: boolean; actionLabel?: string;
 }) {
+  const { t } = useLanguage();
   const [preview, setPreview] = useState<{ value: string; changes: Changes }>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -196,7 +199,7 @@ export function LookupPreview({ path, token, fieldId, value, recordId, disabled,
       void api<{ changes: Changes }>(path, token, json('POST', { fieldId, key: value, recordId }))
         .then(({ changes }) => setPreview({ value, changes })).catch((error) => { setPreview(undefined); setError(message(error)); })
         .finally(() => setBusy(false));
-    }}>{actionLabel ?? '最新の情報を取得'}</button>
+    }}>{actionLabel ?? t('fetchLookup')}</button>
     {preview?.value === value && <LookupChanges changes={preview.changes} />}
     {error && <p role="alert">{error}</p>}
   </div>;

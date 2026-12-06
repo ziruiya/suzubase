@@ -40,7 +40,7 @@ export function BulkEdit({ app, path, rows, session, done, close, directory }: {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!field || !selection.length) return;
-    if (guest && !turnstileToken.current) { setError('先に本人確認（Turnstile）を完了してください'); return; }
+    if (guest && !turnstileToken.current) { setError(t('f1cTurnstileRequired')); return; }
     setBusy(true); setError(''); setResults([]);
     try {
       const selected = selection.flatMap((id) => {
@@ -84,7 +84,7 @@ export function BulkEdit({ app, path, rows, session, done, close, directory }: {
         {!clear && <>
           <label htmlFor={'field-' + field.fieldId} id={'field-' + field.fieldId + '-label'}>{t('f1NewFieldValue', { name: field.name })}</label>
           <RuntimeField key={field.fieldId} field={field} value={value} onChange={setValue} onPending={(names) => setPending(names.length > 0)}
-            session={session} app={app} disabled={busy} directory={directory} />
+            session={session} app={app} disabled={busy} directory={directory} translate={t} />
         </>}
       </div>}
       {guest && siteKey && <Turnstile siteKey={siteKey} resetSignal={turnstileReset}

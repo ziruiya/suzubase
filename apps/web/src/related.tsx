@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fieldContract, relatedCountHelp, type RecordData, type RelatedConfiguration } from '@suzubase/shared-types';
+import { fieldContract, type RecordData, type RelatedConfiguration } from '@suzubase/shared-types';
 import { api, appPath, message, type App, type AppSummary, type Field } from './api';
 import { ReferenceSettings } from './lookup';
 import { useLanguage } from './i18n';
@@ -58,6 +58,7 @@ export function RelatedSettings({ token, fields, initial }: { token: string; fie
 type RelatedPage = { columns: { fieldId: string; name: string }[]; items: RecordData[]; next: string | null; count: string };
 
 export function RelatedRecords({ token, appId, recordId, fieldId }: { token: string; appId: string; recordId: string; fieldId: string }) {
+  const { t } = useLanguage();
   const [cursor, setCursor] = useState<string>();
   const [page, setPage] = useState<RelatedPage>();
   const [error, setError] = useState('');
@@ -74,15 +75,15 @@ export function RelatedRecords({ token, appId, recordId, fieldId }: { token: str
     setCursor(after);
   }
   return <div className="stack">
-    <p className="muted">{relatedCountHelp}</p>
-    {error ? <p role="alert">{error}</p> : !page ? <p role="status">読み込み中…</p> : <>
-      <p>関連レコード {page.count} 件</p>
+    <p className="muted">{t('f1cRelatedCountHelp')}</p>
+    {error ? <p role="alert">{error}</p> : !page ? <p role="status">{t('f1Loading')}</p> : <>
+      <p>{t('f1cRelatedRecordsCount', { count: page.count })}</p>
       {page.columns.length > 0 && <ul className="plain stack">{page.items.map((item, index) =>
         <li key={index} className="panel"><dl>{page.columns.map(({ fieldId, name }) =>
           <div className="value-row" key={fieldId}><dt>{name}</dt><dd>{item[fieldId] ?? '—'}</dd></div>)}</dl></li>)}</ul>}
       <div className="inline">
-        {cursor && <button type="button" onClick={() => navigate()}>最初のページ</button>}
-        {page.next && <button type="button" onClick={() => navigate(page.next!)}>次のページ</button>}
+        {cursor && <button type="button" onClick={() => navigate()}>{t('f1FirstPage')}</button>}
+        {page.next && <button type="button" onClick={() => navigate(page.next!)}>{t('f1NextPage')}</button>}
       </div>
     </>}
   </div>;

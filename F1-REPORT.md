@@ -302,3 +302,82 @@
 1. **产品代码零改动核查**：`git diff -- apps/ packages/` 为空，仅修改 `test/browser/` 下 9 个测试文件与 [F1-REPORT.md](file:///opt/suzubase-verify-final/F1-REPORT.md)。
 2. **现行源码/词典 grep 核对**：对本批同步的每一个期望字符串在 `apps/web/src/` 执行 `grep` 核对，确认全部在 `i18n.tsx` 或对应组件源码中存在原文（`Saved` 确认来自 `apps/web/src/bulk-edit.tsx:12`）。
 3. **测试运行说明**：按本批构建纪律，未在本工作区重跑 compose 全套浏览器测试（待协调员重建镜像后复跑验收）。
+
+---
+
+## 九、F-1c 日文硬编码清零
+
+基于 `HEAD`（`b2cbfef`）使用 `/tmp/scan-jp.py`（`python3 /tmp/scan-jp.py`）对 `apps/web/src`（`i18n.tsx` 除外）进行全量扫描，同时补充排查了未被引号正则覆盖的 JSX 文本节点、同行多字面量及共享常量（`relatedCountHelp`），并在 `i18n.tsx` 新增 **102** 个 `f1c*` 词典键（词典 `messages` 总键数由 `1,554` 增至 `1,656`）。
+
+### 1. 扫描总条数与 A/B 分类计数
+
+- **`scan-jp.py` 初始扫描总条数**：**139** 条（覆盖 16 个源文件）
+  - **A 类（合规，保留不动）**：**77** 条（覆盖 4 个源文件）
+  - **B 类（真残留，全部清零）**：**62** 条（覆盖 12 个源文件；另有上述文件内同行第二字面量、JSX 文本节点以及 [related.tsx](file:///opt/suzubase-verify-final/apps/web/src/related.tsx#L77-L85) 一并清零）
+- **对平校验**：`77 + 62 = 139`；整改后重新运行 `python3 /tmp/scan-jp.py` 输出 **77** 条，**100% 属于 A 类**。
+
+### 2. B 类逐条销账表（文件:行 → 词典键）
+
+| 文件与行号（整改前） | 原残留内容 / 作用域 | 处理方式 / 映射词典键 |
+| --- | --- | --- |
+| [automation-settings.tsx:45](file:///opt/suzubase-verify-final/apps/web/src/automation-settings.tsx#L44-L45) | `AUTO_POLICY_RISK`（中英混排投递重试风险提示） | `t('f1cAutoPolicyRisk')` |
+| [automation-settings.tsx:47](file:///opt/suzubase-verify-final/apps/web/src/automation-settings.tsx#L46-L47) | `MANUAL_POLICY_RISK`（单语中文风险提示） | `t('f1cManualPolicyRisk')` |
+| [automation-settings.tsx:233](file:///opt/suzubase-verify-final/apps/web/src/automation-settings.tsx#L232) | `window.confirm` 中英混排重发确认 | `t('f1cConfirmResendDelivery', { id })` |
+| [bulk-edit.tsx:43](file:///opt/suzubase-verify-final/apps/web/src/bulk-edit.tsx#L43) | `'先に本人確認（Turnstile）を完了してください'` | `t('f1cTurnstileRequired')`（并在 L86 向 `RuntimeField` 传入 `translate={t}`） |
+| [charts.tsx:50-51](file:///opt/suzubase-verify-final/apps/web/src/charts.tsx#L49-L52) | `CHART_TYPE_LABELS` 图表类型名称（9 项） | `CHART_TYPE_KEYS` → `f1cChartBar`～`f1cChartCrosstab` |
+| [charts.tsx:55](file:///opt/suzubase-verify-final/apps/web/src/charts.tsx#L55) | `keyLabel` 空值 `'（空）'` | `translate('f1cEmpty')` |
+| [charts.tsx:93](file:///opt/suzubase-verify-final/apps/web/src/charts.tsx#L93) | `seriesModel` 计数系列 `'レコード数'` | `translate('f1cRecordCount')` |
+| [charts.tsx:115,118,289,293-294](file:///opt/suzubase-verify-final/apps/web/src/charts.tsx#L115-L294) | `ChartRenderer` 空数据、`CrosstabTable` `'合計'` 与基准说明（JSX 文本补齐） | `f1cChartNoData`、`f1Total`、`f1cCrosstabCountNote` |
+| [charts.tsx:323-407](file:///opt/suzubase-verify-final/apps/web/src/charts.tsx#L323-L407) | `ChartEditor` 整套图表设置表单（12 处扫描命中 + 选项/按钮 JSX 文本） | `f1cChartName`、`f1cChartType`、`f1cDisplayStyle`、`f1cStyleClustered`/`Stacked`/`PercentStacked`、`f1cSortOrder`、`f1cSortGroupAsc`/`Desc`、`f1cSortMeasureDesc`/`Asc`、`f1cInheritView`、`f1cNoneAllRecords`、`f1cGroupMajor`/`Middle`/`Minor`、`f1cNone`、`f1cUnit`、`f1cBucketExact`/`Day`/`Month`/`Quarter`/`Year`/`FiscalYear`、`f1cAggregate`、`f1cRecordCount`、`f1cMeasureSum`/`Avg`/`Max`/`Min`、`f1cField`、`f1Delete`、`f1cAddAggregate`、`f1cScheduledReport`、`f1cCadence`、`f1cCadenceDaily`/`Weekly`/`Monthly`、`f1cTime`、`f1cCrosstabRequirement` |
+| [charts.tsx:467-529](file:///opt/suzubase-verify-final/apps/web/src/charts.tsx#L467-L529) | `ChartsPanel` 标题、下拉、保存提示、快照区域（6 处扫描命中 + JSX 文本） | `f1cChart`、`f1BackToRecords`、`f1cAdhocAggregate`、`f1cDisplayFormat`、`f1cDisplayStyle`、`f1cViewFilterInheritedNamed`、`f1cViewFilterInherited`、`f1cAggregate`、`f1cSaveAsChart`、`f1cChartSavedNotice`、`f1Save`、`f1cAggregating`、`f1cSnapshotReadOnly`、`f1cScheduledSnapshots`、`f1ViewLabel`、`f1cSnapshotSavedNote` |
+| [charts.tsx:558-585](file:///opt/suzubase-verify-final/apps/web/src/charts.tsx#L558-L585) | `ChartSettings` 草稿保存提示、按钮与标题（2 处扫描命中 + JSX 文本） | `f1cChartDraftSaved`、`f1cChart`、`f1Edit`、`f1Delete`、`f1cSaveChartDraft`、`f1cAddChartDraft` |
+| [comments.tsx:114](file:///opt/suzubase-verify-final/apps/web/src/comments.tsx#L114-L115) | `replyTo ? '返信' : 'コメント'`（及 L115 未传 `translate` 给 `RichTextEditor`） | `t('f1Reply')` / `t('f1Comment')`（并传入 `translate={t}`） |
+| [comments.tsx:131](file:///opt/suzubase-verify-final/apps/web/src/comments.tsx#L131) | `replyTo ? '返信を投稿' : 'コメントを投稿'` | `t('f1cPostReply')` / `t('f1cPostComment')` |
+| [comments.tsx:139](file:///opt/suzubase-verify-final/apps/web/src/comments.tsx#L139) | `'このコメントは削除されました'` | `t('f1cCommentDeleted')` |
+| [directory.tsx:132,165,236](file:///opt/suzubase-verify-final/apps/web/src/directory.tsx#L121-L236) | 内部页签键 `'IP制限'`（展示文本已使用 `t('f1IpRestriction')`） | 统一为英文内部页签键 `'IP restrictions'`（与其余 13 个页签键一致，DOM 文案不变） |
+| [forms.tsx:136,144,149](file:///opt/suzubase-verify-final/apps/web/src/forms.tsx#L133-L150) | `displayValue` 中 `'（利用停止）'`、`'（無効な選択肢）'`、`' 件の添付ファイル'` | `translateMessage('f1cInactive')`、`translateMessage('inactiveOption')`、`translateMessage('f1cAttachmentCount', { count })` |
+| [forms.tsx:199,202,214,221,226,228,236](file:///opt/suzubase-verify-final/apps/web/src/forms.tsx#L198-L239) | `RuntimeField` 对 `translate?.(...) ?? '...'` 的日文回退（调用方未传 `translate` 时中文模式实际退回日文） | `RuntimeField` 改为 `(translate ?? t)(...)` 移除日文回退，并在 `forms.tsx:296,586`、`main.tsx:656`、`bulk-edit.tsx:86` 显式传入 `translate={t}` |
+| [forms.tsx:288](file:///opt/suzubase-verify-final/apps/web/src/forms.tsx#L288) | `Subtable` `emptyLabel ?? '行がありません'`（未传 `emptyLabel` 时退回日文） | `emptyLabel ?? t('emptyTable')` |
+| [forms.tsx:321](file:///opt/suzubase-verify-final/apps/web/src/forms.tsx#L321) | `lookupDisplay` 拼接符 `'・'` | `translateMessage('f1cLookupDisplay', { key, copies: copies.join(translateMessage('f1cLookupSep')) })` |
+| [forms.tsx:525,560-561](file:///opt/suzubase-verify-final/apps/web/src/forms.tsx#L525-L561) | `'レコードの編集'` / `'レコードの新規作成'`（同行第二字面量）及冲突对比 `'サーバー側'` / `'編集中の値'` | `f1cEditRecord`、`f1cEditRecordNamed`、`f1cNewRecord`、`f1cServerValue`、`f1cEditingValue` |
+| [lookup.tsx:122-138](file:///opt/suzubase-verify-final/apps/web/src/lookup.tsx#L122-L138) | `ReferenceSelector` 对话框标题、搜索框、按钮、状态（L122 命中 + JSX 文本） | `f1ChooseReference`、`f1Cancel`、`f1cSearchByRefKey`、`f1cSearch`、`f1Loading`、`f1NoRecordsFound`、`f1cSelect`、`f1NextPage` |
+| [lookup.tsx:179-180](file:///opt/suzubase-verify-final/apps/web/src/lookup.tsx#L179-L180) | `LookupRefresh` 确认/更新/取消按钮 | `f1cApplyRefresh`、`f1cCheckRefresh`、`f1Cancel` |
+| [lookup.tsx:199](file:///opt/suzubase-verify-final/apps/web/src/lookup.tsx#L199) | `LookupPreview` `actionLabel ?? '最新の情報を取得'` | `actionLabel ?? t('fetchLookup')` |
+| [portal.tsx:389](file:///opt/suzubase-verify-final/apps/web/src/portal.tsx#L389) | `'お気に入り ' + app.name`（及 L949 未传 `translate` 给 `RichTextEditor`） | `t('f1cFavoriteApp', { name: app.name })`（并向 `RichTextEditor` 传入 `translate={t}`） |
+| [record-list.tsx:53,61,64](file:///opt/suzubase-verify-final/apps/web/src/record-list.tsx#L53-L64) | 非列表视图卡片标题回退 `'レコード'`、状态回退 `'ステータス'`、子表 `'行'` | 统一改为 `t('viewRows')`、`t('viewRecord')`（中文显示「记录」）、`t('viewWorkflow')` |
+| [related.tsx:77-85](file:///opt/suzubase-verify-final/apps/web/src/related.tsx#L77-L85) | `RelatedRecords` 共享提示 `relatedCountHelp` 及加载/计数/翻页 JSX 文本（补充扫描发现） | `f1cRelatedCountHelp`、`f1Loading`、`f1cRelatedRecordsCount`、`f1FirstPage`、`f1NextPage` |
+| [rich-text.tsx:56-63](file:///opt/suzubase-verify-final/apps/web/src/rich-text.tsx#L56-L63) | 工具栏 `translate?.(...) ?? '書式設定'` 等（`comments`/`portal`/`spaces` 未传 `translate` 导致中文模式显示日文） | `RichTextEditor` 内部接入 `useLanguage()`，使用 `(translate ?? t)(...)` 移除全部日文回退，并在 [comments.tsx:115](file:///opt/suzubase-verify-final/apps/web/src/comments.tsx#L115)、[portal.tsx:950](file:///opt/suzubase-verify-final/apps/web/src/portal.tsx#L950)、[spaces.tsx:678](file:///opt/suzubase-verify-final/apps/web/src/spaces.tsx#L678) 显式传入 `translate={t}` |
+| [turnstile.tsx:27](file:///opt/suzubase-verify-final/apps/web/src/turnstile.tsx#L27) | `new Error('本人確認コンポーネントの読み込みに失敗しました')` | `translate('f1cTurnstileLoadFailed')` |
+| [workflow-runtime.tsx:60,82,86,108,132,151,153-154,166,171,201-202,222](file:///opt/suzubase-verify-final/apps/web/src/workflow-runtime.tsx#L60-L222) | 会签通知、停用/空值/暂无、负责人变更与修复标题、历史切换与事件类型、确认弹窗、我的待办/未分配记录及任务列表记录前缀 | `f1cCountersignVoteRecorded`、`f1cInactive`、`f1cNone`、`f1cNoneYet`、`f1cReassignRecordTitle`、`f1cRepairRecordTitle`、`f1cHideWorkflowHistory`、`f1cShowWorkflowHistory`、`f1cHistoryRepair`、`f1cHistoryReassign`、`f1cHistoryPool`、`f1cHistoryStart`、`f1cConfirmRecordTransition`、`f1cConfirmAction`、`f1UnassignedRecords`、`f1MyTasks`、`viewRecord` |
+
+### 3. A 类清单摘要（共 77 条，均合规保留）
+
+| 文件 | 保留条数 | 合规原因说明 |
+| --- | ---: | --- |
+| [component-catalog.ts](file:///opt/suzubase-verify-final/apps/web/src/component-catalog.ts) | 65 | L28–288 为组件目录自带 `{ ja, zh }` 双语数据结构（61 条）；L311、314、315、374 为 `language === 'ja' ? ... : ...` 条件分支生成新建字段的初始默认选项/列名（`'はい'`/`'是'`、`'選択肢1'`/`'选项1'`、`'選択肢2'`/`'选项2'`、`'項目1'`/`'列1'`），中文模式下已自动生成中文默认名。 |
+| [formula-editor.tsx](file:///opt/suzubase-verify-final/apps/web/src/formula-editor.tsx#L31-L34) | 4 | `functionGroups` 自带 `{ zh, ja }` 双语映射结构，渲染时按 `group[language]` 读取。 |
+| [property-panel.tsx](file:///opt/suzubase-verify-final/apps/web/src/property-panel.tsx#L297-L332) | 5 | L297–300 为 `language === 'ja' ? ... : ...` 选项呈现方式双语分支；L332 为 `language === 'ja' ? '選択肢' : '选项'` 动态新增选项默认名。 |
+| [table-settings.tsx](file:///opt/suzubase-verify-final/apps/web/src/table-settings.tsx#L70-L100) | 3 | L70–71、L100 均为 `language === 'ja' ? ... : ...` 子表选项类型切换/新增选项的双语默认名分支。 |
+
+### 4. 测试同步登记
+
+经对 `test/browser/` 全量检索核对：
+- 全部涉及上述界面文案的现有日文测试（如 [r2-charts.test.cjs](file:///opt/suzubase-verify-final/test/browser/r2-charts.test.cjs)、[gate2.test.cjs](file:///opt/suzubase-verify-final/test/browser/gate2.test.cjs)、[management.test.cjs](file:///opt/suzubase-verify-final/test/browser/management.test.cjs)、[designer-ds1.test.cjs](file:///opt/suzubase-verify-final/test/browser/designer-ds1.test.cjs)、[designer-ds3.test.cjs](file:///opt/suzubase-verify-final/test/browser/designer-ds3.test.cjs)）所用定位器（`'グラフ'`、`'グループ（大）'`、`'参照レコードを選択'`、`'参照キーで検索'`、`'コメントを投稿'`、`'このコメントは削除されました'`、`'Approve step を確定'` 等）均与 `i18n.tsx` 的 `ja` 词条原文完全一致。
+- [designer-ds4.test.cjs](file:///opt/suzubase-verify-final/test/browser/designer-ds4.test.cjs#L30) 中文轮次已预期 `record: '记录'`。
+- 本批 **无需改动** 任何 `test/browser/` 文件，原有测试逻辑、定位器与断言均保持不变。
+
+### 5. F-1c 自测结果
+
+在 `PATH` 前置 `/opt/node24/bin`（Node `v24.11.1`）下完成以下复检：
+
+1. **双包类型检查**：
+   - `pnpm --filter @suzubase/web typecheck`（`tsc --noEmit`）：**PASSED**（exit code 0）
+   - `pnpm --filter @suzubase/api typecheck`（`tsc --noEmit`）：**PASSED**（exit code 0）
+2. **前端生产构建（`pnpm --filter @suzubase/web build`）**：**PASSED**（`tsc --noEmit && vite build`，201 modules transformed，built in 5.76s）
+3. **词典完整性 AST + VM 校验（`typescript` AST + `node:vm`）**：**PASSED**
+   - `messages` 总键数：`1,656` 键（新增 `102` 个 `f1c*` 键）
+   - 空值：`0`；`{placeholder}` 占位符不一致：`0`；`zh` 含日语假名：`0`
+   - 新增键中 `ja === zh`：`5` 项（`f1cEmpty`、`f1cBucketDay`、`f1cBucketMonth`、`f1cBucketYear`、`f1cLookupDisplay`，均为真实中日同形词或格式化模板）
+4. **复跑扫描（`python3 /tmp/scan-jp.py` + 补充 JSX 文本扫描）**：**PASSED**
+   - `python3 /tmp/scan-jp.py` 仅剩 **77** 条（`component-catalog.ts` 65、`formula-editor.tsx` 4、`property-panel.tsx` 5、`table-settings.tsx` 3），**全部属于 A 类合规双语结构，B 类残留清零**。
+   - 补充扫描 `apps/web/src` 非注释行中未加引号的 CJK JSX 文本节点：输出 **0** 条。

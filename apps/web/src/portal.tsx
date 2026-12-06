@@ -386,7 +386,7 @@ function AppGridView({ session, widget, data, navigate, favorites }: {
           <span><strong>{app.name}</strong><small>{app.description || app.code}</small>{app.archivedAt && <small>{t('f1Archived')}</small>}</span>
         </button>
         {canFavorite && <button type="button" className="app-favorite"
-          aria-label={'お気に入り ' + app.name} aria-pressed={app.isFavorite} disabled={favorites.pending[app.id]}
+          aria-label={t('f1cFavoriteApp', { name: app.name })} aria-pressed={app.isFavorite} disabled={favorites.pending[app.id]}
           onClick={() => {
             setError('');
             void favorites.set(app.id, !app.isFavorite).catch((error) => setError(message(error)));
@@ -947,7 +947,7 @@ function WidgetConfigForm({ session, widget, apps, spaces, groups, appDetails, e
       </>}
     </>}
     {widget.typeId === 'rich-text' && <RichTextEditor id={'portal-rich-' + widget.instanceId}
-      html={typeof config.bodyHtml === 'string' ? config.bodyHtml : ''} disabled={false}
+      html={typeof config.bodyHtml === 'string' ? config.bodyHtml : ''} disabled={false} translate={t}
       onChange={(value) => set({ bodyHtml: value })} />}
     <div className="inline">
       {(['x', 'y', 'w', 'h'] as const).map((axis) => <label key={axis}>{t(portalLayoutLabels[axis])} <input type="number"

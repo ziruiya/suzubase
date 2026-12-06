@@ -41,10 +41,8 @@ type WebhookAttempt = {
   outcome: string; httpStatus: number | null; errorType: string | null; startedAt: string;
 };
 
-const AUTO_POLICY_RISK = 'AUTO_RETRY_AT_LEAST_ONCE: delivery is retried automatically (up to 6 attempts in total). ' +
-  'This can deliver the same event more than once — 可能重复投递、接收方应按投递 ID 去重。';
-const MANUAL_POLICY_RISK = 'MANUAL_ON_UNCERTAIN: nothing is retried automatically. ' +
-  '外部系统可能已经处理本次请求，重新发送可能造成重复业务操作。';
+const AUTO_POLICY_RISK = 'f1cAutoPolicyRisk';
+const MANUAL_POLICY_RISK = 'f1cManualPolicyRisk';
 
 // P3-C C-2: only statuses a run can actually carry. RATE_LIMITED and
 // BACKLOG_LIMITED are audit signals, never run statuses; the legacy P3-A
@@ -230,8 +228,7 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
 
   function resendDelivery(delivery: WebhookDelivery) {
     const confirmed = window.confirm(
-      '外部系统可能已经处理本次请求，重新发送可能造成重复业务操作。\n\nResend delivery ' +
-      delivery.deliveryId + ' as a new attempt on the same delivery?');
+      t('f1cConfirmResendDelivery', { id: delivery.deliveryId }));
     if (!confirmed) return;
     void run(async () => {
       await api(path + '/webhook-deliveries/' + delivery.id + '/resend', token, json('POST'));
@@ -338,8 +335,8 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
     </div>}
 
     <h3>{t('f1WebhookEndpoints')}</h3>
-    <p className="muted">{AUTO_POLICY_RISK}</p>
-    <p className="muted">{MANUAL_POLICY_RISK}</p>
+    <p className="muted">{t(AUTO_POLICY_RISK)}</p>
+    <p className="muted">{t(MANUAL_POLICY_RISK)}</p>
     <form className="stack" onSubmit={createEndpoint}>
       <label>{t('f1Name')} <input name="name" required maxLength={120} /></label>
       <label>{t('f1HttpsUrl')} <input name="url" required maxLength={2000} placeholder="https://example.com/webhook" /></label>

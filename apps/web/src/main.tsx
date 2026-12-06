@@ -654,7 +654,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
         totals={viewTotals} onOpen={(record) => { setFeedback(''); void open(record.id); }}
         renderValue={(record, field, value) => inlineEdit?.recordId === record.id && inlineEdit.fieldId === field.fieldId
               ? <span className="inline"><RuntimeField field={field} value={inlineEdit.value} session={session} app={app}
-                  directory={selectors.options} disabled={false} onPending={() => undefined}
+                  directory={selectors.options} disabled={false} translate={t} onPending={() => undefined}
                   onChange={(value) => setInlineEdit({ recordId: record.id, fieldId: field.fieldId, value })} />
                 <button type="button" onClick={() => void saveInlineEdit(record, field)}>{t('f1Save')}</button>
                 <button type="button" onClick={() => setInlineEdit(undefined)}>{t('f1Cancel')}</button></span>

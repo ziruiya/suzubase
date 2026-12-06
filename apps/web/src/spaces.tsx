@@ -675,7 +675,7 @@ export function SpacePage({ session, spaceId, back, openApp }: {
           </li>)}</ul>
           {!posts.length && <p className="muted">{t('f1NoPosts')}</p>}
           <form className="panel stack" onSubmit={(event) => void postMessage(event)}>
-            <RichTextEditor id={'space-post-' + topic.id} html={draft} disabled={false} onChange={setDraft} />
+            <RichTextEditor id={'space-post-' + topic.id} html={draft} disabled={false} translate={t} onChange={setDraft} />
             {embeds.length > 0 && <ul className="plain inline">
               {embeds.map((embed, index) => <li key={index}>
                 <span className="badge">{t(embed.kind === 'chart' ? 'f1TabCharts' : 'viewRecords')} · {embed.appId.slice(0, 8)}…</span>

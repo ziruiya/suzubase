@@ -111,8 +111,8 @@ export function Comments({ appId, recordId, session, archived, refresh }: {
           setParts(parts.map((part) => part.kind === 'mention' ? { kind: 'text', text: '@' + part.name } : part));
         }} disabled={!parts.some(({ kind }) => kind === 'mention')}>{t('f1MentionAsText')}</button>
       </div>}
-      <span id={editorId + '-label'}>{replyTo ? '返信' : 'コメント'}</span>
-      <RichTextEditor id={editorId} html={html} disabled={busy} onChange={setHtml} />
+      <span id={editorId + '-label'}>{replyTo ? t('f1Reply') : t('f1Comment')}</span>
+      <RichTextEditor id={editorId} html={html} disabled={busy} onChange={setHtml} translate={t} />
       {mentions ? <div className="inline">
         <label>{t('f1MentionTarget')} <select value={selected} onChange={(event) => setSelected(event.target.value)}>
           <option value="">{t('f1ChooseMember')}</option>{mentions.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
@@ -128,7 +128,7 @@ export function Comments({ appId, recordId, session, archived, refresh }: {
         <button type="button" onClick={() => setMentions(undefined)}>{t('f1CancelMention')}</button>
       </div> : <button type="button" disabled={busy} onClick={() => void api<{ id: string; name: string }[]>(path + '/mention-options', token)
         .then(setMentions).catch((error) => setError(message(error)))}>{t('f1MentionMember')}</button>}
-      <button type="submit" className="primary" disabled={busy || !(parts.length || hasText)}>{replyTo ? '返信を投稿' : 'コメントを投稿'}</button>
+      <button type="submit" className="primary" disabled={busy || !(parts.length || hasText)}>{replyTo ? t('f1cPostReply') : t('f1cPostComment')}</button>
     </form>}
     {page && <>
       {!page.items.length && <p>{t('f1NoComments')}</p>}
@@ -136,7 +136,7 @@ export function Comments({ appId, recordId, session, archived, refresh }: {
         style={{ marginInlineStart: Math.min(depth, 4) * 1.25 + 'rem' }}>
         <strong>{item.author}</strong> · <time>{new Date(item.createdAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</time>
         {item.migration && <span> {t('f1MigratedComment')}</span>}
-        <div className="comment-body">{item.deleted ? 'このコメントは削除されました' : <CommentParts parts={item.parts} />}</div>
+        <div className="comment-body">{item.deleted ? t('f1cCommentDeleted') : <CommentParts parts={item.parts} />}</div>
         {!item.deleted && !archived && !session.profile.sampleGuest && <button type="button" disabled={busy} onClick={() => {
           setReplyTo(item);
           document.getElementById(editorId)?.focus();

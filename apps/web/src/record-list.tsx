@@ -50,7 +50,7 @@ export function RecordList({ app, session, view: selectedView, items, directory,
       })();
   function valueFor(record: Item, field: Field) {
     const value = record.data[field.fieldId];
-    if (field.table) return value ? value + ' ' + (selectedView?.list ? t('viewRows') : '行') : '—';
+    if (field.table) return value ? value + ' ' + t('viewRows') : '—';
     if (field.lookup) return record.data[field.lookup.localKeyFieldId] ? lookupDisplay(field, record.data) : '—';
     return value ? displayValue(field, value, session.profile.timeZone, directory) : '—';
   }
@@ -58,10 +58,10 @@ export function RecordList({ app, session, view: selectedView, items, directory,
   return <section aria-label={selectedView?.list ? t('viewRecords') : 'Records'} className={selectedView?.list ? 'record-grid designed-list' : 'record-grid'}>{items.map((record) =>
         <article className="record-card" key={record.id}>
           <button className="record-link" disabled={!onOpen} onClick={() => onOpen?.(record)}>
-            {recordTitle(app.fields, record.data) ?? (selectedView?.list ? t('viewRecord') : 'レコード') + ' ' + record.recordNo}
+            {recordTitle(app.fields, record.data) ?? t('viewRecord') + ' ' + record.recordNo}
           </button>
           {record.status && app.workflowStates.some(({ code }) => code === record.status) &&
-            <p>{selectedView?.list ? t('viewWorkflow') : 'ステータス'}：{app.workflowStates.find(({ code }) => code === record.status)?.name}</p>}
+            <p>{t('viewWorkflow')}：{app.workflowStates.find(({ code }) => code === record.status)?.name}</p>}
           <dl className={(selectedView?.list || selectedView?.columns.length) ? 'view-columns' : undefined}>{columns.map((field, columnIndex) => <div key={field.fieldId}
             className={selectedView?.freezeFirstColumn && columnIndex === 0 ? 'frozen-column' : undefined}
             style={(selectedView?.list || selectedView?.columns.length) ? { flexBasis: selectedView.columns.find(({ fieldId }) => fieldId === field.fieldId)?.width } : undefined}>

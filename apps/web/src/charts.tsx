@@ -1,4 +1,4 @@
-import { useLanguage } from './i18n';
+import { translate, useLanguage, type MessageKey } from './i18n';
 import {
   fieldContract, type AggregateGroupKey, type AggregateMeasure, type AggregateResult, type AggregateResultRow,
   type ChartDefinition, type ChartStyle, type ChartType, type ViewCondition,
@@ -46,13 +46,13 @@ export function expandChartFields(fields: Field[]): Field[] {
 const palette = ['#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d'];
 const fmt = formatDecimal;
 
-const CHART_TYPE_LABELS: Record<string, string> = {
-  bar: '横棒グラフ', column: '棒グラフ', line: '折れ線グラフ', spline: 'スプライン',
-  area: '面グラフ', surface: '3D面グラフ', pie: '円グラフ', table: '表', crosstab: 'クロス集計',
+const CHART_TYPE_KEYS: Record<ChartType, MessageKey> = {
+  bar: 'f1cChartBar', column: 'f1cChartColumn', line: 'f1cChartLine', spline: 'f1cChartSpline',
+  area: 'f1cChartArea', surface: 'f1cChartSurface', pie: 'f1cChartPie', table: 'f1cChartTable', crosstab: 'f1cChartCrosstab',
 };
 
 export function keyLabel(field: Field | undefined, value: string | null, timeZone: string, directory?: SelectorOptions) {
-  if (value === null) return '（空）';
+  if (value === null) return translate('f1cEmpty');
   if (!field) return value;
   return displayValue(field, value, timeZone, directory);
 }
@@ -90,7 +90,7 @@ function seriesModel(fields: Field[], groupBy: AggregateGroupKey[], measures: Ag
   } else {
     measures.forEach((measure, index) => {
       series.push({
-        name: measure.kind === 'count' ? 'レコード数'
+        name: measure.kind === 'count' ? translate('f1cRecordCount')
           : (fields.find(({ fieldId }) => fieldId === measure.fieldId)?.name ?? measure.kind) + ' ' + measure.kind,
         values: result.rows.map((row) => row.measures[index] === null ? null : Number(row.measures[index])),
       });
@@ -112,10 +112,10 @@ export function ChartRenderer({ fields, type, style, groupBy, measures, result, 
 }) {
   const { t } = useLanguage();
   if (type === 'crosstab' && crosstab) return <CrosstabTable fields={fields} groupBy={groupBy} bundle={crosstab} timeZone={timeZone} directory={directory} />;
-  if (!result) return <p className="muted">データがありません。</p>;
+  if (!result) return <p className="muted">{t('f1cChartNoData')}</p>;
   if (type === 'table' || type === 'crosstab') return <AggregateTable fields={fields} groupBy={groupBy} measures={measures} result={result} timeZone={timeZone} directory={directory} />;
   const { categories, series } = seriesModel(fields, groupBy, measures, result, timeZone, directory);
-  if (!categories.length) return <p className="muted">データがありません。</p>;
+  if (!categories.length) return <p className="muted">{t('f1cChartNoData')}</p>;
   const width = 720;
   const max = Math.max(0, ...series.flatMap(({ values }) => values.map((v) => v ?? 0)));
   const stackedTotals = categories.map((_, i) => series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0));
@@ -286,12 +286,14 @@ function CrosstabTable({ fields, groupBy, bundle, timeZone, directory }: {
         })}
         <td>{rowTotal.measures.map(fmt).join(' / ')}</td>
       </tr>)}
-      <tr><th>合計</th>
+      <tr><th>{t('f1Total')}</th>
         {bundle.colTotals.rows.map((colTotal, i) => <td key={i}>{colTotal.measures.map(fmt).join(' / ')}</td>)}
         <td>{bundle.grandTotal ? bundle.grandTotal.measures.map(fmt).join(' / ') : '—'}</td></tr>
     </tbody></table>
-    <p className="muted">行・列・全体の合計はレコード単位で計算されます。複数値フィールドでグループ化した場合、
-      セルの合計と異なることがあります（セルの基準：{bundle.cells.countBasis}、合計の基準：{bundle.rowTotals.countBasis}）。</p>
+    <p className="muted">{t('f1cCrosstabCountNote', {
+      cellsBasis: bundle.cells.countBasis,
+      totalsBasis: bundle.rowTotals.countBasis,
+    })}</p>
   </div>;
 }
 
@@ -306,6 +308,8 @@ export function ChartEditor({ fields, views, value, onChange, saved }: {
   fields: Field[]; views: { id: string; name: string }[];
   value: ChartDraft; onChange: (next: ChartDraft) => void; saved?: boolean;
 }) {
+  const { t } = useLanguage();
+  const groupLabels = [t('f1cGroupMajor'), t('f1cGroupMiddle'), t('f1cGroupMinor')];
   const groupable = fields.filter(({ type }) => fieldContract[type].filter || type === 'calculation');
   const measurable = fields.filter(({ type }) => fieldContract[type].aggregate);
   const maxMinable = fields.filter(({ type }) => ['number', 'calculation', 'date', 'datetime'].includes(type));
@@ -320,58 +324,58 @@ export function ChartEditor({ fields, views, value, onChange, saved }: {
     onChange({ ...value, groupBy });
   };
   return <div className="stack">
-    {saved && <label>グラフ名<input value={value.name} required maxLength={120}
+    {saved && <label>{t('f1cChartName')}<input value={value.name} required maxLength={120}
       onChange={(event) => onChange({ ...value, name: event.target.value })} /></label>}
     <div className="inline">
-      <label>グラフの種類<select aria-label="グラフの種類" value={value.type} onChange={(event) => onChange({ ...value, type: event.target.value as ChartType })}>
+      <label>{t('f1cChartType')}<select aria-label={t('f1cChartType')} value={value.type} onChange={(event) => onChange({ ...value, type: event.target.value as ChartType })}>
         {(['bar', 'column', 'line', 'spline', 'area', 'surface', 'pie', 'table', 'crosstab'] as ChartType[])
-          .map((type) => <option key={type} value={type}>{CHART_TYPE_LABELS[type]}</option>)}
+          .map((type) => <option key={type} value={type}>{t(CHART_TYPE_KEYS[type])}</option>)}
       </select></label>
-      {['bar', 'column', 'area', 'surface'].includes(value.type) && <label>表示スタイル <select aria-label="表示スタイル" value={value.style ?? 'clustered'}
+      {['bar', 'column', 'area', 'surface'].includes(value.type) && <label>{t('f1cDisplayStyle')} <select aria-label={t('f1cDisplayStyle')} value={value.style ?? 'clustered'}
         onChange={(event) => onChange({ ...value, style: event.target.value as ChartStyle })}>
-        <option value="clustered">集合</option><option value="stacked">積み上げ</option>
-        <option value="percent-stacked">100%積み上げ</option>
+        <option value="clustered">{t('f1cStyleClustered')}</option><option value="stacked">{t('f1cStyleStacked')}</option>
+        <option value="percent-stacked">{t('f1cStylePercentStacked')}</option>
       </select></label>}
-      <label>並び順<select aria-label="並び順" value={`${value.sort?.by ?? 'groupKey'}:${value.sort?.direction ?? 'asc'}`}
+      <label>{t('f1cSortOrder')}<select aria-label={t('f1cSortOrder')} value={`${value.sort?.by ?? 'groupKey'}:${value.sort?.direction ?? 'asc'}`}
         onChange={(event) => {
           const [by, direction] = event.target.value.split(':');
           onChange({ ...value, sort: { by: by as 'measure' | 'groupKey', direction: direction as 'asc' | 'desc', measureIndex: 0 } });
         }}>
-        <option value="groupKey:asc">グループの昇順</option><option value="groupKey:desc">グループの降順</option>
-        <option value="measure:desc">値の降順</option><option value="measure:asc">値の昇順</option>
+        <option value="groupKey:asc">{t('f1cSortGroupAsc')}</option><option value="groupKey:desc">{t('f1cSortGroupDesc')}</option>
+        <option value="measure:desc">{t('f1cSortMeasureDesc')}</option><option value="measure:asc">{t('f1cSortMeasureAsc')}</option>
       </select></label>
-      <label>ビューを引き継ぐ<select aria-label="ビューを引き継ぐ" value={value.viewId ?? ''} onChange={(event) => onChange({ ...value, viewId: event.target.value || undefined })}>
-        <option value="">なし（全レコード）</option>
+      <label>{t('f1cInheritView')}<select aria-label={t('f1cInheritView')} value={value.viewId ?? ''} onChange={(event) => onChange({ ...value, viewId: event.target.value || undefined })}>
+        <option value="">{t('f1cNoneAllRecords')}</option>
         {views.map((view) => <option key={view.id} value={view.id}>{view.name}</option>)}
       </select></label>
     </div>
     {[0, 1, 2].map((index) => <div className="inline" key={index}>
-      <label>{['グループ（大）', 'グループ（中）', 'グループ（小）'][index]} <select aria-label={['グループ（大）', 'グループ（中）', 'グループ（小）'][index]} value={value.groupBy[index]?.fieldId ?? ''}
+      <label>{groupLabels[index]} <select aria-label={groupLabels[index]} value={value.groupBy[index]?.fieldId ?? ''}
         onChange={(event) => {
           const fieldId = event.target.value;
           setGroup(index, fieldId ? { fieldId } : undefined);
         }}>
-        <option value="">なし</option>
+        <option value="">{t('f1cNone')}</option>
         {groupable.map((field) => <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}
       </select></label>
       {value.groupBy[index] && ['date', 'datetime'].includes(groupable.find(({ fieldId }) => fieldId === value.groupBy[index].fieldId)?.type ?? '') &&
-        <label>単位<select aria-label="単位" value={value.groupBy[index].bucket ?? ''}
+        <label>{t('f1cUnit')}<select aria-label={t('f1cUnit')} value={value.groupBy[index].bucket ?? ''}
           onChange={(event) => setGroup(index, { fieldId: value.groupBy[index].fieldId, bucket: (event.target.value || undefined) as AggregateGroupKey['bucket'] })}>
-          <option value="">完全一致</option><option value="day">日</option><option value="month">月</option>
-          <option value="quarter">四半期</option><option value="year">年</option><option value="fiscalYear">年度</option>
+          <option value="">{t('f1cBucketExact')}</option><option value="day">{t('f1cBucketDay')}</option><option value="month">{t('f1cBucketMonth')}</option>
+          <option value="quarter">{t('f1cBucketQuarter')}</option><option value="year">{t('f1cBucketYear')}</option><option value="fiscalYear">{t('f1cBucketFiscalYear')}</option>
         </select></label>}
     </div>)}
     {value.measures.map((measure, index) => <div className="inline" key={index}>
-      <label>集計<select aria-label="集計" value={measure.kind} onChange={(event) => {
+      <label>{t('f1cAggregate')}<select aria-label={t('f1cAggregate')} value={measure.kind} onChange={(event) => {
         const kind = event.target.value as AggregateMeasure['kind'];
         const measures = [...value.measures];
         measures[index] = kind === 'count' ? { kind } : { kind, fieldId: (measure as { fieldId?: string }).fieldId ?? measurable[0]?.fieldId ?? '' };
         onChange({ ...value, measures });
       }}>
-        <option value="count">レコード数</option><option value="sum">合計</option><option value="avg">平均</option>
-        <option value="max">最大</option><option value="min">最小</option>
+        <option value="count">{t('f1cRecordCount')}</option><option value="sum">{t('f1cMeasureSum')}</option><option value="avg">{t('f1cMeasureAvg')}</option>
+        <option value="max">{t('f1cMeasureMax')}</option><option value="min">{t('f1cMeasureMin')}</option>
       </select></label>
-      {measure.kind !== 'count' && <label>フィールド<select aria-label="フィールド" value={(measure as { fieldId: string }).fieldId}
+      {measure.kind !== 'count' && <label>{t('f1cField')}<select aria-label={t('f1cField')} value={(measure as { fieldId: string }).fieldId}
         onChange={(event) => {
           const measures = [...value.measures];
           measures[index] = { kind: measure.kind, fieldId: event.target.value } as AggregateMeasure;
@@ -381,10 +385,10 @@ export function ChartEditor({ fields, views, value, onChange, saved }: {
           .map((field) => <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}
       </select></label>}
       {value.measures.length > 1 && <button type="button" onClick={() =>
-        onChange({ ...value, measures: value.measures.filter((_, i) => i !== index) })}>削除</button>}
+        onChange({ ...value, measures: value.measures.filter((_, i) => i !== index) })}>{t('f1Delete')}</button>}
     </div>)}
     {value.measures.length < 3 && <button type="button" onClick={() =>
-      onChange({ ...value, measures: [...value.measures, { kind: 'count' }] })}>集計を追加</button>}
+      onChange({ ...value, measures: [...value.measures, { kind: 'count' }] })}>{t('f1cAddAggregate')}</button>}
     <Conditions fields={conditionFields} conditions={value.conditions}
       onChange={(conditions) => onChange({ ...value, conditions })} />
     {saved && <div className="inline">
@@ -392,25 +396,26 @@ export function ChartEditor({ fields, views, value, onChange, saved }: {
         onChange={(event) => onChange({
           ...value,
           schedule: { cadence: value.schedule?.cadence ?? 'daily', time: value.schedule?.time ?? '09:00', enabled: event.target.checked },
-        })} /> 定期レポート（スケジュール済みスナップショット）</label>
+        })} /> {t('f1cScheduledReport')}</label>
       {value.schedule?.enabled && <>
-        <label>頻度<select value={value.schedule.cadence} onChange={(event) => onChange({
+        <label>{t('f1cCadence')}<select value={value.schedule.cadence} onChange={(event) => onChange({
           ...value, schedule: { ...value.schedule!, cadence: event.target.value as 'daily' | 'weekly' | 'monthly' },
         })}>
-          <option value="daily">毎日</option><option value="weekly">毎週（月曜）</option><option value="monthly">毎月（1日）</option>
+          <option value="daily">{t('f1cCadenceDaily')}</option><option value="weekly">{t('f1cCadenceWeekly')}</option><option value="monthly">{t('f1cCadenceMonthly')}</option>
         </select></label>
-        <label>時刻 <input type="time" value={value.schedule.time} onChange={(event) => onChange({
+        <label>{t('f1cTime')} <input type="time" value={value.schedule.time} onChange={(event) => onChange({
           ...value, schedule: { ...value.schedule!, time: event.target.value },
         })} /></label>
       </>}
     </div>}
-    {value.type === 'crosstab' && <p className="muted">クロス集計にはグループ（大）とグループ（中）が必要です。最小値・最大値の集計は使えません。</p>}
+    {value.type === 'crosstab' && <p className="muted">{t('f1cCrosstabRequirement')}</p>}
   </div>;
 }
 
 export function ChartsPanel({ app, token, viewId, timeZone, directory, close }: {
   app: App; token: string; viewId?: string; timeZone: string; directory?: SelectorOptions; close: () => void;
 }) {
+  const { t } = useLanguage();
   const base = appPath(app.id);
   const chartFields = expandChartFields(app.fields);
   const [charts, setCharts] = useState<ChartDefinition[]>([]);
@@ -464,45 +469,45 @@ export function ChartsPanel({ app, token, viewId, timeZone, directory, close }: 
 
   useEffect(() => { if (chart) void run(chart, chart.id); }, [selected]);
 
-  return <section className="panel stack" aria-label="グラフ">
-    <div className="inline spread"><h2>グラフ</h2><button type="button" onClick={close}>レコード一覧に戻る</button></div>
+  return <section className="panel stack" aria-label={t('f1cChart')}>
+    <div className="inline spread"><h2>{t('f1cChart')}</h2><button type="button" onClick={close}>{t('f1BackToRecords')}</button></div>
     {error && <p role="alert" className="error">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <div className="inline">
-      <label>グラフ<select aria-label="グラフ" value={selected} onChange={(event) => {
+      <label>{t('f1cChart')}<select aria-label={t('f1cChart')} value={selected} onChange={(event) => {
         setSelected(event.target.value); setTypeOverride(undefined); setStyleOverride(undefined); setResponse(undefined);
       }}>
-        <option value="adhoc">その場で集計</option>
+        <option value="adhoc">{t('f1cAdhocAggregate')}</option>
         {charts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label>
-      {selected !== 'adhoc' && <label>表示形式<select aria-label="表示形式" value={effectiveType} onChange={(event) => setTypeOverride(event.target.value as ChartType)}>
+      {selected !== 'adhoc' && <label>{t('f1cDisplayFormat')}<select aria-label={t('f1cDisplayFormat')} value={effectiveType} onChange={(event) => setTypeOverride(event.target.value as ChartType)}>
         {(['bar', 'column', 'line', 'spline', 'area', 'surface', 'pie', 'table', 'crosstab'] as ChartType[])
-          .map((type) => <option key={type} value={type}>{CHART_TYPE_LABELS[type]}</option>)}
+          .map((type) => <option key={type} value={type}>{t(CHART_TYPE_KEYS[type])}</option>)}
       </select></label>}
-      {selected !== 'adhoc' && ['bar', 'column', 'area', 'surface'].includes(effectiveType) && <label>表示スタイル <select aria-label="表示スタイル" value={effectiveStyle ?? 'clustered'}
+      {selected !== 'adhoc' && ['bar', 'column', 'area', 'surface'].includes(effectiveType) && <label>{t('f1cDisplayStyle')} <select aria-label={t('f1cDisplayStyle')} value={effectiveStyle ?? 'clustered'}
         onChange={(event) => setStyleOverride(event.target.value as ChartStyle)}>
-        <option value="clustered">集合</option><option value="stacked">積み上げ</option>
-        <option value="percent-stacked">100%積み上げ</option>
+        <option value="clustered">{t('f1cStyleClustered')}</option><option value="stacked">{t('f1cStyleStacked')}</option>
+        <option value="percent-stacked">{t('f1cStylePercentStacked')}</option>
       </select></label>}
-      {chart?.viewId && <span className="muted">ビュー「{app.views.find(({ id }) => id === chart.viewId)?.name ?? ''}」の絞り込みを引き継ぎます</span>}
-      {selected === 'adhoc' && draft.viewId && <span className="muted">選択したビューの絞り込みを引き継ぎます</span>}
+      {chart?.viewId && <span className="muted">{t('f1cViewFilterInheritedNamed', { name: app.views.find(({ id }) => id === chart.viewId)?.name ?? '' })}</span>}
+      {selected === 'adhoc' && draft.viewId && <span className="muted">{t('f1cViewFilterInherited')}</span>}
     </div>
     {selected === 'adhoc' && <>
       <ChartEditor fields={chartFields} views={app.views} value={draft} onChange={setDraft} />
       <div className="inline">
-        <button type="button" className="primary" disabled={busy} onClick={() => void run(draft)}>集計</button>
-        <label>グラフとして保存 <input value={saveName} onChange={(event) => setSaveName(event.target.value)} maxLength={120} /></label>
+        <button type="button" className="primary" disabled={busy} onClick={() => void run(draft)}>{t('f1cAggregate')}</button>
+        <label>{t('f1cSaveAsChart')} <input value={saveName} onChange={(event) => setSaveName(event.target.value)} maxLength={120} /></label>
         <button type="button" disabled={busy || !saveName.trim()} onClick={() => void (async () => {
           setBusy(true); setError('');
           try {
             await api(base + '/draft/charts', token, json('POST', { ...draft, name: saveName.trim(), type: effectiveType, style: effectiveStyle }));
-            setNotice('アプリの下書きに保存しました。ここで使えるようにするには、アプリ設定 → グラフから公開してください。');
+            setNotice(t('f1cChartSavedNotice'));
           } catch (e) { setError(message(e)); } finally { setBusy(false); }
-        })()}>保存</button>
+        })()}>{t('f1Save')}</button>
       </div>
     </>}
-    {busy && <p role="status">集計中…</p>}
-    {snapshotView ? <div className="stack"><p className="muted">スナップショット（閲覧のみ）</p>
+    {busy && <p role="status">{t('f1cAggregating')}</p>}
+    {snapshotView ? <div className="stack"><p className="muted">{t('f1cSnapshotReadOnly')}</p>
       <ChartRenderer fields={chartFields} type={effectiveType} style={effectiveStyle}
         groupBy={(snapshotView.chart ?? chart)?.groupBy ?? draft.groupBy}
         measures={(snapshotView.chart ?? chart)?.measures ?? draft.measures}
@@ -515,7 +520,7 @@ export function ChartsPanel({ app, token, viewId, timeZone, directory, close }: 
         result={response.kind === 'aggregate' ? response.result : undefined}
         crosstab={response.kind === 'crosstab' ? response : undefined}
         timeZone={timeZone} directory={directory} />}
-    {snapshots.length > 0 && <div className="stack"><h3>定期レポートのスナップショット</h3>
+    {snapshots.length > 0 && <div className="stack"><h3>{t('f1cScheduledSnapshots')}</h3>
       <ul className="plain">{snapshots.map((snapshot) => <li key={snapshot.id} className="inline">
         <span>{snapshot.slotKey} · {new Date(snapshot.takenAt).toLocaleString()} · {snapshot.status}</span>
         {snapshot.status === 'ok' && <button type="button" onClick={() => {
@@ -523,9 +528,9 @@ export function ChartsPanel({ app, token, viewId, timeZone, directory, close }: 
           setSnapshotView('rows' in payload
             ? { kind: 'aggregate', chart: chart ?? null, result: payload }
             : { kind: 'crosstab', chart: chart ?? null, ...(payload as CrosstabBundle) });
-        }}>ビュー</button>}
+        }}>{t('f1ViewLabel')}</button>}
       </li>)}</ul>
-      <p className="muted">スナップショットはアプリ内に保存されます。メール配信はこの機能には含まれません。</p>
+      <p className="muted">{t('f1cSnapshotSavedNote')}</p>
     </div>}
   </section>;
 }
@@ -533,6 +538,7 @@ export function ChartsPanel({ app, token, viewId, timeZone, directory, close }: 
 export function ChartSettings({ app, token, fields, path, refresh }: {
   app: App; token: string; fields: Field[]; path: string; refresh: () => Promise<void>;
 }) {
+  const { t } = useLanguage();
   const [charts, setCharts] = useState<ChartDefinition[]>([]);
   const [editing, setEditing] = useState<ChartDraft & { id?: string }>({
     name: '', type: 'bar', groupBy: [], measures: [{ kind: 'count' }], conditions: [],
@@ -555,13 +561,13 @@ export function ChartSettings({ app, token, fields, path, refresh }: {
         json(id ? 'PUT' : 'POST', value));
       setCharts(configuration.charts);
       setEditing({ name: '', type: 'bar', groupBy: [], measures: [{ kind: 'count' }], conditions: [] });
-      setNotice('グラフを下書きに保存しました。アプリを公開すると反映されます。');
+      setNotice(t('f1cChartDraftSaved'));
       await refresh();
     } catch (e) { setError(message(e)); } finally { setBusy(false); }
   }
 
   return <div className="stack">
-    <h3>グラフ</h3>
+    <h3>{t('f1cChart')}</h3>
     {error && <p role="alert" className="error">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <ul className="plain">{charts.map((chart) => <li key={chart.id} className="inline">
@@ -570,18 +576,18 @@ export function ChartSettings({ app, token, fields, path, refresh }: {
         id: chart.id, name: chart.name, type: chart.type, style: chart.style, groupBy: chart.groupBy,
         measures: chart.measures, conditions: chart.conditions ?? [], sort: chart.sort,
         viewId: chart.viewId, schedule: chart.schedule,
-      })}>編集</button>
+      })}>{t('f1Edit')}</button>
       <button type="button" disabled={busy} onClick={() => void (async () => {
         setBusy(true);
         try {
           const configuration = await api<{ charts: ChartDefinition[] }>(path + '/draft/charts/' + chart.id, token, json('DELETE'));
           setCharts(configuration.charts); await refresh();
         } catch (e) { setError(message(e)); } finally { setBusy(false); }
-      })()}>削除</button>
+      })()}>{t('f1Delete')}</button>
     </li>)}</ul>
     <ChartEditor fields={expandChartFields(fields)} views={app.views} value={editing} saved
       onChange={(next) => setEditing({ ...next, id: editing.id })} />
     <button type="button" className="primary" disabled={busy || !editing.name.trim()} onClick={() => void save()}>
-      {editing.id ? 'グラフを下書きに保存' : 'グラフを下書きに追加'}</button>
+      {t(editing.id ? 'f1cSaveChartDraft' : 'f1cAddChartDraft')}</button>
   </div>;
 }

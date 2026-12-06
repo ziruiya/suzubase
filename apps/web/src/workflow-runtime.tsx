@@ -57,7 +57,10 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
       if (result.countersign?.status === 'open') {
         // K6: this vote was recorded; the record advances only when every
         // frozen executor has agreed.
-        setNotice(`合議の投票を記録しました（合意 ${result.countersign.agreed.length} 名、未回答 ${result.countersign.pending.length} 名）。全員の合意が揃うまでレコードは進みません。`);
+        setNotice(t('f1cCountersignVoteRecorded', {
+          agreed: result.countersign.agreed.length,
+          pending: result.countersign.pending.length,
+        }));
         setReloadTick((value) => value + 1);
       } else {
         refresh();
@@ -79,11 +82,11 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
     <h2>{workflow.state.name}</h2>
     {workflow.state.instructions && <p style={{ whiteSpace: 'pre-wrap' }}>{workflow.state.instructions}</p>}
     {workflow.attentionReason && <p role="status" className="notice">{workflow.attentionReason}</p>}
-    <p>{t('f1AssigneeLabel')}{workflow.assignees.map(({ name, disabled }) => name + (disabled ? '（利用停止）' : '')).join('、') || 'なし'}</p>
+    <p>{t('f1AssigneeLabel')}{workflow.assignees.map(({ name, disabled }) => name + (disabled ? t('f1cInactive') : '')).join('、') || t('f1cNone')}</p>
     {notice && <p role="status" className="notice">{notice}</p>}
     {workflow.countersign?.map((instance) => <div className="notice stack" key={instance.instanceId}>
       <p><strong>{t('f1CountersignPending')} {instance.actionName}</strong></p>
-      <p>{t('f1Agreed')} {instance.agreed.map(({ name }) => name).join('、') || 'まだいません'}</p>
+      <p>{t('f1Agreed')} {instance.agreed.map(({ name }) => name).join('、') || t('f1cNoneYet')}</p>
       <p>{t('f1WaitingResponses')} {instance.pending.map(({ name }) => name).join('、') || '—'}</p>
     </div>)}
     {error && !choice && <p role="alert">{error}</p>}
@@ -105,7 +108,7 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
       }).catch((error) => setError(message(error)));
     }}>{t('f1ChangeAssignee')}</button>}
     {assignees && <fieldset className="stack">
-      <legend>レコード {record.recordNo} の担当者変更</legend>
+      <legend>{t('f1cReassignRecordTitle', { recordNo: record.recordNo })}</legend>
       <label>{t('f1Assignees')}<select multiple value={assignees} onChange={(event) =>
         setAssignees(Array.from(event.target.selectedOptions, ({ value }) => value))}>
         {directory?.user.filter(({ disabled }) => !disabled).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
@@ -129,7 +132,7 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
       void submit('/repair', { stateId: values.get('state'), reason: values.get('reason'),
         ...(users.length > 0 && { userIds: users }) });
     }}>
-      <h3>レコード {record.recordNo} の修復</h3>
+      <h3>{t('f1cRepairRecordTitle', { recordNo: record.recordNo })}</h3>
       <p>{t('f1CurrentStateColon')}{workflow.state.name}</p>
       <label>{t('f1TargetState')}<select name="state" required defaultValue="">
         <option value="">{t('f1ChooseState')}</option>
@@ -148,10 +151,10 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
     <button type="button" aria-expanded={history !== undefined} onClick={() => {
       if (history) { setHistory(undefined); return; }
       void api<WorkflowEvent[]>(path + '/history', token).then(setHistory).catch((error) => setError(message(error)));
-    }}>{history ? 'ワークフロー履歴を隠す' : 'ワークフロー履歴を表示'}</button>
+    }}>{history ? t('f1cHideWorkflowHistory') : t('f1cShowWorkflowHistory')}</button>
     {history && <ol className="history" aria-label={t('f1WorkflowHistory')}>{history.map((event) => <li key={event.eventId}>
-      <strong>{event.kind === 'WORKFLOW_REPAIR' ? 'ワークフロー修復' : event.action ??
-        (event.kind === 'workflow-reassigned' ? '担当者変更' : event.kind === 'workflow-pool' ? '管理者レビュー' : 'ワークフロー開始')}</strong> · {event.actor}
+      <strong>{event.kind === 'WORKFLOW_REPAIR' ? t('f1cHistoryRepair') : event.action ??
+        (event.kind === 'workflow-reassigned' ? t('f1cHistoryReassign') : event.kind === 'workflow-pool' ? t('f1cHistoryPool') : t('f1cHistoryStart'))}</strong> · {event.actor}
       <time>{new Date(event.occurredAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</time>
       <div>{event.from ? event.from + ' → ' : ''}{event.to}</div>
       {event.reason && <p>{event.reason}</p>}
@@ -163,12 +166,12 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
       <div className="stack">
         <h2>{choice.name}</h2>
         {choice.instructions && <p style={{ whiteSpace: 'pre-wrap' }}>{choice.instructions}</p>}
-        <p>レコード {record.recordNo} · {workflow.state.name} → {choice.target.name}</p>
+        <p>{t('f1cConfirmRecordTransition', { recordNo: record.recordNo, from: workflow.state.name, to: choice.target.name })}</p>
         {error && <p role="alert">{error}</p>}
         <div className="inline">
           <button type="button" disabled={busy} onClick={() => setChoice(undefined)}>{t('f1Cancel')}</button>
           <button type="button" className="primary" disabled={busy} onClick={() =>
-            void submit('/actions', { action_id: choice.id })}>{choice.name} を確定</button>
+            void submit('/actions', { action_id: choice.id })}>{t('f1cConfirmAction', { action: choice.name })}</button>
         </div>
       </div>
     </dialog>}
@@ -198,8 +201,8 @@ export function Tasks({ token, apps, appId, unassigned, open }: {
       .catch((error) => { if (!abort.signal.aborted) setError(message(error)); });
     return () => abort.abort();
   }, [token, appId, unassigned, filterApp, state, after]);
-  return <section className="stack" aria-label={unassigned ? '担当者がいないレコード' : '自分のタスク'}>
-    <h2>{unassigned ? '担当者がいないレコード' : '自分のタスク'}</h2>
+  return <section className="stack" aria-label={unassigned ? t('f1UnassignedRecords') : t('f1MyTasks')}>
+    <h2>{unassigned ? t('f1UnassignedRecords') : t('f1MyTasks')}</h2>
     <div className="inline">
       {apps && <label>{t('f1Application')}<select value={filterApp} onChange={(event) => {
         setAfter(undefined);
@@ -219,7 +222,7 @@ export function Tasks({ token, apps, appId, unassigned, open }: {
       {!page.items.length && <p>{t('f1NoRecords')}</p>}
       <ul className="plain stack">{page.items.map((item) => <li key={item.recordId}>
         <button type="button" onClick={() => open(item.appId, item.recordId)}>
-          {appId ? '' : item.appName + ' · '}レコード {item.recordNo} · {item.stateName}
+          {appId ? '' : item.appName + ' · '}{t('viewRecord')} {item.recordNo} · {item.stateName}
         </button>
       </li>)}</ul>
       {after && <button type="button" onClick={() => setAfter(undefined)}>{t('f1FirstPage')}</button>}

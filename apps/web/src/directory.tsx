@@ -118,7 +118,7 @@ const directoryTabs = {
   "Login history": 'f1LoginHistory',
   "Audit log": 'f1AuditLog',
   "Permissions": 'f1TabPermissions',
-  "IP\u5236\u9650": 'f1IpRestriction',
+  "IP restrictions": 'f1IpRestriction',
   "Usage": 'f1Usage',
   "Inventory": 'f1Inventory',
   "OAuth clients": 'f1OAuthClients',
@@ -129,7 +129,7 @@ const directoryTabs = {
 export function Directory({ session, back }: { session: Session; back: () => void }) {
   const { t } = useLanguage();
   const [directory, setDirectory] = useState<DirectoryData>();
-  const [tab, setTab] = useState<'Members' | 'Organizations' | 'Groups' | 'App groups' | 'API tokens' | 'Login history' | 'Audit log' | 'Permissions' | 'IP制限' | 'Usage' | 'Inventory' | 'OAuth clients' | 'Connected apps' | 'Tenant settings'>('Members');
+  const [tab, setTab] = useState<keyof typeof directoryTabs>('Members');
   const [error, setError] = useState('');
   const [problem, setProblem] = useState<unknown>();
   const [busy, setBusy] = useState(false);
@@ -162,7 +162,7 @@ export function Directory({ session, back }: { session: Session; back: () => voi
   visit(null);
   return <section className="panel stack">
     <div className="inline spread"><h1>{t('f1UserDirectory')}</h1><button onClick={back}>{t('f1BackToApps')}</button></div>
-    <nav className="tabs" aria-label={t('f1DirectorySettings')}>{(['Members', 'Organizations', 'Groups', 'App groups', 'API tokens', 'Login history', 'Audit log', 'Permissions', 'IP制限', 'Usage', 'Inventory', 'OAuth clients', 'Connected apps', 'Tenant settings'] as const)
+    <nav className="tabs" aria-label={t('f1DirectorySettings')}>{(Object.keys(directoryTabs) as (keyof typeof directoryTabs)[])
       .map((item) => <button key={item} aria-current={item === tab ? 'page' : undefined} onClick={() => setTab(item)}>{t(directoryTabs[item])}</button>)}</nav>
     {notice && <p role="status">{notice}</p>}
     {error && <p className="error" role="alert">{error}</p>}
@@ -233,7 +233,7 @@ export function Directory({ session, back }: { session: Session; back: () => voi
       {tab === 'Permissions' && <PermissionOverviewPanel session={session}
         members={directory.members.map(({ id, label }) => ({ id, label }))}
         organizations={directory.organizations.map(({ id, name }) => ({ id, name }))} />}
-      {tab === 'IP制限' && <IpPolicyPanel session={session} />}
+      {tab === 'IP restrictions' && <IpPolicyPanel session={session} />}
       {tab === 'Usage' && <UsagePanel session={session} />}
       {tab === 'Inventory' && <AdminInventoryPanel session={session} />}
       {tab === 'OAuth clients' && <OAuthClientsPanel session={session} />}

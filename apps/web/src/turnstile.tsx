@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
+import { translate } from './i18n';
 
 // Cloudflare Turnstile (explicit render) + the public sample-site discovery
 // endpoint. The site key is public; the secret never reaches the browser.
@@ -24,7 +25,7 @@ function loadTurnstile(): Promise<void> {
     script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
     script.async = true;
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error('本人確認コンポーネントの読み込みに失敗しました'));
+    script.onerror = () => reject(new Error(translate('f1cTurnstileLoadFailed')));
     document.head.appendChild(script);
   });
   return window.__suzubaseTurnstileLoading;
