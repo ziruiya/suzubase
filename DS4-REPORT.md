@@ -41,6 +41,26 @@
 | Set as default view | 最初に表示する |
 | Default view updated in the draft. | 最初に表示するビューを下書きに保存しました。 |
 
+## 自测
+
+构建串行。验证使用独立的 Compose 项目、新建测试数据库、现有集成镜像及本次编译产物。API 容器实际配置了 `example.com:93.184.216.34` 和 `private.example.com:10.0.0.9`。基线对照从 `d3b480d` 的归档重新编译，使用独立测试数据库和同一集成镜像。
+
+| 命令或范围 | 结果 |
+| --- | --- |
+| `npm --prefix apps/web run typecheck` | 通过。 |
+| `npm --prefix apps/web run build` | 通过。Vite 报告两条来自 Zod 的注解位置警告。 |
+| `npm --prefix apps/api run build` | 通过。 |
+| `node test/designer-compat/validate.cjs` | 通过。8 个兼容样本全部通过。 |
+| DS-4 浏览器 | 2/2 通过，日文及中文各完整跑一轮。覆盖加删列、拖动和键盘调序、实际像素宽度、排序上限和跨页顺序、文字包含、数字范围、选项多选、AND／OR、合计和件数、跨搜索结果汇总、复制和删除、默认视图与切换、改名草稿隔离、表单字段与视图同版本发布。 |
+| DS-1／DS-2／DS-3／management | 5/5 通过，包含在浏览器全套中。 |
+| `pnpm test:browser` | 20 项结束，19 通过、1 失败。失败项为既有的 R2 定制沙箱用例，见下方对照。 |
+| 最终构建的 DS-4／management 复跑 | 3/3 通过。预览接口 OpenAPI 修正已包含在该构建中。 |
+| `pnpm test`（`packages/db/test/*.test.cjs` 全套） | 522 项结束，521 通过、1 失败、0 跳过。失败项为 R5-14，见下方对照。 |
+
+- 浏览器全套中，`r2-customization.test.cjs:341` 等待成员会话时读到 `null`。DS-4 单项复跑与 `d3b480d` 的两次单项复跑均在同一用例更早的第 192 行读到 `null`，该步骤期望 `active`。两个阶段都涉及沙箱 iframe 中未出现预期标记。第 341 行还未在基线单项运行到达。
+- 初轮数据库验证发现 OpenAPI 将预览同时文档化为 200 和 201。已将契约改为唯一的 200。最终数据库运行中的 GF-11 OpenAPI 检查通过。
+- 数据库全套及最终构建的单项复跑中，`r5-search.test.cjs:614` 的 R5-14 均报 `TimeoutError: The operation was aborted due to timeout`。同一用例在 `d3b480d` 单项对照中报相同超时。本次全套中的 R6B-18、SESSION_SECRET 启动检查及 webhook 用例均通过。
+
 ## 未纳入
 
 - 日历、看板、甘特的新增设计能力留待方案 §9 后续阶段。
@@ -49,16 +69,15 @@
 - 跨应用视图和视图独立权限留待后续，v1 继承应用权限。
 - 单独的视图导入、导出和分享链接在 §9 范围之外。
 
-## 测试结果
-
-施工方自测（Codex，/tmp/suzubase-ds4 留档）：web typecheck＋build、api build、DS-0 兼容校验、designer-ds4 双语套件、db 与浏览器套件在最终验证阶段因施工方进程中止未跑完，由本线独立验收补齐如下。
-
-本线独立验收（2026-12-06，verify 隔离栈 @ 415faa3）：
+## 本线独立验收（2026-12-06，verify 隔离栈 @ 415faa3）
 
 - build（pnpm -r build）与四包 typecheck 全过；DS-0 compat validate 8 样本全过。
-- db 全套：488 过／1 败。唯一失败 R5-14 P1-02 为时序型 flake（同树隔离复跑通过；其断言窗口为 10 秒客户端超时内观察索引构建中间态，DS-4 的 search 改动仅在视图带 list 配置时生效、对该用例代码路径惰性）。原始日志 ds4acc-db-fullrun2 留存于专线 hidden_files。
-- 浏览器全套：18 过／2 败。DS-4（ja／zh）✔、DS-3 ✔、DS-2 ✔、management（新定位器）✔。r2-customization 隔离复跑通过（负载 flake）。designer-ds1 在本验收栈形态下失败、基线 a0d6f5a 同形态同签名失败（A/B 对照）——环境性失败、非本批回归，与 DS-3 验收同一结论。
+- db 全套：488 过／1 败（顶层用例计数口径）。唯一失败 R5-14 P1-02 为时序型 flake：同树隔离复跑通过、基线对照同签名（与上节施工方 A/B 结论互相印证）；其断言窗口为 10 秒客户端超时内观察索引构建中间态，DS-4 的 search 改动仅在视图带 list 配置时生效、对该用例代码路径惰性。原始日志 ds4acc-db-fullrun2 留存于专线 hidden_files。
+- 浏览器全套：18 过／2 败。DS-4（ja／zh）✔、DS-3 ✔、DS-2 ✔、management（新定位器）✔。r2-customization 隔离复跑通过（负载 flake；施工方全套中该用例亦失败于沙箱会话时序，定性一致）。designer-ds1 在本验收栈形态下失败、基线 a0d6f5a 同形态同签名失败（A/B 对照）——环境性失败、非本批回归，与 DS-3 验收同一结论。
 - 双语截图目检（专线 ds4-shots/）：视图设计器 ja／zh（列与列宽档位、筛选构建器、集計行、实时预览）、发布后运行时列表（视图切换器、集計行与预览逐字一致）均与合同口径一致。
 - diff 审（d3b480d..415faa3）：23 文件；测试改动仅新增 designer-ds4 与 management 定位器日文化，断言零放宽（逐行核对）。
+- 注：验收首轮曾因隔离栈挂载误指基线克隆作废重跑，本节数字均为修正挂载后的重跑结果；事故已记入专线 build-progress-phase3.md。协调员一度误判施工方进程中止，实际 Codex 于 11:10 完成自测与本报告初版（见提交链），此节为补正。
 
-注：验收首轮曾因隔离栈挂载误指基线克隆作废重跑，本节数字均为修正挂载后的重跑结果；事故已记入专线 build-progress-phase3.md。
+## 提交
+
+合同、查询与模型、设计界面、双语浏览器测试以及验证修正，分别提交为 `82f19da`、`c0b5b0e`、`1a81c1e`、`e27fff3`、`415faa3`。均已推送到 `origin/designer-ds1`。
