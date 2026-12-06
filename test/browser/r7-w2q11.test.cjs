@@ -46,10 +46,10 @@ test('R7-W2Q11 browser: bin surfaces space-orphaned apps to tenant admins only (
 
       // The admin can act on it from the same surface: a plain restore
       // surfaces the deleted-space disposition, then detach-restore works.
-      const bin = adminPage.getByRole('region', { name: 'Deleted applications' });
-      await bin.getByRole('button', { name: 'Restore', exact: true }).click();
-      await bin.getByRole('button', { name: 'Restore without a space' }).waitFor();
-      await bin.getByRole('button', { name: 'Restore without a space' }).click();
+      const bin = adminPage.getByRole('region', { name: '削除済みアプリ' });
+      await bin.getByRole('button', { name: '復元', exact: true }).click();
+      await bin.getByRole('button', { name: 'スペースに属さないアプリとして復元' }).waitFor();
+      await bin.getByRole('button', { name: 'スペースに属さないアプリとして復元' }).click();
       await adminPage.waitForFunction(
         () => !document.querySelector('main').innerText.includes('Q11 Browser Orphan'),
         undefined, { timeout: 15000 });

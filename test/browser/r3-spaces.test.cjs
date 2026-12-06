@@ -49,7 +49,7 @@ test('R3 spaces UI: portal lists spaces, space page shows topics/apps, non-membe
     await page.getByRole('button', { name: '投稿する', exact: true }).click();
     await page.getByText('Hello from the browser test').waitFor();
     // Space settings are reachable for the space admin.
-    await page.getByRole('heading', { name: 'Space settings' }).waitFor();
+    await page.getByRole('heading', { name: 'スペース設定' }).waitFor();
     await page.getByRole('button', { name: '← ポータル' }).click();
     await page.getByRole('heading', { name: 'Spaces' }).waitFor();
 

@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, appPath, download, json, message, response, type AppSummary, type Session } from './api';
 import { PostBody, type TopicEmbed } from './portal';
@@ -133,6 +134,7 @@ interface SpaceTemplateBuild {
 }
 
 function SpaceTemplatesPanel({ token, openSpace }: { token: string; openSpace: (id: string) => void }) {
+  const { t } = useLanguage();
   const [templates, setTemplates] = useState<SpaceTemplateSummary[]>([]);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -158,16 +160,16 @@ function SpaceTemplatesPanel({ token, openSpace }: { token: string; openSpace: (
     } catch (caught) { setError(message(caught)); }
   }
   if (!templates.length && !error) return null;
-  return <section aria-label="Space templates" className="stack">
-    <h3>Space templates</h3>
+  return <section aria-label={t('f1SpaceTemplates')} className="stack">
+    <h3>{t('f1SpaceTemplates')}</h3>
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p className="muted">{notice}</p>}
     {templates.map((template) => <div className="panel stack" key={template.id}>
       <div className="inline spread"><strong>{template.name}</strong>
         <small className="muted">{template.appCount} application(s) · from space "{template.space.name}"</small></div>
       <form className="inline" onSubmit={(event) => void createSpace(event, template)}>
-        <label>New space name <input name="name" required maxLength={120} /></label>
-        <button className="primary">Create space</button>
+        <label>{t('f1NewSpaceName')} <input name="name" required maxLength={120} /></label>
+        <button className="primary">{t('f1CreateSpace')}</button>
       </form>
       <div className="inline">
         <button type="button" onClick={() => void (async () => {
@@ -177,20 +179,21 @@ function SpaceTemplatesPanel({ token, openSpace }: { token: string; openSpace: (
             await api('/space-templates/' + template.id, token, json('PATCH', { name }));
             await load();
           } catch (caught) { setError(message(caught)); }
-        })()}>Rename</button>
+        })()}>{t('f1Rename')}</button>
         <button type="button" onClick={() => void (async () => {
           if (!window.confirm('Delete this template? Spaces already created from it are not affected.')) return;
           try {
             await api('/space-templates/' + template.id, token, { method: 'DELETE' });
             await load();
           } catch (caught) { setError(message(caught)); }
-        })()}>Delete</button>
+        })()}>{t('f1Delete')}</button>
       </div>
     </div>)}
   </section>;
 }
 
 export function SpacesSection({ session, openSpace }: { session: Session; openSpace: (id: string) => void }) {
+  const { t } = useLanguage();
   const [spaces, setSpaces] = useState<SpaceSummary[]>([]);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
@@ -211,17 +214,17 @@ export function SpacesSection({ session, openSpace }: { session: Session; openSp
       setError(message(error));
     }
   }
-  return <section aria-label="スペース" className="stack">
-    <div className="inline spread"><h2>スペース</h2>
+  return <section aria-label={t('f1Space')} className="stack">
+    <div className="inline spread"><h2>{t('f1Space')}</h2>
       <button type="button" className="primary" onClick={() => setCreating(!creating)}>{creating ? 'キャンセル' : '新しいスペース'}</button></div>
     {error && <p className="error" role="alert">{error}</p>}
     {creating && <form className="panel stack" onSubmit={(event) => void create(event)}>
-      <label>名前<input name="name" required maxLength={120} /></label>
-      <label>公開範囲<select name="visibility" defaultValue="public">
-        <option value="public">公開 — テナント全員が参加できます</option>
-        <option value="members-only">メンバーのみ（他の人には表示されません）</option>
+      <label>{t('f1Name')}<input name="name" required maxLength={120} /></label>
+      <label>{t('f1Visibility')}<select name="visibility" defaultValue="public">
+        <option value="public">{t('f1PublicSpace')}</option>
+        <option value="members-only">{t('f1PrivateSpace')}</option>
       </select></label>
-      <button className="primary">スペースを作成</button>
+      <button className="primary">{t('f1CreateSpace')}</button>
     </form>}
     <div className="app-grid">{spaces.map((space) => (
       <button className="app-card" key={space.id} onClick={() => openSpace(space.id)}>
@@ -229,12 +232,13 @@ export function SpacesSection({ session, openSpace }: { session: Session; openSp
         <span><strong>{space.name}</strong>
           <small>{space.visibility === 'members-only' ? 'メンバーのみ' : '公開'} · アプリ {space.appCount} 件 · メンバー {space.memberSubjects} 人</small></span>
       </button>))}</div>
-    {!spaces.length && !error && <p className="muted">参加できるスペースはまだありません。スペースに属さないアプリは下に直接表示されます。</p>}
+    {!spaces.length && !error && <p className="muted">{t('f1NoJoinableSpacesWithApps')}</p>}
     <SpaceTemplatesPanel token={token} openSpace={openSpace} />
   </section>;
 }
 
 export function DeletedSpaces({ session }: { session: Session }) {
+  const { t } = useLanguage();
   const [items, setItems] = useState<DeletedSpace[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -248,21 +252,21 @@ export function DeletedSpaces({ session }: { session: Session }) {
     setError(''); setNotice('');
     try {
       await api('/spaces/' + id + '/' + action, token, json('POST', {}));
-      setNotice(action === 'restore' ? 'スペースを復元しました。' : 'スペースを完全に削除しました。');
+      setNotice(action === 'restore' ? t('f1SpaceRestored') : t('f1SpacePurged'));
       await load();
     } catch (error) {
       setError(message(error));
     }
   }
-  return <section aria-label="削除済みスペース" className="stack">
-    <h2>削除済みスペース</h2>
+  return <section aria-label={t('f1DeletedSpaces')} className="stack">
+    <h2>{t('f1DeletedSpaces')}</h2>
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <ul className="plain stack">{items.map((item) => <li className="inline" key={item.id}>
       <strong>{item.name}</strong>
-      <span className="muted">アプリ {item.appCount} 件が割り当てられたまま · {new Date(item.restoreDeadline).toLocaleDateString('ja-JP')} まで復元できます</span>
-      <button type="button" disabled={!item.restorable} onClick={() => void act(item.id, 'restore')}>復元</button>
-      <button type="button" onClick={() => void act(item.id, 'purge')}>完全に削除</button>
+      <span className="muted">{t('f1Application')} {item.appCount} 件が割り当てられたまま · {new Date(item.restoreDeadline).toLocaleDateString('ja-JP')} まで復元できます</span>
+      <button type="button" disabled={!item.restorable} onClick={() => void act(item.id, 'restore')}>{t('f1Restore')}</button>
+      <button type="button" onClick={() => void act(item.id, 'purge')}>{t('f1DeletePermanently')}</button>
     </li>)}</ul>
   </section>;
 }
@@ -295,6 +299,7 @@ const purgeActive = (task?: PurgeTaskRow) => Boolean(task
 // permanent deletion runs as a purge task whose state machine is shown
 // inline (queued / current step / failure with retry).
 export function DeletedApps({ session }: { session: Session }) {
+  const { t } = useLanguage();
   const [items, setItems] = useState<DeletedAppRow[]>([]);
   const [tasks, setTasks] = useState<Record<string, PurgeTaskRow>>({});
   const [spaces, setSpaces] = useState<SpaceSummary[]>([]);
@@ -327,7 +332,7 @@ export function DeletedApps({ session }: { session: Session }) {
     setError(''); setNotice('');
     try {
       await api('/apps/' + id + '/lifecycle', token, json('POST', { action: 'restore', ...extra }));
-      setNotice('Application restored.');
+      setNotice(t('f1AppRestored'));
       setSpaceConflict((current) => ({ ...current, [id]: false }));
       await load();
     } catch (cause) {
@@ -349,7 +354,7 @@ export function DeletedApps({ session }: { session: Session }) {
       const task = await api<PurgeTaskRow>('/apps/' + id + '/purge-tasks', token, json('POST', {}));
       setTasks((current) => ({ ...current, [id]: task }));
       setConfirmPurge((current) => ({ ...current, [id]: false }));
-      setNotice('Purge task created. It runs in the background; you can also run it now.');
+      setNotice(t('f1PurgeScheduled'));
     } catch (cause) {
       setError(message(cause));
     }
@@ -363,7 +368,7 @@ export function DeletedApps({ session }: { session: Session }) {
       const row = await api<PurgeTaskRow>('/apps/' + id + '/purge-tasks/' + task.id + '/' + action, token, json('POST', {}));
       setTasks((current) => ({ ...current, [id]: row }));
       if (row.status === 'COMPLETED') {
-        setNotice('Application permanently deleted.');
+        setNotice(t('f1AppPurged'));
         await load();
       }
     } catch (cause) {
@@ -375,8 +380,8 @@ export function DeletedApps({ session }: { session: Session }) {
   const remainingDays = (item: DeletedAppRow) => item.restoreDeadline
     ? Math.max(0, Math.ceil((Date.parse(item.restoreDeadline) - Date.now()) / 86400_000)) : 0;
 
-  return <section aria-label="Deleted applications" className="stack">
-    <h2>Deleted applications</h2>
+  return <section aria-label={t('f1DeletedApps')} className="stack">
+    <h2>{t('f1DeletedApps')}</h2>
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <ul className="plain stack">{items.map((item) => {
@@ -386,31 +391,31 @@ export function DeletedApps({ session }: { session: Session }) {
           <strong>{item.name}</strong>
           <span className="muted">{item.code}</span>
           {item.restorable
-            ? <span className="muted">restorable for {remainingDays(item)} more day{remainingDays(item) === 1 ? '' : 's'} (until {new Date(item.restoreDeadline!).toLocaleDateString()})</span>
-            : <span className="muted">restore window expired — permanent deletion only</span>}
-          <button type="button" disabled={!item.restorable || purgeActive(task)} onClick={() => void restore(item.id)}>Restore</button>
+            ? <span className="muted">{t('f1RestoreDeadline', { days: remainingDays(item), date: new Date(item.restoreDeadline!).toLocaleDateString() })}</span>
+            : <span className="muted">{t('f1RestoreExpired')}</span>}
+          <button type="button" disabled={!item.restorable || purgeActive(task)} onClick={() => void restore(item.id)}>{t('f1Restore')}</button>
           {!confirmPurge[item.id]
-            ? <button type="button" disabled={purgeActive(task)} onClick={() => setConfirmPurge((c) => ({ ...c, [item.id]: true }))}>Delete permanently</button>
-            : <button type="button" onClick={() => void purge(item.id)}>Confirm permanent deletion</button>}
+            ? <button type="button" disabled={purgeActive(task)} onClick={() => setConfirmPurge((c) => ({ ...c, [item.id]: true }))}>{t('f1DeletePermanently')}</button>
+            : <button type="button" onClick={() => void purge(item.id)}>{t('f1ConfirmPurging')}</button>}
         </div>
         {spaceConflict[item.id] && <div className="inline">
-          <span className="muted">Its space was deleted. Restore it into:</span>
-          <select aria-label="Target space" value={targetSpace[item.id] ?? ''}
+          <span className="muted">{t('f1RestoreOrphanedApp')}</span>
+          <select aria-label={t('f1TargetSpace')} value={targetSpace[item.id] ?? ''}
             onChange={(event) => setTargetSpace((c) => ({ ...c, [item.id]: event.target.value }))}>
-            <option value="">Choose a space</option>
+            <option value="">{t('f1ChooseSpace')}</option>
             {spaces.map((space) => <option key={space.id} value={space.id}>{space.name}</option>)}
           </select>
           <button type="button" disabled={!targetSpace[item.id]}
-            onClick={() => void restore(item.id, { targetSpaceId: targetSpace[item.id] })}>Restore into space</button>
-          <button type="button" onClick={() => void restore(item.id, { detachFromSpace: true })}>Restore without a space</button>
+            onClick={() => void restore(item.id, { targetSpaceId: targetSpace[item.id] })}>{t('f1RestoreIntoSpace')}</button>
+          <button type="button" onClick={() => void restore(item.id, { detachFromSpace: true })}>{t('f1RestoreWithoutSpace')}</button>
         </div>}
         {task && <div className="inline">
-          <span className="muted">Purge: {task.status}{task.step ? ' · step ' + task.step : ''}</span>
+          <span className="muted">{t('f1Purge')} {task.status}{task.step ? ' · step ' + task.step : ''}</span>
           {task.error && <span className="error">{task.error}</span>}
-          {task.status === 'PENDING' && <button type="button" onClick={() => void drive(item.id, 'execute')}>Run now</button>}
+          {task.status === 'PENDING' && <button type="button" onClick={() => void drive(item.id, 'execute')}>{t('f1RunNow')}</button>}
           {(task.status === 'FAILED_RETRYABLE' || task.status === 'MANUAL') && <>
-            <button type="button" onClick={() => void drive(item.id, 'retry')}>Retry</button>
-            {task.status === 'FAILED_RETRYABLE' && <button type="button" onClick={() => void drive(item.id, 'execute')}>Run now</button>}
+            <button type="button" onClick={() => void drive(item.id, 'retry')}>{t('f1Retry')}</button>
+            {task.status === 'FAILED_RETRYABLE' && <button type="button" onClick={() => void drive(item.id, 'execute')}>{t('f1RunNow')}</button>}
           </>}
         </div>}
       </li>;
@@ -451,6 +456,7 @@ async function runMove(token: string, appId: string, targetSpaceId: string | nul
 function EmbedPicker({ token, apps, onAdd }: {
   token: string; apps: { id: string; name: string }[]; onAdd: (embed: TopicEmbed) => void;
 }) {
+  const { t } = useLanguage();
   const [open, setOpen] = useState(false);
   const [appId, setAppId] = useState('');
   const [kind, setKind] = useState<'record-list' | 'chart'>('record-list');
@@ -464,24 +470,24 @@ function EmbedPicker({ token, apps, onAdd }: {
     void api<{ id: string; name: string }[]>(appPath(appId) + '/charts', token)
       .then(setCharts).catch(() => setCharts([]));
   }, [appId]);
-  if (!open) return <button type="button" onClick={() => setOpen(true)}>アプリのビューを挿入</button>;
+  if (!open) return <button type="button" onClick={() => setOpen(true)}>{t('f1InsertAppView')}</button>;
   return <div className="panel stack">
     <div className="inline">
-      <label>アプリ<select value={appId} onChange={(event) => { setAppId(event.target.value); setTarget(''); }}>
-        <option value="">Select…</option>
+      <label>{t('f1Application')}<select value={appId} onChange={(event) => { setAppId(event.target.value); setTarget(''); }}>
+        <option value="">{t('f1Select')}</option>
         {apps.map((app) => <option key={app.id} value={app.id}>{app.name}</option>)}
       </select></label>
-      <label>種別<select value={kind} onChange={(event) => setKind(event.target.value as 'record-list' | 'chart')}>
-        <option value="record-list">Record list</option>
-        <option value="chart">グラフ</option>
+      <label>{t('f1SearchType')}<select value={kind} onChange={(event) => setKind(event.target.value as 'record-list' | 'chart')}>
+        <option value="record-list">{t('viewRecords')}</option>
+        <option value="chart">{t('f1TabCharts')}</option>
       </select></label>
       {kind === 'record-list'
-        ? <label>ビュー<select value={target} onChange={(event) => setTarget(event.target.value)}>
-            <option value="">既定のビュー</option>
+        ? <label>{t('viewsTab')}<select value={target} onChange={(event) => setTarget(event.target.value)}>
+            <option value="">{t('f1DefaultView')}</option>
             {views.map((view) => <option key={view.id} value={view.id}>{view.name ?? view.id}</option>)}
           </select></label>
-        : <label>グラフ<select value={target} onChange={(event) => setTarget(event.target.value)}>
-            <option value="">Select…</option>
+        : <label>{t('f1TabCharts')}<select value={target} onChange={(event) => setTarget(event.target.value)}>
+            <option value="">{t('f1Select')}</option>
             {charts.map((chart) => <option key={chart.id} value={chart.id}>{chart.name}</option>)}
           </select></label>}
     </div>
@@ -491,8 +497,8 @@ function EmbedPicker({ token, apps, onAdd }: {
           ? { kind, appId, chartId: target }
           : { kind, appId, ...(target ? { viewId: target } : {}) });
         setOpen(false); setAppId(''); setTarget('');
-      }}>挿入</button>
-      <button type="button" onClick={() => setOpen(false)}>キャンセル</button>
+      }}>{t('f1Insert')}</button>
+      <button type="button" onClick={() => setOpen(false)}>{t('f1Cancel')}</button>
     </div>
   </div>;
 }
@@ -500,6 +506,7 @@ function EmbedPicker({ token, apps, onAdd }: {
 export function SpacePage({ session, spaceId, back, openApp }: {
   session: Session; spaceId: string; back: () => void; openApp: (id: string) => void;
 }) {
+  const { t } = useLanguage();
   const [detail, setDetail] = useState<SpaceDetail>();
   const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
@@ -536,9 +543,9 @@ export function SpacePage({ session, spaceId, back, openApp }: {
     void api<SpacePost[]>('/spaces/' + spaceId + '/topics/' + topic.id + '/posts', token)
       .then(setPosts).catch(() => setPosts([]));
   }, [detail?.access.canEnter, topic?.id]);
-  if (!detail) return <div className="stack"><button type="button" onClick={back}>← Portal</button>
-    {loadError ? <p className="error" role="alert">This space is not available. It may be private or deleted.</p>
-      : <p className="muted">Loading…</p>}</div>;
+  if (!detail) return <div className="stack"><button type="button" onClick={back}>{t('f1BackToPortal')}</button>
+    {loadError ? <p className="error" role="alert">{t('f1SpaceNotAvailable')}</p>
+      : <p className="muted">{t('f1Loading')}</p>}</div>;
   const { space, access } = detail;
   async function run(action: () => Promise<void>, ok?: string) {
     setError(''); setNotice('');
@@ -598,33 +605,33 @@ export function SpacePage({ session, spaceId, back, openApp }: {
     setError(''); setNotice('');
     try {
       if (await runMove(token, app.id, spaceId, app.spaceId ?? null)) {
-        setNotice('アプリをこのスペースへ移動しました。');
+        setNotice(t('f1AppMovedToSpace'));
         await load();
       }
     } catch (error) { setError(message(error)); }
   }
   const ownMemberRow = detail.members.find((member) => member.subjectKind === 'user' && member.subjectId === profile.userId);
   return <div className="stack">
-    <button type="button" onClick={back}>← ポータル</button>
+    <button type="button" onClick={back}>{t('f1BackToPortal')}</button>
     <SpaceBanner spaceId={space.id} coverRef={space.coverRef} token={token} height={110} />
     <div className="inline spread"><h1>{space.name}</h1>
       <span className="muted">{space.visibility === 'members-only' ? 'メンバーのみ' : '公開'}{space.status === 'deleted' ? ' · 削除済み' : ''}</span></div>
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {!access.canEnter && <div className="panel stack">
-      <p>As a tenant administrator you can see this space's settings, but not its applications or topics, until you join it.</p>
+      <p>{t('f1SpaceAdminHelp')}</p>
       {access.isTenantAdmin && space.visibility === 'members-only' && <div className="inline">
         <button type="button" className="primary" onClick={() => void run(async () => {
           await api('/spaces/' + spaceId + '/elevate', token, json('POST', {}));
-        }, 'You joined the space. Space administrators were notified.')}>Join with admin elevation (notified)</button>
+        }, 'You joined the space. Space administrators were notified.')}>{t('f1JoinElevatedSpace')}</button>
         {ownMemberRow && <button type="button" onClick={() => void run(async () => {
           await api('/spaces/' + spaceId + '/elevate', token, json('DELETE'));
-        }, 'Elevation revoked.')}>Revoke my elevation</button>}
+        }, 'Elevation revoked.')}>{t('f1RevokeElevation')}</button>}
       </div>}
     </div>}
     {access.canEnter && <div className="space-layout">
-      <section aria-label="Topics" className="stack">
-        {space.portalMultiTopic && <div className="inline" role="tablist" aria-label="Topics">
+      <section aria-label={t('f1Topics')} className="stack">
+        {space.portalMultiTopic && <div className="inline" role="tablist" aria-label={t('f1Topics')}>
           {detail.topics.map((item) => <button type="button" role="tab" key={item.id} aria-selected={topic?.id === item.id}
             onClick={() => setActiveTopic(item.id)}>{item.title}</button>)}
           {access.isSpaceAdmin && <form className="inline" onSubmit={(event) => {
@@ -633,7 +640,7 @@ export function SpacePage({ session, spaceId, back, openApp }: {
             void run(async () => {
               await api('/spaces/' + spaceId + '/topics', token, json('POST', { title: data.get('title') }));
             });
-          }}><input name="title" required maxLength={200} placeholder="新しいトピック" /><button type="submit">トピックを追加</button></form>}
+          }}><input name="title" required maxLength={200} placeholder={t('f1NewTopic')} /><button type="submit">{t('f1AddTopic')}</button></form>}
         </div>}
         {topic && <>
           <ul className="plain stack">{posts.map((post) => <li className="panel stack" key={post.id}>
@@ -659,16 +666,16 @@ export function SpacePage({ session, spaceId, back, openApp }: {
               {(post.authorId === profile.userId || access.canManageMetadata) && <button type="button" onClick={() => void run(async () => {
                 await api('/spaces/' + spaceId + '/topics/' + topic.id + '/posts/' + post.id, token, json('DELETE'));
                 await reloadPosts();
-              })}>削除</button>}
+              })}>{t('f1Delete')}</button>}
             </div>
           </li>)}</ul>
-          {!posts.length && <p className="muted">まだ投稿がありません。</p>}
+          {!posts.length && <p className="muted">{t('f1NoPosts')}</p>}
           <form className="panel stack" onSubmit={(event) => void postMessage(event)}>
             <RichTextEditor id={'space-post-' + topic.id} html={draft} disabled={false} onChange={setDraft} />
             {embeds.length > 0 && <ul className="plain inline">
               {embeds.map((embed, index) => <li key={index}>
                 <span className="badge">{embed.kind === 'chart' ? 'グラフ' : 'レコード一覧'} · {embed.appId.slice(0, 8)}…</span>
-                <button type="button" onClick={() => removeEmbed(index)}>削除</button></li>)}
+                <button type="button" onClick={() => removeEmbed(index)}>{t('f1Delete')}</button></li>)}
             </ul>}
             <EmbedPicker token={token} apps={embedApps} onAdd={addEmbed} />
             <div className="stack">
@@ -679,20 +686,20 @@ export function SpacePage({ session, spaceId, back, openApp }: {
                 {pendingFiles.map((file) => <li key={file.id}>
                   <span className="badge">📎 {file.name}</span>
                   <button type="button" onClick={() => setPendingFiles((current) =>
-                    current.filter((item) => item.id !== file.id))}>削除</button></li>)}
+                    current.filter((item) => item.id !== file.id))}>{t('f1Delete')}</button></li>)}
               </ul>}
             </div>
-            <div className="inline"><button className="primary" disabled={!draft.trim()}>投稿する</button>
+            <div className="inline"><button className="primary" disabled={!draft.trim()}>{t('f1Post')}</button>
               <NotifyPicker detail={detail} topicId={topic.id} token={token} /></div>
           </form>
         </>}
       </section>
-      <aside className="stack" aria-label="Space sidebar">
+      <aside className="stack" aria-label={t('f1SpaceSidebar')}>
         <section className="panel stack">
-          <h2>アプリ</h2>
+          <h2>{t('f1Application')}</h2>
           <ul className="plain stack">{detail.apps.map((app) => <li key={app.id}>
             <button type="button" onClick={() => openApp(app.id)}>{app.name}</button></li>)}</ul>
-          {!detail.apps.length && <p className="muted">このスペースにはまだアプリがありません。</p>}
+          {!detail.apps.length && <p className="muted">{t('f1NoSpaceApps')}</p>}
           {access.canManageMetadata && <div className="stack">
             <form className="stack" onSubmit={(event) => {
               event.preventDefault();
@@ -704,26 +711,26 @@ export function SpacePage({ session, spaceId, back, openApp }: {
                 openApp(created.id);
               });
             }}>
-              <label>新しいアプリ名 <input name="name" required /></label>
-              <label>アプリコード<input name="code" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
-              <button type="submit">このスペースで作成</button>
+              <label>{t('f1NewAppName')} <input name="name" required /></label>
+              <label>{t('f1AppCodeInput')}<input name="code" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
+              <button type="submit">{t('f1CreateInSpace')}</button>
             </form>
-            <label>既存のアプリをここへ移動
+            <label>{t('f1MoveExistingApp')}
               <select value={moveAppId} onChange={(event) => setMoveAppId(event.target.value)}>
-                <option value="">アプリを選択…</option>
+                <option value="">{t('f1ChooseApp')}</option>
                 {myApps.filter((app) => app.spaceId !== spaceId)
                   .map((app) => <option key={app.id} value={app.id}>{app.name}</option>)}
               </select></label>
-            <button type="button" disabled={!moveAppId} onClick={() => void moveApp()}>影響を確認して移動</button>
+            <button type="button" disabled={!moveAppId} onClick={() => void moveApp()}>{t('f1ReviewMove')}</button>
           </div>}
         </section>
         <section className="panel stack">
-          <h2>メンバー</h2>
+          <h2>{t('f1Members')}</h2>
           <ul className="plain stack">{detail.members.map((member) => <li className="inline" key={member.id}>
             <span>{member.label} <small className="muted">{member.subjectKind === 'user' ? '' : member.subjectKind === 'organization' ? '組織' : 'グループ'}{member.role === 'admin' ? ' · 管理者' : ''}{member.includeDescendants ? ' · 子組織を含む' : ''}</small></span>
             {access.isSpaceAdmin && <button type="button" onClick={() => void run(async () => {
               await api('/spaces/' + spaceId + '/members/' + member.subjectKind + '/' + member.subjectId, token, json('DELETE'));
-            })}>削除</button>}
+            })}>{t('f1Delete')}</button>}
           </li>)}</ul>
           {access.isSpaceAdmin && directory && <AddMemberForm directory={directory} onAdd={async (body) => {
             await run(async () => {
@@ -733,10 +740,10 @@ export function SpacePage({ session, spaceId, back, openApp }: {
           {space.visibility === 'public' && !ownMemberRow && !space.lockMembership &&
             <button type="button" onClick={() => void run(async () => {
               await api('/spaces/' + spaceId + '/join', token, json('POST', {}));
-            }, 'スペースに参加しました。')}>スペースに参加</button>}
+            }, 'スペースに参加しました。')}>{t('f1JoinSpace')}</button>}
           {ownMemberRow && <button type="button" onClick={() => void run(async () => {
             await api('/spaces/' + spaceId + '/leave', token, json('POST', {}));
-          }, 'スペースから退出しました。')}>スペースから退出</button>}
+          }, 'スペースから退出しました。')}>{t('f1LeaveSpace')}</button>}
         </section>
         {access.canManageMetadata && <GuestsPanel spaceId={spaceId} token={token} run={run} />}
         {access.canManageMetadata && <SpaceSettings detail={detail} token={token} run={run} back={back} />}
@@ -754,6 +761,7 @@ function GuestsPanel({ spaceId, token, run }: {
   spaceId: string; token: string;
   run: (action: () => Promise<void>, notice?: string) => Promise<void>;
 }) {
+  const { t } = useLanguage();
   const [data, setData] = useState<GuestListData>();
   const [link, setLink] = useState('');
   const [error, setError] = useState('');
@@ -761,18 +769,18 @@ function GuestsPanel({ spaceId, token, run }: {
     setData(await api<GuestListData>('/spaces/' + spaceId + '/guests', token));
   }
   useEffect(() => { void load().catch((reason) => setError(message(reason))); }, [spaceId]);
-  if (!data) return <section className="panel stack"><h2>ゲスト</h2>{error
-    ? <p className="error" role="alert">{error}</p> : <p className="muted">Loading…</p>}</section>;
+  if (!data) return <section className="panel stack"><h2>{t('f1Guest')}</h2>{error
+    ? <p className="error" role="alert">{error}</p> : <p className="muted">{t('f1Loading')}</p>}</section>;
   return <section className="panel stack">
-    <h2>ゲスト</h2>
+    <h2>{t('f1Guest')}</h2>
     <label className="option"><input type="checkbox" checked={data.guestAccess} onChange={(event) => {
       const enabled = event.target.checked;
       void run(async () => {
         await api('/spaces/' + spaceId + '/guests/access', token, json('PATCH', { enabled }));
         await load();
       }, enabled ? 'Guest access enabled.' : 'Guest access disabled.');
-    }} /> Allow guest access to this space</label>
-    <p className="muted">Guests see only this space, only the applications and records its ACL grants them, and never tenant administration.</p>
+    }} /> {t('f1AllowGuests')}</label>
+    <p className="muted">{t('f1GuestAccessHelp')}</p>
     <form className="stack" onSubmit={(event) => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
@@ -783,20 +791,20 @@ function GuestsPanel({ spaceId, token, run }: {
         await load();
       }, 'Invitation created. Share the link below with the guest.');
     }}>
-      <label>ゲストのメールアドレス<input name="email" type="email" required /></label>
-      <button type="submit">招待を作成</button>
+      <label>{t('f1GuestEmail')}<input name="email" type="email" required /></label>
+      <button type="submit">{t('f1CreateInvitation')}</button>
     </form>
-    {link && <label>Invitation link (valid 7 days) <input readOnly value={link}
+    {link && <label>{t('f1InvitationLink')} <input readOnly value={link}
       onFocus={(event) => event.target.select()} /></label>}
     {data.memberships.length > 0 && <ul className="plain stack">{data.memberships.map((member) => <li className="inline" key={member.userId}>
       <span>{member.email} <small className="muted">{member.status}</small></span>
       {member.status === 'active' && <button type="button" onClick={() => void run(async () => {
         await api('/spaces/' + spaceId + '/guests/' + member.userId, token, json('DELETE'));
         await load();
-      }, 'Guest access revoked.')}>Revoke</button>}
+      }, 'Guest access revoked.')}>{t('f1Revoke')}</button>}
     </li>)}</ul>}
     {data.invitations.length > 0 && <div className="stack">
-      <h3>Pending invitations</h3>
+      <h3>{t('f1PendingInvitations')}</h3>
       <ul className="plain stack">{data.invitations.map((invitation) => <li key={invitation.id}>
         {invitation.email} <small className="muted">expires {new Date(invitation.expiresAt).toLocaleDateString()}</small></li>)}</ul>
     </div>}
@@ -807,6 +815,7 @@ function AddMemberForm({ directory, onAdd }: {
   directory: DirectoryData;
   onAdd: (body: Record<string, unknown>) => Promise<void>;
 }) {
+  const { t } = useLanguage();
   const [kind, setKind] = useState<'user' | 'organization' | 'group'>('user');
   const subjects = kind === 'user' ? directory.users.map((user) => ({ id: user.id, label: user.name ?? user.email }))
     : kind === 'organization' ? directory.organizations.map((org) => ({ id: org.id, label: org.name }))
@@ -819,28 +828,29 @@ function AddMemberForm({ directory, onAdd }: {
       includeDescendants: kind === 'organization' && data.has('descendants'),
     });
   }}>
-    <label>種別<select value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}>
-      <option value="user">ユーザー</option><option value="organization">組織</option><option value="group">グループ</option>
+    <label>{t('f1SearchType')}<select value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}>
+      <option value="user">{t('f1User')}</option><option value="organization">{t('f1Organization')}</option><option value="group">{t('f1Group')}</option>
     </select></label>
-    <label>対象 <select name="subjectId" required>
+    <label>{t('f1PermissionSubject')} <select name="subjectId" required>
       {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.label}</option>)}
     </select></label>
-    <label>役割 <select name="role" defaultValue="member">
-      <option value="member">メンバー</option><option value="admin">スペース管理者</option>
+    <label>{t('f1Role')} <select name="role" defaultValue="member">
+      <option value="member">{t('f1Members')}</option><option value="admin">{t('f1SpaceAdmin')}</option>
     </select></label>
-    {kind === 'organization' && <label className="option"><input type="checkbox" name="descendants" /> 子組織を含む</label>}
-    <button type="submit">メンバーを追加</button>
+    {kind === 'organization' && <label className="option"><input type="checkbox" name="descendants" /> {t('f1IncludeSuborgs')}</label>}
+    <button type="submit">{t('f1AddMember')}</button>
   </form>;
 }
 
 function NotifyPicker({ detail, topicId, token }: { detail: SpaceDetail; topicId: string; token: string }) {
+  const { t } = useLanguage();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [notice, setNotice] = useState('');
   const userMembers = detail.members.filter((member) => member.subjectKind === 'user');
   if (!userMembers.length) return null;
   return <span className="inline">
-    <button type="button" onClick={() => setOpen(!open)}>メンバーに通知</button>
+    <button type="button" onClick={() => setOpen(!open)}>{t('f1NotifyMembers')}</button>
     {open && <span className="inline">
       {userMembers.map((member) => <label className="option" key={member.id}>
         <input type="checkbox" checked={selected.includes(member.subjectId)}
@@ -850,8 +860,8 @@ function NotifyPicker({ detail, topicId, token }: { detail: SpaceDetail; topicId
       <button type="button" disabled={!selected.length} onClick={() => {
         void api('/spaces/' + detail.space.id + '/topics/' + topicId + '/notify', token,
           json('POST', { userIds: selected }))
-          .then(() => setNotice('通知しました。')).catch((error) => setNotice(message(error)));
-      }}>通知を送信</button>
+          .then(() => setNotice(t('f1NoticeSent'))).catch((error) => setNotice(message(error)));
+      }}>{t('f1SendNotice')}</button>
       {notice && <small role="status">{notice}</small>}
     </span>}
   </span>;
@@ -861,6 +871,7 @@ function SpaceSettings({ detail, token, run, back }: {
   detail: SpaceDetail; token: string;
   run: (action: () => Promise<void>, ok?: string) => Promise<void>; back: () => void;
 }) {
+  const { t } = useLanguage();
   const { space } = detail;
   const [confirmDelete, setConfirmDelete] = useState(false);
   async function uploadCover(file: File) {
@@ -872,8 +883,8 @@ function SpaceSettings({ detail, token, run, back }: {
     });
     await api('/spaces/' + space.id + '/cover', token, json('POST', { contentType: file.type, dataBase64 }));
   }
-  return <section className="panel stack" aria-label="Space settings">
-    <h2>Space settings</h2>
+  return <section className="panel stack" aria-label={t('f1SpaceSettings')}>
+    <h2>{t('f1SpaceSettings')}</h2>
     <form className="stack" onSubmit={(event) => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
@@ -887,20 +898,20 @@ function SpaceSettings({ detail, token, run, back }: {
         }));
       }, 'Space settings saved.');
     }}>
-      <label>名前<input name="name" defaultValue={space.name} required maxLength={120} /></label>
-      <label>公開範囲<select name="visibility" defaultValue={space.visibility}>
-        <option value="public">Public</option>
-        <option value="members-only">Members only</option>
+      <label>{t('f1Name')}<input name="name" defaultValue={space.name} required maxLength={120} /></label>
+      <label>{t('f1Visibility')}<select name="visibility" defaultValue={space.visibility}>
+        <option value="public">{t('f1Public')}</option>
+        <option value="members-only">{t('f1MembersOnly')}</option>
       </select></label>
-      <label className="option"><input type="checkbox" name="multiTopic" defaultChecked={space.portalMultiTopic} /> Multiple topics on the portal</label>
-      <label className="option"><input type="checkbox" name="onlyAdmins" defaultChecked={space.onlyAdminsCreateApps} /> Only space admins can create applications</label>
-      <label className="option"><input type="checkbox" name="lockMembership" defaultChecked={space.lockMembership} /> Lock membership (no self join/leave)</label>
-      <label>カバー画像<select name="coverRef" defaultValue={space.coverRef ?? ''}>
-        <option value="">なし</option>
+      <label className="option"><input type="checkbox" name="multiTopic" defaultChecked={space.portalMultiTopic} /> {t('f1MultipleTopics')}</label>
+      <label className="option"><input type="checkbox" name="onlyAdmins" defaultChecked={space.onlyAdminsCreateApps} /> {t('f1OnlyAdminsCreateApps')}</label>
+      <label className="option"><input type="checkbox" name="lockMembership" defaultChecked={space.lockMembership} /> {t('f1LockMembers')}</label>
+      <label>{t('f1CoverImage')}<select name="coverRef" defaultValue={space.coverRef ?? ''}>
+        <option value="">{t('f1None')}</option>
         {Object.keys(PRESET_COLORS).map((preset) => <option key={preset} value={'preset:' + preset}>{preset}</option>)}
-        {space.coverRef === 'upload' && <option value="upload">Uploaded image (current)</option>}
+        {space.coverRef === 'upload' && <option value="upload">{t('f1CurrentCoverImage')}</option>}
       </select></label>
-      <button className="primary">Save settings</button>
+      <button className="primary">{t('f1SaveSettings')}</button>
     </form>
     <form className="stack" onSubmit={(event) => {
       event.preventDefault();
@@ -914,31 +925,31 @@ function SpaceSettings({ detail, token, run, back }: {
         }
       }, 'Space template saved.');
     }}>
-      <label>Save this space as a template <input name="templateName" required maxLength={120} placeholder="Template name" /></label>
-      <p className="muted">The template captures the space settings and the published structure of its
-        applications. Records, members, guests and user/group assignments are not included.</p>
-      <button>Create template</button>
+      <label>{t('f1SaveSpaceTemplate')} <input name="templateName" required maxLength={120} placeholder={t('f1TemplateName')} /></label>
+      <p className="muted">{t('f1SpaceTemplateHelp')}</p>
+      <button>{t('f1CreateTemplate')}</button>
     </form>
-    <label>Upload cover image (max 5MB)
+    <label>{t('f1UploadCoverImage')}
       <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
         const file = event.target.files?.[0];
         if (file) void run(async () => { await uploadCover(file); }, 'Cover updated.');
       }} /></label>
     {space.status === 'active' && <div className="stack">
-      <h3>危険な操作</h3>
+      <h3>{t('f1DangerZone')}</h3>
       {confirmDelete ? <div className="inline">
         <button type="button" onClick={() => void run(async () => {
           await api('/spaces/' + space.id, token, json('DELETE'));
           back();
-        })}>スペース削除の確認</button>
-        <button type="button" onClick={() => setConfirmDelete(false)}>キャンセル</button>
-      </div> : <button type="button" onClick={() => setConfirmDelete(true)}>スペースを削除</button>}
-      <small className="muted">Deleting a space hides it and its applications immediately. A tenant administrator can restore it within 14 days; applications keep their data.</small>
+        })}>{t('f1ConfirmDeleteSpace')}</button>
+        <button type="button" onClick={() => setConfirmDelete(false)}>{t('f1Cancel')}</button>
+      </div> : <button type="button" onClick={() => setConfirmDelete(true)}>{t('f1DeleteSpace')}</button>}
+      <small className="muted">{t('f1DeleteSpaceHelp')}</small>
     </div>}
   </section>;
 }
 
 export function AppSpaceSettings({ appId, token }: { appId: string; token: string }) {
+  const { t } = useLanguage();
   const [spaces, setSpaces] = useState<SpaceSummary[]>([]);
   const [currentSpaceId, setCurrentSpaceId] = useState<string | null>();
   const [target, setTarget] = useState('');
@@ -955,22 +966,22 @@ export function AppSpaceSettings({ appId, token }: { appId: string; token: strin
       const targetId = target === '' ? null : target;
       if (await runMove(token, appId, targetId, currentSpaceId ?? null)) {
         setCurrentSpaceId(targetId);
-        setNotice('Application moved.');
+        setNotice(t('f1AppMoved'));
       }
     } catch (error) {
       setError(message(error));
     }
   }
   const current = spaces.find((space) => space.id === currentSpaceId);
-  return <section className="panel stack" aria-label="スペース">
-    <h3>スペース</h3>
+  return <section className="panel stack" aria-label={t('f1Space')}>
+    <h3>{t('f1Space')}</h3>
     <p className="muted">Current space: {current ? current.name : currentSpaceId === null ? 'None (tenant level)' : 'Not visible to you'}</p>
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    <label>Move to <select value={target} onChange={(event) => setTarget(event.target.value)}>
-      <option value="">None (tenant level)</option>
+    <label>{t('f1MoveTo')} <select value={target} onChange={(event) => setTarget(event.target.value)}>
+      <option value="">{t('f1TenantNoSpace')}</option>
       {spaces.filter((space) => space.id !== currentSpaceId).map((space) => <option key={space.id} value={space.id}>{space.name}</option>)}
     </select></label>
-    <button type="button" onClick={() => void move()}>Review impact & move</button>
+    <button type="button" onClick={() => void move()}>{t('f1ReviewMove')}</button>
   </section>;
 }

@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, download, json, message, type Session } from './api';
 
@@ -21,6 +22,7 @@ function useLoad<T>(path: string, token: string, deps: unknown[] = []) {
 }
 
 export function AppGroupsPanel({ session }: PanelProps) {
+  const { t } = useLanguage();
   const { token } = session;
   const { data, error, reload } = useLoad<{ groups: { id: string; name: string }[]; apps: { id: string; name: string; groupId: string | null }[] }>(
     '/tenant/app-groups', token);
@@ -30,7 +32,7 @@ export function AppGroupsPanel({ session }: PanelProps) {
     try { await operation(); reload(); setNotice('Saved.'); } catch (error) { setNotice(message(error)); }
   }
   return <div className="stack">
-    <p className="muted">App groups only organize the application list. A group never grants or removes access.</p>
+    <p className="muted">{t('f1AppGroupsHelp')}</p>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     <form className="inline" onSubmit={(event) => {
       event.preventDefault();
@@ -40,7 +42,7 @@ export function AppGroupsPanel({ session }: PanelProps) {
         form.reset();
       });
     }}>
-      <label>New app group <input name="name" required maxLength={120} /></label><button>Create group</button>
+      <label>{t('f1NewAppGroup')} <input name="name" required maxLength={120} /></label><button>{t('f1CreateGroup')}</button>
     </form>
     {data?.groups.map((group) => <details className="panel" key={group.id}><summary>{group.name}</summary>
       <div className="stack">
@@ -48,7 +50,7 @@ export function AppGroupsPanel({ session }: PanelProps) {
           event.preventDefault();
           void act(() => api('/tenant/app-groups/' + group.id, token, json('PATCH', { name: new FormData(event.currentTarget).get('name') })));
         }}>
-          <label>Name <input name="name" required defaultValue={group.name} /></label><button>Rename</button>
+          <label>{t('f1Name')} <input name="name" required defaultValue={group.name} /></label><button>{t('f1Rename')}</button>
         </form>
         <ul className="plain">{data.apps.filter(({ groupId }) => groupId === group.id)
           .map((app) => <li key={app.id}>{app.name}</li>)}</ul>
@@ -56,14 +58,14 @@ export function AppGroupsPanel({ session }: PanelProps) {
           if (window.confirm('Delete app group ' + group.name + '? Its apps become ungrouped.')) {
             void act(() => api('/tenant/app-groups/' + group.id, token, { method: 'DELETE' }));
           }
-        }}>Delete group</button>
+        }}>{t('f1DeleteGroup')}</button>
       </div>
     </details>)}
-    <fieldset className="stack"><legend>Assign applications</legend>
+    <fieldset className="stack"><legend>{t('f1AssignApps')}</legend>
       {data?.apps.map((app) => <label key={app.id} className="inline">{app.name} <select value={app.groupId ?? ''}
         onChange={(event) => void act(() => api('/tenant/app-groups/apps/' + app.id, token,
           json('PUT', { groupId: event.target.value || null })))}>
-        <option value="">Ungrouped</option>
+        <option value="">{t('f1Ungrouped')}</option>
         {data.groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
       </select></label>)}
     </fieldset>
@@ -76,12 +78,13 @@ type TokenRow = {
 };
 
 export function TokensPanel({ session }: PanelProps) {
+  const { t } = useLanguage();
   const { token } = session;
   const { data, error, reload } = useLoad<{ tokens: TokenRow[] }>('/tenant/tokens', token);
   const [notice, setNotice] = useState('');
   const active = data?.tokens.filter(({ revokedAt }) => !revokedAt).length ?? 0;
   return <div className="stack">
-    <p className="muted">Every API token issued in this tenant. Revoking all tokens is the emergency stop for API access; it is written to the audit log.</p>
+    <p className="muted">{t('f1TenantTokensHelp')}</p>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     <div className="inline"><span>{active} active tokens</span>
       <button className="danger" disabled={!active} onClick={() => {
@@ -90,7 +93,7 @@ export function TokensPanel({ session }: PanelProps) {
             .then(({ revoked }) => { setNotice(revoked + ' tokens revoked.'); reload(); })
             .catch((error) => setNotice(message(error)));
         }
-      }}>Revoke all tokens</button></div>
+      }}>{t('f1RevokeAllTokens')}</button></div>
     <ul className="plain stack">{data?.tokens.map((row) => <li key={row.id}>
       <strong>{row.label || '(no label)'}</strong> · {row.appName} · issued by {row.issuerName} · {row.actions.join(', ')}
       <span className="muted"> · {new Date(row.createdAt).toLocaleString()}{row.revokedAt ? ' · revoked ' + new Date(row.revokedAt).toLocaleString() : ' · active'}</span>
@@ -104,6 +107,7 @@ type LoginRow = {
 };
 
 export function LoginHistoryPanel({ session }: PanelProps) {
+  const { t } = useLanguage();
   const { token } = session;
   const [filter, setFilter] = useState('');
   const [after, setAfter] = useState<string>();
@@ -112,17 +116,17 @@ export function LoginHistoryPanel({ session }: PanelProps) {
   });
   const { data, error } = useLoad<{ items: LoginRow[]; next: string | null }>(path, token, [filter, after]);
   return <div className="stack">
-    <p className="muted">Successful and failed sign-ins for accounts in this tenant, kept for 180 days.</p>
-    <label>Result <select value={filter} onChange={(event) => { setFilter(event.target.value); setAfter(undefined); }}>
-      <option value="">All</option><option value="true">Success</option><option value="false">Failure</option>
+    <p className="muted">{t('f1SignInHistoryHelp')}</p>
+    <label>{t('f1Result')} <select value={filter} onChange={(event) => { setFilter(event.target.value); setAfter(undefined); }}>
+      <option value="">{t('f1All')}</option><option value="true">{t('f1Success')}</option><option value="false">{t('f1Failure')}</option>
     </select></label>
     {error && <p role="alert">{error}</p>}
     <ul className="plain stack">{data?.items.map((row) => <li key={row.id}>
       {new Date(row.createdAt).toLocaleString()} · {row.userName ?? row.loginName} · {row.success ? 'Success' : 'Failure'}
       <span className="muted"> · {row.ip ?? ''}</span>
     </li>)}</ul>
-    {after && <button onClick={() => setAfter(undefined)}>First page</button>}
-    {data?.next && <button onClick={() => setAfter(data.next!)}>Next page</button>}
+    {after && <button onClick={() => setAfter(undefined)}>{t('f1FirstPage')}</button>}
+    {data?.next && <button onClick={() => setAfter(data.next!)}>{t('f1NextPage')}</button>}
   </div>;
 }
 
@@ -132,31 +136,32 @@ type AuditRow = {
 };
 
 export function AuditLogPanel({ session }: PanelProps) {
+  const { t } = useLanguage();
   const { token } = session;
   const [action, setAction] = useState('');
   const [after, setAfter] = useState<string>();
   const query = new URLSearchParams({ ...(action ? { action } : {}), ...(after ? { after } : {}) });
   const { data, error } = useLoad<{ items: AuditRow[]; next: string | null }>('/tenant/audit-events?' + query, token, [action, after]);
   return <div className="stack">
-    <p className="muted">Tenant management audit trail, kept for 365 days. Viewing this log and exporting it are themselves audited. Details never contain field values, passwords or token secrets.</p>
+    <p className="muted">{t('f1AuditLogHelp')}</p>
     <div className="inline">
       <form className="inline" onSubmit={(event) => {
         event.preventDefault();
         setAfter(undefined);
         setAction(String(new FormData(event.currentTarget).get('action') ?? ''));
       }}>
-        <label>Action <input name="action" placeholder="e.g. tenant.tokens.revoke_all" /></label><button>Filter</button>
+        <label>{t('f1WorkflowAction')} <input name="action" placeholder="e.g. tenant.tokens.revoke_all" /></label><button>{t('viewFilters')}</button>
       </form>
       <button onClick={() => void download('/tenant/audit-events/export' + (action ? '?action=' + encodeURIComponent(action) : ''),
-        token, 'audit-log.csv').catch((error) => setAction(message(error)))}>Export CSV</button>
+        token, 'audit-log.csv').catch((error) => setAction(message(error)))}>{t('f1ExportCsv')}</button>
     </div>
     {error && <p role="alert">{error}</p>}
     <ul className="plain stack">{data?.items.map((row) => <li key={row.id}>
       {new Date(row.createdAt).toLocaleString()} · {row.actorName ?? row.actorId} · <code>{row.action}</code>
       {row.targetType && <span className="muted"> · {row.targetType} {row.targetId}</span>}
     </li>)}</ul>
-    {after && <button onClick={() => setAfter(undefined)}>First page</button>}
-    {data?.next && <button onClick={() => setAfter(data.next!)}>Next page</button>}
+    {after && <button onClick={() => setAfter(undefined)}>{t('f1FirstPage')}</button>}
+    {data?.next && <button onClick={() => setAfter(data.next!)}>{t('f1NextPage')}</button>}
   </div>;
 }
 
@@ -174,6 +179,7 @@ type Overview = {
 export function PermissionOverviewPanel({ session, members, organizations }: PanelProps & {
   members: { id: string; label: string }[]; organizations: { id: string; name: string }[];
 }) {
+  const { t } = useLanguage();
   const { token } = session;
   const [subject, setSubject] = useState('');
   const [overview, setOverview] = useState<Overview>();
@@ -190,15 +196,14 @@ export function PermissionOverviewPanel({ session, members, organizations }: Pan
     }
   }
   return <div className="stack">
-    <p className="muted">Effective access is what the five-layer evaluation actually grants the person;
-      configured access lists the raw ACL rules that mention their subjects. The two are shown side by side on purpose.</p>
+    <p className="muted">{t('f1EffectiveAccessHelp')}</p>
     <form className="inline" onSubmit={(event) => void lookup(event)}>
-      <label>Subject <select value={subject} onChange={(event) => setSubject(event.target.value)} required>
-        <option value="">Choose…</option>
+      <label>{t('f1PermissionSubject')} <select value={subject} onChange={(event) => setSubject(event.target.value)} required>
+        <option value="">{t('f1Select')}</option>
         <optgroup label="Users">{members.map((member) => <option key={member.id} value={'userId:' + member.id}>{member.label}</option>)}</optgroup>
         <optgroup label="Organizations">{organizations.map((org) => <option key={org.id} value={'organizationId:' + org.id}>{org.name}</option>)}</optgroup>
       </select></label>
-      <button>Look up</button>
+      <button>{t('f1LookUp')}</button>
     </form>
     {error && <p role="alert">{error}</p>}
     {overview?.subjects.map((subjectResult) => <div className="stack" key={subjectResult.userId}>
@@ -326,6 +331,7 @@ type IpPolicyData = {
 // 409 (ip_policy_lockout_risk): the admin must explicitly confirm the
 // lockout risk, and the retry carries acknowledgeLockoutRisk.
 export function IpPolicyPanel({ session }: PanelProps) {
+  const { t } = useLanguage();
   const { token } = session;
   const { data, error, reload } = useLoad<IpPolicyData>('/tenant/ip-policy', token);
   const [enabled, setEnabled] = useState(false);
@@ -400,14 +406,14 @@ export function IpPolicyPanel({ session }: PanelProps) {
             onChange={(event) => setRules(rules.map((row, i) => i === index ? { ...row, cidr: event.target.value } : row))} /></label>
           <label>メモ <input value={rule.note}
             onChange={(event) => setRules(rules.map((row, i) => i === index ? { ...row, note: event.target.value } : row))} /></label>
-          <button onClick={() => setRules(rules.filter((_, i) => i !== index))}>削除</button>
+          <button onClick={() => setRules(rules.filter((_, i) => i !== index))}>{t('f1Delete')}</button>
         </div>)}
         <div><button disabled={rules.length >= 200}
-          onClick={() => setRules([...rules, { cidr: '', note: '' }])}>ルールを追加</button>
+          onClick={() => setRules([...rules, { cidr: '', note: '' }])}>{t('f1AddRule')}</button>
           <span className="muted"> · {rules.length} / 200 件</span></div>
       </div>
       {enabled && rules.length === 0 && <p role="alert">有効にするには許可する CIDR が 1 件以上必要です。</p>}
-      <div><button onClick={() => void save()}>保存する</button></div>
+      <div><button onClick={() => void save()}>{t('f1Save')}</button></div>
     </>}
   </div>;
 }
@@ -425,11 +431,12 @@ type Usage = {
 
 // T9 (R7-J): tenant usage dashboard — live aggregates from the server.
 export function UsagePanel({ session }: PanelProps) {
+  const { t } = useLanguage();
   const { token } = session;
   const { data, error } = useLoad<Usage>('/tenant/usage', token);
   const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(2) + ' MiB';
-  return <section className="stack" aria-label="Usage">
-    <h3>Usage</h3>
+  return <section className="stack" aria-label={t('f1Usage')}>
+    <h3>{t('f1Usage')}</h3>
     {error && <p role="alert">{error}</p>}
     {data && <>
       <p><small>As of {new Date(data.generatedAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</small></p>
@@ -498,6 +505,7 @@ const OAUTH_SCOPE_OPTIONS = [
 ];
 
 export function OAuthClientsPanel({ session }: PanelProps) {
+  const { t } = useLanguage();
   const [clients, setClients] = useState<OAuthClientRow[]>();
   const [secret, setSecret] = useState('');
   const [error, setError] = useState('');
@@ -544,20 +552,20 @@ export function OAuthClientsPanel({ session }: PanelProps) {
     <p>External applications connect through the authorization-code flow with PKCE. A confidential client secret is shown exactly once; rotating a secret or disabling a client revokes all of its grants and tokens immediately.</p>
     {error && <p role="alert">{error}</p>}
     {secret && <p>New client secret (shown once): <code>{secret}</code></p>}
-    {clients === undefined ? <p>Loading…</p> : <ul className="stack">
+    {clients === undefined ? <p>{t('f1Loading')}</p> : <ul className="stack">
       {clients.map((client) => <li key={client.id}>
         <strong>{client.name}</strong> <code>{client.clientId}</code> ({client.clientType}, {client.enabled ? 'enabled' : 'disabled'})
         <br />Redirect URIs: {client.redirectUris.join(', ')}
         <br />Scopes: {client.allowedScopes.join(', ')}
         {client.enabled && <div>
           {client.clientType === 'confidential' && <button disabled={busy} onClick={() => void act(client, 'rotate-secret')}>Rotate secret</button>}{' '}
-          <button disabled={busy} onClick={() => void act(client, 'disable')}>Disable</button>
+          <button disabled={busy} onClick={() => void act(client, 'disable')}>{t('f1Disable')}</button>
         </div>}
       </li>)}
     </ul>}
     <form className="stack" onSubmit={(event) => void create(event)}>
       <h3>Register a client</h3>
-      <label>Name <input name="name" required maxLength={200} /></label>
+      <label>{t('f1Name')} <input name="name" required maxLength={200} /></label>
       <label>Type <select name="clientType">
         <option value="confidential">Confidential (server-side, has a secret)</option>
         <option value="public">Public (no secret)</option>
@@ -580,6 +588,7 @@ interface OAuthGrantRow {
 }
 
 export function OAuthGrantsPanel({ session }: PanelProps) {
+  const { t } = useLanguage();
   const [grants, setGrants] = useState<OAuthGrantRow[]>();
   const [error, setError] = useState('');
   const load = () => {
@@ -599,11 +608,11 @@ export function OAuthGrantsPanel({ session }: PanelProps) {
     <h2>Connected applications</h2>
     <p>These external applications currently hold your authorization. Revoking takes effect immediately.</p>
     {error && <p role="alert">{error}</p>}
-    {grants === undefined ? <p>Loading…</p> : grants.length === 0 ? <p>No connected applications.</p> : <ul className="stack">
+    {grants === undefined ? <p>{t('f1Loading')}</p> : grants.length === 0 ? <p>No connected applications.</p> : <ul className="stack">
       {grants.map((grant) => <li key={grant.id}>
         <strong>{grant.clientName}</strong> <code>{grant.clientId}</code>
         <br />Scopes: {grant.scopes.join(', ')} · Applications: {grant.appIds.length}
-        <div><button onClick={() => void revoke(grant)}>Revoke</button></div>
+        <div><button onClick={() => void revoke(grant)}>{t('f1Revoke')}</button></div>
       </li>)}
     </ul>}
   </section>;

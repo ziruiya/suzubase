@@ -20,18 +20,18 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await button('ログイン').click();
 
     await button('ユーザー・組織').click();
-    await button('Organizations').click();
-    await page.getByLabel('New organization').fill('Tokyo');
-    await button('Create organization').click();
+    await button('組織').click();
+    await page.getByLabel('新しい組織').fill('Tokyo');
+    await button('組織を作成').click();
     await page.locator('summary').getByText('Tokyo', { exact: true }).waitFor();
-    await button('Groups').click();
-    await page.getByLabel('New group').fill('Sales');
-    await button('Create group').click();
+    await button('グループ').click();
+    await page.getByLabel('新しいグループ').fill('Sales');
+    await button('グループを作成').click();
     await page.locator('summary').getByText('Sales', { exact: true }).click();
-    await page.getByLabel('Group name').fill('Sales Japan');
-    await button('Save group').click();
+    await page.getByLabel('グループ名').fill('Sales Japan');
+    await button('グループを保存').click();
     await page.locator('summary').getByText('Sales Japan', { exact: true }).waitFor();
-    await button('Back to applications').click();
+    await button('アプリ一覧に戻る').click();
     await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
 
     await button('設定').click();
