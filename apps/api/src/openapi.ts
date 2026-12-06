@@ -200,6 +200,7 @@ const batchUpdate = z.object({
   ])),
 });
 const search = z.object({
+  totals: listTotals.optional(),
   count: recordNo, items: z.array(record.pick({ id: true, recordNo: true, data: true, revision: true, schemaVersion: true })),
   databaseRoundTripMs: z.number().optional(),
 });
@@ -629,7 +630,7 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [applications + '/publish']: { post: { body: appHttp.publishInput, optionalBody: true,
     reply: app.extend({ migrationReport: migrationReport.optional(), skippedDependencies: z.array(text), resolvedDependencies: z.array(z.looseObject({ fieldId: text, dependency: text, reason: text })) }), conflict: publishConflict } },
   [records]: { get: { query: recordHttp.pageInput, reply: page(record).extend({ totals: listTotals.optional() }) }, post: { body: recordHttp.createInput, reply: record, conflict: errorSchema } },
-  [records + '/view-preview']: { post: { body: z.object({ view: appHttp.viewInput, after: recordHttp.pageInput.shape.after }),
+  [records + '/view-preview']: { post: { status: 200, body: z.object({ view: appHttp.viewInput, after: recordHttp.pageInput.shape.after }),
     reply: page(record).extend({ totals: listTotals.optional() }) } },
   [records + '/condition-search']: { post: { body: recordHttp.conditionSearchInput, reply: page(record) } },
   [entry + '/comments']: {

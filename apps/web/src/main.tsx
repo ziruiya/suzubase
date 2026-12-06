@@ -262,17 +262,17 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     if (!after) setViewTotals(undefined);
     const params = new URLSearchParams(view ? { view } : {});
     if (category) params.set('category', category);
+    const target = app.views.find(({ id }) => id === (view ?? app.defaultId));
     try {
       if (search) {
-        const output = await api<{ items: Item[]; count: string }>(root + '/search?' + new URLSearchParams({
-          ...search, ...(view && { view }),
+        const output = await api<{ items: Item[]; count: string; totals?: ListTotals }>(root + '/search?' + new URLSearchParams({
+          ...search, ...(view && { view }), ...(target?.list && category && { category }),
         }), token, { signal });
         if (signal.aborted) return;
-        setItems(output.items); setTotal(output.count); setSummary([]); setCursor(null);
+        setItems(output.items); setTotal(output.count); setViewTotals(output.totals); setSummary([]); setCursor(null);
         return;
       }
       const all = new URLSearchParams(params);
-      const target = app.views.find(({ id }) => id === (view ?? app.defaultId));
       const codeLike = ({ code }: Field) => code === 'code' || code.endsWith('_code') || code.endsWith('_key');
       const numbers = target?.aggregateFields ?? app.fields.filter((field) => fieldContract[field.type].aggregate && !codeLike(field)).slice(0, 3).map(({ fieldId }) => fieldId);
       if (numbers.length) all.set('fields', numbers.join(','));
@@ -612,7 +612,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
           filters={{ ...(view && { view }), ...(search && { field: search.field, query: search.query, mode: search.mode }) }}
           csvLabel={search ? '検索結果をエクスポート' : 'CSVエクスポート'} zipLabel="CSVと添付ファイルをエクスポート" />}
       </div>
-      {summary.length > 0 && <div className="inline summaries">{summary.map((entry) =>
+      {!selectedView?.list && summary.length > 0 && <div className="inline summaries">{summary.map((entry) =>
         <span key={entry.fieldId}><strong>{app.fields.find(({ fieldId }) => fieldId === entry.fieldId)?.name}</strong> ·
           {' 合計 '}{formatAggregate(entry.sum)} · 平均 {formatAggregate(entry.average)}</span>)}</div>}
       {calendar ? <section aria-label="Calendar" className="stack">

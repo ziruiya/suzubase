@@ -1,6 +1,7 @@
+import { listTotals } from './list-view';
 import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import {
-  and, eq, recordCategories, recordSearchValues, records, sql, TenantContext, TenantTransaction, withTenantTransaction,
+  and, eq, inArray, recordCategories, recordSearchValues, records, sql, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
 import { categorySubtreeIds, type FieldDefinition } from '@suzubase/shared-types';
 import { z } from 'zod';
@@ -90,16 +91,20 @@ export class SearchService {
         const matches = this.matchingRecords(tx, context, appId, scope.fields, input);
         await tx.execute(sql`SET LOCAL statement_timeout = '1500ms'`);
         const started = performance.now();
+        const list = scope.view?.list;
+        const totals = list && await listTotals(tx, and(scope.where, categoryCondition,
+          inArray(records.id, tx.select({ id: matches.recordId }).from(matches))), list.summaries);
         // A single statement supplies both the count and its first page from one snapshot.
         const result = await tx.select({
           id: records.id, recordNo: sql<string>`${records.recordNo}::text`, data: scope.data,
           revision: records.revision, schemaVersion: records.schemaVersion,
           hitCount: sql<string>`count(*) OVER ()::text`,
         }).from(matches).innerJoin(records, and(eq(records.id, matches.recordId), scope.where, categoryCondition))
-          .orderBy(records.recordNo).limit(input.limit).offset(input.offset);
+          .orderBy(...(list ? scope.order : [records.recordNo])).limit(input.limit).offset(input.offset);
         const databaseRoundTripMs = performance.now() - started;
         return {
-          count: result[0]?.hitCount ?? '0',
+          count: totals?.count ?? result[0]?.hitCount ?? '0',
+          ...(totals && { totals }),
           items: result.map(({ hitCount: _hitCount, ...record }) => record),
           ...(process.env.SEARCH_TIMING === '1' && { databaseRoundTripMs }),
         };

@@ -38,7 +38,7 @@ for (const [language, text] of Object.entries(translations)) {
     const app = await createApp(token, 'ds4-' + language);
     const call = (status, path, method, body) => expectRequest(status, '/apps/' + app.id + path, { token, method, body });
     const field = (code, name, type, extra = {}) => call(201, '/fields', 'POST', { code, name, type, ...extra });
-    const title = await field('label', 'Title', 'text');
+    const title = await field('label', 'Title', 'text', { searchMode: 'customer-id' });
     const amount = await field('amount', 'Amount', 'number');
     const units = await field('units', 'Units', 'number');
     const tags = await field('tags', 'Tags', 'multiselect', { options: [
@@ -138,6 +138,7 @@ for (const [language, text] of Object.entries(translations)) {
         assert.deepEqual(await rows(root).allTextContents(), rowNames([2, 6, 1]));
         assert.deepEqual(await first.locator('dt').allTextContents(), ['Amount', 'Title', 'Units']);
         assert.deepEqual(await first.locator('dl > div').evaluateAll((nodes) => nodes.map((node) => node.style.flexBasis)), ['260px', '160px', '100px']);
+        assert.deepEqual(await first.locator('dl > div').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().width)), [260, 160, 100]);
         assert.deepEqual(await total.locator('dd').allTextContents(), ['50', '3']);
         assert.equal(await total.getByText('Units · ' + text.count, { exact: true }).count(), 1);
         return first.locator('dl').innerHTML();
@@ -161,10 +162,14 @@ for (const [language, text] of Object.entries(translations)) {
       await button(text.save).click();
       await waitSaved();
       const secondId = await label(text.choose).inputValue();
+      const formField = await field('extra', 'Extra', 'text');
       const draft = await call(200, '/draft');
       assert.equal(draft.defaultId, firstId);
       assert.deepEqual(draft.views.map(({ id }) => id), [firstId, secondId]);
-      assert.deepEqual((await call(200, '')).views, []);
+      assert.equal(draft.fields.some(({ fieldId }) => fieldId === formField.fieldId), true);
+      const beforePublish = await call(200, '');
+      assert.deepEqual(beforePublish.views, []);
+      assert.equal(beforePublish.fields.some(({ fieldId }) => fieldId === formField.fieldId), false);
 
       await button('Back to records').click();
       assert.deepEqual(await allCards().allTextContents(), legacyCards);
@@ -175,6 +180,9 @@ for (const [language, text] of Object.entries(translations)) {
       await button('Back to records').click();
       await label(text.tab).waitFor();
       assert.equal(await label(text.tab).inputValue(), firstId);
+      const publishedApp = await call(200, '');
+      assert.equal(publishedApp.schemaVersion, draft.version);
+      assert.equal(publishedApp.fields.some(({ fieldId }) => fieldId === formField.fieldId), true);
       assert.equal(await assertRendered(page), previewColumns);
       await label(text.tab).selectOption(secondId);
       await button(text.record + ' 4').waitFor();
@@ -191,6 +199,11 @@ for (const [language, text] of Object.entries(translations)) {
       }
       assert.deepEqual(paginated, ['2', '6', '1']);
       assert.equal(after, null);
+      const search = await call(200, '/records/search?' + new URLSearchParams({
+        field: title.fieldId, query: 'key B', mode: 'exact', view: firstId,
+      }));
+      assert.deepEqual(search.items.map(({ recordNo }) => recordNo), ['2']);
+      assert.deepEqual(search.totals.summaries.map(({ value }) => value), ['20', '1']);
 
       await button('設定').click();
       await button(text.tab).click();

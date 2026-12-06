@@ -1,4 +1,4 @@
-import { numericListValue } from './list-view';
+import { listTotals } from './list-view';
 import { viewInput } from './view-input';
 import { createHash } from 'node:crypto';
 import {
@@ -1028,21 +1028,8 @@ export class RecordService {
           for (const { fieldId } of tables) item.data[fieldId] = byRecordField.get(item.id + fieldId) ?? '0';
         }
       }
-      let totals;
-      if (activeView?.list && after === undefined) {
-        const summaries = activeView.list.summaries;
-        const functions = { sum: sql`sum`, average: sql`avg`, max: sql`max`, min: sql`min`, count: sql`count` };
-        const measures = summaries.map(({ fieldId, method }) =>
-          sql`(${functions[method]}(${numericListValue(fieldId)}))::text`);
-        const [result] = await tx.select({
-          count: sql<string>`count(*)::text`,
-          values: sql<(string | null)[]>`jsonb_build_array(${sql.join(measures, sql`, `)})`,
-        }).from(records).where(scope);
-        totals = {
-          count: result.count,
-          summaries: summaries.map((summary, index) => ({ ...summary, value: result.values[index] })),
-        };
-      }
+      const totals = activeView?.list && after === undefined
+        ? await listTotals(tx, scope, activeView.list.summaries) : undefined;
       return {
         items,
         ...(totals && { totals }),

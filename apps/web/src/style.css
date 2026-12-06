@@ -246,6 +246,6 @@ legend { font-weight: 600; padding: 0 .4rem; }
 .record-grid.designed-list { grid-template-columns: minmax(0, 1fr); }
 .designed-list { overflow-x: auto; }
 .designed-list > .record-card, .designed-list > .list-totals { min-width: max-content; }
-.designed-list .view-columns { flex-wrap: nowrap; }
-.designed-list .view-columns > div { flex-shrink: 0; overflow-wrap: anywhere; }
-.designed-list .list-totals { padding: .8rem; border-top: 2px solid var(--line, #d8dee7); margin: 0; }
+.designed-list .view-columns { display: flex; flex-wrap: nowrap; gap: .6rem; }
+.designed-list .view-columns > div { flex-shrink: 0; max-width: none; overflow-wrap: anywhere; }
+.designed-list .list-totals { padding: .8rem calc(.85rem + 1px); border-top: 2px solid var(--line, #d8dee7); margin: 0; }

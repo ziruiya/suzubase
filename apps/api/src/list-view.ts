@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { records, sql } from '@suzubase/db';
+import { records, sql, type TenantTransaction } from '@suzubase/db';
 import {
   fieldContract, listFilterKind, listFilterOperators, multiOptionFieldTypes,
   type FieldDefinition, type FieldType, type ListFilter, type SavedView,
@@ -74,4 +74,18 @@ export function listPredicate({ fieldId, operator, values }: ListFilter, type: F
       return operator === 'any' ? matches : sql`NOT (${matches})`;
     }
   }
+}
+
+export async function listTotals(tx: TenantTransaction, scope: ReturnType<typeof sql> | undefined, summaries: NonNullable<SavedView['list']>['summaries']) {
+  const functions = { sum: sql`sum`, average: sql`avg`, max: sql`max`, min: sql`min`, count: sql`count` };
+  const measures = summaries.map(({ fieldId, method }) =>
+    sql`(${functions[method]}(${numericListValue(fieldId)}))::text`);
+  const [result] = await tx.select({
+    count: sql<string>`count(*)::text`,
+    values: sql<(string | null)[]>`jsonb_build_array(${sql.join(measures, sql`, `)})`,
+  }).from(records).where(scope);
+  return {
+    count: result.count,
+    summaries: summaries.map((summary, index) => ({ ...summary, value: result.values[index] })),
+  };
 }
