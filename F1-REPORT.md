@@ -381,3 +381,31 @@
 4. **复跑扫描（`python3 /tmp/scan-jp.py` + 补充 JSX 文本扫描）**：**PASSED**
    - `python3 /tmp/scan-jp.py` 仅剩 **77** 条（`component-catalog.ts` 65、`formula-editor.tsx` 4、`property-panel.tsx` 5、`table-settings.tsx` 3），**全部属于 A 类合规双语结构，B 类残留清零**。
    - 补充扫描 `apps/web/src` 非注释行中未加引号的 CJK JSX 文本节点：输出 **0** 条。
+
+## 十、M-01 返工（GPT 收官审查 R1 MUSTFIX：通知映射来源识别）
+
+审查裁定（MARKER suzubase-designer-final-r1-verdict-20261206）驳回了本报告此前对「按内容匹配固定通知文案」的自行豁免：用户在自动化/通知规则中自设的标题、正文若与系统固定文案同名，会被擅自改译，侵犯用户业务内容。该豁免自始无效，本节为纠正记录。
+
+### 1. 来源核查结论
+
+notifications 表（packages/db/src/schema.ts）具备可靠来源标识：`sourceType: 'RECORD' | 'SYSTEM' | 'SPACE'` 与 `ruleKey`（notNull）。真系统通知均以 sourceType='SYSTEM' 落库：部署备份失败（apps/api/src/notifications.ts，ruleKey 'system:'+eventType）、自动化链暂停/停止（apps/api/src/automation.ts，ruleKey 'AUTOMATION_PROBLEM_CHAIN_PAUSED' 等）。
+
+### 2. 整改
+
+- 读取 API（apps/api/src/notifications.ts）：通知列表返回项新增 `sourceType`、`ruleKey`（noticeItem 架构同步）；门户通知部件与桌面通知共用同一列表读取路径与同一 localizeNoticeText，形状一致。
+- localizeNoticeText（apps/web/src/notification-center.tsx）改为来源门控：**仅当 sourceType==='SYSTEM'** 且标题/正文命中已知系统固定文案时才映射；其余（含来源缺失）一律原文返回。
+- 保留的映射（均有 SYSTEM 来源证据）：标题 'Deployment backup failed'、'Automation problem chain paused'、'Automation chain stopped'；正文四条系统告警（备份失败、链深度暂停、链失败暂停、链深度停止）。
+
+### 3. 撤销的映射（不可区分来源，登记第二类待办）
+
+- 'Record notification'：notification-planner.ts 在用户模板渲染为空时的回退标题，用户可自输入同名，存量不可区分 → 撤销映射、保留原文。
+- 'Automation notification'：automation.ts 在用户未填标题时的默认值，同上 → 撤销。
+- appName==='' 且 title==='Notification' 的 f1NoticeFallback 回退映射：来源不可证明为系统生成 → 撤销。
+- 上述三项的「按语言显示系统默认标题」需求并入 API 第二类结构化待办（code+params 改造时以来源字段正式解决）；词典键保留未用。
+
+### 4. 新增回归测试与实跑
+
+- packages/db/test/m01-notifications.test.cjs：以通知规则构造四类对抗样本（与系统同标题的自定义通知、与系统同正文的自定义通知、题为 'Record notification' 的自定义通知、普通业务通知）＋经系统通道发出的真 SYSTEM 通知，断言 /notifications 与门户部件返回均带 sourceType/ruleKey 且分类正确。
+- test/browser/m01-notifications.test.cjs：浏览器实跑断言来源门控在桌面通知、门户部件、通知中心三入口一致——SYSTEM 固定通知本地化显示、自定义同名/同正文通知在 ja/zh 下均保持原文。
+- 实跑（最终树，仓库 compose 形态）：db 全套 523/523 通过（含本节 db 测试）；浏览器全套 21 项中本节测试通过（其余结果见收官证据包；r2-customization 为已登记的负载 flake，失败点在多轮间轮换、与本批改动无涉，隔离复跑记录一并附证据包）。
+- typecheck：web、api 双过。

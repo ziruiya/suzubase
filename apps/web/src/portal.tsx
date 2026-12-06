@@ -63,7 +63,10 @@ const WIDGET_LABELS: Partial<Record<string, MessageKey>> = {
 
 interface AnnouncementItem { id: string; title: string; body: string; pinned: boolean; createdAt: string }
 interface InboxItem { appId: string; appName: string; recordId: string; recordNo: string; stateName: string | null; actedAt?: string }
-interface NoticeItem { id: string; appId: string | null; appName: string; title: string; body: string; readAt: string | null; createdAt: string }
+interface NoticeItem {
+  id: string; appId: string | null; appName: string; title: string; body: string;
+  sourceType: 'RECORD' | 'SYSTEM' | 'SPACE'; ruleKey: string; readAt: string | null; createdAt: string;
+}
 interface RecordColumn { fieldId: string; name: string; type: string; options?: { value: string; label: string }[] }
 interface RecordRow { id: string; recordNo: string; data: Record<string, string> }
 

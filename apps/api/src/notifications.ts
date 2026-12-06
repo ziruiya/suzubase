@@ -36,6 +36,7 @@ const laterInput = z.strictObject({ later: z.boolean() });
 const noticeItem = z.object({
   id: identifier, appId: identifier.nullable(), createdAt: z.string(), readAt: z.string().nullable(),
   readLaterAt: z.string().nullable(),
+  sourceType: z.enum(['RECORD', 'SYSTEM', 'SPACE']), ruleKey: z.string(),
   appName: z.string(), title: z.string(), body: z.string(),
   sources: z.array(z.object({ ruleKey: z.string(), kind: z.string() })),
 });
@@ -149,7 +150,7 @@ export class NotificationService {
       const limit = 30;
       const rows = await tx.select({
         id: notifications.id, appId: notifications.appId, recordId: notifications.recordId, appName: apps.name,
-        sourceType: notifications.sourceType, payload: notifications.payload, sources: notifications.sources,
+        sourceType: notifications.sourceType, ruleKey: notifications.ruleKey, payload: notifications.payload, sources: notifications.sources,
         title: notifications.title, body: notifications.body, readAt: notifications.readAt, readLaterAt: notifications.readLaterAt, createdAt: notifications.createdAt,
       }).from(notifications).leftJoin(apps, and(eq(apps.tenantId, notifications.tenantId), eq(apps.id, notifications.appId)))
         .where(and(scope, anchor ? sql`(${notifications.createdAt}, ${notifications.id}) < (${anchor.createdAt}::timestamptz, ${anchor.id}::uuid)` : undefined))
@@ -159,13 +160,13 @@ export class NotificationService {
       const cache = new Map<string, Awaited<ReturnType<NotificationService['recordAccess']>>>();
       const spaceCache = new Map<string, boolean>();
       const appCache = new Map<string, boolean>();
-      for (const { recordId, sourceType, payload, sources, ...rest } of page) {
+      for (const { recordId, payload, sources, ...rest } of page) {
         const item = { ...rest, sources: (sources ?? []).map(({ ruleKey, kind }) => ({ ruleKey, kind })) };
-        if (sourceType === 'SYSTEM') {
+        if (item.sourceType === 'SYSTEM') {
           items.push({ ...item, appId: null, appName: 'System', recordId: null });
           continue;
         }
-        if (sourceType === 'SPACE') {
+        if (item.sourceType === 'SPACE') {
           const spaceId = (payload as { spaceId?: string } | null)?.spaceId;
           if (!spaceId) continue;
           if (!spaceCache.has(spaceId)) spaceCache.set(spaceId, await this.spaceEnterable(tx, context, spaceId));

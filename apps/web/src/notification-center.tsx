@@ -2,13 +2,21 @@ import { useLanguage, type MessageKey, type Translate } from './i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, json, message, type AppSummary, type Session } from './api';
 
-type Notice = { id: string; appName: string; title: string; body: string; createdAt: string; readAt: string | null; readLaterAt: string | null };
+type Notice = {
+  id: string;
+  appName: string;
+  title: string;
+  body: string;
+  sourceType: 'RECORD' | 'SYSTEM' | 'SPACE';
+  ruleKey: string;
+  createdAt: string;
+  readAt: string | null;
+  readLaterAt: string | null;
+};
 type Page = { items: Notice[]; next: string | null };
 
 const FIXED_NOTICE_TITLES: Record<string, MessageKey> = {
   'Deployment backup failed': 'f1NoticeBackupFailedTitle',
-  'Record notification': 'f1NoticeRecordDefaultTitle',
-  'Automation notification': 'f1NoticeAutomationDefaultTitle',
   'Automation problem chain paused': 'f1NoticeAutomationChainPausedTitle',
   'Automation chain stopped': 'f1NoticeAutomationChainStoppedTitle',
 };
@@ -21,14 +29,15 @@ const FIXED_NOTICE_BODIES: Record<string, MessageKey> = {
 };
 
 export function localizeNoticeText(
-  notice: { appName?: string | null; title: string; body: string },
+  notice: { sourceType?: 'RECORD' | 'SYSTEM' | 'SPACE' | null; ruleKey?: string | null; appName?: string | null; title: string; body: string },
   t: Translate,
 ): { title: string; body: string } {
-  const titleKey = notice.appName === '' && notice.title === 'Notification'
-    ? 'f1NoticeFallback'
-    : Object.hasOwn(FIXED_NOTICE_TITLES, notice.title)
-      ? FIXED_NOTICE_TITLES[notice.title]
-      : undefined;
+  if (notice.sourceType !== 'SYSTEM') {
+    return { title: notice.title, body: notice.body };
+  }
+  const titleKey = Object.hasOwn(FIXED_NOTICE_TITLES, notice.title)
+    ? FIXED_NOTICE_TITLES[notice.title]
+    : undefined;
   const bodyKey = Object.hasOwn(FIXED_NOTICE_BODIES, notice.body)
     ? FIXED_NOTICE_BODIES[notice.body]
     : undefined;
