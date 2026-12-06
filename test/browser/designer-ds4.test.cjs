@@ -172,7 +172,10 @@ for (const [language, text] of Object.entries(translations)) {
       assert.equal(beforePublish.fields.some(({ fieldId }) => fieldId === formField.fieldId), false);
 
       await button(text.back).click();
-      assert.deepEqual(await allCards().allTextContents(), legacyCards);
+      // legacyCards were captured in the ja UI before the per-language switch; the card
+      // fallback label is localized, so map it to this iteration's language before comparing.
+      const expectedLegacy = legacyCards.map((card) => card.replace(/^レコード/, text.record));
+      assert.deepEqual(await allCards().allTextContents(), expectedLegacy);
       await button(text.settings).click();
       await button(text.tab).click();
       await button(text.publish).click();
