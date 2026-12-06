@@ -94,7 +94,7 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await batch.getByLabel('編集する項目').selectOption(fields.title.fieldId);
     await batch.getByLabel('Titleの新しい値').fill('Restored customer');
     await button('選択したレコードを更新').click();
-    await batch.getByText('レコード 2 · Saved', { exact: true }).waitFor();
+    await batch.getByText('レコード 2 · 保存しました', { exact: true }).waitFor();
     await button('一括編集を閉じる').click();
 
     await button('レコード 1').click();

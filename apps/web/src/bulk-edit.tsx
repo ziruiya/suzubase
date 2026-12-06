@@ -1,4 +1,4 @@
-import { useLanguage } from './i18n';
+import { useLanguage, type Translate } from './i18n';
 import { useRef, useState, type FormEvent } from 'react';
 import { api, json, message, type App, type Session } from './api';
 import type { SelectorOptions } from './selector-options';
@@ -8,14 +8,14 @@ import { Turnstile, useSampleSiteKey } from './turnstile';
 type Row = { id: string; revision: number; recordNo: string };
 type Outcome = { id: string; status: number; error?: unknown };
 
-function resultMessage(outcome: Outcome) {
-  if (outcome.status === 200) return 'Saved';
-  if (outcome.status === 409) return 'Conflict. Reload the record before retrying.';
-  if (outcome.status === 403 || outcome.status === 404) return '无权限';
+function resultMessage(outcome: Outcome, t: Translate) {
+  if (outcome.status === 200) return t('f1BatchSaved');
+  if (outcome.status === 409) return t('f1BatchConflict');
+  if (outcome.status === 403 || outcome.status === 404) return t('f1ApiNoAccess');
   const error = outcome.error;
   if (typeof error === 'string') return error;
   if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') return error.message;
-  return 'Validation failed';
+  return t('f1BatchValidationFailed');
 }
 
 export function BulkEdit({ app, path, rows, session, done, close, directory }: {
@@ -93,6 +93,6 @@ export function BulkEdit({ app, path, rows, session, done, close, directory }: {
     </form>
     {error && <p role="alert">{error}</p>}
     {results.length > 0 && <ul aria-label={t('f1BatchResults')}>{results.map((outcome) =>
-      <li key={outcome.id}>{t('viewRecord')} {outcome.recordNo} · {resultMessage(outcome)}</li>)}</ul>}
+      <li key={outcome.id}>{t('viewRecord')} {outcome.recordNo} · {resultMessage(outcome, t)}</li>)}</ul>}
   </section>;
 }
