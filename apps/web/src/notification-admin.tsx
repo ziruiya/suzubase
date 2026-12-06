@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import { useEffect, useState } from 'react';
 import { api, json, message, type AppSummary, type Session } from './api';
 import { EmailPreferences } from './notification-center';
@@ -17,6 +18,7 @@ export function NotificationAdmin({ session, back, onJump }: {
   back: () => void;
   onJump: (appId: string, tab: 'Notifications' | 'Automation') => void;
 }) {
+  const { t } = useLanguage();
   const { token } = session;
   const [settings, setSettings] = useState<TenantSettings>();
   const [apps, setApps] = useState<AppSummary[]>([]);
@@ -44,36 +46,35 @@ export function NotificationAdmin({ session, back, onJump }: {
       const next = { ...settings, notificationEmailDisabled: disabled };
       await api('/tenant/settings', token, json('PUT', next));
       setSettings(next);
-      setNotice(disabled ? 'Notification email is now disabled for the whole tenant.' : 'Notification email is enabled again.');
+      setNotice(disabled ? t('f1TenantEmailDisabled') : t('f1TenantEmailEnabled'));
     } catch (error) {
       setError(message(error));
     } finally { setBusy(false); }
   }
 
-  return <section className="stack" aria-label="Notification settings">
-    <div className="inline spread"><h2>Notification settings</h2><button type="button" onClick={back}>Back</button></div>
+  return <section className="stack" aria-label={t('f1NotificationSettings')}>
+    <div className="inline spread"><h2>{t('f1NotificationSettings')}</h2><button type="button" onClick={back}>{t('f1Back')}</button></div>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <fieldset className="stack">
-      <legend>Tenant-wide email</legend>
+      <legend>{t('f1TenantEmail')}</legend>
       <label className="option"><input type="checkbox" disabled={!settings || busy}
         checked={settings?.notificationEmailDisabled ?? false}
         onChange={(event) => void setKillSwitch(event.target.checked)} />
-        Disable all notification email for this tenant (in-app notifications keep working)</label>
+        {t('f1DisableTenantEmail')}</label>
     </fieldset>
     <EmailPreferences token={token} />
     <fieldset className="stack">
-      <legend>Per-app notification rules</legend>
-      <p>App notifications, automation notifications and reminders are configured per app.
-        Use the shortcuts below to jump straight to the owning settings tab.</p>
+      <legend>{t('f1PerAppRules')}</legend>
+      <p>{t('f1PerAppRulesHelp')}</p>
       <ul className="plain stack">{apps.map((app) => <li className="panel inline spread" key={app.id}>
         <strong>{app.name}</strong>
         <span className="inline">
-          <button type="button" onClick={() => onJump(app.id, 'Notifications')}>Notification rules</button>
-          <button type="button" onClick={() => onJump(app.id, 'Automation')}>Automation &amp; reminders</button>
+          <button type="button" onClick={() => onJump(app.id, 'Notifications')}>{t('f1NoticeRules')}</button>
+          <button type="button" onClick={() => onJump(app.id, 'Automation')}>{t('f1AutomationReminders')}</button>
         </span>
       </li>)}</ul>
-      {!apps.length && <p>No applications</p>}
+      {!apps.length && <p>{t('f1NoApps')}</p>}
     </fieldset>
   </section>;
 }

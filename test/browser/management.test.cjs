@@ -83,8 +83,8 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await button('レコード一覧に戻る').click();
 
     await button('ごみ箱').click();
-    await button('Restore record 2').click();
-    await button('Confirm restore of record 2').click();
+    await button('レコード 2 を復元').click();
+    await button('レコード 2 の復元を確認').click();
     await page.getByText('Record 2 was restored.').waitFor();
     await button('レコード一覧に戻る').click();
     await button('レコード 2').waitFor();

@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import type { FormLayout, RecordResponse } from '@suzubase/shared-types';
 import { useEffect, useState } from 'react';
 import { api, appPath, message, type App, type Field, type Session } from './api';
@@ -32,6 +33,7 @@ export function RecordPrint({ app, session, record, fields, layout, directory, b
   app: App; session: Session; record: RecordResponse; fields: Field[]; layout: FormLayout;
   directory?: SelectorOptions; back: () => void;
 }) {
+  const { t } = useLanguage();
   const [withStatus, setWithStatus] = useState(false);
   const [events, setEvents] = useState<HistoryEvent[]>();
   const state = record.status ? app.workflowStates.find(({ code }) => code === record.status) : undefined;
@@ -46,22 +48,22 @@ export function RecordPrint({ app, session, record, fields, layout, directory, b
   const transitions = (events ?? []).filter((event) => event.workflow);
   return <section className="print-page stack">
     <div className="inline no-print">
-      <button onClick={back}>Back to record</button>
-      <button className="primary" onClick={() => window.print()}>Print</button>
+      <button onClick={back}>{t('f1BackToRecord')}</button>
+      <button className="primary" onClick={() => window.print()}>{t('f1Print')}</button>
       <label className="option"><input type="checkbox" checked={withStatus}
-        onChange={(event) => setWithStatus(event.target.checked)} /> Include status overview</label>
+        onChange={(event) => setWithStatus(event.target.checked)} /> {t('f1IncludeWorkflowSummary')}</label>
     </div>
     <header className="stack">
-      <h1>{app.name} · Record {record.recordNo}</h1>
-      <p className="muted">Printed {new Date().toLocaleString(undefined, { timeZone: session.profile.timeZone })}</p>
+      <h1>{app.name} · {t('f1RecordNumber', { number: record.recordNo })}</h1>
+      <p className="muted">{t('f1PrintDate', { date: new Date().toLocaleString(undefined, { timeZone: session.profile.timeZone }) })}</p>
     </header>
     <RecordValues fields={fields} layout={layout} record={record} session={session} app={app} directory={directory} />
-    {withStatus && <section aria-label="Status overview" className="stack">
-      <h2>Status overview</h2>
-      <p>Current state · {state ? state.name : '—'}</p>
-      {events === undefined ? <p role="status">Loading…</p>
-        : transitions.length === 0 ? <p className="muted">No workflow transitions recorded.</p>
-        : <table className="print-table"><thead><tr><th>Action</th><th>From</th><th>To</th><th>Actor</th><th>At</th></tr></thead>
+    {withStatus && <section aria-label={t('f1WorkflowSummary')} className="stack">
+      <h2>{t('f1WorkflowSummary')}</h2>
+      <p>{t('f1CurrentState')} {state ? state.name : '—'}</p>
+      {events === undefined ? <p role="status">{t('f1Loading')}</p>
+        : transitions.length === 0 ? <p className="muted">{t('f1NoWorkflowTransitions')}</p>
+        : <table className="print-table"><thead><tr><th>{t('f1WorkflowAction')}</th><th>{t('f1WorkflowFrom')}</th><th>{t('f1WorkflowTo')}</th><th>{t('f1Actor')}</th><th>{t('f1ActionTime')}</th></tr></thead>
           <tbody>{transitions.map((event, index) => <tr key={index}>
             <td>{event.workflow!.action ?? event.kind}</td>
             <td>{app.workflowStates.find(({ code }) => code === event.workflow!.from)?.name ?? event.workflow!.from ?? '—'}</td>
@@ -70,7 +72,7 @@ export function RecordPrint({ app, session, record, fields, layout, directory, b
             <td>{new Date(event.occurredAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</td>
           </tr>)}</tbody></table>}
     </section>}
-    <p className="muted">Comments are not included in this printout.</p>
+    <p className="muted">{t('f1PrintOmitsComments')}</p>
   </section>;
 }
 
@@ -84,6 +86,7 @@ export function ListPrint({ app, session, viewId, category, search, directory, b
   search?: { field: string; mode: string; query: string };
   directory?: SelectorOptions; back: () => void;
 }) {
+  const { t } = useLanguage();
   const [items, setItems] = useState<Item[]>();
   const [truncated, setTruncated] = useState(false);
   const [error, setError] = useState('');
@@ -158,25 +161,25 @@ export function ListPrint({ app, session, viewId, category, search, directory, b
 
   return <section className="print-page stack">
     <div className="inline no-print">
-      <button onClick={back}>Back to list</button>
-      <button className="primary" onClick={() => window.print()}>Print</button>
+      <button onClick={back}>{t('f1BackToRecords')}</button>
+      <button className="primary" onClick={() => window.print()}>{t('f1Print')}</button>
     </div>
     <header className="stack">
       <h1>{app.name}</h1>
-      <p>{view ? 'View · ' + view.name : 'All records'}
+      <p>{view ? t('f1PrintView', { name: view.name }) : t('viewAllRecords')}
         {search && ' · Search · ' + (app.fields.find(({ fieldId }) => fieldId === search.field)?.name ?? search.field) + ' · ' + search.query}
         {items && ' · ' + items.length + ' records'}
         {truncated && ' (truncated at the ' + listPrintCap + '-record print limit)'}</p>
-      <p className="muted">Printed {new Date().toLocaleString(undefined, { timeZone: session.profile.timeZone })}</p>
+      <p className="muted">{t('f1PrintDate', { date: new Date().toLocaleString(undefined, { timeZone: session.profile.timeZone }) })}</p>
     </header>
     {error && <p role="alert" className="error">{error}</p>}
-    {!items && !error && <p role="status">Loading…</p>}
+    {!items && !error && <p role="status">{t('f1Loading')}</p>}
     {items && <table className="print-table">
-      <thead><tr><th>Record</th>{columns.map((field) => <th key={field.fieldId}>{field.name}</th>)}</tr></thead>
+      <thead><tr><th>{t('viewRecord')}</th>{columns.map((field) => <th key={field.fieldId}>{field.name}</th>)}</tr></thead>
       <tbody>{items.map((record) => <tr key={record.id}>
         <td>{record.recordNo}</td>
         {columns.map((field) => <td key={field.fieldId}>{field.table
-          ? record.data[field.fieldId] ? record.data[field.fieldId] + ' rows' : '—'
+          ? record.data[field.fieldId] ? t('f1RowCount', { count: record.data[field.fieldId] }) : '—'
           : record.data[field.fieldId]
             ? displayValue(field, record.data[field.fieldId], session.profile.timeZone, directory)
             : field.lookup ? record.data[field.lookup.localKeyFieldId] ?? '—' : '—'}</td>)}

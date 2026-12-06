@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, message, type AppSummary, type Session } from './api';
 
@@ -40,6 +41,9 @@ export function GlobalSearchPage({ session, initial, onOpen, back }: {
   onOpen: (appId: string, recordId: string) => void;
   back: () => void;
 }) {
+  const { language, t } = useLanguage();
+  const formatDate = (value: string) => new Date(value).toLocaleString(language === 'zh' ? 'zh-CN' : 'ja-JP',
+    { timeZone: session.profile.timeZone });
   const token = session.token;
   const [q, setQ] = useState(initial.q);
   const [type, setType] = useState('');
@@ -73,7 +77,7 @@ export function GlobalSearchPage({ session, initial, onOpen, back }: {
     type: string; from: string; to: string; creator: string; appId: string; spaceId: string;
     sort: 'relevance' | 'created';
   }, stack: (string | null)[]) {
-    if (!query.trim()) { setError('検索キーワードを入力してください。'); return; }
+    if (!query.trim()) { setError(t('f1EnterKeyword')); return; }
     setBusy(true); setError('');
     const params = new URLSearchParams({ q: query, sort: filters.sort });
     if (cursor) params.set('cursor', cursor);
@@ -114,46 +118,46 @@ export function GlobalSearchPage({ session, initial, onOpen, back }: {
 
   return <section className="panel stack">
     <div className="inline spread">
-      <h2>全体検索</h2>
-      <button type="button" onClick={back}>戻る</button>
+      <h2>{t('f1GlobalSearch')}</h2>
+      <button type="button" onClick={back}>{t('f1Back')}</button>
     </div>
     <form className="stack" onSubmit={submit}>
       <div className="search-form">
-        <label>キーワード<input type="search" value={q} onChange={(event) => setQ(event.target.value)}
-          placeholder="すべてのアプリとコメントを検索" /></label>
-        <button className="primary" type="submit" disabled={busy}>検索</button>
+        <label>{t('f1Keyword')}<input type="search" value={q} onChange={(event) => setQ(event.target.value)}
+          placeholder={t('f1GlobalSearchPlaceholder')} /></label>
+        <button className="primary" type="submit" disabled={busy}>{t('f1Search')}</button>
       </div>
       <div className="search-form">
-        <label>種別<select value={type} onChange={(event) => setType(event.target.value)}>
-          <option value="">レコードとコメント</option>
-          <option value="record">レコードの項目のみ</option>
-          <option value="comment">コメントのみ</option>
+        <label>{t('f1SearchType')}<select value={type} onChange={(event) => setType(event.target.value)}>
+          <option value="">{t('f1RecordsAndComments')}</option>
+          <option value="record">{t('f1RecordFieldsOnly')}</option>
+          <option value="comment">{t('f1CommentsOnly')}</option>
         </select></label>
-        <label>開始<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
-        <label>終了<input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
-        <label>作成者<select value={creator} onChange={(event) => setCreator(event.target.value)}>
-          <option value="">すべての作成者</option>
+        <label>{t('f1Start')}<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
+        <label>{t('f1End')}<input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
+        <label>{t('f1Author')}<select value={creator} onChange={(event) => setCreator(event.target.value)}>
+          <option value="">{t('f1AllAuthors')}</option>
           {users.map((user) => <option key={user.id} value={user.id}>{user.name ?? user.email}</option>)}
         </select></label>
-        <label>アプリ<select value={appId} onChange={(event) => setAppId(event.target.value)}>
-          <option value="">すべてのアプリ</option>
+        <label>{t('f1Application')}<select value={appId} onChange={(event) => setAppId(event.target.value)}>
+          <option value="">{t('f1AllApps')}</option>
           {apps.map((app) => <option key={app.id} value={app.id}>{app.name}</option>)}
         </select></label>
-        <label>スペース<select value={spaceId} onChange={(event) => setSpaceId(event.target.value)}>
-          <option value="">すべてのスペース</option>
-          <option value="none">スペースなし</option>
+        <label>{t('f1Space')}<select value={spaceId} onChange={(event) => setSpaceId(event.target.value)}>
+          <option value="">{t('f1AllSpaces')}</option>
+          <option value="none">{t('f1NoSpace')}</option>
           {spaces.map((space) => <option key={space.id} value={space.id}>{space.name}</option>)}
         </select></label>
-        <label>並び順<select value={sort} onChange={(event) => setSort(event.target.value as 'relevance' | 'created')}>
-          <option value="relevance">関連度順</option>
-          <option value="created">新しい順</option>
+        <label>{t('f1SortOrder')}<select value={sort} onChange={(event) => setSort(event.target.value as 'relevance' | 'created')}>
+          <option value="relevance">{t('f1ByRelevance')}</option>
+          <option value="created">{t('f1NewestFirst')}</option>
         </select></label>
       </div>
     </form>
     {error && <p role="alert">{error}</p>}
-    {result && !result.indexReady && <p role="note">検索インデックスを作成中です。まもなく結果が表示されます。</p>}
+    {result && !result.indexReady && <p role="note">{t('f1SearchIndexing')}</p>}
     {result && result.indexReady && <>
-      <p>検索結果 {total} 件</p>
+      <p>{t('f1SearchCount', { count: total })}</p>
       <div className="stack">
         {result.items.map((item) => <article key={item.recordId} className="search-result">
           <button type="button" className="search-result-open" onClick={() => onOpen(item.appId, item.recordId)}>
@@ -162,19 +166,20 @@ export function GlobalSearchPage({ session, initial, onOpen, back }: {
             <span className="search-result-title">{item.title}</span>
           </button>
           {item.sources.map((source, index) => <p key={index} className="search-snippet">
-            <span className="search-source">{source.kind === 'comment' ? 'コメント' : source.kind === 'attachment' ? (source.fileName || '添付ファイル') : source.fieldName}</span>{' '}
+            <span className="search-source">{source.kind === 'comment' ? t('f1Comment') : source.kind === 'attachment' ? (source.fileName || t('f1Attachment')) : source.fieldName}</span>{' '}
             {source.segments.map((segment, segmentIndex) => segment.hit
               ? <mark key={segmentIndex}>{segment.text}</mark>
               : <span key={segmentIndex}>{segment.text}</span>)}
           </p>)}
-          <p className="search-meta">レコード #{item.recordNo} · 作成 {new Date(item.createdAt).toLocaleString('ja-JP', { timeZone: session.profile.timeZone })}
-            {' '}· 更新 {new Date(item.updatedAt).toLocaleString('ja-JP', { timeZone: session.profile.timeZone })}</p>
+          <p className="search-meta">{t('f1SearchRecordMeta', {
+            number: item.recordNo, created: formatDate(item.createdAt), updated: formatDate(item.updatedAt),
+          })}</p>
         </article>)}
       </div>
       <div className="inline">
-        <button type="button" disabled={busy || cursors.length <= 1} onClick={() => move(-1)}>前へ</button>
-        <span>{cursors.length} ページ</span>
-        <button type="button" disabled={busy || !result.nextCursor} onClick={() => move(1)}>次へ</button>
+        <button type="button" disabled={busy || cursors.length <= 1} onClick={() => move(-1)}>{t('f1Previous')}</button>
+        <span>{t('f1SearchPage', { number: cursors.length })}</span>
+        <button type="button" disabled={busy || !result.nextCursor} onClick={() => move(1)}>{t('f1Next')}</button>
       </div>
     </>}
   </section>;

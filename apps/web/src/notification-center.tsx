@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, json, message, type AppSummary, type Session } from './api';
 
@@ -45,6 +46,7 @@ export function useUnread(token: string | undefined) {
 type EmailPrefs = { emailEnabled: boolean; emailScope: 'all' | 'direct'; emailFormat: 'text' | 'html'; desktopEnabled: boolean };
 
 export function EmailPreferences({ token }: { token: string }) {
+  const { t } = useLanguage();
   const [prefs, setPrefs] = useState<EmailPrefs>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -65,21 +67,21 @@ export function EmailPreferences({ token }: { token: string }) {
       // L7 immediacy (FGJ-CODE-01): running desktop-notification watchers
       // reload preferences at once instead of waiting for a remount.
       window.dispatchEvent(new Event('suzubase:notification-preferences-changed'));
-      setNotice('メール配信設定を保存しました。');
+      setNotice(t('f1MailPrefsSaved'));
     } catch (error) { setError(message(error)); }
   }
   return <fieldset className="stack">
-    <legend>メール配信</legend>
+    <legend>{t('f1EmailDelivery')}</legend>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {prefs && <>
       <label className="option"><input type="checkbox" checked={prefs.emailEnabled}
         onChange={(event) => void save({ ...prefs, emailEnabled: event.target.checked })} />
-        通知をメールでも受け取る</label>
-      <label>通知の種類<select value={prefs.emailScope} disabled={!prefs.emailEnabled}
+        {t('f1NotificationEmailOptIn')}</label>
+      <label>{t('f1NoticeType')}<select value={prefs.emailScope} disabled={!prefs.emailEnabled}
         onChange={(event) => void save({ ...prefs, emailScope: event.target.value as EmailPrefs['emailScope'] })}>
-        <option value="all">すべての通知</option>
-        <option value="direct">自分宛てのみ（メンション・ワークフロータスク）</option>
+        <option value="all">{t('f1AllNotices')}</option>
+        <option value="direct">{t('f1DirectNotices')}</option>
       </select></label>
       <label className="option"><input type="checkbox" checked={prefs.desktopEnabled}
         onChange={(event) => {
@@ -89,10 +91,10 @@ export function EmailPreferences({ token }: { token: string }) {
           }
           void save({ ...prefs, desktopEnabled: enabled });
         }} />
-        デスクトップ通知（このブラウザ）</label>
-      <label>形式<select value={prefs.emailFormat} disabled={!prefs.emailEnabled}
+        {t('f1BrowserNotices')}</label>
+      <label>{t('f1Format')}<select value={prefs.emailFormat} disabled={!prefs.emailEnabled}
         onChange={(event) => void save({ ...prefs, emailFormat: event.target.value as EmailPrefs['emailFormat'] })}>
-        <option value="text">テキスト</option>
+        <option value="text">{t('f1PlainText')}</option>
         <option value="html">HTML</option>
       </select></label>
     </>}
@@ -102,6 +104,7 @@ export function EmailPreferences({ token }: { token: string }) {
 export function NotificationCenter({ session, appId, onOpen, onRead }: {
   session: Session; appId?: string; onOpen: (appId: string, recordId: string) => void; onRead: () => void;
 }) {
+  const { t } = useLanguage();
   const { token } = session;
   const [apps, setApps] = useState<AppSummary[]>([]);
   const [application, setApplication] = useState('');
@@ -152,23 +155,23 @@ export function NotificationCenter({ session, appId, onOpen, onRead }: {
     try { await operation(); } catch (error) { setError(message(error)); } finally { setBusy(false); }
   }
 
-  return <section className="stack" aria-label="通知">
-    <h2>通知</h2>
+  return <section className="stack" aria-label={t('f1Notifications')}>
+    <h2>{t('f1Notifications')}</h2>
     <div className="inline">
-      {!appId && <label>アプリ<select value={application} onChange={(event) => {
+      {!appId && <label>{t('f1Application')}<select value={application} onChange={(event) => {
         setAfter(undefined);
         setApplication(event.target.value);
-      }}><option value="">すべてのアプリ</option>{apps.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>}
-      <label>既読状態<select value={read} onChange={(event) => { setAfter(undefined); setRead(event.target.value); }}>
-        <option value="">すべて</option><option value="unread">未読</option><option value="read">既読</option><option value="later">後で読む</option>
+      }}><option value="">{t('f1AllApps')}</option>{apps.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>}
+      <label>{t('f1ReadStatus')}<select value={read} onChange={(event) => { setAfter(undefined); setRead(event.target.value); }}>
+        <option value="">{t('f1All')}</option><option value="unread">{t('f1Unread')}</option><option value="read">{t('f1Read')}</option><option value="later">{t('f1ReadLater')}</option>
       </select></label>
-      <button type="button" disabled={busy} onClick={() => void mark()}>すべて既読にする</button>
+      <button type="button" disabled={busy} onClick={() => void mark()}>{t('f1MarkAllRead')}</button>
     </div>
     {error && <p role="alert">{error}</p>}
     {page && <>
-      {!page.items.length && <p>通知はありません</p>}
+      {!page.items.length && <p>{t('f1NoNotifications')}</p>}
       <ul className="plain stack">{page.items.map((item) => <li className="panel stack" key={item.id}>
-        <div className="inline"><strong>{item.title}</strong>{!item.readAt && <small>未読</small>}</div>
+        <div className="inline"><strong>{item.appName === '' && item.title === 'Notification' ? t('f1NoticeFallback') : item.title}</strong>{!item.readAt && <small>{t('f1Unread')}</small>}</div>
         {item.appName && <small>{item.appName} · {new Date(item.createdAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</small>}
         {item.body && <p className="comment-body">{item.body}</p>}
         <div className="inline">
@@ -176,16 +179,16 @@ export function NotificationCenter({ session, appId, onOpen, onRead }: {
             const target = await api<{ appId: string; recordId: string }>(path + '/' + item.id + '/open', token, json('POST'));
             onRead();
             onOpen(target.appId, target.recordId);
-          })}>レコードを開く</button>
-          {!item.readAt && <button type="button" disabled={busy} onClick={() => void mark(item.id)}>既読にする</button>}
+          })}>{t('f1OpenRecord')}</button>
+          {!item.readAt && <button type="button" disabled={busy} onClick={() => void mark(item.id)}>{t('f1MarkRead')}</button>}
           <button type="button" disabled={busy} onClick={() => void mutate(async () => {
             await api(path + '/' + item.id + '/read-later', token, json('POST', { later: !item.readLaterAt }));
             setPage(await list());
-          })}>{item.readLaterAt ? '後で読むを解除' : '後で読む'}</button>
+          })}>{item.readLaterAt ? t('f1UndoReadLater') : t('f1ReadLater')}</button>
         </div>
       </li>)}</ul>
-      {after && <button type="button" onClick={() => setAfter(undefined)}>最初のページ</button>}
-      {page.next && <button type="button" onClick={() => setAfter(page.next!)}>次のページ</button>}
+      {after && <button type="button" onClick={() => setAfter(undefined)}>{t('f1FirstPage')}</button>}
+      {page.next && <button type="button" onClick={() => setAfter(page.next!)}>{t('f1NextPage')}</button>}
     </>}
     <EmailPreferences token={token} />
   </section>;

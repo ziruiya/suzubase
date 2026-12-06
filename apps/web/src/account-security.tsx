@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, json, message } from './api';
 
@@ -6,6 +7,7 @@ export function AccountSecurity({ token, close, signInAgain }: {
   close: () => void;
   signInAgain: () => void;
 }) {
+  const { t } = useLanguage();
   const [enabled, setEnabled] = useState<boolean>();
   const [secret, setSecret] = useState('');
   const [codes, setCodes] = useState<string[]>([]);
@@ -48,26 +50,26 @@ export function AccountSecurity({ token, close, signInAgain }: {
   }
 
   return <section className="panel stack">
-    <h1>Account security</h1>
+    <h1>{t('f1AccountSecurity')}</h1>
     {codes.length > 0 ? <>
-      <h2>Recovery codes</h2>
-      <p>Save these codes in a secure place. Each code works once and is shown here once.</p>
+      <h2>{t('f1RecoveryCodes')}</h2>
+      <p>{t('f1RecoveryCodesHelp')}</p>
       <ul>{codes.map((code) => <li key={code}><code>{code}</code></li>)}</ul>
-      <button onClick={signInAgain}>Sign in again</button>
+      <button onClick={signInAgain}>{t('f1SignInAgain')}</button>
     </> : <>
-      <button onClick={close}>Back</button>
+      <button onClick={close}>{t('f1Back')}</button>
       {enabled !== undefined && <form className="stack" onSubmit={(event) => void submit(event)}>
-        <p>Two-factor authentication is {enabled ? 'enabled' : 'disabled'}.</p>
+        <p>{enabled ? t('f1TotpEnabled') : t('f1TotpDisabled')}</p>
         {secret && <>
-          <p>Add a time-based account in your authenticator using this key. Confirm setup within ten minutes.</p>
+          <p>{t('f1TotpKeyHelp')}</p>
           <code>{secret}</code>
-          <button type="button" onClick={() => setSecret('')} disabled={busy}>Start over</button>
+          <button type="button" onClick={() => setSecret('')} disabled={busy}>{t('f1StartOver')}</button>
         </>}
-        <label>Current password <input name="password" type="password" autoComplete="current-password" required /></label>
-        {(secret || enabled) && <label>{enabled ? 'Authenticator or recovery code' : 'Authenticator code'}
+        <label>{t('f1CurrentPassword')} <input name="password" type="password" autoComplete="current-password" required /></label>
+        {(secret || enabled) && <label>{enabled ? t('f1AuthenticatorOrRecovery') : t('f1AuthenticatorCode')}
           <input name="factor" autoComplete="one-time-code" required />
         </label>}
-        <button disabled={busy}>{enabled ? 'Disable two-factor authentication' : secret ? 'Confirm enrollment' : 'Set up two-factor authentication'}</button>
+        <button disabled={busy}>{enabled ? t('f1DisableTotp') : secret ? t('f1ConfirmTotp') : t('f1SetupTotp')}</button>
       </form>}
     </>}
     {error && <p role="alert">{error}</p>}

@@ -1,3 +1,4 @@
+import { useLanguage, type MessageKey } from './i18n';
 import { useEffect, useState } from 'react';
 import { api, json, message } from './api';
 
@@ -16,7 +17,20 @@ interface ConsentView {
   expiresAt: string;
 }
 
+const scopeLabels: Partial<Record<string, MessageKey>> = {
+  'records:view': 'f1OAuthRecordsView',
+  'records:add': 'f1OAuthRecordsAdd',
+  'records:edit': 'f1OAuthRecordsEdit',
+  'records:delete': 'f1OAuthRecordsDelete',
+  'comments:view': 'f1OAuthCommentsView',
+  'comments:add': 'f1OAuthCommentsAdd',
+  'files:view': 'f1OAuthFilesView',
+  'schema:view': 'f1OAuthSchemaView',
+  'workflow:execute': 'f1OAuthWorkflow',
+};
+
 export function OAuthConsent({ token, search }: { token: string; search: string }) {
+  const { t } = useLanguage();
   const [view, setView] = useState<ConsentView>();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -55,21 +69,23 @@ export function OAuthConsent({ token, search }: { token: string; search: string 
 
   if (error && !view) {
     return <section className="panel stack">
-      <h1>Authorization request</h1>
+      <h1>{t('f1AuthorizationRequest')}</h1>
       <p role="alert">{error}</p>
-      <p>This authorization request cannot be processed. You may close this page.</p>
+      <p>{t('f1InvalidAuthorization')}</p>
     </section>;
   }
   if (!view) {
-    return <section className="panel stack"><h1>Authorization request</h1><p>Loading…</p></section>;
+    return <section className="panel stack"><h1>{t('f1AuthorizationRequest')}</h1><p>{t('f1Loading')}</p></section>;
   }
   return <section className="panel stack">
-    <h1>Authorization request</h1>
-    <p><strong>{view.client.name}</strong> is requesting access to your SuzuBase data.</p>
-    <h2>Permissions requested</h2>
-    <ul>{view.scopes.map((entry) => <li key={entry.scope}>{entry.description} <code>({entry.scope})</code></li>)}</ul>
-    <h2>Applications</h2>
-    <p>Access applies only to the applications you keep selected, and never exceeds what you can access yourself.</p>
+    <h1>{t('f1AuthorizationRequest')}</h1>
+    <p>{t('f1OAuthAccess', { name: view.client.name })}</p>
+    <h2>{t('f1RequestedPermissions')}</h2>
+    <ul>{view.scopes.map((entry) => <li key={entry.scope}>{
+      scopeLabels[entry.scope] ? t(scopeLabels[entry.scope]!) : entry.description
+    }</li>)}</ul>
+    <h2>{t('f1Applications')}</h2>
+    <p>{t('f1OAuthAppsHelp')}</p>
     <ul className="stack">
       {view.apps.map((app) => <li key={app.id}>
         <label>
@@ -83,11 +99,11 @@ export function OAuthConsent({ token, search }: { token: string; search: string 
         </label>
       </li>)}
     </ul>
-    <p>After approval you will be sent back to <code>{view.redirectUri}</code>.</p>
+    <p>{t('f1OAuthReturn', { address: view.redirectUri })}</p>
     {error && <p role="alert">{error}</p>}
     <div>
-      <button disabled={busy || selected.size === 0} onClick={() => void decide(true)}>Approve</button>{' '}
-      <button disabled={busy} onClick={() => void decide(false)}>Deny</button>
+      <button disabled={busy || selected.size === 0} onClick={() => void decide(true)}>{t('f1Approve')}</button>{' '}
+      <button disabled={busy} onClick={() => void decide(false)}>{t('f1Deny')}</button>
     </div>
   </section>;
 }
