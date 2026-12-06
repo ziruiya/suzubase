@@ -1,8 +1,11 @@
+import { listPredicate, numericListValue } from './list-view';
+import { viewInput } from './view-input';
+import type { z } from 'zod';
 import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import {
   and, eq, gt, isNull, or, records, recordUniqueValues, recordWorkflowState, sql, tenants, workflowAssignments, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
-import { fieldContract, AppAction, LookupConfiguration, RecordData, RelatedConfiguration, ReferencePresentation, ViewCondition } from '@suzubase/shared-types';
+import { fieldContract, AppAction, LookupConfiguration, RecordData, RelatedConfiguration, ReferencePresentation, ViewCondition, SavedView, listFilterKind } from '@suzubase/shared-types';
 import { AppSchemaService } from './app-schema';
 import { normalizeValue } from './field-values';
 import { AuthorizationService } from './authorization';
@@ -13,19 +16,45 @@ import { postgresErrorCode } from './validation';
 export class RecordQueryService {
   constructor(private readonly schema: AppSchemaService, private readonly authorization: AuthorizationService) {}
 
-  async scope(tx: TenantTransaction, context: TenantContext, appId: string, viewId?: string, action: AppAction = 'view') {
+  async scope(tx: TenantTransaction, context: TenantContext, appId: string, viewId?: string, action: AppAction = 'view',
+    preview?: z.infer<typeof viewInput>) {
     if (action !== 'view') await this.schema.access(tx, context, appId, action);
     const { app, fields: definitions, access } = await this.schema.access(tx, context, appId, 'view');
+    const fields = definitions.filter(({ fieldId }) => this.authorization.fieldDecision(access, fieldId, 'view').allowed);
+    const types = new Map(fields.map(({ fieldId, type }) => [fieldId, type]));
     const configuration = this.schema.visibleViews(await this.schema.getViews(tx, context, appId, app.publishedSchemaVersion), access);
     const activeId = viewId ?? configuration.defaultId;
-    const view = configuration.views.find(({ id }) => id === activeId);
-    if (activeId && !view) throw new BadRequestException('Unknown published view');
-    const fields = definitions.filter(({ fieldId }) => this.authorization.fieldDecision(access, fieldId, 'view').allowed);
-    const sortField = fields.find(({ fieldId }) => fieldId === view?.sort?.fieldId);
-    const sortValue = sortField && sql<string>`NULLIF(${records.data} ->> ${sortField.fieldId}::text, '')`;
-    const numericSort = sortField?.type === 'number';
-    const sort = numericSort ? sql`(${sortValue})::numeric` : sortValue;
-    const descending = view?.sort?.direction === 'desc';
+    let view: SavedView | undefined = configuration.views.find(({ id }) => id === activeId);
+    if (preview) {
+      const managed = await this.schema.managedApp(tx, context, appId);
+      const draftFields = await this.schema.getFields(tx, context, appId, managed.draftSchemaVersion ?? managed.publishedSchemaVersion);
+      const candidate = await this.schema.validateView(tx, context, appId, preview, draftFields);
+      const publishedIds = new Set(definitions.map(({ fieldId }) => fieldId));
+      for (const { fieldId, type } of draftFields) {
+        if (!publishedIds.has(fieldId) && this.authorization.fieldDecision(access, fieldId, 'view').allowed) {
+          types.set(fieldId, type);
+        }
+      }
+      const references: { fieldId: string }[] = [...candidate.conditions, ...candidate.list?.filters ?? [], ...candidate.list?.sorts ?? []];
+      if (candidate.sort) references.push(candidate.sort);
+      if (candidate.pastDateFieldId) references.push({ fieldId: candidate.pastDateFieldId });
+      if (references.some(({ fieldId }) => !types.has(fieldId))) throw new BadRequestException('View fields are unavailable');
+      view = {
+        ...candidate, id: '',
+        list: candidate.list && {
+          ...candidate.list, summaries: candidate.list.summaries.filter(({ fieldId }) => types.has(fieldId)),
+        },
+      };
+    } else if (activeId && !view) throw new BadRequestException('Unknown published view');
+
+    const sorts = (view?.list?.sorts ?? (view?.sort ? [view.sort] : [])).map(({ fieldId, direction }) => {
+      const numeric = view?.list ? listFilterKind(types.get(fieldId)!) === 'number' : types.get(fieldId) === 'number';
+      const raw = sql<string>`NULLIF(${records.data} ->> ${fieldId}::text, '')`;
+      const value = numeric ? view?.list ? numericListValue(fieldId) : sql`(${raw})::numeric` : raw;
+      return { value, numeric, descending: direction === 'desc' };
+    });
+    const order = [...sorts.map(({ value, descending }) => sql`${value} ${descending ? sql`DESC` : sql`ASC`} NULLS LAST`), records.recordNo];
+    const filters = view?.list?.filters.map((filter) => listPredicate(filter, types.get(filter.fieldId)!)) ?? [];
     const where = and(
       eq(records.tenantId, context.tenantId), eq(records.appId, appId), isNull(records.deletedAt),
       this.authorization.recordScope(access, 'view'),
@@ -41,9 +70,10 @@ export class RecordQueryService {
       view?.pastDateFieldId ? sql`NULLIF(${records.data}->>${view.pastDateFieldId}::text, '') <
         (SELECT ((CURRENT_TIMESTAMP AT TIME ZONE ${tenants.timeZone})::date)::text FROM ${tenants}
           WHERE ${tenants.id} = ${context.tenantId})` : undefined,
+      view?.list?.match === 'any' ? or(...filters) : and(...filters),
       ...view?.conditions.map((condition) => this.authorization.condition(context, condition, access.types.get(condition.fieldId))) ?? [],
     );
-    return { where, sort, sortValue, numericSort, descending, view, fields, data: this.authorization.projection(access), access };
+    return { where, order, sorts, view, fields, data: this.authorization.projection(access), access };
   }
   // O3 (R7-F): ad-hoc condition search scope. Conditions are evaluated by
   // the SAME AuthorizationService.condition evaluator the view path uses;

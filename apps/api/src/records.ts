@@ -1,11 +1,13 @@
+import { numericListValue } from './list-view';
+import { viewInput } from './view-input';
 import { createHash } from 'node:crypto';
 import {
-  BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, Headers, Injectable,
+  BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, Headers, HttpCode, Injectable,
   NotFoundException, Param, Patch, Post, Put, Query, StreamableFile, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiProduces, ApiTags } from '@nestjs/swagger';
 import {
-  and, appCounters, eq, files, gt, inArray, isNull, lte, memberGroups, organizations, tenantMembers, tenants, recordCategories, recordCreateKeys, recordEvents, recordReferences, recordTableRows, recordUniqueValues, records, sql, TenantContext,
+  and, or, appCounters, eq, files, gt, inArray, isNull, lte, memberGroups, organizations, tenantMembers, tenants, recordCategories, recordCreateKeys, recordEvents, recordReferences, recordTableRows, recordUniqueValues, records, sql, TenantContext,
   TenantTransaction, users, withTenantTransaction, workflowActions, workflowEvents, workflowStates,
 } from '@suzubase/db';
 import { categorySubtreeIds, FieldChange, FieldDefinition, isRecordInput, lookupTargets, multiOptionFieldTypes, RecordAction, RecordData, RecordResponse, TableRow } from '@suzubase/shared-types';
@@ -966,9 +968,10 @@ export class RecordService {
     });
   }
 
-  async list(context: TenantContext, appId: string, { after, limit = 50, view, category }: z.infer<typeof pageInput>) {
+  async list(context: TenantContext, appId: string, { after, limit = 50, view, category }: z.infer<typeof pageInput>,
+    preview?: z.infer<typeof viewInput>) {
     return withTenantTransaction(context, async (tx) => {
-      const { where, sort, sortValue, numericSort, descending, data, fields } = await this.query.scope(tx, context, appId, view);
+      const { where, order, sorts, data, fields, view: activeView } = await this.query.scope(tx, context, appId, view, 'view', preview);
       // P4-T1: category filtering is descendant-inclusive and deduplicated
       // (EXISTS over the assignment link table), mirroring kintone.
       const { app } = await this.appSchema.access(tx, context, appId, 'view');
@@ -983,29 +986,28 @@ export class RecordService {
           AND ${recordCategories.appId} = ${records.appId} AND ${recordCategories.recordId} = ${records.id}
           AND ${recordCategories.categoryId} IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}))`;
       }
+      const scope = and(where, categoryCondition);
       let afterCondition = after === undefined ? undefined : gt(records.recordNo, BigInt(after));
-      if (after !== undefined && sort) {
-        const [cursor] = await tx.select({ value: sortValue! }).from(records)
-          .where(and(where, eq(records.recordNo, BigInt(after))));
+      if (after !== undefined && sorts.length) {
+        const cursorValues = sql<unknown[]>`jsonb_build_array(${sql.join(sorts.map(({ value }) => sql`(${value})::text`), sql`, `)})`;
+        const [cursor] = await tx.select({ values: cursorValues }).from(records)
+          .where(and(scope, eq(records.recordNo, BigInt(after))));
         if (!cursor) throw new BadRequestException('Cursor no longer belongs to this view');
-        const tieBreaker = afterCondition;
-        const value = numericSort ? sql`${cursor.value}::numeric` : sql`${cursor.value}::text`;
-        afterCondition = cursor.value === null
-          ? sql`(${sort} IS NULL AND ${tieBreaker})`
-          : sql`(
-            ${sort} ${descending ? sql`<` : sql`>`} ${value}
-            OR (${sort} = ${value} AND ${tieBreaker})
-            OR ${sort} IS NULL
-          )`;
+        for (let index = sorts.length - 1; index >= 0; index--) {
+          const { value, numeric, descending } = sorts[index];
+          const anchor = cursor.values[index];
+          const argument = numeric ? sql`${anchor}::numeric` : sql`${anchor}::text`;
+          afterCondition = anchor === null ? and(isNull(value), afterCondition)
+            : or(isNull(value), sql`${value} ${descending ? sql`<` : sql`>`} ${argument}`,
+              and(sql`${value} = ${argument}`, afterCondition));
+        }
       }
-      const order = sort ? [sql`${sort} ${descending ? sql`DESC` : sql`ASC`} NULLS LAST`, records.recordNo]
-        : [records.recordNo];
       const rows = await tx.select({
         id: records.id, tenantId: records.tenantId, appId: records.appId, recordNo: records.recordNo,
         schemaVersion: records.schemaVersion, revision: records.revision, status: records.status,
         createdAt: records.createdAt, createdBy: records.createdBy, updatedAt: records.updatedAt,
         updatedBy: records.updatedBy, deletedAt: records.deletedAt, deletedBy: records.deletedBy, data,
-      }).from(records).where(and(where, categoryCondition, afterCondition)).orderBy(...order).limit(limit + 1);
+      }).from(records).where(and(scope, afterCondition)).orderBy(...order).limit(limit + 1);
       const items = rows.slice(0, limit).map(serializeRecord);
       if (items.length) {
         const categoryMap = await recordCategoryIds(tx, context, appId, items.map(({ id }) => id));
@@ -1026,8 +1028,24 @@ export class RecordService {
           for (const { fieldId } of tables) item.data[fieldId] = byRecordField.get(item.id + fieldId) ?? '0';
         }
       }
+      let totals;
+      if (activeView?.list && after === undefined) {
+        const summaries = activeView.list.summaries;
+        const functions = { sum: sql`sum`, average: sql`avg`, max: sql`max`, min: sql`min`, count: sql`count` };
+        const measures = summaries.map(({ fieldId, method }) =>
+          sql`(${functions[method]}(${numericListValue(fieldId)}))::text`);
+        const [result] = await tx.select({
+          count: sql<string>`count(*)::text`,
+          values: sql<(string | null)[]>`jsonb_build_array(${sql.join(measures, sql`, `)})`,
+        }).from(records).where(scope);
+        totals = {
+          count: result.count,
+          summaries: summaries.map((summary, index) => ({ ...summary, value: result.values[index] })),
+        };
+      }
       return {
         items,
+        ...(totals && { totals }),
         nextCursor: rows.length > limit ? rows[limit - 1].recordNo.toString() : null,
       };
     });
@@ -1344,6 +1362,15 @@ export class RecordsController {
   @GuestAccessible()
   list(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
     return this.service.list(context, parseInput(identifier, appId), parseInput(pageInput, query));
+  }
+
+  @Post('view-preview')
+  @HttpCode(200)
+  previewView(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Body() body: unknown) {
+    const { view, after } = parseInput(z.strictObject({
+      view: viewInput, after: pageInput.shape.after,
+    }), body);
+    return this.service.list(context, parseInput(identifier, appId), { after }, view);
   }
 
   @Post('condition-search')

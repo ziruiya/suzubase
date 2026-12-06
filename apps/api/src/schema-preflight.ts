@@ -50,6 +50,19 @@ export function referencesPreflight(published: FieldDefinition[], draft: FieldDe
     }
     if (view.pastDateFieldId && changed(view.pastDateFieldId)) add(view.pastDateFieldId, 'view-overdue-date', view.id);
     if (view.sort && changed(view.sort.fieldId)) add(view.sort.fieldId, 'view-sort', view.id);
+    for (const { fieldId } of view.list?.sorts ?? []) {
+      if (changed(fieldId)) add(fieldId, 'view-sort', view.id);
+    }
+    for (const { fieldId } of view.list?.summaries ?? []) {
+      if (changed(fieldId)) add(fieldId, 'view-aggregate', view.id);
+    }
+    for (const { fieldId, operator, values } of view.list?.filters ?? []) {
+      const field = next.get(fieldId);
+      if (changed(fieldId) || ((operator === 'any' || operator === 'none') &&
+        values.some((value) => !field?.options.some((option) => option.value === value)))) {
+        add(fieldId, 'view-filter', view.id);
+      }
+    }
     for (const condition of view.conditions) {
       if (invalidCondition(condition)) add(condition.fieldId, 'view-filter', view.id);
     }

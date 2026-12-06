@@ -1,3 +1,4 @@
+import { validateListView } from './list-view';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Injectable, NotFoundException,
@@ -632,6 +633,10 @@ export class AppSchemaService {
             columns: view.columns.map(remap), conditions: view.conditions.map(remap),
             aggregateFields: view.aggregateFields?.map((id) => fieldMapping.get(id)!),
             sort: view.sort && remap(view.sort),
+            list: view.list && {
+              ...view.list, sorts: view.list.sorts.map(remap), filters: view.list.filters.map(remap),
+              summaries: view.list.summaries.map(remap),
+            },
             pastDateFieldId: view.pastDateFieldId && fieldMapping.get(view.pastDateFieldId),
           })),
         };
@@ -871,6 +876,10 @@ export class AppSchemaService {
           columns: view.columns.map(remap), conditions: view.conditions.map(remap),
           aggregateFields: view.aggregateFields?.map((id) => fieldMapping.get(id)!),
           sort: view.sort && remap(view.sort),
+          list: view.list && {
+            ...view.list, sorts: view.list.sorts.map(remap), filters: view.list.filters.map(remap),
+            summaries: view.list.summaries.map(remap),
+          },
           pastDateFieldId: view.pastDateFieldId && fieldMapping.get(view.pastDateFieldId),
         })),
       };
@@ -1077,10 +1086,12 @@ export class AppSchemaService {
     const visible = (fieldId: string) => access.types.has(fieldId) && this.authorization.fieldDecision(access, fieldId, 'view').allowed;
     const views = configuration.views.filter((view) =>
       view.conditions.every(({ fieldId }) => visible(fieldId)) && (!view.sort || visible(view.sort.fieldId)) &&
-        (!view.pastDateFieldId || visible(view.pastDateFieldId)),
+        (!view.pastDateFieldId || visible(view.pastDateFieldId)) &&
+        (!view.list || [...view.list.sorts, ...view.list.filters].every(({ fieldId }) => visible(fieldId))),
     ).map((view) => ({
       ...view, columns: view.columns.filter(({ fieldId }) => visible(fieldId)),
       aggregateFields: view.aggregateFields?.filter(visible),
+      list: view.list && { ...view.list, summaries: view.list.summaries.filter(({ fieldId }) => visible(fieldId)) },
     }));
     return { views, defaultId: views.some(({ id }) => id === configuration.defaultId) ? configuration.defaultId : null };
   }
@@ -1661,6 +1672,54 @@ export class AppSchemaService {
     });
   }
 
+  async validateView(tx: TenantTransaction, context: TenantContext, appId: string,
+    input: z.infer<typeof viewInput>, fields: FieldDefinition[]): Promise<Omit<SavedView, 'id'>> {
+    const definitions = new Map(fields.map((field) => [field.fieldId, field]));
+    if (input.pastDateFieldId && definitions.get(input.pastDateFieldId)?.type !== 'date') {
+      throw new BadRequestException('An overdue filter requires a date field');
+    }
+    if (input.workflowState && !(await publishedWorkflowStates(tx, { tenantId: context.tenantId, appId }))
+      .some(({ code }) => code === input.workflowState)) throw new BadRequestException('Unknown workflow state');
+    const columnsValid = input.columns.every(({ fieldId }) => definitions.has(fieldId) && definitions.get(fieldId)!.type !== 'layout');
+    const sortField = input.sort && definitions.get(input.sort.fieldId);
+    if (input.aggregateFields?.some((id) => {
+      const field = definitions.get(id);
+      return !field || !fieldContract[field.type].aggregate;
+    })) throw new BadRequestException('View summaries require numeric fields');
+    if (!columnsValid || (input.sort && (!sortField || !fieldContract[sortField.type].sort))) {
+      throw new BadRequestException('Unsupported view column or sort');
+    }
+    const conditions = [];
+    for (const condition of input.conditions) {
+      const field = definitions.get(condition.fieldId);
+      if (!field || !fieldContract[field.type].filter ||
+        (condition.operator === 'current-user' && field.type !== 'user') ||
+        (condition.operator === 'current-user-group' && field.type !== 'group')) {
+        throw new BadRequestException('Unsupported view condition');
+      }
+      if ('value' in condition) {
+        const value = normalizeValue(field.type, condition.value, field.options);
+        if (value === undefined) throw new BadRequestException('Invalid view condition value');
+        if (field.type === 'organization' || field.type === 'group') {
+          await this.authorization.validateDirectorySubject(tx, context, { kind: field.type, id: value });
+        }
+        conditions.push({ ...condition, value });
+      } else conditions.push(condition);
+    }
+    if (input.type === 'calendar') {
+      if (!input.calendar) throw new BadRequestException('Calendar views require a date field and a title field');
+      const dateField = definitions.get(input.calendar.dateFieldId);
+      if (!dateField || (dateField.type !== 'date' && dateField.type !== 'datetime')) {
+        throw new BadRequestException('Calendar date field must be a date or datetime field');
+      }
+      if (!definitions.has(input.calendar.titleFieldId)) {
+        throw new BadRequestException('Calendar title field does not exist');
+      }
+    }
+    const list = validateListView(input, fields);
+    return { ...input, conditions, ...(list && { list }) };
+  }
+
   async editView(
     context: TenantContext, appId: string,
     change: { action: 'save'; id?: string; value: z.infer<typeof viewInput> }
@@ -1675,50 +1734,10 @@ export class AppSchemaService {
       if (change.action === 'save') {
         const fields = await this.getFields(tx, context, appId, current);
         const input = change.value;
-        const definitions = new Map(fields.map((field) => [field.fieldId, field]));
-        if (input.pastDateFieldId && definitions.get(input.pastDateFieldId)?.type !== 'date') {
-          throw new BadRequestException('An overdue filter requires a date field');
-        }
-        if (input.workflowState && !(await publishedWorkflowStates(tx, { tenantId: context.tenantId, appId }))
-          .some(({ code }) => code === input.workflowState)) throw new BadRequestException('Unknown workflow state');
-        const columnsValid = input.columns.every(({ fieldId }) => definitions.has(fieldId) && definitions.get(fieldId)!.type !== 'layout');
-        const sortField = input.sort && definitions.get(input.sort.fieldId);
-        if (input.aggregateFields?.some((id) => {
-          const field = definitions.get(id);
-          return !field || !fieldContract[field.type].aggregate;
-        })) throw new BadRequestException('View summaries require numeric fields');
-        if (!columnsValid || (input.sort && (!sortField || !fieldContract[sortField.type].sort))) {
-          throw new BadRequestException('Unsupported view column or sort');
-        }
-        const conditions = [];
-        for (const condition of input.conditions) {
-          const field = definitions.get(condition.fieldId);
-          if (!field || !fieldContract[field.type].filter ||
-            (condition.operator === 'current-user' && field.type !== 'user') ||
-            (condition.operator === 'current-user-group' && field.type !== 'group')) {
-            throw new BadRequestException('Unsupported view condition');
-          }
-          if ('value' in condition) {
-            const value = normalizeValue(field.type, condition.value, field.options);
-            if (value === undefined) throw new BadRequestException('Invalid view condition value');
-            if (field.type === 'organization' || field.type === 'group') {
-              await this.authorization.validateDirectorySubject(tx, context, { kind: field.type, id: value });
-            }
-            conditions.push({ ...condition, value });
-          } else conditions.push(condition);
-        }
-        if (input.type === 'calendar') {
-          if (!input.calendar) throw new BadRequestException('Calendar views require a date field and a title field');
-          const dateField = definitions.get(input.calendar.dateFieldId);
-          if (!dateField || (dateField.type !== 'date' && dateField.type !== 'datetime')) {
-            throw new BadRequestException('Calendar date field must be a date or datetime field');
-          }
-          if (!definitions.has(input.calendar.titleFieldId)) {
-            throw new BadRequestException('Calendar title field does not exist');
-          }
-        }
-        const saved: SavedView = { ...input, id: change.id ?? randomUUID(), conditions };
-        if (view) Object.assign(view, saved);
+        const saved: SavedView = {
+          ...await this.validateView(tx, context, appId, input, fields), id: change.id ?? randomUUID(),
+        };
+        if (view) configuration.views[configuration.views.indexOf(view)] = saved;
         else configuration.views.push(saved);
       } else if (change.action === 'delete') {
         configuration.views = configuration.views.filter(({ id }) => id !== change.id);

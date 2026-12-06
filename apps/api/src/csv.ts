@@ -327,7 +327,7 @@ export class CsvService {
   }: z.infer<typeof exportQuery>) {
     const bundle = attachments === 'true';
     const { csv, attachmentIds, richText, snapshots, hasTables } = await withTenantTransaction(context, async (tx) => {
-      const { where, fields, data, view, sort, descending } = await this.query.scope(tx, context, appId, viewId, 'export');
+      const { where, fields, data, view, order } = await this.query.scope(tx, context, appId, viewId, 'export');
       let formatter: Intl.DateTimeFormat | undefined;
       if (dateFormat === 'local') {
         const [tenant] = await tx.select({ timeZone: tenants.timeZone }).from(tenants).where(eq(tenants.id, context.tenantId));
@@ -352,7 +352,7 @@ export class CsvService {
       }
       await tx.execute(sql`SET LOCAL statement_timeout = '5000ms'`);
       const rows = await eligible.where(where)
-        .orderBy(...(sort ? [sql`${sort} ${descending ? sql`DESC` : sql`ASC`} NULLS LAST`, records.recordNo] : [records.recordNo]))
+        .orderBy(...order)
         .limit(10001);
       if (rows.length > 10000) throw new BadRequestException('Export exceeds 10,000 rows. Narrow the view filters.');
       const parentFields = selected.filter(({ table }) => !table);

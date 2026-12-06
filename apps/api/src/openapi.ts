@@ -179,6 +179,9 @@ const revisionConflict = z.looseObject({ code: z.literal('REVISION_CONFLICT'), m
 const recordForm = z.object({
   record, fields: z.array(formField), formLayout: appHttp.formLayoutInput, can: z.object({ edit: flag, delete: flag }),
 });
+const listTotals = z.object({ count: text, summaries: z.array(z.object({
+  fieldId: id, method: z.enum(['sum', 'average', 'max', 'min', 'count']), value: text.nullable(),
+})) });
 const page = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item), nextCursor: recordNo.nullable() });
 const recycle = z.object({ id, recordNo, revision: integer, deletedAt: timestamp });
 const rowIssue = z.object({ field: text, message: text });
@@ -625,7 +628,9 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   },
   [applications + '/publish']: { post: { body: appHttp.publishInput, optionalBody: true,
     reply: app.extend({ migrationReport: migrationReport.optional(), skippedDependencies: z.array(text), resolvedDependencies: z.array(z.looseObject({ fieldId: text, dependency: text, reason: text })) }), conflict: publishConflict } },
-  [records]: { get: { query: recordHttp.pageInput, reply: page(record) }, post: { body: recordHttp.createInput, reply: record, conflict: errorSchema } },
+  [records]: { get: { query: recordHttp.pageInput, reply: page(record).extend({ totals: listTotals.optional() }) }, post: { body: recordHttp.createInput, reply: record, conflict: errorSchema } },
+  [records + '/view-preview']: { post: { body: z.object({ view: appHttp.viewInput, after: recordHttp.pageInput.shape.after }),
+    reply: page(record).extend({ totals: listTotals.optional() }) } },
   [records + '/condition-search']: { post: { body: recordHttp.conditionSearchInput, reply: page(record) } },
   [entry + '/comments']: {
     get: { query: commentHttp.listQuery, reply: commentHttp.page },

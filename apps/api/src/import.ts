@@ -912,6 +912,12 @@ export class ImportExecutionService {
           ...column, fieldId: fieldMap.get('field', column.fieldId) ?? column.fieldId,
         })),
         conditions: remapConditions(view.conditions, fieldMap),
+        ...(view.list && { list: {
+          ...view.list,
+          sorts: remapConditions(view.list.sorts, fieldMap),
+          filters: remapConditions(view.list.filters, fieldMap),
+          summaries: remapConditions(view.list.summaries, fieldMap),
+        } }),
         ...(view.sort && { sort: { ...view.sort, fieldId: fieldMap.get('field', view.sort.fieldId) ?? view.sort.fieldId } }),
         ...(view.pastDateFieldId && {
           pastDateFieldId: fieldMap.get('field', view.pastDateFieldId) ?? view.pastDateFieldId,
