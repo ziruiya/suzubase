@@ -15,7 +15,7 @@ const translations = {
     summaries: '集計行', sum: '合計', count: '件数', save: '一覧を下書きに保存', saved: '下書きに保存しました。',
     defaultView: '最初に表示する', publish: '変更を確認して公開', published: '下書きを確認して公開しました。',
     copy: '一覧を複製', copySuffix: '（コピー）', delete: '一覧を削除', confirm: '一覧の削除を確定',
-    preview: '一覧のプレビュー', record: 'レコード',
+    preview: '一覧のプレビュー', record: 'レコード', back: 'レコード一覧に戻る', settings: '設定',
   },
   zh: {
     tab: '视图', language: '语言', name: '列表名称', choose: '选择列表', add: '添加列', width: '列宽',
@@ -27,7 +27,7 @@ const translations = {
     summaries: '汇总行', sum: '合计', count: '计数', save: '保存列表到草稿', saved: '已保存到草稿。',
     defaultView: '设为默认列表', publish: '检查并发布更改', published: '草稿已检查并发布。',
     copy: '复制列表', copySuffix: '（副本）', delete: '删除列表', confirm: '确认删除列表',
-    preview: '列表预览', record: '记录',
+    preview: '列表预览', record: '记录', back: '返回记录列表', settings: '设置',
   },
 };
 
@@ -171,13 +171,13 @@ for (const [language, text] of Object.entries(translations)) {
       assert.deepEqual(beforePublish.views, []);
       assert.equal(beforePublish.fields.some(({ fieldId }) => fieldId === formField.fieldId), false);
 
-      await button('レコード一覧に戻る').click();
+      await button(text.back).click();
       assert.deepEqual(await allCards().allTextContents(), legacyCards);
-      await button('設定').click();
+      await button(text.settings).click();
       await button(text.tab).click();
       await button(text.publish).click();
       await page.getByText(text.published, { exact: true }).waitFor();
-      await button('レコード一覧に戻る').click();
+      await button(text.back).click();
       await label(text.tab).waitFor();
       assert.equal(await label(text.tab).inputValue(), firstId);
       const publishedApp = await call(200, '');
@@ -205,14 +205,14 @@ for (const [language, text] of Object.entries(translations)) {
       assert.deepEqual(search.items.map(({ recordNo }) => recordNo), ['2']);
       assert.deepEqual(search.totals.summaries.map(({ value }) => value), ['20', '1']);
 
-      await button('設定').click();
+      await button(text.settings).click();
       await button(text.tab).click();
       await label(text.choose).selectOption(firstId);
       await label(text.name).fill('Unpublished rename');
       await button(text.save).click();
       await waitSaved();
       assert.equal((await call(200, '/draft')).views[0].name, 'Unpublished rename');
-      await button('レコード一覧に戻る').click();
+      await button(text.back).click();
       assert.equal(await label(text.tab).locator('option:checked').textContent(), filteredName);
       await assertRendered(page);
     } finally {

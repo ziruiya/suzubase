@@ -12,7 +12,7 @@ async function signIn(page, identity) {
   await page.getByLabel('メールアドレス').fill(identity.email);
   await page.getByLabel('パスワード').fill(identity.password);
   await page.getByRole('button', { name: 'ログイン' }).click();
-  await page.getByRole('heading', { name: 'Spaces' }).waitFor();
+  await page.getByRole('heading', { name: 'スペース' }).waitFor();
 }
 
 test('R3 spaces UI: portal lists spaces, space page shows topics/apps, non-member sees the join panel', async () => {
@@ -51,7 +51,7 @@ test('R3 spaces UI: portal lists spaces, space page shows topics/apps, non-membe
     // Space settings are reachable for the space admin.
     await page.getByRole('heading', { name: 'スペース設定' }).waitFor();
     await page.getByRole('button', { name: '← ポータル' }).click();
-    await page.getByRole('heading', { name: 'Spaces' }).waitFor();
+    await page.getByRole('heading', { name: 'スペース' }).waitFor();
 
     const page2 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page2.setDefaultTimeout(10000);

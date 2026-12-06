@@ -181,8 +181,8 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     page.setDefaultTimeout(20000);
     await signIn(page, admin);
     await page.getByRole('button', { name: 'R2 Custom Browser' }).and(page.locator('.app-card')).click();
-    await page.getByTitle('SuzuBase isolated customization').waitFor({ state: 'attached' });
-    const frame = page.frameLocator('iframe[title="SuzuBase isolated customization"]');
+    await page.getByTitle('SuzuBase カスタマイズの実行環境').waitFor({ state: 'attached' });
+    const frame = page.frameLocator('iframe[title="SuzuBase カスタマイズの実行環境"]');
     await frame.locator('body').waitFor({ state: 'attached' });
     let customization = null;
     for (let attempt = 0; attempt < 100 && customization !== 'active'; attempt += 1) {
@@ -226,7 +226,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     const adminListSession = await frame.locator('body').evaluate((body) => body.dataset.session);
     await page.getByRole('button', { name: `レコード ${record.recordNo}` }).click();
     await page.getByRole('button', { name: '編集', exact: true }).click();
-    const formFrame = page.frameLocator('form.editor iframe[title="SuzuBase isolated customization"]');
+    const formFrame = page.frameLocator('form.editor iframe[title="SuzuBase カスタマイズの実行環境"]');
     await formFrame.locator('body').waitFor({ state: 'attached' });
     let responseDetails = [];
     for (let attempt = 0; attempt < 200 && responseDetails.length !== 11; attempt += 1) {
@@ -239,7 +239,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
       session: body.dataset.session,
       sequence: body.dataset.sequence,
     }))));
-    const stableSrcdoc = await page.locator('form.editor iframe[title="SuzuBase isolated customization"]').getAttribute('srcdoc');
+    const stableSrcdoc = await page.locator('form.editor iframe[title="SuzuBase カスタマイズの実行環境"]').getAttribute('srcdoc');
     assert.equal(await page.locator('form.editor').locator('xpath=ancestor::div[@data-customization-app]').first()
       .getAttribute('data-customization-app'), app.id);
     const editorCssEvidence = await page.evaluate(() => ({
@@ -294,7 +294,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     await page.waitForTimeout(300);
     assert.equal(await formFrame.locator('body').evaluate((body) => body.dataset.customization), 'active');
     assert.equal(await formFrame.locator('body').evaluate((body) => body.dataset.sequence), 'first,second');
-    assert.equal(await page.locator('form.editor iframe[title="SuzuBase isolated customization"]').getAttribute('srcdoc'), stableSrcdoc);
+    assert.equal(await page.locator('form.editor iframe[title="SuzuBase カスタマイズの実行環境"]').getAttribute('srcdoc'), stableSrcdoc);
     assert.equal(await page.getByLabel('Amount').inputValue(), '12.5');
     assert.equal(await page.getByLabel('Date', { exact: true }).inputValue(), '2026-02-28');
     assert.equal(await page.getByLabel('Time', { exact: true }).inputValue(), '09:30:00');
@@ -308,9 +308,9 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     await page.getByRole('button', { name: 'アプリ', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('style[data-suzubase-customization]').length === 0);
     await page.getByRole('button', { name: 'R2 Custom Other' }).and(page.locator('.app-card')).click();
-    await page.getByTitle('SuzuBase isolated customization').waitFor({ state: 'attached' });
+    await page.getByTitle('SuzuBase カスタマイズの実行環境').waitFor({ state: 'attached' });
     await page.waitForTimeout(300);
-    const otherFrame = page.frameLocator('iframe[title="SuzuBase isolated customization"]');
+    const otherFrame = page.frameLocator('iframe[title="SuzuBase カスタマイズの実行環境"]');
     await otherFrame.locator('body').waitFor({ state: 'attached' });
     let otherApp = null;
     for (let attempt = 0; attempt < 100 && otherApp !== 'isolated'; attempt += 1) {
@@ -331,7 +331,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     await page.getByRole('button', { name: 'ログアウト' }).click();
     await signIn(page, sameTenantMember);
     await page.getByRole('button', { name: 'R2 Custom Browser' }).and(page.locator('.app-card')).click();
-    const memberFrame = page.frameLocator('iframe[title="SuzuBase isolated customization"]');
+    const memberFrame = page.frameLocator('iframe[title="SuzuBase カスタマイズの実行環境"]');
     await memberFrame.locator('body').waitFor({ state: 'attached' });
     let memberSession = null;
     for (let attempt = 0; attempt < 100 && memberSession === null; attempt += 1) {
@@ -363,7 +363,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     await page.reload();
     await signIn(page, admin);
     await page.getByRole('button', { name: 'R2 Custom Browser' }).and(page.locator('.app-card')).click();
-    const refreshedFrame = page.frameLocator('iframe[title="SuzuBase isolated customization"]');
+    const refreshedFrame = page.frameLocator('iframe[title="SuzuBase カスタマイズの実行環境"]');
     await refreshedFrame.locator('body').waitFor({ state: 'attached' });
     let refreshedVersion = null;
     for (let attempt = 0; attempt < 100 && refreshedVersion !== 'v2'; attempt += 1) {
@@ -399,7 +399,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
       const heading = document.querySelector('.heading h1');
       return heading && getComputedStyle(heading).color === 'rgb(1, 2, 3)';
     });
-    const runningFrame = page.frameLocator('iframe[title="SuzuBase isolated customization"]');
+    const runningFrame = page.frameLocator('iframe[title="SuzuBase カスタマイズの実行環境"]');
     await runningFrame.locator('body').waitFor({ state: 'attached' });
     let runningScript = null;
     for (let attempt = 0; attempt < 100 && runningScript !== 'active'; attempt += 1) {

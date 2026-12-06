@@ -51,15 +51,18 @@ test('DS-1 edits a published grouped form, persists draft layout and edits formu
     const page = await browser.newPage({ viewport: { width: 1280, height: 1500 } });
     page.setDefaultTimeout(8000);
     const button = (name) => page.getByRole('button', { name, exact: true });
-    const openSettings = async () => {
-      await page.getByLabel('メールアドレス').fill(owner.email);
-      await page.getByLabel('パスワード', { exact: true }).fill(owner.password);
-      await button('ログイン').click();
+    const openSettings = async (language = 'ja') => {
+      const labels = language === 'zh'
+        ? { email: '邮箱地址', password: '密码', login: '登录', settings: '设置' }
+        : { email: 'メールアドレス', password: 'パスワード', login: 'ログイン', settings: '設定' };
+      await page.getByLabel(labels.email).fill(owner.email);
+      await page.getByLabel(labels.password, { exact: true }).fill(owner.password);
+      await button(labels.login).click();
       await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
-      await button('設定').click();
+      await button(labels.settings).click();
     };
     await page.goto(origin);
-    await openSettings();
+    await openSettings('ja');
     const canvas = page.locator('.form-canvas');
     await canvas.getByRole('heading', { name: 'フォームのレイアウト' }).waitFor();
     await canvas.getByRole('heading', { name: 'Totals', exact: true }).waitFor();
@@ -69,7 +72,7 @@ test('DS-1 edits a published grouped form, persists draft layout and edits formu
     await card(table).getByText('行がありません').waitFor();
     await page.getByLabel('言語').selectOption('zh');
     await page.reload();
-    await openSettings();
+    await openSettings('zh');
     await canvas.getByRole('heading', { name: '表单布局' }).waitFor();
 
     const row = (id) => canvas.locator('[data-row="' + id + '"]');

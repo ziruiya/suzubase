@@ -85,17 +85,17 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await button('ごみ箱').click();
     await button('レコード 2 を復元').click();
     await button('レコード 2 の復元を確認').click();
-    await page.getByText('Record 2 was restored.').waitFor();
+    await page.getByText('レコード 2 を復元しました。').waitFor();
     await button('レコード一覧に戻る').click();
     await button('レコード 2').waitFor();
     await button('一括編集').click();
     const batch = page.getByRole('region', { name: '一括編集' });
-    await batch.getByLabel('Record 2', { exact: true }).check();
-    await batch.getByLabel('Field to edit').selectOption(fields.title.fieldId);
-    await batch.getByLabel('New value for Title').fill('Restored customer');
-    await button('Update selected records').click();
-    await batch.getByText('Record 2 · Saved', { exact: true }).waitFor();
-    await button('Close batch edit').click();
+    await batch.getByLabel('レコード 2', { exact: true }).check();
+    await batch.getByLabel('編集する項目').selectOption(fields.title.fieldId);
+    await batch.getByLabel('Titleの新しい値').fill('Restored customer');
+    await button('選択したレコードを更新').click();
+    await batch.getByText('レコード 2 · Saved', { exact: true }).waitFor();
+    await button('一括編集を閉じる').click();
 
     await button('レコード 1').click();
     await button('編集').click();

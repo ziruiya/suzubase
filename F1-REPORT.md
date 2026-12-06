@@ -257,3 +257,48 @@
    - `componentNames`：`28 / 28` 齐全；`componentCategories`：`6 / 6` 齐全；`oauthScopeLabels`：`9 / 9` 均有效指向 `messages` 键
 5. **9 个收尾目标文件 AST 复核**：**PASSED**
    - 确认 9 个目标文件内已无面向用户的硬编码英文/日文残留句（仅保留 `settings.tsx` 内部页签键、`integrations.tsx` `openTab(...)` 参数、`import-export.tsx` `sbm1_…` 占位示例、`automation-rule-builder.tsx` `'Asia/Tokyo'` 默认时区及 `main.tsx:49` `console.error` 开发日志）。
+
+---
+
+## 八、F-1 测试同步批
+
+基于全套浏览器测试失败日志（`/tmp/finacc-browser.log`，20 项中 11 通过、9 失败），将 `test/browser/` 中停留在旧英文或跨语种硬编码的定位器与期望文案同步到 `apps/web/src` 现行渲染字符串；同时将 `designer-ds2` 组件数量 `30→31` 单列为规格可见变更供审查裁定。本批**未改动任何产品代码**，所有测试流程、数据与断言严谨度保持不变。
+
+### 1. 定位器与期望文案同步对照表（普通定位器同步）
+
+| 文件 | 位置 | 旧定位器 / 期望 | 新定位器 / 期望 | 对应词典键 / 源码依据 |
+| --- | --- | --- | --- | --- |
+| [designer-ds1.test.cjs](file:///opt/suzubase-verify-final/test/browser/designer-ds1.test.cjs#L54-L72) | L54–60, L62, L72 | `openSettings()` 固定 `'メールアドレス'` / `'パスワード'` / `'ログイン'` / `'設定'`（L70 切 `zh` 并 L71 `reload()` 后失败） | `openSettings(language = 'ja')`，L62 传 `'ja'`、L72 传 `'zh'`（`'邮箱地址'` / `'密码'` / `'登录'` / `'设置'`） | `f1Email`（[i18n.tsx:864](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L864)）、`f1Password`（[i18n.tsx:865](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L865)）、`f1Login`（[i18n.tsx:863](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L863)）、`f1Settings`（[i18n.tsx:904](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L904)）；[main.tsx:133-138,580](file:///opt/suzubase-verify-final/apps/web/src/main.tsx#L133-L138) |
+| [designer-ds3.test.cjs](file:///opt/suzubase-verify-final/test/browser/designer-ds3.test.cjs#L299) | L299 | `` `Row ${index + 1}` `` | `` `行 ${index + 1}` `` | `f1Row`（[i18n.tsx:89](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L89)）；[forms.tsx:290](file:///opt/suzubase-verify-final/apps/web/src/forms.tsx#L290) |
+| [designer-ds4.test.cjs](file:///opt/suzubase-verify-final/test/browser/designer-ds4.test.cjs#L18-L32) | L174, L180, L215（`zh` 轮次） | `'レコード一覧に戻る'` | `text.back`（`ja`: `'レコード一覧に戻る'` / `zh`: `'返回记录列表'`） | `f1BackToRecords`（[i18n.tsx:964](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L964)）、`backToRecords`（[i18n.tsx:1222](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L1222)） |
+| [designer-ds4.test.cjs](file:///opt/suzubase-verify-final/test/browser/designer-ds4.test.cjs#L174-L216) | L176, L208（`zh` 轮次） | `'設定'` | `text.settings`（`ja`: `'設定'` / `zh`: `'设置'`） | `f1Settings`（[i18n.tsx:904](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L904)）；[main.tsx:580](file:///opt/suzubase-verify-final/apps/web/src/main.tsx#L580) |
+| [gate2.test.cjs](file:///opt/suzubase-verify-final/test/browser/gate2.test.cjs#L46) | L46 | `'Row 1'` | `'行 1'` | `f1Row`（[i18n.tsx:89](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L89)）；[forms.tsx:290](file:///opt/suzubase-verify-final/apps/web/src/forms.tsx#L290) |
+| [management.test.cjs](file:///opt/suzubase-verify-final/test/browser/management.test.cjs#L88) | L88 | `'Record 2 was restored.'` | `'レコード 2 を復元しました。'` | `f1DeletedRestored`（[i18n.tsx:631](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L631)）；[recycle-bin.tsx:43](file:///opt/suzubase-verify-final/apps/web/src/recycle-bin.tsx#L43) |
+| [management.test.cjs](file:///opt/suzubase-verify-final/test/browser/management.test.cjs#L93) | L93 | `'Record 2'` | `'レコード 2'` | `viewRecord`（[i18n.tsx:1050](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L1050)）；[bulk-edit.tsx:73](file:///opt/suzubase-verify-final/apps/web/src/bulk-edit.tsx#L73) |
+| [management.test.cjs](file:///opt/suzubase-verify-final/test/browser/management.test.cjs#L94) | L94 | `'Field to edit'` | `'編集する項目'` | `f1FieldToEdit`（[i18n.tsx:494](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L494)）；[bulk-edit.tsx:76](file:///opt/suzubase-verify-final/apps/web/src/bulk-edit.tsx#L76) |
+| [management.test.cjs](file:///opt/suzubase-verify-final/test/browser/management.test.cjs#L95) | L95 | `'New value for Title'` | `'Titleの新しい値'` | `f1NewFieldValue`（[i18n.tsx:6](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L6)）；[bulk-edit.tsx:85](file:///opt/suzubase-verify-final/apps/web/src/bulk-edit.tsx#L85) |
+| [management.test.cjs](file:///opt/suzubase-verify-final/test/browser/management.test.cjs#L96) | L96 | `'Update selected records'` | `'選択したレコードを更新'` | `f1UpdateSelected`（[i18n.tsx:496](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L496)）；[bulk-edit.tsx:92](file:///opt/suzubase-verify-final/apps/web/src/bulk-edit.tsx#L92) |
+| [management.test.cjs](file:///opt/suzubase-verify-final/test/browser/management.test.cjs#L97) | L97 | `'Record 2 · Saved'` | `'レコード 2 · Saved'` | `viewRecord`（[i18n.tsx:1050](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L1050)）+ [bulk-edit.tsx:12,96](file:///opt/suzubase-verify-final/apps/web/src/bulk-edit.tsx#L12)（`resultMessage` 现行返回 `'Saved'`） |
+| [management.test.cjs](file:///opt/suzubase-verify-final/test/browser/management.test.cjs#L98) | L98 | `'Close batch edit'` | `'一括編集を閉じる'` | `f1CloseBatchEdit`（[i18n.tsx:493](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L493)）；[bulk-edit.tsx:68](file:///opt/suzubase-verify-final/apps/web/src/bulk-edit.tsx#L68) |
+| [r2-customization.test.cjs](file:///opt/suzubase-verify-final/test/browser/r2-customization.test.cjs#L184-L402) | L184, L185, L229, L242, L297, L311, L313, L334, L366, L402（共 10 处） | `'SuzuBase isolated customization'` | `'SuzuBase カスタマイズの実行環境'` | `f1CustomizationFrame`（[i18n.tsx:71](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L71)）；[customization-runtime.tsx:526](file:///opt/suzubase-verify-final/apps/web/src/customization-runtime.tsx#L526) |
+| [r3-spaces.test.cjs](file:///opt/suzubase-verify-final/test/browser/r3-spaces.test.cjs#L15-L54) | L15, L54（共 2 处） | `'Spaces'` | `'スペース'` | `f1Space`（[i18n.tsx:656](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L656)）；[spaces.tsx:218](file:///opt/suzubase-verify-final/apps/web/src/spaces.tsx#L218) |
+| [r7-wave1.test.cjs](file:///opt/suzubase-verify-final/test/browser/r7-wave1.test.cjs#L76) | L76 | `'Comments are not included in this printout.'` | `'印刷にはコメントは含まれません。'` | `f1PrintOmitsComments`（[i18n.tsx:707](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L707)）；[print.tsx:75](file:///opt/suzubase-verify-final/apps/web/src/print.tsx#L75) |
+
+> **登录标签专项核实（`designer-ds1`）**：经核查 [main.tsx:133](file:///opt/suzubase-verify-final/apps/web/src/main.tsx#L133) 与 [i18n.tsx:864](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L864)，登录画面正常渲染本地化标签（`ja`: `'メールアドレス'`、`zh`: `'邮箱地址'`），不存在空白或键名外露的产品缺陷。原失败是因为测试第 70 行切换为 `'zh'`、第 71 行 `page.reload()` 重载回登录页后，第 72 行再次调用 `openSettings()` 时仍沿用硬编码日文标签所致。
+
+### 2. 规格可见变更（供 GPT 收官审查裁定）
+
+- **涉及测试文件**：[designer-ds2.test.cjs](file:///opt/suzubase-verify-final/test/browser/designer-ds2.test.cjs)
+- **变更内容**：组件目录总计数断言由 `30` 调整为 `31`，并同步相关分类枚举与用例描述：
+  - `expectedCategoriesJa`（L11）：`selection` 分类新增 `'グループ選択'`（[i18n.tsx:1764](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L1764) `componentNames.group[0]`）
+  - `expectedCategoriesZh`（L20）：`selection` 分类新增 `'用户组选择'`（[i18n.tsx:1764](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx#L1764) `componentNames.group[1]`）
+  - 组件总数断言（L123）：`assert.equal(await panel.locator('.palette-item').count(), 30)` → `31`
+  - 全量组件规格 `allComponentsSpec`（L300）：新增 `['selection', 'selection-group', 'group']`（直接添加组件 `28 → 29`，叠加配置型 `integration-lookup` / `integration-related` 共 `31` 项）
+  - 用例标题与注释（L71, L107, L239, L309, L370）：同步 `30-item` / `30 items` / `all 30` → `31-item` / `31 items` / `all 31` 及 `28` → `29`
+- **来龙去脉与正当性依据**：在 F-1 第三节字段注册表对账中（提交 `a59b17f`，`F-1: complete component catalog field coverage`），发现 `packages/shared-types/src/fields.ts` `fieldContract` 定义的 `group` 字段类型在 [component-catalog.ts](file:///opt/suzubase-verify-final/apps/web/src/component-catalog.ts#L199-L206) 缺失对应组件，遂补齐 `selection-group`。由此组件目录从 `30` 项增至 `31` 项是字段注册表完整性的正确产品结果，并非无故放宽断言。
+
+### 3. 自测说明
+
+1. **产品代码零改动核查**：`git diff -- apps/ packages/` 为空，仅修改 `test/browser/` 下 9 个测试文件与 [F1-REPORT.md](file:///opt/suzubase-verify-final/F1-REPORT.md)。
+2. **现行源码/词典 grep 核对**：对本批同步的每一个期望字符串在 `apps/web/src/` 执行 `grep` 核对，确认全部在 `i18n.tsx` 或对应组件源码中存在原文（`Saved` 确认来自 `apps/web/src/bulk-edit.tsx:12`）。
+3. **测试运行说明**：按本批构建纪律，未在本工作区重跑 compose 全套浏览器测试（待协调员重建镜像后复跑验收）。

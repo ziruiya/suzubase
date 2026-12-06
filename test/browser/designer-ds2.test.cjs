@@ -8,7 +8,7 @@ const origin = process.env.TEST_WEB_URL ?? 'http://127.0.0.1:5173';
 const expectedCategoriesJa = [
   ['common', 'よく使う', ['文字入力', '文章', '数字', '日付', '選択肢', 'チェック', 'ファイル', '担当者']],
   ['input', '入力', ['時刻', '日時', '電話番号', 'メール', 'リンク', 'お金', '住所', '組織・部署', '書式メモ']],
-  ['selection', '選択', ['選択肢（単一）', '選択肢（ボタン）', 'チェックボックス', '複数選択リスト']],
+  ['selection', '選択', ['選択肢（単一）', '選択肢（ボタン）', 'チェックボックス', '複数選択リスト', 'グループ選択']],
   ['integration', '連携', ['他アプリ参照', '関連レコード', '計算']],
   ['layout', 'レイアウト', ['グループ', 'ラベル', '区切り線', '空白']],
   ['system', 'システム', ['自動採番', '明細表']],
@@ -17,7 +17,7 @@ const expectedCategoriesJa = [
 const expectedCategoriesZh = [
   ['common', '常用', ['单行文本', '多行文本', '数字', '日期', '下拉选择', '勾选框', '附件', '负责人']],
   ['input', '输入', ['时间', '日期时间', '电话号码', '邮箱', '链接', '金额', '地址', '组织・部门', '富文本']],
-  ['selection', '选择', ['下拉单选', '单选按钮', '复选框', '多选列表']],
+  ['selection', '选择', ['下拉单选', '单选按钮', '复选框', '多选列表', '用户组选择']],
   ['integration', '关联', ['引用其他应用', '关联记录', '自动计算']],
   ['layout', '布局', ['分组框', '文字说明', '分隔线', '留白']],
   ['system', '系统', ['自动编号', '明细表']],
@@ -68,7 +68,7 @@ async function auditDesignerSurface(page, allowedAsciiWords = []) {
   return snapshot;
 }
 
-test('DS-2 renders 6-category 30-item palette, supports click & drag adding, 3-tier properties, and bilingual zero-developer-term UI', async () => {
+test('DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-tier properties, and bilingual zero-developer-term UI', async () => {
   const owner = await provision();
   const token = await login(owner);
   const app = await createApp(token, 'designer-ds2');
@@ -104,7 +104,7 @@ test('DS-2 renders 6-category 30-item palette, supports click & drag adding, 3-t
     await props.getByRole('heading', { name: 'パーツの選び方' }).waitFor();
     await auditDesignerSurface(page, ['Orders']);
 
-    // Verify default expanded state (common open, others collapsed) and all 6 categories / 30 items in Japanese
+    // Verify default expanded state (common open, others collapsed) and all 6 categories / 31 items in Japanese
     assert.equal(await panel.locator('[data-category="common"] .category-toggle').getAttribute('aria-expanded'), 'true');
     for (const [key, catLabel, items] of expectedCategoriesJa) {
       const cat = panel.locator(`[data-category="${key}"]`);
@@ -120,7 +120,7 @@ test('DS-2 renders 6-category 30-item palette, supports click & drag adding, 3-t
         await cat.locator('.palette-item').filter({ has: page.locator('.palette-name', { hasText: itemName }) }).first().waitFor();
       }
     }
-    assert.equal(await panel.locator('.palette-item').count(), 30);
+    assert.equal(await panel.locator('.palette-item').count(), 31);
 
     // Search filters by name and usage description in Japanese
     const searchInput = panel.getByPlaceholder('パーツを検索…');
@@ -236,7 +236,7 @@ test('DS-2 renders 6-category 30-item palette, supports click & drag adding, 3-t
     await props.getByRole('button', { name: '削除を確定する', exact: true }).click();
     await delCalc;
 
-    // Switch language to Chinese ('zh') and verify instant full translation across all 6 categories / 30 items, property panel & formula editor
+    // Switch language to Chinese ('zh') and verify instant full translation across all 6 categories / 31 items, property panel & formula editor
     await designer.getByLabel('言語').selectOption('zh');
     await props.getByRole('heading', { name: '如何选择组件' }).waitFor();
     for (const [key, catLabel, items] of expectedCategoriesZh) {
@@ -297,6 +297,7 @@ const allComponentsSpec = [
   ['selection', 'selection-radio', 'radio'],
   ['selection', 'selection-checkbox', 'checkbox'],
   ['selection', 'selection-multiselect', 'multiselect'],
+  ['selection', 'selection-group', 'group'],
   ['integration', 'integration-calculation', 'calculation'],
   ['layout', 'layout-group', 'layout', 'group'],
   ['layout', 'layout-label', 'layout', 'label'],
@@ -306,7 +307,7 @@ const allComponentsSpec = [
   ['system', 'system-table', 'table'],
 ];
 
-test('DS-2 verifies dual-path (click and drag) adding for all 30 components including lookup/related/group and captures bilingual DOM snapshots', async (t) => {
+test('DS-2 verifies dual-path (click and drag) adding for all 31 components including lookup/related/group and captures bilingual DOM snapshots', async (t) => {
   const owner = await provision();
   const token = await login(owner);
   const targetApp = await expectRequest(201, '/apps', {
@@ -367,7 +368,7 @@ test('DS-2 verifies dual-path (click and drag) adding for all 30 components incl
       if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
     }
 
-    // 1) Verify click-add and drag-add for all 28 direct-add components
+    // 1) Verify click-add and drag-add for all 29 direct-add components
     for (const [cat, compId, expectedType, expectedLayoutKind] of allComponentsSpec) {
       const paletteBtn = panel.locator(`[data-component="${compId}"]`);
       await paletteBtn.scrollIntoViewIfNeeded();

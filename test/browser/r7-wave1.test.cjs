@@ -73,7 +73,7 @@ test('R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse wi
       // P3: record print page shows the authorized values and the
       // comments exclusion note; system fields are not printed as fields.
       await page.getByRole('button', { name: '印刷', exact: true }).click();
-      await page.getByText('Comments are not included in this printout.').waitFor();
+      await page.getByText('印刷にはコメントは含まれません。').waitFor();
       assert.ok(await page.getByText('Print me').count() >= 1);
       await page.getByRole('button', { name: 'レコードに戻る' }).click();
       await page.getByRole('heading', { name: 'レコード 1' }).waitFor();

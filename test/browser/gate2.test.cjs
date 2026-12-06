@@ -43,7 +43,7 @@ test('G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen
 
         // Subtable row card: expand and edit in the record form.
         await page.getByRole('button', { name: '編集', exact: true }).click();
-        const summary = page.locator('details.panel summary', { hasText: 'Row 1' }).first();
+        const summary = page.locator('details.panel summary', { hasText: '行 1' }).first();
         await summary.click();
         const qty = page.getByLabel(/Qty/).first();
         await qty.fill('3');

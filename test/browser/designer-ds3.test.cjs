@@ -296,7 +296,7 @@ test('DS-3 bilingual entry, eight layouts, sample opt-in, and customer and invoi
         const amounts = [['試作品', '3', '1200'], ['梱包材', '2', '300']];
         for (const [index, [name, quantity, price]] of amounts.entries()) {
           await button('行を追加').click();
-          const row = page.locator('.form-field details').filter({ has: page.getByText(`Row ${index + 1}`, { exact: true }) });
+          const row = page.locator('.form-field details').filter({ has: page.getByText(`行 ${index + 1}`, { exact: true }) });
           await row.locator('summary').click();
           await row.getByLabel('品目').fill(name);
           await row.getByLabel('数量').fill(quantity);
