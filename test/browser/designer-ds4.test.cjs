@@ -171,13 +171,13 @@ for (const [language, text] of Object.entries(translations)) {
       assert.deepEqual(beforePublish.views, []);
       assert.equal(beforePublish.fields.some(({ fieldId }) => fieldId === formField.fieldId), false);
 
-      await button('Back to records').click();
+      await button('レコード一覧に戻る').click();
       assert.deepEqual(await allCards().allTextContents(), legacyCards);
       await button('設定').click();
       await button(text.tab).click();
       await button(text.publish).click();
       await page.getByText(text.published, { exact: true }).waitFor();
-      await button('Back to records').click();
+      await button('レコード一覧に戻る').click();
       await label(text.tab).waitFor();
       assert.equal(await label(text.tab).inputValue(), firstId);
       const publishedApp = await call(200, '');
@@ -212,7 +212,7 @@ for (const [language, text] of Object.entries(translations)) {
       await button(text.save).click();
       await waitSaved();
       assert.equal((await call(200, '/draft')).views[0].name, 'Unpublished rename');
-      await button('Back to records').click();
+      await button('レコード一覧に戻る').click();
       assert.equal(await label(text.tab).locator('option:checked').textContent(), filteredName);
       await assertRendered(page);
     } finally {

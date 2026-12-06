@@ -26,6 +26,7 @@ const attributeDefaultTypes = new Set(['text', 'multiline', 'url', 'phone', 'ema
 function SelectorCandidatePicker({ type, selected = [], path, token }: {
   type: DirectoryType; selected?: string[]; path: string; token: string;
 }) {
+  const { t } = useLanguage();
   const [directory, setDirectory] = useState<SelectorOptions>();
   const [error, setError] = useState('');
   useEffect(() => {
@@ -40,13 +41,13 @@ function SelectorCandidatePicker({ type, selected = [], path, token }: {
     <p role="status">{error || 'Loading selector candidates…'}</p>
   </>;
   const options = directory[type];
-  return <label>Allowed candidates (leave empty to allow the entire directory)
+  return <label>{t('f1FieldCandidates')}
     <select multiple name="attr.selectorCandidates" defaultValue={selected}>
       {options.map(({ id, name, disabled }) => <option key={id} value={id}>
         {name}{disabled ? '（已停用）' : ''}
       </option>)}
       {selected.filter((id) => !options.some((option) => option.id === id)).map((id) =>
-        <option key={id} value={id}>{id} (unavailable)</option>)}
+        <option key={id} value={id}>{id} {t('f1Unavailable')}</option>)}
     </select>
   </label>;
 }
@@ -55,47 +56,48 @@ function SelectorCandidatePicker({ type, selected = [], path, token }: {
 export function AttributeFields({ type, initial, path, token }: {
   type: FieldType; initial?: FieldAttributes | null; path: string; token: string;
 }) {
+  const { t } = useLanguage();
   const attributes = initial ?? undefined;
   const defaultText = Array.isArray(attributes?.defaultValue) ? attributes.defaultValue.join('\n')
     : attributes?.defaultValue === '$$now' ? '' : attributes?.defaultValue ?? '';
-  return <fieldset><legend>Field attributes</legend>
-    {isRecordInput(type) && <label className="option"><input type="checkbox" name="attr.hideName" defaultChecked={attributes?.hideName} /> Hide field name</label>}
+  return <fieldset><legend>{t('f1FieldAttributes')}</legend>
+    {isRecordInput(type) && <label className="option"><input type="checkbox" name="attr.hideName" defaultChecked={attributes?.hideName} /> {t('f1HideFieldName')}</label>}
     {directoryType(type) && <SelectorCandidatePicker key={type} type={type} selected={attributes?.selectorCandidates} path={path} token={token} />}
     {attributeDefaultTypes.has(type) && <>
       {multiOptionFieldTypes.has(type)
-        ? <label>Default value, one option value per line <textarea name="attr.default" defaultValue={defaultText} /></label>
-        : <label>Default value <input name="attr.default" defaultValue={defaultText} /></label>}
-      {['date', 'time', 'datetime'].includes(type) && <label className="option"><input type="checkbox" name="attr.defaultNow" defaultChecked={attributes?.defaultValue === '$$now'} /> Default to current date/time</label>}
+        ? <label>{t('f1DefaultOptions')} <textarea name="attr.default" defaultValue={defaultText} /></label>
+        : <label>{t('f1DefaultValue')} <input name="attr.default" defaultValue={defaultText} /></label>}
+      {['date', 'time', 'datetime'].includes(type) && <label className="option"><input type="checkbox" name="attr.defaultNow" defaultChecked={attributes?.defaultValue === '$$now'} /> {t('f1DefaultNow')}</label>}
     </>}
     {attributeLengthTypes.has(type) && <>
-      <label>Minimum length <input name="attr.minLength" type="number" min={0} max={100000} defaultValue={attributes?.minLength} /></label>
-      <label>Maximum length <input name="attr.maxLength" type="number" min={0} max={100000} defaultValue={attributes?.maxLength} /></label>
+      <label>{t('f1MinLength')} <input name="attr.minLength" type="number" min={0} max={100000} defaultValue={attributes?.minLength} /></label>
+      <label>{t('f1MaxLength')} <input name="attr.maxLength" type="number" min={0} max={100000} defaultValue={attributes?.maxLength} /></label>
     </>}
     {type === 'number' && <>
-      <label>Minimum value <input name="attr.minValue" defaultValue={attributes?.minValue} /></label>
-      <label>Maximum value <input name="attr.maxValue" defaultValue={attributes?.maxValue} /></label>
+      <label>{t('f1MinValue')} <input name="attr.minValue" defaultValue={attributes?.minValue} /></label>
+      <label>{t('f1MaxValue')} <input name="attr.maxValue" defaultValue={attributes?.maxValue} /></label>
     </>}
     {(type === 'number' || type === 'calculation') && <>
-      <label>Decimal places <input name="attr.decimalPlaces" type="number" min={0} max={30} defaultValue={attributes?.decimalPlaces} /></label>
-      <label>Rounding <select name="attr.roundingMode" defaultValue={attributes?.roundingMode ?? 'half-up'}>
-        <option value="half-up">Round half up</option><option value="floor">Round down</option>
-        <option value="ceil">Round up</option></select></label>
-      <label className="option"><input type="checkbox" name="attr.grouping" defaultChecked={attributes?.thousandsSeparator} /> Thousands separator</label>
-      <label>Unit symbol <input name="attr.unit" maxLength={16} defaultValue={attributes?.unit?.symbol} /></label>
-      <label>Unit position <select name="attr.unitPosition" defaultValue={attributes?.unit?.position ?? 'suffix'}>
-        <option value="suffix">After value</option><option value="prefix">Before value</option></select></label>
+      <label>{t('f1Decimals')} <input name="attr.decimalPlaces" type="number" min={0} max={30} defaultValue={attributes?.decimalPlaces} /></label>
+      <label>{t('f1Rounding')} <select name="attr.roundingMode" defaultValue={attributes?.roundingMode ?? 'half-up'}>
+        <option value="half-up">{t('f1HalfUp')}</option><option value="floor">{t('f1RoundDown')}</option>
+        <option value="ceil">{t('f1RoundUp')}</option></select></label>
+      <label className="option"><input type="checkbox" name="attr.grouping" defaultChecked={attributes?.thousandsSeparator} /> {t('f1Thousands')}</label>
+      <label>{t('f1UnitSymbol')} <input name="attr.unit" maxLength={16} defaultValue={attributes?.unit?.symbol} /></label>
+      <label>{t('f1UnitPosition')} <select name="attr.unitPosition" defaultValue={attributes?.unit?.position ?? 'suffix'}>
+        <option value="suffix">{t('f1AfterValue')}</option><option value="prefix">{t('f1BeforeValue')}</option></select></label>
     </>}
     {type === 'calculation' && <>
-      <label>Display format <select name="attr.displayFormat" defaultValue={attributes?.displayFormat ?? ''}>
-        <option value="">Plain number</option>
+      <label>{t('f1DisplayFormat')} <select name="attr.displayFormat" defaultValue={attributes?.displayFormat ?? ''}>
+        <option value="">{t('f1PlainNumber')}</option>
         {calculationDisplayFormats.map((format) => <option key={format} value={format}>{format}</option>)}
       </select></label>
-      <label className="option"><input type="checkbox" name="attr.hideFormula" defaultChecked={attributes?.hideFormula} /> Hide formula</label>
+      <label className="option"><input type="checkbox" name="attr.hideFormula" defaultChecked={attributes?.hideFormula} /> {t('f1HideFormula')}</label>
     </>}
-    {(type === 'radio' || type === 'checkbox') && <label>Arrangement <select name="attr.arrangement" defaultValue={attributes?.arrangement ?? 'horizontal'}>
-      <option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>}
-    {type === 'attachment' && <label>Thumbnail size <select name="attr.thumbnailSize" defaultValue={attributes?.thumbnailSize ?? ''}>
-      <option value="">Default</option><option>50</option><option>150</option><option>250</option><option>500</option></select></label>}
+    {(type === 'radio' || type === 'checkbox') && <label>{t('f1Arrangement')} <select name="attr.arrangement" defaultValue={attributes?.arrangement ?? 'horizontal'}>
+      <option value="horizontal">{t('f1Horizontal')}</option><option value="vertical">{t('f1Vertical')}</option></select></label>}
+    {type === 'attachment' && <label>{t('f1ThumbnailSize')} <select name="attr.thumbnailSize" defaultValue={attributes?.thumbnailSize ?? ''}>
+      <option value="">{t('f1Default')}</option><option>50</option><option>150</option><option>250</option><option>500</option></select></label>}
   </fieldset>;
 }
 
@@ -145,6 +147,23 @@ export function attributesFromForm(input: FormData, type: FieldType): FieldAttri
   return Object.keys(attributes).length ? attributes : undefined;
 }
 const tabs = ['Form', 'Views', 'Charts', 'Categories', 'Workflow', 'Automation', 'Notifications', 'Permissions', 'Customization', 'General', 'Actions', 'Integrations', 'Import / export', 'Indexes'] as const;
+const tabLabels = {
+  "Form": 'f1TabForm',
+  "Views": 'viewsTab',
+  "Charts": 'f1TabCharts',
+  "Categories": 'f1TabCategories',
+  "Workflow": 'f1TabWorkflow',
+  "Automation": 'f1TabAutomation',
+  "Notifications": 'f1TabNotifications',
+  "Permissions": 'f1TabPermissions',
+  "Customization": 'f1TabCustomization',
+  "General": 'f1TabGeneral',
+  "Actions": 'f1TabActions',
+  "Integrations": 'f1TabIntegrations',
+  "Import / export": 'f1TabImport',
+  "Indexes": 'f1TabIndexes',
+} as const;
+
 
 type CustomizationResource = {
   id: string;
@@ -159,6 +178,7 @@ type CustomizationResource = {
 type CustomizationResourceVersion = { version: number; kind: 'javascript' | 'css'; sha256: string; createdAt: string };
 
 function CustomizationSettings({ app, session }: { app: App; session: Session }) {
+  const { t } = useLanguage();
   const path = appPath(app.id) + '/customization/resources';
   const [items, setItems] = useState<CustomizationResource[]>([]);
   const [versions, setVersions] = useState<Record<string, CustomizationResourceVersion[]>>({});
@@ -194,7 +214,7 @@ function CustomizationSettings({ app, session }: { app: App; session: Session })
   }
 
   async function remove(id: string) {
-    if (!window.confirm('Delete this customization resource?')) return;
+    if (!window.confirm(t('f1ConfirmDeleteCustomization'))) return;
     setBusy(true); setError('');
     try {
       await api(path + '/' + id, session.token, { method: 'DELETE' });
@@ -215,7 +235,7 @@ function CustomizationSettings({ app, session }: { app: App; session: Session })
   }
 
   async function rollback(id: string, version: number) {
-    if (!window.confirm(`Restore version ${version} as the current customization?`)) return;
+    if (!window.confirm(t('f1ConfirmRestoreCustomization', { version }))) return;
     setBusy(true); setError('');
     try {
       await api(path + '/' + id + '/rollback', session.token, json('POST', { version }));
@@ -225,7 +245,7 @@ function CustomizationSettings({ app, session }: { app: App; session: Session })
   }
 
   async function emergencyDisable() {
-    if (!window.confirm('Emergency-disable every customization resource for this app?')) return;
+    if (!window.confirm(t('f1ConfirmDisableCustomization'))) return;
     setBusy(true); setError('');
     try {
       await api(appPath(app.id) + '/customization/emergency-disable', session.token, json('POST'));
@@ -247,11 +267,11 @@ function CustomizationSettings({ app, session }: { app: App; session: Session })
   }
 
   return <section className="stack">
-    <h3>Desktop customization</h3>
-    <p className="muted">Desktop-only. JavaScript runs in an isolated sandbox and cannot access SuzuBase credentials or APIs directly. This is not kintone JS API compatibility.</p>
+    <h3>{t('f1DesktopCustomization')}</h3>
+    <p className="muted">{t('f1CustomizationHelp')}</p>
     {error && <p role="alert" className="error">{error}</p>}
     <button type="button" className="danger" disabled={busy} onClick={() => void emergencyDisable()}>
-      Emergency disable all customization
+      {t('f1DisableCustomization')}
     </button>
     <ul className="plain">{items.map((item, index) => <li className="stack" key={item.id}>
       <div className="inline spread"><strong>{item.name}</strong><span className="muted">{item.kind} · v{item.version}</span></div>
@@ -261,25 +281,25 @@ function CustomizationSettings({ app, session }: { app: App; session: Session })
         <button type="button" disabled={busy} onClick={() => void toggleVersions(item.id)}>
           {Object.hasOwn(versions, item.id) ? 'Hide versions' : 'Version history'}
         </button>
-        <button type="button" disabled={busy || index === 0} onClick={() => void reorder(index, -1)}>Move up</button>
-        <button type="button" disabled={busy || index === items.length - 1} onClick={() => void reorder(index, 1)}>Move down</button>
-        <button type="button" disabled={busy} onClick={() => void remove(item.id)}>Delete</button>
+        <button type="button" disabled={busy || index === 0} onClick={() => void reorder(index, -1)}>{t('f1MoveUp')}</button>
+        <button type="button" disabled={busy || index === items.length - 1} onClick={() => void reorder(index, 1)}>{t('f1MoveDown')}</button>
+        <button type="button" disabled={busy} onClick={() => void remove(item.id)}>{t('f1Delete')}</button>
       </div>
       {versions[item.id] && <ol aria-label={`${item.name} versions`} className="plain">
         {versions[item.id].map((version) => <li className="inline spread" key={version.version}>
           <span>v{version.version} · {version.kind} · {new Date(version.createdAt).toLocaleString()}</span>
           <button type="button" disabled={busy || version.version === item.version}
-            onClick={() => void rollback(item.id, version.version)}>Restore v{version.version}</button>
+            onClick={() => void rollback(item.id, version.version)}>{t('f1RestoreVersion')}{version.version}</button>
         </li>)}
       </ol>}
     </li>)}</ul>
     <form className="stack" onSubmit={submit}>
-      <label>Name <input name="name" required maxLength={120} /></label>
-      <label>Type <select name="kind"><option value="javascript">JavaScript</option><option value="css">CSS</option></select></label>
-      <label>Content <textarea name="content" required maxLength={2097152} rows={12} /></label>
-      <label>Sort order <input name="sortOrder" type="number" min={0} max={100000} defaultValue={0} /></label>
-      <label className="option"><input name="enabled" type="checkbox" defaultChecked /> Enabled</label>
-      <button className="primary" type="submit" disabled={busy}>Upload</button>
+      <label>{t('f1Name')} <input name="name" required maxLength={120} /></label>
+      <label>{t('f1Type')} <select name="kind"><option value="javascript">JavaScript</option><option value="css">CSS</option></select></label>
+      <label>{t('f1Content')} <textarea name="content" required maxLength={2097152} rows={12} /></label>
+      <label>{t('f1SortOrder')} <input name="sortOrder" type="number" min={0} max={100000} defaultValue={0} /></label>
+      <label className="option"><input name="enabled" type="checkbox" defaultChecked /> {t('f1Enabled')}</label>
+      <button className="primary" type="submit" disabled={busy}>{t('f1Upload')}</button>
     </form>
   </section>;
 }
@@ -322,10 +342,10 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
 
   const active = narrow ? 'Form' : tab;
   return <section className="panel stack">
-    {active !== 'Form' && <div className="inline spread"><h2>App settings</h2>
-      <div className="inline"><LanguageSwitcher /><button type="button" onClick={onClose}>Back to records</button></div></div>}
-    {!narrow && <nav className="tabs" aria-label="App settings">{tabs.map((item) =>
-      <button key={item} aria-current={active === item ? 'page' : undefined} onClick={() => { setTab(item); setViewPending(false); setLegacyViews(false); }}>{item === 'Views' ? t('viewsTab') : item}</button>)}</nav>}
+    {active !== 'Form' && <div className="inline spread"><h2>{t('f1AppSettings')}</h2>
+      <div className="inline"><LanguageSwitcher /><button type="button" onClick={onClose}>{t('f1BackToRecords')}</button></div></div>}
+    {!narrow && <nav className="tabs" aria-label={t('f1AppSettings')}>{tabs.map((item) =>
+      <button key={item} aria-current={active === item ? 'page' : undefined} onClick={() => { setTab(item); setViewPending(false); setLegacyViews(false); }}>{t(tabLabels[item])}</button>)}</nav>}
     {active !== 'Form' && notice && <p role="status">{notice}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     {active === 'Form' && draft && <FormDesigner
@@ -358,24 +378,26 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
           historyDisabled: data.has('historyDisabled'), maintenanceMode: data.has('maintenanceMode'),
           fiscalYearStartMonth: Number(data.get('fiscalYearStartMonth') ?? 1),
         }));
-        await reload(); setNotice('Settings saved.');
+        await reload(); setNotice(t('f1SettingsSaved'));
       });
     }}>
-      <p>App code · <code>{app.code}</code></p>
-      <label>Name <input name="name" defaultValue={app.name} required /></label>
-      <label>Description <textarea name="description" defaultValue={app.description} /></label>
-      <label>Administrator memo <textarea name="adminMemo" defaultValue={app.adminMemo ?? ''} maxLength={4000}
-        placeholder="Internal notes for administrators — never shown to ordinary members" /></label>
-      <label className="option"><input type="checkbox" name="drafts" defaultChecked={app.localDrafts} /> Enable local record drafts</label>
-      <label className="option"><input type="checkbox" name="commentsEnabled" defaultChecked={app.commentsEnabled} /> Enable comments</label>
-      <label className="option"><input type="checkbox" name="inlineEdit" defaultChecked={app.inlineEditEnabled} /> Enable inline editing in the record list (double-click a value)</label>
-      <label className="option"><input type="checkbox" name="thumbnails" defaultChecked={app.thumbnailsEnabled !== false} /> Show image attachment thumbnails (size per attachment field)</label>
-      <label className="option"><input type="checkbox" name="historyDisabled" defaultChecked={app.historyDisabled} /> Do not record history (changes create no restorable versions; earlier versions stay readable)</label>
-      <label className="option"><input type="checkbox" name="maintenanceMode" defaultChecked={app.maintenanceMode} /> Maintenance mode (only this app's managers can open it)</label>
-      <label>Fiscal year starts in <select name="fiscalYearStartMonth" defaultValue={app.fiscalYearStartMonth ?? 1}>
-        {['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-          .map((label, index) => <option key={label} value={index + 1}>{label}</option>)}</select></label>
-      <button className="primary" disabled={busy}>Save settings</button>
+      <p>{t('f1AppCode')} <code>{app.code}</code></p>
+      <label>{t('f1Name')} <input name="name" defaultValue={app.name} required /></label>
+      <label>{t('f1Description')} <textarea name="description" defaultValue={app.description} /></label>
+      <label>{t('f1AdminMemo')} <textarea name="adminMemo" defaultValue={app.adminMemo ?? ''} maxLength={4000}
+        placeholder={t('f1AdminMemoHelp')} /></label>
+      <label className="option"><input type="checkbox" name="drafts" defaultChecked={app.localDrafts} /> {t('f1LocalDrafts')}</label>
+      <label className="option"><input type="checkbox" name="commentsEnabled" defaultChecked={app.commentsEnabled} /> {t('f1EnableComments')}</label>
+      <label className="option"><input type="checkbox" name="inlineEdit" defaultChecked={app.inlineEditEnabled} /> {t('f1InlineEditing')}</label>
+      <label className="option"><input type="checkbox" name="thumbnails" defaultChecked={app.thumbnailsEnabled !== false} /> {t('f1ShowThumbnails')}</label>
+      <label className="option"><input type="checkbox" name="historyDisabled" defaultChecked={app.historyDisabled} /> {t('f1DisableHistory')}</label>
+      <label className="option"><input type="checkbox" name="maintenanceMode" defaultChecked={app.maintenanceMode} /> {t('f1MaintenanceMode')}</label>
+      <label>{t('f1FiscalStart')} <select name="fiscalYearStartMonth" defaultValue={app.fiscalYearStartMonth ?? 1}>
+        {Array.from({ length: 12 }, (_, index) => {
+          const month = index + 1;
+          return <option key={month} value={month}>{t('f1Month', { month })}</option>;
+        })}</select></label>
+      <button className="primary" disabled={busy}>{t('f1SaveSettings')}</button>
     </form>}
     {active === 'General' && <ReferencedByList path={path} token={token} />}
     {active === 'General' && <form className="stack" onSubmit={(event) => {
@@ -384,14 +406,14 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
         const copy = await api<AppSummary>(path + '/copy', token, json('POST', {
           name: data.get('copyName'), code: data.get('copyCode'),
         }));
-        setNotice('Application duplicated as ' + copy.name + '. Find it in the application list.');
+        setNotice(t('f1AppDuplicated', { name: copy.name }));
       });
     }}>
-      <h3>Duplicate this application</h3>
-      <p className="muted">Copies the structure, views, workflow and record actions. Records are not copied; lookups keep pointing at the original target applications.</p>
-      <label>New name <input name="copyName" required defaultValue={app.name + ' (copy)'} /></label>
-      <label>New app code <input name="copyCode" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
-      <button disabled={busy}>Duplicate application</button>
+      <h3>{t('f1DuplicateApp')}</h3>
+      <p className="muted">{t('f1DuplicateAppHelp')}</p>
+      <label>{t('f1NewName')} <input name="copyName" required defaultValue={app.name + t('viewCopyName')} /></label>
+      <label>{t('f1NewAppCode')} <input name="copyCode" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
+      <button disabled={busy}>{t('f1DuplicateAppSubmit')}</button>
     </form>}
     {active === 'General' && <AppSpaceSettings appId={app.id} token={token} />}
     {active === 'Actions' && <ActionsSettings app={app} session={session} fields={definitions} />}
@@ -410,7 +432,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
           } : result.migrationReport);
           setWorkflowFallback(false);
           setMigration('');
-          await refreshDraft(); await reload(); setNotice(active === 'Views' && !legacyViews ? t('viewPublished') : 'Draft preflight passed and the schema was published.');
+          await refreshDraft(); await reload(); setNotice(active === 'Views' && !legacyViews ? t('viewPublished') : t('f1SchemaPublished'));
         } catch (error) {
           if (error instanceof ApiError && error.status === 409) {
             setPreflight(error.body);
@@ -418,21 +440,22 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
           }
           throw error;
         }
-      })}>{active === 'Views' && !legacyViews ? t('viewPublish') : 'Preflight and publish'}</button>
+      })}>{active === 'Views' && !legacyViews ? t('viewPublish') : t('f1PreflightPublish')}</button>
       {active === 'Views' && viewPending && <p>{t('viewPending')}</p>}
-      {!narrow && <label>Data migration <select value={migration} onChange={(event) => setMigration(event.target.value)}>
-        <option value="">None selected</option>
-        <option value="reject">Migrate compatible values</option>
-        <option value="clear-optional">Clear incompatible optional values and save a report</option>
+      {!narrow && <label>{t('f1DataMigration')} <select value={migration} onChange={(event) => setMigration(event.target.value)}>
+        <option value="">{t('f1NoneSelected')}</option>
+        <option value="reject">{t('f1CompatibleMigration')}</option>
+        <option value="clear-optional">{t('f1ClearIncompatible')}</option>
       </select></label>}
       {!narrow && <label className="option"><input type="checkbox" checked={workflowFallback} onChange={(event) =>
-        setWorkflowFallback(event.target.checked)} /> Route affected open workflows to the administrator pool</label>}
+        setWorkflowFallback(event.target.checked)} /> {t('f1RerouteWorkflow')}</label>}
     </div>}
-    {active !== 'Form' && preflight !== undefined && <details open><summary>Publication report</summary><pre>{JSON.stringify(preflight, null, 2)}</pre></details>}
+    {active !== 'Form' && preflight !== undefined && <details open><summary>{t('f1PublicationReport')}</summary><pre>{JSON.stringify(preflight, null, 2)}</pre></details>}
   </section>;
 }
 
 function CsvSettings({ app, session }: { app: App; session: Session }) {
+  const { t } = useLanguage();
   const path = appPath(app.id) + '/csv';
   const [job, setJob] = useState<{ id: string; imported: number; remaining: number; failed: number }>();
   const [error, setError] = useState('');
@@ -491,29 +514,29 @@ function CsvSettings({ app, session }: { app: App; session: Session }) {
   return <div className="stack">
     <CsvExport path={path + '/export'} token={session.token} onError={setError} />
     <form className="stack" onSubmit={(event) => void preflight(event)}>
-      <label>CSV text <textarea name="csv" rows={4} required /></label>
+      <label>{t('f1CsvText')} <textarea name="csv" rows={4} required /></label>
       <div className="inline">
-        <label>Saved mapping <select value={mappingId} disabled={mappingBusy} onChange={(event) => {
+        <label>{t('f1SavedMapping')} <select value={mappingId} disabled={mappingBusy} onChange={(event) => {
           const id = event.target.value;
           if (!id) { setMappingId(''); return; }
           void changeMapping(async () => useMapping(await api<SavedMapping>(mappingsPath + '/' + id, session.token)));
         }}>
-          <option value="">Manual JSON</option>
+          <option value="">{t('f1ManualJson')}</option>
           {savedMappings.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </select></label>
         <button type="button" disabled={!mappingId || mappingBusy} onClick={() => void changeMapping(async () => {
           await api(mappingsPath + '/' + mappingId, session.token, { method: 'DELETE' });
           setSavedMappings((items) => items.filter(({ id }) => id !== mappingId));
           setMappingId('');
-        })}>Delete saved mapping</button>
+        })}>{t('f1DeleteMapping')}</button>
       </div>
-      <label>Column mapping (JSON) <textarea name="mapping" rows={5} required value={mappingText}
+      <label>{t('f1ColumnMapping')} <textarea name="mapping" rows={5} required value={mappingText}
         disabled={mappingBusy} onChange={(event) => {
           setMappingText(event.target.value);
           setMappingId('');
         }} /></label>
       <div className="inline">
-        <label>Mapping name <input value={mappingName} maxLength={128} onChange={(event) => setMappingName(event.target.value)} /></label>
+        <label>{t('f1MappingName')} <input value={mappingName} maxLength={128} onChange={(event) => setMappingName(event.target.value)} /></label>
         <button type="button" disabled={!mappingName.trim() || mappingBusy || mappingsLoading} onClick={() => void changeMapping(async () => {
           const saved = await api<SavedMapping>(mappingsPath, session.token, json('POST', {
             name: mappingName, mapping: JSON.parse(mappingText),
@@ -521,18 +544,18 @@ function CsvSettings({ app, session }: { app: App; session: Session }) {
           setSavedMappings((items) => [...items, { id: saved.id, name: saved.name }]);
           useMapping(saved);
           setMappingName('');
-        })}>Save mapping</button>
+        })}>{t('f1SaveMapping')}</button>
       </div>
-      <button className="primary" type="submit" disabled={mappingBusy}>Run CSV preflight</button>
+      <button className="primary" type="submit" disabled={mappingBusy}>{t('f1CsvPreflight')}</button>
     </form>
     {job && <div className="stack" role="status">
-      <p>{job.imported} imported · {job.remaining} ready · {job.failed} failed</p>
+      <p>{job.imported} {t('f1Imported')} {job.remaining} {t('f1Ready')} {job.failed} {t('f1Failed')}</p>
       <div className="inline">
         {!!job.failed && <button onClick={() => void download(path + '/' + job.id + '/errors', session.token, 'import-errors.csv')
-          .catch((error) => setError(message(error)))}>Download error rows</button>}
+          .catch((error) => setError(message(error)))}>{t('f1DownloadErrorRows')}</button>}
         {!!job.remaining && <button onClick={() => void api<typeof job>(path + '/' + job.id + '/apply', session.token, json('POST', {
           offset: job.imported,
-        })).then(setJob).catch((error) => setError(message(error)))}>Import next batch</button>}
+        })).then(setJob).catch((error) => setError(message(error)))}>{t('f1ImportNextBatch')}</button>}
       </div>
     </div>}
     {error && <p role="alert" className="error">{error}</p>}
@@ -541,6 +564,7 @@ function CsvSettings({ app, session }: { app: App; session: Session }) {
 
 /** R7-B (Q10): applications whose Lookup / related-record fields point at this app. */
 function ReferencedByList({ path, token }: { path: string; token: string }) {
+  const { t } = useLanguage();
   const [rows, setRows] = useState<{
     appId: string; appName: string; fieldId: string; fieldName: string; kind: 'lookup' | 'related';
   }[]>();
@@ -551,10 +575,10 @@ function ReferencedByList({ path, token }: { path: string; token: string }) {
       .catch(() => { if (!cancelled) setRows([]); });
     return () => { cancelled = true; };
   }, [path, token]);
-  return <section aria-label="Referenced by" className="stack">
-    <h3>Referenced by</h3>
-    {rows === undefined ? <p>Loading…</p> : rows.length === 0
-      ? <p>No other application references this one.</p>
+  return <section aria-label={t('f1ReferencedBy')} className="stack">
+    <h3>{t('f1ReferencedBy')}</h3>
+    {rows === undefined ? <p>{t('f1Loading')}</p> : rows.length === 0
+      ? <p>{t('f1NoReferences')}</p>
       : <ul>{rows.map((row) => <li key={row.appId + '/' + row.fieldId}>
           {row.appName} · {row.fieldName} ({row.kind === 'lookup' ? 'Lookup' : 'Related records'})</li>)}</ul>}
   </section>;

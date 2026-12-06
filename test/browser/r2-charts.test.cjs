@@ -67,7 +67,7 @@ test('R2 charts UI: ad hoc aggregation renders, saved chart opens from the list,
     // Settings → Charts: create a chart in the draft.
     await page.getByRole('button', { name: 'レコード一覧に戻る' }).click();
     await page.getByRole('button', { name: '設定' }).click();
-    await page.getByRole('button', { name: 'Charts', exact: true }).click();
+    await page.getByRole('button', { name: 'グラフ', exact: true }).click();
     await page.getByLabel('グラフ名').fill('Won deals');
     await page.getByLabel('グループ（大）').selectOption(status.fieldId);
     await page.getByRole('button', { name: 'グラフを下書きに追加' }).click();

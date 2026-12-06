@@ -78,9 +78,9 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await button('一覧を下書きに保存').click();
     await button('最初に表示する').click();
     await page.getByText('最初に表示するビューを下書きに保存しました。').waitFor();
-    await button('Preflight and publish').click();
-    await page.getByText('Draft preflight passed and the schema was published.').waitFor();
-    await button('Back to records').click();
+    await button('確認して公開').click();
+    await page.getByText('事前チェックが完了し、アプリの設定を公開しました。').waitFor();
+    await button('レコード一覧に戻る').click();
 
     await button('ごみ箱').click();
     await button('Restore record 2').click();
@@ -113,7 +113,7 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await page.locator('.record-values').getByText('Sales Japan', { exact: true }).waitFor();
     await button('Orders').click();
     await button('設定').click();
-    await button('Permissions').click();
+    await button('権限').click();
     await button('Add application rule').click();
     const applicationRules = page.getByRole('group', { name: 'Application permissions' });
     await applicationRules.getByLabel('Subject', { exact: true }).selectOption(owner.userId);
@@ -129,8 +129,8 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await fieldRules.getByLabel('Subject', { exact: true }).selectOption(owner.userId);
     await button('Save permissions to draft').click();
     await page.getByText('Permissions saved to the draft.').waitFor();
-    await button('Preflight and publish').click();
-    await page.getByText('Draft preflight passed and the schema was published.').waitFor();
+    await button('確認して公開').click();
+    await page.getByText('事前チェックが完了し、アプリの設定を公開しました。').waitFor();
     await page.getByLabel('Target user').selectOption(owner.userId);
     await page.getByLabel('Preview scope').selectOption('conditions');
     const preview = page.locator('form').filter({ has: button('Evaluate permissions') });
