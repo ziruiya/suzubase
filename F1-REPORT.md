@@ -180,7 +180,60 @@
 
 ---
 
-## 六、自测结果
+## 六、F-1b 补记（API 附带项第一类「可前端映射」闭合）
+
+本补批在 `f4841be` 基础上将第五节第 1 类「可由前端映射处理」全部闭合（新增 `13` 个词典键，词典规模由 `1,538` 键增至 `1,551` 键），测试逻辑、定位器与断言均未改动。
+
+### 1. 本批闭合清单
+
+1. **通知固定文案映射（[notification-center.tsx](file:///opt/suzubase-verify-final/apps/web/src/notification-center.tsx)、[portal.tsx](file:///opt/suzubase-verify-final/apps/web/src/portal.tsx)）**：
+   - 在 `notification-center.tsx` 新增 `FIXED_NOTICE_TITLES`、`FIXED_NOTICE_BODIES` 精确匹配映射表及共用函数 `localizeNoticeText(notice, t)`，同时接入通知中心列表渲染、`useDesktopNotifications` 桌面通知（251 行族 `new Notification(...)`，通过 `tRef` 保持 `useEffect` 仅依赖 `[token]` 的防基线重置语义），以及门户通知小部件 `NotificationsView`（`portal.tsx`）。
+   - 覆盖范围（仅对精确匹配的固定字符串生效）：
+     - 脱敏兜底：`appName === '' && title === 'Notification'` → `f1NoticeFallback`（扩展至桌面通知与门户小部件）。
+     - 部署备份失败：`title === 'Deployment backup failed'` → `f1NoticeBackupFailedTitle`；`body === 'A backup operation failed. Check deployment logs and local alerts for diagnostics.'` → `f1NoticeBackupFailedBody`（`apps/api/src/notifications.ts:415-416`）。
+     - 默认通知标题：`'Record notification'` → `f1NoticeRecordDefaultTitle`（`apps/api/src/notification-planner.ts:134`）、`'Automation notification'` → `f1NoticeAutomationDefaultTitle`（`apps/api/src/automation.ts:2553`）。
+     - 自动化链告警：`title === 'Automation problem chain paused'` → `f1NoticeAutomationChainPausedTitle`、`title === 'Automation chain stopped'` → `f1NoticeAutomationChainStoppedTitle`；两处 `body` 均为固定值（无动态插值），一并映射：`'An automation chain exceeded the five-run depth limit and was paused.'` → `f1NoticeAutomationChainDepthPausedBody`、`'An automation problem chain repeated failures and was paused.'` → `f1NoticeAutomationChainFailurePausedBody`、`'An automation chain exceeded the five-run depth limit.'` → `f1NoticeAutomationChainStoppedBody`（`apps/api/src/automation.ts:1292-1295,1335`）。
+   - **已知行为说明**：映射按固定英文标题/正文精确匹配生效；若用户手工配置了与系统默认标题完全同名的英文标题（如 `'Record notification'`、`'Automation notification'` 等），渲染与桌面通知也会按词典键进行双语映射显示，属已知可接受行为。
+
+2. **默认话题名 `'General'` 处置结论（[spaces.tsx](file:///opt/suzubase-verify-final/apps/web/src/spaces.tsx)）**：
+   - 经核查 `GET /spaces/:id`（`apps/api/src/spaces.ts:309-315`）已直接返回数据库 `spaceTopics` 行的 `isDefault: boolean` 字段，且前端 `SpaceTopic` 类型（`spaces.tsx:38`）已包含 `isDefault: boolean`。
+   - **已闭合**：在唯一话题标签渲染点 [spaces.tsx](file:///opt/suzubase-verify-final/apps/web/src/spaces.tsx#L639-L640) 对 `item.isDefault && item.title === 'General'` 显示 `t('f1GeneralTopic')`（`ja`: `'全般'` / `zh`: `'综合'`），非默认话题或已改名话题保持原文。
+
+3. **`api.ts` 兜底文案双语化（[api.ts](file:///opt/suzubase-verify-final/apps/web/src/api.ts)、[i18n.tsx](file:///opt/suzubase-verify-final/apps/web/src/i18n.tsx)）**：
+   - 在 `i18n.tsx` 抽出并导出 `getLanguage()`（统一读取 `localStorage.getItem('suzubase.language')`，与 `LanguageProvider` 初始状态共用同一函数，无两处口径漂移）与非 React 翻译函数 `translate(key, values?, language?)`。
+   - `api.ts` 引入 `translate`：将 `ApiError`（HTTP `403`/`404` → `f1ApiNoAccess`，无字符串 `body.message` 输入校验兜底 → `f1ApiInvalidInput`）与 `message()`（非 `Error` 兜底 → `f1ApiRequestFailed`）全部按当前语言偏好输出。
+   - **定位器说明**：未修改任何测试文件及断言（`test/browser/gate1.test.cjs:141` 检查的 `'権限がありません'` 在默认 `ja` 语言下继续匹配）。
+
+### 2. 第二类待办维持登记声明
+
+第五节第 2 类「无法仅靠前端映射的待办清单（需 API 侧结构化 `code + params` 改造）」全部 **5 类**项目（空间提升/提及动态通知、自动化积压/漏触发计数通知、导入导出差异报告原因、空间模板转换/预检 `reason`、各控制器异常 `body.message`）均维持登记待办，**不在 F-1b 改动范围内**。
+
+### 3. F-1b 自测结果
+
+在 `PATH` 前置 `/opt/node24/bin`（Node `v24.11.1`，pnpm `12.21.0`）下完成以下全量复检：
+
+1. **全仓构建（`pnpm -r build`）**：**PASSED**
+   - `packages/shared-types build` (`tsc`): Done in 2.7s
+   - `packages/db build` (`tsc`): Done in 11.1s
+   - `apps/web build` (`tsc --noEmit && vite build`): 201 modules transformed，built in 9.34s（Done in 36.4s）
+   - `apps/api build` (`tsc`): Done in 43.1s
+2. **全仓类型检查（`pnpm -r typecheck`）**：**PASSED**
+   - `packages/shared-types typecheck`: Done in 2.8s
+   - `packages/db typecheck`: Done in 10.6s
+   - `apps/web typecheck`: Done
+   - `apps/api typecheck`: Done in 26.8s（总计 33.6s）
+3. **DS-0 存量兼容校验（`node test/designer-compat/validate.cjs`）**：**PASSED**
+   - 8 个样本全部 `OK`，`DS-0 validation PASSED`。
+4. **词典完整性 AST + VM 复检（`typescript` AST + `node:vm`）**：**PASSED**
+   - `messages` 总键数：`1,551` 键（新增 `13` 键）
+   - 空值 / 格式异常 / `{placeholder}` 占位符不一致：`0`
+   - `ja === zh` 项数：`31` 项（与 F-1 一致，均为共用技术缩写或中日同形词）
+   - 跨语言污染：`zhHasKana = 0`，`jaHasEnOrZh = 0`
+   - `componentNames` `28 / 28`、`componentCategories` `6 / 6`、`oauthScopeLabels` `9 / 9` 均有效
+
+---
+
+## 七、F-1 阶段自测结果（历史归档）
 
 在 `PATH` 前置 `/opt/node24/bin`（Node `v24.11.1`，pnpm `12.21.0`）下执行全部自测，结果如下：
 

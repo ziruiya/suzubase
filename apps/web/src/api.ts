@@ -1,4 +1,5 @@
 import type { AppRecordAction, AutoNumberConfiguration, CategoryConfiguration, FieldAttributes, FieldOption, FieldType, FormLayout, Formula, LayoutElement, LookupConfiguration, RelatedConfiguration, TableConfiguration, TextSearchMode, ViewConfiguration } from '@suzubase/shared-types';
+import { translate } from './i18n';
 
 export interface Profile {
   tenantId: string;
@@ -66,7 +67,7 @@ export interface App extends AppSummary, ViewConfiguration {
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly body: Record<string, unknown>) {
-    super([403, 404].includes(status) ? '権限がありません' : typeof body.message === 'string' ? body.message : '入力内容をご確認ください。');
+    super([403, 404].includes(status) ? translate('f1ApiNoAccess') : typeof body.message === 'string' ? body.message : translate('f1ApiInvalidInput'));
   }
 }
 
@@ -109,4 +110,4 @@ export async function download(path: string, token: string, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export const message = (error: unknown) => error instanceof Error ? error.message : 'リクエストに失敗しました。';
+export const message = (error: unknown) => error instanceof Error ? error.message : translate('f1ApiRequestFailed');

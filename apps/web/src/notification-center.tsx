@@ -1,9 +1,42 @@
-import { useLanguage } from './i18n';
+import { useLanguage, type MessageKey, type Translate } from './i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, json, message, type AppSummary, type Session } from './api';
 
 type Notice = { id: string; appName: string; title: string; body: string; createdAt: string; readAt: string | null; readLaterAt: string | null };
 type Page = { items: Notice[]; next: string | null };
+
+const FIXED_NOTICE_TITLES: Record<string, MessageKey> = {
+  'Deployment backup failed': 'f1NoticeBackupFailedTitle',
+  'Record notification': 'f1NoticeRecordDefaultTitle',
+  'Automation notification': 'f1NoticeAutomationDefaultTitle',
+  'Automation problem chain paused': 'f1NoticeAutomationChainPausedTitle',
+  'Automation chain stopped': 'f1NoticeAutomationChainStoppedTitle',
+};
+
+const FIXED_NOTICE_BODIES: Record<string, MessageKey> = {
+  'A backup operation failed. Check deployment logs and local alerts for diagnostics.': 'f1NoticeBackupFailedBody',
+  'An automation chain exceeded the five-run depth limit and was paused.': 'f1NoticeAutomationChainDepthPausedBody',
+  'An automation problem chain repeated failures and was paused.': 'f1NoticeAutomationChainFailurePausedBody',
+  'An automation chain exceeded the five-run depth limit.': 'f1NoticeAutomationChainStoppedBody',
+};
+
+export function localizeNoticeText(
+  notice: { appName?: string | null; title: string; body: string },
+  t: Translate,
+): { title: string; body: string } {
+  const titleKey = notice.appName === '' && notice.title === 'Notification'
+    ? 'f1NoticeFallback'
+    : Object.hasOwn(FIXED_NOTICE_TITLES, notice.title)
+      ? FIXED_NOTICE_TITLES[notice.title]
+      : undefined;
+  const bodyKey = Object.hasOwn(FIXED_NOTICE_BODIES, notice.body)
+    ? FIXED_NOTICE_BODIES[notice.body]
+    : undefined;
+  return {
+    title: titleKey ? t(titleKey) : notice.title,
+    body: bodyKey ? t(bodyKey) : notice.body,
+  };
+}
 
 export function useUnread(token: string | undefined) {
   const [count, setCount] = useState('0');
@@ -170,10 +203,12 @@ export function NotificationCenter({ session, appId, onOpen, onRead }: {
     {error && <p role="alert">{error}</p>}
     {page && <>
       {!page.items.length && <p>{t('f1NoNotifications')}</p>}
-      <ul className="plain stack">{page.items.map((item) => <li className="panel stack" key={item.id}>
-        <div className="inline"><strong>{item.appName === '' && item.title === 'Notification' ? t('f1NoticeFallback') : item.title}</strong>{!item.readAt && <small>{t('f1Unread')}</small>}</div>
-        {item.appName && <small>{item.appName} · {new Date(item.createdAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</small>}
-        {item.body && <p className="comment-body">{item.body}</p>}
+      <ul className="plain stack">{page.items.map((item) => {
+        const display = localizeNoticeText(item, t);
+        return <li className="panel stack" key={item.id}>
+          <div className="inline"><strong>{display.title}</strong>{!item.readAt && <small>{t('f1Unread')}</small>}</div>
+          {item.appName && <small>{item.appName} · {new Date(item.createdAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</small>}
+          {display.body && <p className="comment-body">{display.body}</p>}
         <div className="inline">
           <button type="button" disabled={busy} onClick={() => void mutate(async () => {
             const target = await api<{ appId: string; recordId: string }>(path + '/' + item.id + '/open', token, json('POST'));
@@ -186,7 +221,8 @@ export function NotificationCenter({ session, appId, onOpen, onRead }: {
             setPage(await list());
           })}>{item.readLaterAt ? t('f1UndoReadLater') : t('f1ReadLater')}</button>
         </div>
-      </li>)}</ul>
+      </li>;
+      })}</ul>
       {after && <button type="button" onClick={() => setAfter(undefined)}>{t('f1FirstPage')}</button>}
       {page.next && <button type="button" onClick={() => setAfter(page.next!)}>{t('f1NextPage')}</button>}
     </>}
@@ -201,12 +237,15 @@ export function NotificationCenter({ session, appId, onOpen, onRead }: {
 // as a desktop notification. Every unsupported or denied path degrades
 // silently to in-app presentation.
 export function useDesktopNotifications(token: string | undefined, onNotify: () => void) {
-  // The latest callback lives in a ref: the polling effect below is keyed
-  // on the token ONLY, so ordinary parent re-renders (including the one
-  // triggered by the unread-count update itself) can never reset the
-  // watcher's baseline (FGJ-CODE-01).
+  // The latest callback and translator live in refs: the polling effect
+  // below is keyed on the token ONLY, so ordinary parent re-renders
+  // (including the one triggered by the unread-count update itself or
+  // language switches) can never reset the watcher's baseline (FGJ-CODE-01).
+  const { t } = useLanguage();
   const notifyRef = useRef(onNotify);
   notifyRef.current = onNotify;
+  const tRef = useRef(t);
+  tRef.current = t;
   useEffect(() => {
     if (!token) return;
     let active = true;
@@ -248,7 +287,8 @@ export function useDesktopNotifications(token: string | undefined, onNotify: () 
         const page = await api<Page>('/notifications?read=unread', token!);
         const latest = page.items[0];
         if (!latest || !active || started !== generation) return;
-        const notice = new Notification(latest.title || 'SuzuBase', { body: latest.body || '' });
+        const localized = localizeNoticeText(latest, tRef.current);
+        const notice = new Notification(localized.title || 'SuzuBase', { body: localized.body || '' });
         notice.onclick = () => { window.focus(); notifyRef.current(); notice.close(); };
       } catch { /* silent degradation */ }
     }

@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api, appPath, json, message, type AppSummary, type Field, type Session } from './api';
 import { ChartRenderer, type CrosstabBundle } from './charts';
 import { displayValue } from './forms';
+import { localizeNoticeText } from './notification-center';
 import { RichTextEditor, RichTextValue } from './rich-text';
 import type { SpaceSummary } from './spaces';
 
@@ -173,10 +174,13 @@ function NotificationsView({ session, data, onOpen }: {
   const payload = data as { items: NoticeItem[]; unread: number };
   return <div className="stack">
     {payload.unread > 0 && <p><span className="badge">{t('f1UnreadTotal', { count: payload.unread })}</span></p>}
-    {payload.items.length ? <ul className="plain stack">{payload.items.map((item) => <li key={item.id}>
-      <strong>{item.readAt ? '' : '● '}{item.title}</strong>
-      <small className="muted"> {item.appName} · {new Date(item.createdAt).toLocaleString('ja-JP', { timeZone: session.profile.timeZone })}</small>
-      <p className="comment-body">{item.body}</p></li>)}</ul>
+    {payload.items.length ? <ul className="plain stack">{payload.items.map((item) => {
+      const display = localizeNoticeText(item, t);
+      return <li key={item.id}>
+        <strong>{item.readAt ? '' : '● '}{display.title}</strong>
+        <small className="muted"> {item.appName} · {new Date(item.createdAt).toLocaleString('ja-JP', { timeZone: session.profile.timeZone })}</small>
+        <p className="comment-body">{display.body}</p></li>;
+    })}</ul>
       : <p className="muted">{t('f1NoNotifications')}</p>}
     {onOpen && <button type="button" onClick={onOpen}>{t('f1OpenNotificationCenter')}</button>}
   </div>;

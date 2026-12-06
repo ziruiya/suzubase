@@ -1715,6 +1715,32 @@ const messages = {
   f1ItemVersions: ['{name} のバージョン履歴', '{name} 的版本历史'],
   f1ActiveLabel: ['有効', '有效'],
   f1DeletedLabel: ['削除済み', '已删除'],
+
+  f1NoticeBackupFailedTitle: ['デプロイのバックアップに失敗しました', '部署备份失败'],
+  f1NoticeBackupFailedBody: [
+    'バックアップ処理に失敗しました。診断のため、デプロイログとローカルアラートを確認してください。',
+    '备份操作失败。请检查部署日志和本地告警以进行诊断。',
+  ],
+  f1NoticeRecordDefaultTitle: ['レコード通知', '记录通知'],
+  f1NoticeAutomationDefaultTitle: ['自動化通知', '自动化通知'],
+  f1NoticeAutomationChainPausedTitle: ['問題のある自動化チェーンが一時停止されました', '存在问题的自动化链已暂停'],
+  f1NoticeAutomationChainDepthPausedBody: [
+    '自動化チェーンが5回の連続実行深度上限を超えたため、一時停止されました。',
+    '自动化链已超过 5 次连续执行深度上限，现已暂停。',
+  ],
+  f1NoticeAutomationChainFailurePausedBody: [
+    '問題のある自動化チェーンで失敗が繰り返されたため、一時停止されました。',
+    '存在问题的自动化链连续失败，现已暂停。',
+  ],
+  f1NoticeAutomationChainStoppedTitle: ['自動化チェーンが停止されました', '自动化链已停止'],
+  f1NoticeAutomationChainStoppedBody: [
+    '自動化チェーンが5回の連続実行深度上限を超えました。',
+    '自动化链已超过 5 次连续执行深度上限。',
+  ],
+  f1GeneralTopic: ['全般', '综合'],
+  f1ApiNoAccess: ['権限がありません', '没有权限'],
+  f1ApiInvalidInput: ['入力内容をご確認ください。', '请检查输入内容。'],
+  f1ApiRequestFailed: ['リクエストに失敗しました。', '请求失败。'],
 } as const;
 
 export const componentNames = {
@@ -1758,7 +1784,7 @@ export const componentCategories = {
 } as const;
 
 const preference = 'suzubase.language';
-function initialLanguage(): Language {
+export function getLanguage(): Language {
   try { return localStorage.getItem(preference) === 'zh' ? 'zh' : 'ja'; }
   catch { return 'ja'; }
 }
@@ -1767,7 +1793,7 @@ const Locale = createContext<{ language: Language; choose: (language: Language) 
 });
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [language, setLanguage] = useState(initialLanguage);
+  const [language, setLanguage] = useState(getLanguage);
   useEffect(() => { document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'ja'; }, [language]);
   return <Locale.Provider value={{ language, choose: (next) => {
     setLanguage(next);
@@ -1778,13 +1804,15 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 export type MessageKey = keyof typeof messages;
 export type Translate = (key: MessageKey, values?: Record<string, string | number>) => string;
 
+export function translate(key: MessageKey, values?: Record<string, string | number>, language: Language = getLanguage()): string {
+  const template: string = messages[key][language === 'ja' ? 0 : 1];
+  return values ? template.replace(/\{(\w+)\}/g, (token, name) =>
+    Object.hasOwn(values, name) ? String(values[name]) : token) : template;
+}
+
 export function useLanguage() {
   const locale = useContext(Locale);
-  const t: Translate = (key, values) => {
-    const template: string = messages[key][locale.language === 'ja' ? 0 : 1];
-    return values ? template.replace(/\{(\w+)\}/g, (token, name) =>
-      Object.hasOwn(values, name) ? String(values[name]) : token) : template;
-  };
+  const t: Translate = (key, values) => translate(key, values, locale.language);
   return { ...locale, t };
 }
 

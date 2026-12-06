@@ -637,7 +637,7 @@ export function SpacePage({ session, spaceId, back, openApp }: {
       <section aria-label={t('f1Topics')} className="stack">
         {space.portalMultiTopic && <div className="inline" role="tablist" aria-label={t('f1Topics')}>
           {detail.topics.map((item) => <button type="button" role="tab" key={item.id} aria-selected={topic?.id === item.id}
-            onClick={() => setActiveTopic(item.id)}>{item.title}</button>)}
+            onClick={() => setActiveTopic(item.id)}>{item.isDefault && item.title === 'General' ? t('f1GeneralTopic') : item.title}</button>)}
           {access.isSpaceAdmin && <form className="inline" onSubmit={(event) => {
             event.preventDefault();
             const data = new FormData(event.currentTarget);
