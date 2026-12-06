@@ -1,0 +1,206 @@
+# F-1 双语化收尾报告（SuzuBase）
+
+- **工作目录**：`/opt/suzubase-verify-final`
+- **分支**：`designer-ds1`（基于 `b9fc6d3` 收尾）
+- **词典规模**：起点 `381` 键 → 本轮收尾后 `1,538` 键（`messages` 对象），另有 `componentNames` `28` 项、`componentCategories` `6` 项、`oauthScopeLabels` `9` 项。
+
+---
+
+## 一、本轮收尾处理清单（10 项定位残留及同族整族处理）
+
+| 编号 | 文件 | 处理内容 | 保留/例外及理由 |
+| --- | --- | --- | --- |
+| 1 | [integrations.tsx](file:///opt/suzubase-verify-final/apps/web/src/integrations.tsx#L154-L160) | 三个导航按钮后的英文说明句（`f1ApiTokensDesc`、`f1AutomationWebhooksDesc`、`f1NoticeRulesDesc`）全部双语化，不使用“404 / session-only”等开发者词汇 | `openTab('Import / export')`、`openTab('Automation')`、`openTab('Notifications')` 为内部页签键，保留不改 |
+| 2 | [integrations.tsx](file:///opt/suzubase-verify-final/apps/web/src/integrations.tsx#L43-L143) | Bulk delete 启用/禁用提示（`f1BulkDeleteEnabled`、`f1BulkDeleteDisabled`），及同文件消息族：Webhook 保存提示（`f1WebhookSaved`）、批量任务创建提示（`f1BulkTaskCreated`）、执行结果（`f1BulkTaskOutcome`）、失败明细计数（`f1FailuresCount`）、任务状态标签（`f1BulkTaskPending`～`f1BulkTaskFailed`） | — |
+| 3 | [tenant-admin-panels.tsx](file:///opt/suzubase-verify-final/apps/web/src/tenant-admin-panels.tsx#L32-L558) | 权限概览 `"Effective · no access"`（`f1EffectiveNoAccess`）、`Effective · view ✓ ...`（`f1EffectiveAccessSummary`）、`Configured rules ...`（`f1ConfiguredRulesSummary`）、`"Choose a user or an organization"`（`f1ChooseUserOrOrg`），以及同文件消息族（应用分组确认/提示、API 令牌统计与撤销确认、登录结果、审计占位提示、空间与模板库存、OAuth 客户端状态）和 `IpPolicyPanel` 原硬编码日文（保证中文模式完整切换） | `MiB` 为国际通用容量单位保留 |
+| 4 | [automation-rule-builder.tsx](file:///opt/suzubase-verify-final/apps/web/src/automation-rule-builder.tsx#L197-L378) | 预检通过/阻塞提示（`f1RulePreflightPassed`、`f1RulePreflightBlocked`）及同文件全族：草稿保存（`f1RuleDraftSaved`）、权限摘要（`f1GrantSummary`、`f1GrantSummaryCreatePart`，并将操作名映射为中文/日文自然语）、权限批准（`f1GrantApproved`）、发布提示（`f1RuleVersionPublished`）、星期下拉项（`f1Weekday0`～`f1Weekday6`）、自动化禁用提示（`f1AutomationNotAllowed`）、规则启停状态标签 | `'Asia/Tokyo'` 为 IANA 时区初始标识值，不译 |
+| 5 | [customization-runtime.tsx](file:///opt/suzubase-verify-final/apps/web/src/customization-runtime.tsx#L41-L295) | 校验及资源加载异常消息全族（64/77/87/277/295 行）：`f1InvalidCustomizationSelector`、`f1CustomizationCssPositionDenied`、`f1UnsupportedCustomizationCssRule`、`f1CustomizationResourceUnavailable`，通过向 `scopedCssText` / `scopeSelectorList` 传入 `t` 统一双语化 | `postMessage` 协议标识（`suzubase.customization.v1`、`customization.*`、`submit-success-is-read-only` 等）为内部协议字段，不译 |
+| 6 | [import-export.tsx](file:///opt/suzubase-verify-final/apps/web/src/import-export.tsx#L105-L410) | `"Issue or paste a migration token first."`（`f1MigrationTokenRequired`）及同文件消息族：刷新/打开按钮、预检引用/缺失后缀、令牌过期时间、原用户编号、重新签发状态、依赖字段类型（引用/关联记录）、字节数、权限范围及待处理状态 | 第 222 行 `placeholder="sbm1_…"` 为系统迁移令牌前缀格式示例，**不译** |
+| 7 | [spaces.tsx](file:///opt/suzubase-verify-final/apps/web/src/spaces.tsx#L153-L978) | 访客/设置/模板状态提示全族（`f1GuestAccessEnabled`、`f1GuestAccessDisabled`、`f1GuestInvitationCreated`、`f1GuestAccessRevoked`、`f1SpaceSettingsSaved`、`f1TemplateSavedWithSkips`、`f1SpaceTemplateSaved`、`f1CoverUpdated`）、当前空间状态（`f1CurrentSpaceLabel`、`f1TenantNoSpace`、`f1SpaceNotVisible`）、模板创建/重命名/删除确认、`runMove` 边界影响确认对话框，以及同文件内原硬编码日文（新建空间、成员/应用统计、删除期限、嵌入标签、附件上限、成员角色标签） | — |
+| 8 | [workflow-batch.tsx](file:///opt/suzubase-verify-final/apps/web/src/workflow-batch.tsx#L14-L87) | 批量处理结果状态全族（`f1BatchStatusAdvanced`、`f1BatchStatusAlreadyDone`、`f1BatchStatusCountersignPending`、`f1BatchStatusFailed`）、汇总句（`f1BatchWorkflowSummary`）、无已发布工作流提示（`f1NoPublishedWorkflow`）、会签后缀（`f1CountersignSuffix`） | — |
+| 9 | [main.tsx](file:///opt/suzubase-verify-final/apps/web/src/main.tsx#L49-L673) | 核实错误边界可视兜底组件 `PageLoadError`（59–65 行）已使用 `t('f1PageLoadError')` 与 `t('f1Reload')`；同时将 `main.tsx` 中残留的硬编码日文（复制记录反馈、行内编辑冲突提示、保存反馈、变更历史细节、日历表头、空列表与加载更多）全部迁入 `i18n.tsx` 以确保中文模式完整 | 第 49 行 `console.error('Page rendering failed', error, info)` 为开发者控制台内部日志，非用户可见界面文案，保留不译 |
+| 10 | [settings.tsx](file:///opt/suzubase-verify-final/apps/web/src/settings.tsx#L41-L583) | `'Hide versions'` / `'Version history'`（`f1HideVersions`、`f1VersionHistory`）、`'Disable'` / `'Enable'`（`f1Disable`、`f1Enable`）、版本列表 `aria-label`（`f1ItemVersions`）、候选项加载提示（`f1LoadingSelectorCandidates`）、停用标记（`f1DisabledBadge`）、被引用类型（`f1FieldLookup`、`f1FieldRelated`） | 第 149–165、422 行的 `'Form'`～`'Import / export'`、`'Indexes'` 为与页签定义数组及 `openTab(...)` 对应的**内部页签键（内部标识）**，严禁修改，保留原样 |
+
+---
+
+## 二、847 条初始盘点销账总表
+
+以 `/tmp/i18n-inventory.txt`（共 **847** 条候选命中，覆盖 39 个 `.tsx` 文件）为起点核销：
+
+- **已双语化**：**764** 条
+- **登记非可见 / 例外保留**：**83** 条（其中 TS/JSX 语法误报 **79** 条、格式示例 **2** 条、品牌名 **2** 条）
+- **对平校验**：`764 + 83 = 847`（完全对平）
+
+> 注：除 `/tmp/i18n-inventory.txt` 扫描到的 JSX 文本及常见属性外，本轮及前序 F-1 提交还将通知弹窗、脚本字符串字面量、错误抛出文案、状态映射对象等非 JSX 语句一并双语化；`settings.tsx` 页签内部键（149–165 行）、`directory.tsx` 页签内部键（113–125 行）与 `main.tsx:49` 的 `console.error('Page rendering failed', ...)` 均属内部标识/开发者日志，未计入可见 UI 变更且保持稳定。
+
+### 按文件销账明细表
+
+| 文件 | 盘点总数 | 已双语化 | TS 语法误报 | 格式示例 | 品牌名 | 非可见小计 | 说明 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `account-security.tsx` | 7 | 7 | 0 | 0 | 0 | 0 | — |
+| `actions-settings.tsx` | 18 | 18 | 0 | 0 | 0 | 0 | — |
+| `automation-rule-builder.tsx` | 87 | 86 | 1 | 0 | 0 | 1 | L102 `Promise`（TS 泛型误报） |
+| `automation-settings.tsx` | 90 | 88 | 1 | 1 | 0 | 2 | L123 `Promise`（TS 误报）；L321 `https://example.com/webhook`（URL 格式示例） |
+| `bulk-edit.tsx` | 8 | 7 | 1 | 0 | 0 | 1 | L21 `Promise`（TS 误报） |
+| `category-settings.tsx` | 8 | 8 | 0 | 0 | 0 | 0 | — |
+| `charts.tsx` | 6 | 5 | 1 | 0 | 0 | 1 | L531 `Promise`（TS 误报） |
+| `comments.tsx` | 2 | 1 | 1 | 0 | 0 | 1 | L127 `void api`（TS 泛型尖括号误报） |
+| `condition-search.tsx` | 14 | 14 | 0 | 0 | 0 | 0 | — |
+| `csv-export.tsx` | 8 | 8 | 0 | 0 | 0 | 0 | — |
+| `customization-runtime.tsx` | 5 | 5 | 0 | 0 | 0 | 0 | — |
+| `directory.tsx` | 44 | 40 | 4 | 0 | 0 | 4 | L26×2、L29、L120 `Promise`（TS 误报） |
+| `form-canvas.tsx` | 3 | 0 | 3 | 0 | 0 | 3 | L121 `Math.abs(option - wanted)`、L148/L163 `Promise`（TS 误报） |
+| `form-designer.tsx` | 4 | 0 | 4 | 0 | 0 | 4 | L37/L38/L68 `Promise`、L81 `, baseCode: string): Promise`（TS 误报） |
+| `forms.tsx` | 6 | 2 | 4 | 0 | 0 | 4 | L199 `id === value) &&`、L328/L574 `: field.lookup ?`、L574 `: field.related ? record &&`（JSX 表达式误报） |
+| `import-export.tsx` | 50 | 39 | 9 | 1 | 0 | 10 | L18 `; groupMapping: Record`、8 处 `Promise`（TS 误报）；L222 `sbm1_…`（迁移令牌格式示例） |
+| `index-settings.tsx` | 12 | 11 | 1 | 0 | 0 | 1 | L30 `Promise`（TS 误报） |
+| `integrations.tsx` | 23 | 22 | 1 | 0 | 0 | 1 | L139 `0 && task.status !== 'completed' &&`（JSX 表达式误报） |
+| `legacy-view-settings.tsx` | 2 | 0 | 2 | 0 | 0 | 2 | L10/L29 `Promise`（TS 误报） |
+| `lookup.tsx` | 1 | 0 | 1 | 0 | 0 | 1 | L130 `: !page ?`（JSX 表达式误报） |
+| `main.tsx` | 21 | 11 | 8 | 0 | 2 | 10 | 8 处 TS/JSX 表达式误报（L65/L495/L638/L651/L784×3/L787）；L117/L156 `SuzuBase`（品牌名） |
+| `notification-admin.tsx` | 8 | 8 | 0 | 0 | 0 | 0 | — |
+| `notification-center.tsx` | 2 | 1 | 1 | 0 | 0 | 1 | L149 `Promise`（TS 误报） |
+| `notification-settings.tsx` | 18 | 17 | 1 | 0 | 0 | 1 | L22 `Promise`（TS 误报） |
+| `oauth-consent.tsx` | 12 | 12 | 0 | 0 | 0 | 0 | — |
+| `permissions-settings.tsx` | 37 | 31 | 6 | 0 | 0 | 6 | L9 `= Omit`、L13 `; record: Record`、L41 `id === subject.id) &&`、L54/L85 `Promise`、L77 `(layer: L, ...`（TS 误报） |
+| `portal.tsx` | 59 | 57 | 2 | 0 | 0 | 2 | L328/L856 `Promise`（TS 误报） |
+| `print.tsx` | 13 | 13 | 0 | 0 | 0 | 0 | — |
+| `property-panel.tsx` | 7 | 1 | 6 | 0 | 0 | 6 | 5 处 `Promise`、L430 `setRoundingMode(... as NonNullable`（TS 误报） |
+| `recycle-bin.tsx` | 3 | 2 | 1 | 0 | 0 | 1 | L25 `Promise`（TS 误报） |
+| `related.tsx` | 1 | 0 | 1 | 0 | 0 | 1 | L78 `: !page ?`（JSX 表达式误报） |
+| `settings.tsx` | 85 | 81 | 4 | 0 | 0 | 4 | L288/L316/L460 `Promise`、L533 `void api`（TS 误报） |
+| `spaces.tsx` | 59 | 53 | 6 | 0 | 0 | 6 | L543/L755×2/L808/L862×2 `Promise`（TS 误报） |
+| `tenant-admin-panels.tsx` | 62 | 61 | 1 | 0 | 0 | 1 | L247 `(acc`（箭头函数误报） |
+| `view-settings.tsx` | 3 | 0 | 3 | 0 | 0 | 3 | L105/L173 `Promise`、L289 `= 3 \|\| sortFields.length`（TS 误报） |
+| `watermark.tsx` | 1 | 1 | 0 | 0 | 0 | 0 | `SAMPLE` 已双语化为 `t('f1Watermark')` |
+| `workflow-batch.tsx` | 8 | 8 | 0 | 0 | 0 | 0 | — |
+| `workflow-runtime.tsx` | 5 | 3 | 2 | 0 | 0 | 2 | L116 `0 && !repairing &&`、L215 `: !page ?`（JSX 表达式误报） |
+| `workflow-settings.tsx` | 45 | 43 | 2 | 0 | 0 | 2 | L32 `id === rule.id) &&`、L116 `Promise`（TS/JSX 误报） |
+| **合计** | **847** | **764** | **79** | **2** | **2** | **83** | `764 + 83 = 847` |
+
+---
+
+## 三、组件目录与字段注册表一对一对账表
+
+核对基准：`packages/shared-types/src/fields.ts` 中 `fieldContract` 定义 **24** 个 `FieldType`，其中 `layout` 拆分为 `group`、`label`、`separator`、`blank` 共 **4** 种版式组件；`apps/web/src/i18n.tsx` 中 `componentNames` 共 **28** 项（24 字段类型 + 4 版式子项）；`apps/web/src/component-catalog.ts` 中 `componentCatalog` 共 **31** 个组件（提交 `a59b17f` 补齐了 `selection-group`），**31/31 均具备完整的 `ja`/`zh` 名称（`name`）与用途说明（`description`）**。
+
+| 字段注册表类型（`FieldType`） | 组件目录条目 ID | 分类 | 日文名（`ja`） | 中文名（`zh`） | 日/中用途齐全 |
+| --- | --- | --- | --- | --- | --- |
+| `text` | `common-text` | `common` | 文字入力 | 单行文本 | 齐全 |
+| `text` (`preset: 'address'`) | `input-address` | `input` | 住所 | 地址 | 齐全 |
+| `multiline` | `common-multiline` | `common` | 文章 | 多行文本 | 齐全 |
+| `number` | `common-number` | `common` | 数字 | 数字 | 齐全 |
+| `number` (`preset: 'money'`) | `input-money` | `input` | お金 | 金额 | 齐全 |
+| `radio` | `selection-radio` | `selection` | 選択肢（ボタン） | 单选按钮 | 齐全 |
+| `checkbox` | `selection-checkbox` | `selection` | チェックボックス | 复选框 | 齐全 |
+| `checkbox` (`preset: 'single-check'`) | `common-check` | `common` | チェック | 勾选框 | 齐全 |
+| `select` | `common-select` | `common` | 選択肢 | 下拉选择 | 齐全 |
+| `select` | `selection-select` | `selection` | 選択肢（単一） | 下拉单选 | 齐全 |
+| `multiselect` | `selection-multiselect` | `selection` | 複数選択リスト | 多选列表 | 齐全 |
+| `date` | `common-date` | `common` | 日付 | 日期 | 齐全 |
+| `time` | `input-time` | `input` | 時刻 | 时间 | 齐全 |
+| `datetime` | `input-datetime` | `input` | 日時 | 日期时间 | 齐全 |
+| `url` | `input-url` | `input` | リンク | 链接 | 齐全 |
+| `phone` | `input-phone` | `input` | 電話番号 | 电话号码 | 齐全 |
+| `email` | `input-email` | `input` | メール | 邮箱 | 齐全 |
+| `autoNumber` | `system-autoNumber` | `system` | 自動採番 | 自动编号 | 齐全 |
+| `attachment` | `common-attachment` | `common` | ファイル | 附件 | 齐全 |
+| `user` | `common-user` | `common` | 担当者 | 负责人 | 齐全 |
+| `organization` | `input-organization` | `input` | 組織・部署 | 组织・部门 | 齐全 |
+| `group` | `selection-group` | `selection` | グループ選択 | 用户组选择 | 齐全 |
+| `richText` | `input-richText` | `input` | 書式メモ | 富文本 | 齐全 |
+| `calculation` | `integration-calculation` | `integration` | 計算 | 自动计算 | 齐全 |
+| `lookup` | `integration-lookup` | `integration` | 他アプリ参照 | 引用其他应用 | 齐全 |
+| `table` | `system-table` | `system` | 明細表 | 明细表 | 齐全 |
+| `related` | `integration-related` | `integration` | 関連レコード | 关联记录 | 齐全 |
+| `layout` (`layoutKind: 'group'`) | `layout-group` | `layout` | グループ | 分组框 | 齐全 |
+| `layout` (`layoutKind: 'label'`) | `layout-label` | `layout` | ラベル | 文字说明 | 齐全 |
+| `layout` (`layoutKind: 'separator'`) | `layout-separator` | `layout` | 区切り線 | 分隔线 | 齐全 |
+| `layout` (`layoutKind: 'blank'`) | `layout-blank` | `layout` | 空白 | 留白 | 齐全 |
+
+- **组件总数**：`31`（覆盖全部 24 个 `FieldType` + 4 个版式子项 + 4 个常用/预设快捷组件）
+- **ja/zh 名称与用途齐全数**：`31 / 31`（`componentNames` 注册表 `28 / 28` 齐全）
+
+---
+
+## 四、浏览器测试定位器变更表
+
+本轮收尾提交（`b9fc6d3` 之后）**未修改**任何 `test/browser/` 文件；F-1 全阶段（提交 `1bbe6e8` 至 `b9fc6d3`）对 `test/browser/` 的全部改动如下（仅同步已双语化的界面按钮/标签/提示定位器，**所有测试逻辑、数据与断言条件均未放宽或删除**）：
+
+| 文件 | 旧定位器 | 新定位器 | 变更类型 |
+| --- | --- | --- | --- |
+| `test/browser/designer-ds4.test.cjs` | `button('Back to records')`（3 处：L174/L180/L215） | `button('レコード一覧に戻る')` | 仅定位器同步，断言不变 |
+| `test/browser/gate1.test.cjs` | `page.getByRole('region', { name: 'Record version conflict' })`（2 处：L103/L104） | `page.getByRole('region', { name: 'レコードのバージョンの競合' })` | 仅定位器同步，断言不变 |
+| `test/browser/gate2.test.cjs` | `page.getByRole('dialog', { name: 'Confirm workflow action' })` | `page.getByRole('dialog', { name: 'ワークフロー操作の確認' })` | 仅定位器同步，断言不变 |
+| `test/browser/gate2.test.cjs` | `page.getByRole('button', { name: /Notifications, \d+ unread/ })` | `page.getByRole('button', { name: /通知、未読\d+件/ })` | 仅定位器同步，断言不变 |
+| `test/browser/management.test.cjs` | `button('Organizations')` / `getByLabel('New organization')` / `button('Create organization')` | `button('組織')` / `getByLabel('新しい組織')` / `button('組織を作成')` | 仅定位器同步，断言不变 |
+| `test/browser/management.test.cjs` | `button('Groups')` / `getByLabel('New group')` / `button('Create group')` | `button('グループ')` / `getByLabel('新しいグループ')` / `button('グループを作成')` | 仅定位器同步，断言不变 |
+| `test/browser/management.test.cjs` | `getByLabel('Group name')` / `button('Save group')` / `button('Back to applications')` | `getByLabel('グループ名')` / `button('グループを保存')` / `button('アプリ一覧に戻る')` | 仅定位器同步，断言不变 |
+| `test/browser/management.test.cjs` | `button('Preflight and publish')` / `getByText('Draft preflight passed and the schema was published.')` / `button('Back to records')`（2 处） | `button('確認して公開')` / `getByText('事前チェックが完了し、アプリの設定を公開しました。')` / `button('レコード一覧に戻る')` | 仅定位器同步，断言不变 |
+| `test/browser/management.test.cjs` | `button('Restore record 2')` / `button('Confirm restore of record 2')` | `button('レコード 2 を復元')` / `button('レコード 2 の復元を確認')` | 仅定位器同步，断言不变 |
+| `test/browser/management.test.cjs` | `button('Permissions')` / `Add application rule` / `Application permissions` / `Add record rule` / `Record permissions` / `Add field rule` / `Field permissions` | `button('権限')` / `アプリの権限ルールを追加` / `アプリの権限` / `レコードの権限ルールを追加` / `レコードの権限` / `項目の権限ルールを追加` / `項目の権限` | 仅定位器同步，断言不变 |
+| `test/browser/management.test.cjs` | `Subject` / `Add condition` / `Condition field` / `Value` / `Field`（权限规则与预览表单） | `対象` / `条件を追加` / `項目` / `値` / `フィールド` | 仅定位器同步，断言不变 |
+| `test/browser/management.test.cjs` | `Save permissions to draft` / `Permissions saved to the draft.` / `Target user` / `Preview scope` / `Evaluate permissions` / `1 records matched the conditions.` | `権限を下書きに保存` / `権限を下書きに保存しました。` / `確認するユーザー` / `確認範囲` / `権限を確認する` / `1 件のレコードが条件に一致しました。` | 仅定位器同步，断言不变 |
+| `test/browser/r2-charts.test.cjs` | `svg[aria-label="Column chart"]`（2 处）/ `svg[aria-label="Bar chart"]` / `button` `'Charts'` | `svg[aria-label="縦棒グラフ"]` / `svg[aria-label="横棒グラフ"]` / `button` `'グラフ'` | 仅定位器同步，断言不变 |
+| `test/browser/r2-customization.test.cjs` | `mobile.getByText('Customization is disabled on mobile screens.')` | `mobile.getByText('モバイル画面ではカスタマイズは無効です。')` | 仅定位器同步，断言不变 |
+| `test/browser/r3-spaces.test.cjs` | `getByRole('heading', { name: 'Space settings' })` | `getByRole('heading', { name: 'スペース設定' })` | 仅定位器同步，断言不变 |
+| `test/browser/r4-portals.test.cjs` | `'Portals'` / `'Edit: Browser Portal'` / `'Widget type'` / `/Published version 1/` / `'v1 · PUBLISHED'` | `'ポータル一覧'` / `'Browser Portalを編集'` / `'ブロックの種類'` / `/バージョン 1 を公開しました。/` / `'v1 · 公開済み'` | 仅定位器同步，断言不变 |
+| `test/browser/r7-w2fgj.test.cjs` | `/Notifications,/`（2 处）/ `/Notifications, 2 unread/` | `/通知、未読/` / `/通知、未読2件/` | 仅定位器同步，断言不变 |
+| `test/browser/r7-w2q11.test.cjs` | `region` `'Deleted applications'` / `button` `'Restore'` / `button` `'Restore without a space'`（2 处） | `region` `'削除済みアプリ'` / `button` `'復元'` / `button` `'スペースに属さないアプリとして復元'` | 仅定位器同步，断言不变 |
+| `test/browser/r7-wave1.test.cjs` | `getByRole('button', { name: 'Back to record' })` | `getByRole('button', { name: 'レコードに戻る' })` | 仅定位器同步，断言不变 |
+
+**断言不变声明**：上述 11 个浏览器测试文件中的所有变更均严格限于界面按钮、区域、表单控件或状态文本的可访问名称同步，原有 HTTP 状态校验、数据结构断言、边界条件判断及回归预期全部保持原样。
+
+---
+
+## 五、API 附带项排查（`apps/api` 用户可见硬编码字符串）
+
+检索 `apps/api/src/` 后，会被前端直接呈现给用户的硬编码字符串分为两类：
+
+### 1. 可由前端映射处理（固定枚举 / 固定兜底文本）
+
+| API 位置 | 原始字符串 | 处理方式 / 现状 |
+| --- | --- | --- |
+| `apps/api/src/notifications.ts:174,183,189` | `title: 'Notification'`（无权限或对象已不可见时的脱敏标题） | 前端 [notification-center.tsx](file:///opt/suzubase-verify-final/apps/web/src/notification-center.tsx#L174) **已映射**为 `t('f1NoticeFallback')`；`useDesktopNotifications`（251 行）当前未做同等映射，可按同条件补齐 |
+| `apps/api/src/notifications.ts:415-416` | `title: 'Deployment backup failed'` / `body: 'A backup operation failed. Check deployment logs and local alerts for diagnostics.'` | 固定系统通知文案，前端可通过精确匹配 `title`/`body` 映射到 `i18n.tsx`（前提是不依赖动态参数） |
+| `apps/api/src/notification-planner.ts:134`、`apps/api/src/automation.ts:2553` | `'Record notification'` / `'Automation notification'`（通知标题模板为空时的默认兜底） | 前端可对固定默认标题做字典映射（注：若用户手工配置了同名英文字面量标题也会被命中） |
+| `apps/api/src/automation.ts:1292,1335` | `'Automation problem chain paused'` / `'Automation chain stopped'` / `'An automation chain exceeded the five-run depth limit.'` | 固定告警标题/正文，前端可直接按固定字符串映射；其中 `1293` 行的条件分支正文若含固定值也可映射 |
+| `apps/api/src/spaces.ts:218` | `title: 'General'`（新建空间默认话题名） | 前端可在渲染话题时对 `topic.isDefault && topic.title === 'General'` 做本地化显示 |
+| `apps/api/src/api.ts`（前端对应 `apps/api` 状态码） | HTTP `403`/`404` 在 [api.ts](file:///opt/suzubase-verify-final/apps/web/src/api.ts#L69) 硬编码为 `'権限がありません'`、`输入错误兜底` 为 `'入力内容をご確認ください。'`、`网络错误兜底` 为 `'リクエストに失敗しました。'` | 建议在后续迭代将 `ApiError` / `message()` 接入语言偏好（当前 `api.ts` 为纯模块函数且含 `403/404` 固定文案） |
+
+### 2. 无法仅靠前端映射的待办清单（需 API 侧结构化 `code + params` 改造）
+
+| API 位置 | 硬编码内容 | 无法前端直接映射的原因 / 改造建议 |
+| --- | --- | --- |
+| `apps/api/src/spaces.ts:497-498, 821-822` | `'Tenant admin joined a members-only space'`、`A tenant administrator used controlled elevation to join the space "${space.name}".`、`Reminder in space "${access.space.name}"`、`'You were mentioned in a space topic.'` | 含动态插值 `${space.name}` 并持久化入 `notifications` 表；需在通知记录增加结构化 `templateKey` / `templateParams` 或后端按用户语言生成 |
+| `apps/api/src/automation.ts:1498-1499, 2041-2042` | `'Automation schedule backlog is growing'`（正文含 `${totals.backlog}` 与 `${alertThreshold}`）、`'Date-relative reminders were missed'`（正文含 `${totals.missed}`） | 正文带动态计数插值，前端无法无歧义逆向解析；需返回结构化消息键与参数 |
+| `apps/api/src/import.ts:2022-2083, 2137`、`apps/api/src/export.ts` | 迁移差异报告 `notInherited[].reason`、校验摘要 `hashNote`、`SENSITIVE_DATA_NOTICE` | 包含规则 ID、版本号、字段 ID 等动态拼装句；需拆分 `reasonCode + params` 后由前端 `i18n.tsx` 渲染 |
+| `apps/api/src/app-schema.ts:822,838,920,1355-1423` | 空间模板创建后的 `convertedFields[].reason`、`droppedActions[].reason` 及预检问题 `reason` | 空间模板创建提示与预检结果直接透传服务端 `reason` 字符串；需补充稳定错误码后再在前端映射 |
+| `apps/api/src/app-schema.ts`、`admin-collab.ts`、`records.ts`、`tenant-admin.ts` 等 | 各类 `BadRequestException` / `ConflictException` / `ServiceUnavailableException` 的 `body.message`（如 `'Action target application does not exist'` 等） | 目前前端 `ApiError` 对非 403/404 直接透传 `body.message`；需在 API 错误体中统一携带稳定 `code`（与参数）后由前端查表本地化 |
+
+---
+
+## 六、自测结果
+
+在 `PATH` 前置 `/opt/node24/bin`（Node `v24.11.1`，pnpm `12.21.0`）下执行全部自测，结果如下：
+
+1. **全仓构建（`pnpm -r build`）**：**PASSED**
+   - `packages/shared-types build` (`tsc`): Done in 3s
+   - `packages/db build` (`tsc`): Done in 11.8s
+   - `apps/web build` (`tsc --noEmit && vite build`): 201 modules transformed，built in 8.10s
+   - `apps/api build` (`tsc`): Done in 34.6s
+2. **全仓类型检查（`pnpm -r typecheck`）**：**PASSED**
+   - `packages/shared-types typecheck`: Done in 1.9s
+   - `apps/web typecheck`: Done
+   - `packages/db typecheck`: Done in 10.8s
+   - `apps/api typecheck`: Done in 26.9s
+3. **DS-0 存量兼容校验（`node test/designer-compat/validate.cjs`）**：**PASSED**
+   - 8 个样本全部 `OK`（`showcase-customers.json`、`showcase-deals.json`、`showcase-invoices.json`、`showcase-tasks.json`、`showcase-test-nippo.json`、`synthetic-group-layout.json`、`synthetic-lookup-formula.json`、`synthetic-subtable-formula.json`），`DS-0 validation PASSED`。
+4. **词典完整性 AST + VM 校验（使用 `typescript` AST 解析 `apps/web/src/i18n.tsx` 并在 `node:vm` 中求值校验）**：**PASSED**
+   - `messages` 总键数：`1,538` 键
+   - 空值 / 格式异常 / `{placeholder}` 占位符不一致：`0`
+   - `ja === zh` 项数：`31` 项，全部为真实共用技术缩写（`JavaScript`、`CSS`、`Shift JIS`、`ISO`、`UTF-8`、`HTML`、`URL`、`HTTP`、`CIDR`）或日语/中文同形汉字词（`行`、`成功`、`用途`、`通知`、`操作`、`列`、`数字`、`保存`、`{month}月`、`内容`、`条件`、`平均`、`保存中…`、`段落`、`日`、`{count} 行`、` · 行 {row}`），无同语误填
+   - 跨语言污染检查：`zh` 字段含日语假名 `0` 条；`ja` 字段含纯简体中文句或英文整句 `0` 条
+   - `componentNames`：`28 / 28` 齐全；`componentCategories`：`6 / 6` 齐全；`oauthScopeLabels`：`9 / 9` 均有效指向 `messages` 键
+5. **9 个收尾目标文件 AST 复核**：**PASSED**
+   - 确认 9 个目标文件内已无面向用户的硬编码英文/日文残留句（仅保留 `settings.tsx` 内部页签键、`integrations.tsx` `openTab(...)` 参数、`import-export.tsx` `sbm1_…` 占位示例、`automation-rule-builder.tsx` `'Asia/Tokyo'` 默认时区及 `main.tsx:49` `console.error` 开发日志）。
