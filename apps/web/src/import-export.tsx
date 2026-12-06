@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import { useEffect, useState } from 'react';
 import { api, appPath, download, json, message, response, type App, type Session } from './api';
 
@@ -60,6 +61,7 @@ type AppSummary = { id: string; name: string; code: string };
 const jobPath = (id: string) => '/imports/' + id;
 
 export function ImportWizard({ session }: { session: Session }) {
+  const { t } = useLanguage();
   const { token } = session;
   const [jobs, setJobs] = useState<MigrationJob[]>([]);
   const [detail, setDetail] = useState<JobDetail>();
@@ -105,14 +107,10 @@ export function ImportWizard({ session }: { session: Session }) {
   }
 
   return <div className="stack">
-    <div className="inline spread"><h2>Import migration package</h2></div>
-    <p className="muted">Restore an application from a sealed migration package exported by another
-      deployment. The package contains complete business data and must be handled as sensitive data.
-      Imports always create a new application; nothing is overwritten.</p>
-    <p className="muted">Boundary: this migration package is not a disaster backup, and a deployment
-      backup is not a migration tool. Use deployment backups for disaster recovery of a whole
-      deployment; use this package only to move one application.</p>
-    <label>Package file (.zip)
+    <div className="inline spread"><h2>{t('f1ImportPackage')}</h2></div>
+    <p className="muted">{t('f1ImportPackageHelp')}</p>
+    <p className="muted">{t('f1MigrationBoundary')}</p>
+    <label>{t('f1PackageFile')}
       <input type="file" accept=".zip,application/zip" disabled={busy} onChange={(event) => {
         const file = event.target.files?.[0];
         if (file) void run(() => upload(file));
@@ -126,7 +124,7 @@ export function ImportWizard({ session }: { session: Session }) {
         <button type="button" disabled={busy} onClick={() => void run(() => open(job.id))}>
           {detail?.id === job.id ? 'Refresh' : 'Open'}</button>
       </div>)}
-      {!jobs.length && <p className="muted">No import jobs yet.</p>}
+      {!jobs.length && <p className="muted">{t('f1NoImportJobs')}</p>}
     </div>
     {detail && <JobPanel key={detail.id + detail.status + detail.stage} job={detail} apps={apps}
       directory={directory} busy={busy} run={run} open={open} token={token}
@@ -140,12 +138,13 @@ function MappingRows({ title, suggestions, current, members, onChange }: {
   members: { id: string; label: string }[];
   onChange: (sourceId: string, targetId: string) => void;
 }) {
+  const { t } = useLanguage();
   if (!suggestions.length) return null;
   return <fieldset className="stack"><legend>{title}</legend>
     {suggestions.map((entry) => <label key={entry.sourceId} className="inline spread">
       <span>{entry.label}</span>
       <select value={current[entry.sourceId] ?? ''} onChange={(event) => onChange(entry.sourceId, event.target.value)}>
-        <option value="">Not mapped</option>
+        <option value="">{t('f1Unmapped')}</option>
         {[...entry.candidates, ...members.filter((member) =>
           !entry.candidates.some((candidate) => candidate.id === member.id))]
           .map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
@@ -164,6 +163,7 @@ function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken
   channel: (jobId: string, suffix: string, body?: unknown) => Promise<MigrationJob>;
   audit: { id: string; action: string; objectType: string; createdAt: string }[];
 }) {
+  const { t } = useLanguage();
   const [users, setUsers] = useState(job.userMapping);
   const [groups, setGroups] = useState(job.groupMapping);
   const [organizations, setOrganizations] = useState(job.organizationMapping);
@@ -181,26 +181,26 @@ function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken
         second copy of the application. This is never done silently.</p>
       <button type="button" disabled={busy} onClick={() => void run(async () => {
         await api(jobPath(job.id) + '/mappings', token, json('PUT', { confirmDuplicate: true }));
-      })}>Confirm creating a second copy</button>
+      })}>{t('f1ConfirmImportCopy')}</button>
     </div>}
     {job.status === 'uploaded' && <button type="button" className="primary" disabled={busy}
       onClick={() => void run(() => api(jobPath(job.id) + '/validate', token, json('POST')))}>
-      Run preflight validation</button>}
-    {job.errorReport && <div className="stack"><h4>Preflight error report</h4>
+      {t('f1RunPreflight')}</button>}
+    {job.errorReport && <div className="stack"><h4>{t('f1PreflightErrorReport')}</h4>
       <ul>{job.errorReport.errors.map((entry, index) => <li key={index}>
         {entry.object}: {entry.message}
         {entry.referrer && ' · referrer ' + entry.referrer}
         {entry.missingTarget && ' · missing ' + entry.missingTarget}</li>)}</ul>
       <button type="button" onClick={() => void download(jobPath(job.id) + '/error-report', token,
-        'import-error-report.json')}>Download error report</button></div>}
+        'import-error-report.json')}>{t('f1DownloadReport')}</button></div>}
     {(job.status === 'staging' || job.status === 'ready') && <>
-      <MappingRows title="User mapping (existing target users only; accounts are never created)"
+      <MappingRows title={t('f1UserMapping')}
         suggestions={job.suggestions.users} current={users} members={members}
         onChange={(sourceId, targetId) => setUsers({ ...users, [sourceId]: targetId })} />
-      <MappingRows title="Group mapping" suggestions={job.suggestions.groups}
+      <MappingRows title={t('f1GroupMapping')} suggestions={job.suggestions.groups}
         current={groups} members={(directory?.groups ?? []).map((group) => ({ id: group.id, label: group.name }))}
         onChange={(sourceId, targetId) => setGroups({ ...groups, [sourceId]: targetId })} />
-      <MappingRows title="Organization mapping" suggestions={job.suggestions.organizations}
+      <MappingRows title={t('f1OrganizationMapping')} suggestions={job.suggestions.organizations}
         current={organizations}
         members={(directory?.organizations ?? []).map((org) => ({ id: org.id, label: org.name }))}
         onChange={(sourceId, targetId) => setOrganizations({ ...organizations, [sourceId]: targetId })} />
@@ -210,36 +210,35 @@ function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken
         await api(jobPath(job.id) + '/mappings', token, json('PUT', {
           users: prune(users), groups: prune(groups), organizations: prune(organizations),
         }));
-      })}>Save mappings</button>
-      <fieldset className="stack"><legend>Migration channel (decision 7)</legend>
-        <p className="muted">Restore writes run only over this channel, with a token bound to this
-          job and application. It expires at the earlier of 24 hours or the job ending.</p>
+      })}>{t('f1SaveMapping')}</button>
+      <fieldset className="stack"><legend>{t('f1MigrationChannel')}</legend>
+        <p className="muted">{t('f1MigrationTokenHelp')}</p>
         <div className="inline">
           <button type="button" disabled={busy} onClick={() => void run(async () => {
             const issued = await api<{ token: string; expiresAt: string }>(
               jobPath(job.id) + '/migration-token', token, json('POST'));
             setIssuedToken(issued); setMigrationToken(issued.token);
-          })}>Issue migration token</button>
-          <input aria-label="Migration token" value={migrationToken}
+          })}>{t('f1IssueMigrationToken')}</button>
+          <input aria-label={t('f1MigrationToken')} value={migrationToken}
             onChange={(event) => setMigrationToken(event.target.value)} placeholder="sbm1_…" />
         </div>
-        {issuedToken && <p role="status">Token (shown once): <code>{issuedToken.token}</code>
+        {issuedToken && <p role="status">{t('f1TokenOnce')} <code>{issuedToken.token}</code>
           · expires {new Date(issuedToken.expiresAt).toLocaleString()}</p>}
         <div className="inline">
           <button type="button" disabled={busy || !migrationToken}
-            onClick={() => void run(() => channel(job.id, '/run'))}>Run restore now</button>
+            onClick={() => void run(() => channel(job.id, '/run'))}>{t('f1RunRestoreNow')}</button>
           <button type="button" disabled={busy || !migrationToken}
-            onClick={() => void run(() => channel(job.id, '/queue-run'))}>Queue restore on worker</button>
+            onClick={() => void run(() => channel(job.id, '/queue-run'))}>{t('f1QueueRestore')}</button>
           {job.stage === 'writing' && <button type="button" disabled={busy}
             onClick={() => void run(() => api(jobPath(job.id) + '/resume', token, json('POST')))}>
-            Resume after interruption</button>}
+            {t('f1ResumeImport')}</button>}
         </div>
       </fieldset>
     </>}
     {!!pending.assignees?.length && <fieldset className="stack">
-      <legend>Assignees to resolve (never defaulted to the operator)</legend>
+      <legend>{t('f1ResolveAssignees')}</legend>
       {pending.assignees.map((entry) => <div key={entry.recordId} className="inline spread">
-        <span>Record {entry.sourceRecordNo ?? entry.recordId} · source user {entry.sourceUserId}</span>
+        <span>{t('viewRecord')} {entry.sourceRecordNo ?? entry.recordId} · source user {entry.sourceUserId}</span>
         <span className="inline">
           <select id={'assignee-' + entry.recordId}>
             {members.map((member) => <option key={member.id} value={member.id}>{member.label}</option>)}
@@ -248,27 +247,25 @@ function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken
             channel(job.id, '/resolve-assignees', { items: [{
               recordId: entry.recordId, sourceUserId: entry.sourceUserId,
               userId: (document.getElementById('assignee-' + entry.recordId) as HTMLSelectElement).value,
-            }] }))}>Reassign</button>
+            }] }))}>{t('f1Reassign')}</button>
           <button type="button" disabled={busy || !migrationToken} onClick={() => void run(() =>
             channel(job.id, '/resolve-assignees', { items: [{
               recordId: entry.recordId, sourceUserId: entry.sourceUserId, userId: null,
-            }] }))}>Accept no assignee</button>
+            }] }))}>{t('f1AcceptUnassigned')}</button>
         </span></div>)}
     </fieldset>}
     {!!pending.dependencies?.length && <fieldset className="stack">
-      <legend>Cross-application dependencies</legend>
+      <legend>{t('f1AppDependencies')}</legend>
       {pending.dependencies.map((entry) => <DependencyResolver key={entry.sourceFieldId}
         entry={entry} apps={apps} token={token} busy={busy} migrationToken={migrationToken}
         channel={channel} jobId={job.id} run={run} />)}
     </fieldset>}
-    {!!pending.droppedAcl?.length && <div className="stack"><h4>Permissions not restored (default-deny)</h4>
+    {!!pending.droppedAcl?.length && <div className="stack"><h4>{t('f1PermissionsOmitted')}</h4>
       <ul>{pending.droppedAcl.map((entry, index) => <li key={index}>
-        {entry.layer} · {entry.action} · {entry.subjectKind} {entry.sourceSubjectId} (unmapped)</li>)}</ul></div>}
+        {entry.layer} · {entry.action} · {entry.subjectKind} {entry.sourceSubjectId} {t('f1Unmapped')}</li>)}</ul></div>}
     {!!pending.automation?.manualActions?.length && <div className="stack" role="alert">
       <h4>Manual actions required after import ({pending.automation.manualActions.length} outstanding)</h4>
-      <p className="error">These manual actions are still outstanding. Imported automation rules stay
-        disabled drafts and webhook endpoints cannot deliver until an administrator completes every
-        item below in the target environment. Nothing on this list is done automatically.</p>
+      <p className="error">{t('f1PendingMigrationHelp')}</p>
       <ul>{pending.automation.manualActions.map((entry, index) => <li key={index}>
         {entry.kind === 'webhook-credential'
           ? <>Webhook credential to supply: endpoint &quot;{entry.name}&quot; ({entry.url})
@@ -279,8 +276,8 @@ function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken
             : <>{entry.kind}: {entry.name ?? entry.sourceRuleId ?? ''}{entry.note ? ' — ' + entry.note : ''}</>}
       </li>)}</ul>
     </div>}
-    {report && <div className="stack"><h4>Restore verification &amp; difference report</h4>
-      <table><thead><tr><th>Object</th><th>Source</th><th>Target</th><th>Match</th></tr></thead>
+    {report && <div className="stack"><h4>{t('f1RestoreVerification')}</h4>
+      <table><thead><tr><th>{t('f1ComparedObject')}</th><th>{t('f1Source')}</th><th>{t('f1Target')}</th><th>{t('f1Match')}</th></tr></thead>
         <tbody>{Object.keys(report.counts.source).map((key) => <tr key={key}>
           <td>{key}</td><td>{report.counts.source[key]}</td><td>{report.counts.target[key] ?? '—'}</td>
           <td>{report.counts.matches[key] ? 'yes' : 'no'}</td></tr>)}</tbody></table>
@@ -291,28 +288,28 @@ function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken
         · ACL samples consistent: {report.verification.acl.consistent ? 'yes' : 'no'}
         · Notification/outbox events produced: {report.verification.outboxEventsProduced}</p>
       <p>{report.difference.hashNote}</p>
-      {!!report.difference.notInherited.length && <><h5>Not inherited</h5>
+      {!!report.difference.notInherited.length && <><h5>{t('f1NotInherited')}</h5>
         <ul>{report.difference.notInherited.map((entry, index) => <li key={index}>
           {entry.item}: {entry.reason}</li>)}</ul></>}
-      {!!report.difference.pendingTokenReissues.length && <><h5>API tokens to re-issue</h5>
+      {!!report.difference.pendingTokenReissues.length && <><h5>{t('f1ReissueApiTokens')}</h5>
         <ul>{report.difference.pendingTokenReissues.map((entry, index) => <li key={index}>
           {entry.name} ({entry.scope}){entry.reissuedAt ? ' · re-issued' : ''}</li>)}</ul></>}
       {!!report.difference.externalSystemsToNotify.length && <p>
-        External systems to notify: {report.difference.externalSystemsToNotify.join(', ')}</p>}
+        {t('f1ExternalSystemsToNotify')} {report.difference.externalSystemsToNotify.join(', ')}</p>}
     </div>}
     <div className="inline">
       {(job.status === 'uploaded' || job.status === 'staging' || job.status === 'ready') &&
         <button type="button" className="danger" disabled={busy} onClick={() => void run(() =>
-          api(jobPath(job.id) + '/cancel', token, json('POST')))}>Cancel import &amp; purge</button>}
+          api(jobPath(job.id) + '/cancel', token, json('POST')))}>{t('f1CancelAndPurge')}</button>}
       {job.status === 'ready' && report && (job.completion === 'complete'
         ? <button type="button" className="primary" disabled={busy} onClick={() => void run(() =>
-            api(jobPath(job.id) + '/activate', token, json('POST')))}>Activate application</button>
-        : <button type="button" className="primary" disabled title="Resolve every pending item first">
-            Activate application</button>)}
+            api(jobPath(job.id) + '/activate', token, json('POST')))}>{t('f1ActivateApp')}</button>
+        : <button type="button" className="primary" disabled title={t('f1ResolvePendingFirst')}>
+            {t('f1ActivateApp')}</button>)}
       {job.status === 'ready' && !report && <p className="muted">
-        Activation unlocks only after the verification &amp; difference report exists.</p>}
+        {t('f1ActivationVerificationHelp')}</p>}
     </div>
-    {!!audit.length && <details><summary>Migration channel audit trail</summary>
+    {!!audit.length && <details><summary>{t('f1MigrationAuditTrail')}</summary>
       <ul>{audit.map((entry) => <li key={entry.id}>{entry.action} · {entry.objectType} ·{' '}
         {new Date(entry.createdAt).toLocaleString()}</li>)}</ul></details>}
   </div>;
@@ -324,6 +321,7 @@ function DependencyResolver({ entry, apps, token, busy, migrationToken, channel,
   channel: (jobId: string, suffix: string, body?: unknown) => Promise<MigrationJob>;
   jobId: string; run: (operation: () => Promise<unknown>) => Promise<void>;
 }) {
+  const { t } = useLanguage();
   const [targetAppId, setTargetAppId] = useState('');
   const [fields, setFields] = useState<{ fieldId: string; code: string; name: string }[]>([]);
   useEffect(() => {
@@ -334,13 +332,13 @@ function DependencyResolver({ entry, apps, token, busy, migrationToken, channel,
   const foreign = entry.foreignFieldIds ?? [];
   return <div className="stack panel">
     <span>{entry.kind} field · source target application {entry.sourceAppCode ?? '—'}</span>
-    <label>Restore against application
+    <label>{t('f1RestoreReference')}
       <select value={targetAppId} onChange={(event) => setTargetAppId(event.target.value)}>
-        <option value="">Choose…</option>
+        <option value="">{t('f1Select')}</option>
         {apps.map((app) => <option key={app.id} value={app.id}>{app.name} ({app.code})</option>)}
       </select></label>
     {foreign.map((foreignId) => <label key={foreignId} className="inline spread">
-      <span>Source field {foreignId}</span>
+      <span>{t('f1SourceField')} {foreignId}</span>
       <select id={'depfield-' + entry.sourceFieldId + '-' + foreignId}>
         {fields.map((field) => <option key={field.fieldId} value={field.fieldId}>
           {field.name} ({field.code})</option>)}
@@ -351,10 +349,10 @@ function DependencyResolver({ entry, apps, token, busy, migrationToken, channel,
           [entry.sourceFieldId]: { action: 'map', targetAppId,
             fieldMappings: Object.fromEntries(foreign.map((foreignId) => [foreignId,
               (document.getElementById('depfield-' + entry.sourceFieldId + '-' + foreignId) as HTMLSelectElement).value])),
-          } } }))}>Map dependency</button>
+          } } }))}>{t('f1MapDependency')}</button>
       <button type="button" disabled={busy || !migrationToken}
         onClick={() => void run(() => channel(jobId, '/resolve-dependencies', { decisions: {
-          [entry.sourceFieldId]: { action: 'disable' } } }))}>Disable this reference</button>
+          [entry.sourceFieldId]: { action: 'disable' } } }))}>{t('f1DisableReference')}</button>
     </span>
   </div>;
 }
@@ -367,6 +365,7 @@ type Reissue = { jobId: string; name: string; scope: string; sourceTokenId: stri
 // Migration-package export (Wave A endpoints) plus the decision-6 list of
 // source API tokens that still have to be re-issued on this deployment.
 export function ExportPanel({ app, session }: { app: App; session: Session }) {
+  const { t } = useLanguage();
   const { token } = session;
   const base = appPath(app.id);
   const [jobs, setJobs] = useState<ExportJob[]>([]);
@@ -386,34 +385,29 @@ export function ExportPanel({ app, session }: { app: App; session: Session }) {
     finally { setBusy(false); }
   }
   return <div className="stack">
-    <h3>Migration package</h3>
-    <p className="muted">A sealed package carries the complete application — schema, records,
-      subtables, attachments, comments, history, workflows and configuration — for restore on
-      another deployment. It contains sensitive business data.</p>
-    <p className="muted">Boundary: this migration package is not a disaster backup, and a deployment
-      backup is not a migration tool. Disaster recovery of a whole deployment uses deployment
-      backups, never this package.</p>
+    <h3>{t('f1MigrationPackage')}</h3>
+    <p className="muted">{t('f1ExportPackageHelp')}</p>
+    <p className="muted">{t('f1ExportBoundary')}</p>
     {error && <p role="alert" className="error">{error}</p>}
     <div className="inline">
       <button type="button" className="primary" disabled={busy} onClick={() => void run(() =>
-        api(base + '/exports', token, json('POST')))}>Create export job</button>
+        api(base + '/exports', token, json('POST')))}>{t('f1CreateExportJob')}</button>
     </div>
     {jobs.map((job) => <div key={job.id} className="panel inline spread">
       <span>{new Date(job.createdAt).toLocaleString()} · {job.status} / {job.stage}
         {job.packageBytes ? ' · ' + job.packageBytes + ' bytes' : ''}{job.error ? ' · ' + job.error : ''}</span>
       <span className="inline">
         {(job.status === 'queued') && <button type="button" disabled={busy} onClick={() => void run(() =>
-          api(base + '/exports/' + job.id + '/run', token, json('POST')))}>Run</button>}
+          api(base + '/exports/' + job.id + '/run', token, json('POST')))}>{t('f1Run')}</button>}
         {job.status === 'sealed' && <button type="button" onClick={() => void download(
           base + '/exports/' + job.id + '/package', token, 'migration-package.zip')
-          .catch((error) => setError(message(error)))}>Download package</button>}
+          .catch((error) => setError(message(error)))}>{t('f1DownloadPackage')}</button>}
       </span>
     </div>)}
     {!!reissues.length && <div className="stack">
-      <h4>API tokens to re-issue (decision 6)</h4>
-      <p className="muted">Tokens from the source deployment were not restored — secrets never
-        travel. Re-issue each integration token here, then mark it done.</p>
-      {issued && <p role="status">New token (shown once): <code>{issued}</code></p>}
+      <h4>{t('f1ReissueApiTokens')}</h4>
+      <p className="muted">{t('f1ReissueTokenHelp')}</p>
+      {issued && <p role="status">{t('f1NewTokenOnce')} <code>{issued}</code></p>}
       {reissues.map((entry) => <div key={entry.jobId + entry.name} className="panel inline spread">
         <span>{entry.name} · scope {entry.scope}
           {entry.reissuedAt ? ' · re-issued ' + new Date(entry.reissuedAt).toLocaleString() : ' · pending'}</span>
@@ -425,7 +419,7 @@ export function ExportPanel({ app, session }: { app: App; session: Session }) {
           setIssued(created.token);
           await api(base + '/token-reissues/' + entry.jobId + '/mark', token,
             json('POST', { name: entry.name }));
-        })}>Re-issue &amp; mark</button>}
+        })}>{t('f1ReissueToken')}</button>}
       </div>)}
     </div>}
   </div>;

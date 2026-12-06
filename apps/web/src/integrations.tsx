@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, appPath, json, message, type App, type Session } from './api';
 
@@ -12,6 +13,7 @@ type WebhookConfig = { endpointId: string | null; events: string[]; enabled: boo
 const webhookEvents = ['record.created', 'record.updated', 'record.deleted', 'workflow.transitioned', 'workflow.rejected'] as const;
 
 function WebhookPanel({ app, session }: { app: App; session: Session }) {
+  const { t } = useLanguage();
   const { token } = session;
   const base = appPath(app.id);
   const [endpoints, setEndpoints] = useState<Endpoint[]>([]);
@@ -45,22 +47,21 @@ function WebhookPanel({ app, session }: { app: App; session: Session }) {
   }
 
   return <form className="stack" onSubmit={(event) => void save(event)}>
-    <h3>App webhook</h3>
-    <p className="muted">Send record and workflow events to one endpoint of this application.
-      Endpoints (URL, secret, validation) are managed under Automation → Webhook endpoints.</p>
+    <h3>{t('f1AppWebhook')}</h3>
+    <p className="muted">{t('f1AppWebhookHelp')}</p>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    <label>Endpoint <select name="endpointId" required value={config?.endpointId ?? ''} onChange={(event) =>
+    <label>{t('f1Endpoint')} <select name="endpointId" required value={config?.endpointId ?? ''} onChange={(event) =>
       setConfig((current) => current ? { ...current, endpointId: event.target.value } : current)}>
-      <option value="">Choose an endpoint</option>
+      <option value="">{t('f1ChooseEndpoint')}</option>
       {endpoints.map((endpoint) => <option key={endpoint.id} value={endpoint.id}>{endpoint.name} · {endpoint.url}</option>)}
     </select></label>
-    <fieldset><legend>Events</legend>
+    <fieldset><legend>{t('f1Events')}</legend>
       {webhookEvents.map((eventName) => <label key={eventName} className="option">
         <input type="checkbox" name={'event:' + eventName} defaultChecked={config?.events.includes(eventName)} /> {eventName}
       </label>)}
     </fieldset>
-    <label className="option"><input type="checkbox" name="enabled" defaultChecked={config?.enabled} /> Enabled</label>
-    <button className="primary">Save webhook configuration</button>
+    <label className="option"><input type="checkbox" name="enabled" defaultChecked={config?.enabled} /> {t('f1Enabled')}</label>
+    <button className="primary">{t('f1SaveWebhook')}</button>
   </form>;
 }
 
@@ -70,6 +71,7 @@ type BulkTask = {
 };
 
 function BulkDeletePanel({ app, session }: { app: App; session: Session }) {
+  const { t } = useLanguage();
   const { token } = session;
   const base = appPath(app.id) + '/bulk-delete';
   const [enabled, setEnabled] = useState<boolean>();
@@ -117,26 +119,25 @@ function BulkDeletePanel({ app, session }: { app: App; session: Session }) {
   }
 
   return <div className="stack">
-    <h3>Bulk delete</h3>
-    <p className="muted">Off by default. While off, the bulk-delete API answers 404 exactly like a missing feature.
-      A task freezes its record set at creation; execution re-checks every record through the normal delete path and reports per-record results.</p>
+    <h3>{t('f1BulkDelete')}</h3>
+    <p className="muted">{t('f1BulkDeleteHelp')}</p>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     <label className="option"><input type="checkbox" checked={enabled ?? false} disabled={enabled === undefined}
-      onChange={(event) => void toggle(event.target.checked)} /> Enable bulk delete for this application</label>
+      onChange={(event) => void toggle(event.target.checked)} /> {t('f1EnableBulkDelete')}</label>
     {enabled && <>
       <form className="stack" onSubmit={(event) => void createTask(event)}>
-        <label>Record IDs (one per line, at most 5000) <textarea name="recordIds" required rows={5} /></label>
-        <label>How was this set chosen? <input name="conditionSummary" required maxLength={500}
-          placeholder="e.g. List view ‘Old inquiries’ exported 2026-12-01" /></label>
-        <button>Create task (freezes the record set)</button>
+        <label>{t('f1BulkRecordIds')} <textarea name="recordIds" required rows={5} /></label>
+        <label>{t('f1BulkSetReason')} <input name="conditionSummary" required maxLength={500}
+          placeholder={t('f1BulkSetExample')} /></label>
+        <button>{t('f1CreateBulkTask')}</button>
       </form>
       <ul className="plain stack">{tasks.map((task) => <li key={task.id} className="stack">
         <span>{new Date(task.createdAt).toLocaleString()} · {task.conditionSummary} · {task.done}/{task.total} · <strong>{task.status}</strong></span>
         {task.failed.length > 0 && <details><summary>{task.failed.length} failures</summary>
           <ul>{task.failed.map((failure) => <li key={failure.recordId}>{failure.recordId} — {failure.error}</li>)}</ul></details>}
         <span className="inline">
-          {task.status !== 'completed' && <button onClick={() => void runTask(task.id, false)}>Execute task</button>}
-          {task.failed.length > 0 && task.status !== 'completed' && <button onClick={() => void runTask(task.id, true)}>Retry failed only</button>}
+          {task.status !== 'completed' && <button onClick={() => void runTask(task.id, false)}>{t('f1ExecuteTask')}</button>}
+          {task.failed.length > 0 && task.status !== 'completed' && <button onClick={() => void runTask(task.id, true)}>{t('f1RetryFailuresOnly')}</button>}
         </span>
       </li>)}</ul>
     </>}
@@ -146,22 +147,21 @@ function BulkDeletePanel({ app, session }: { app: App; session: Session }) {
 export function IntegrationsPanel({ app, session, openTab }: {
   app: App; session: Session; openTab: (tab: string) => void;
 }) {
+  const { t } = useLanguage();
   return <div className="stack">
-    <p className="muted">Everything that connects this application to other systems, in one place.</p>
+    <p className="muted">{t('f1IntegrationIntro')}</p>
     <ul className="plain stack">
-      <li><button type="button" onClick={() => openTab('Import / export')}>API tokens</button>
+      <li><button type="button" onClick={() => openTab('Import / export')}>{t('f1ApiTokens')}</button>
         <span className="muted"> — issue and revoke this app's API tokens (in Import / export). Token actions: view, create, edit, delete, manage, and workflow:execute for workflow transitions. Notification, automation and migration APIs stay session-only.</span></li>
-      <li><button type="button" onClick={() => openTab('Automation')}>Automation & webhook endpoints</button>
+      <li><button type="button" onClick={() => openTab('Automation')}>{t('f1AutomationAndWebhooks')}</button>
         <span className="muted"> — rules, schedules and the webhook endpoints used below.</span></li>
-      <li><button type="button" onClick={() => openTab('Notifications')}>Notification rules</button>
+      <li><button type="button" onClick={() => openTab('Notifications')}>{t('f1NoticeRules')}</button>
         <span className="muted"> — who gets notified about this app's records.</span></li>
     </ul>
     <WebhookPanel app={app} session={session} />
     <BulkDeletePanel app={app} session={session} />
-    <details><summary>Plugins and JavaScript customization</summary>
-      <p>SuzuBase does not run kintone plugin packages (.zip) or kintone JavaScript API customizations,
-        and there is no plugin marketplace. This is a deliberate product decision: extensions are built
-        as first-party features so they stay inside the permission, audit and backup model.</p>
+    <details><summary>{t('f1PluginsCustomization')}</summary>
+      <p>{t('f1PluginCompatibility')}</p>
     </details>
   </div>;
 }

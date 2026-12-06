@@ -1,3 +1,4 @@
+import { useLanguage, type MessageKey } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, appPath, json, message, type App } from './api';
 import { AutomationRuleBuilder } from './automation-rule-builder';
@@ -53,9 +54,27 @@ const runStatuses = [
   'SKIPPED_UNAUTHORIZED', 'BLOCKED_CYCLE', 'CHAIN_DEPTH_EXCEEDED', 'CHAIN_PAUSED',
 ] as const;
 
+const runStatusLabels: Partial<Record<string, MessageKey>> = {
+  QUEUED: 'f1Queued',
+  RUNNING: 'f1Running',
+  SUCCEEDED: 'f1Success',
+  FAILED: 'f1Failure',
+  SKIPPED_CONDITION: 'f1SkippedCondition',
+  SKIPPED_STALE: 'f1SkippedStale',
+  SKIPPED_UNAUTHORIZED: 'f1SkippedUnauthorized',
+  BLOCKED_CYCLE: 'f1BlockedCycle',
+  CHAIN_DEPTH_EXCEEDED: 'f1ChainDepth',
+  CHAIN_PAUSED: 'f1ChainPaused',
+  MANUAL_REVIEW_REQUIRED: 'f1ManualReview',
+};
+
 const formatTime = (value: string | null) => value ?? '—';
 
 export function AutomationSettings({ app, token }: { app: App; token: string }) {
+  const { t } = useLanguage();
+  const statusLabel = (status: string) => t(runStatusLabels[status] ?? 'f1Unknown');
+  const policyLabel = (policy: string) => policy === 'AUTO_RETRY_AT_LEAST_ONCE'
+    ? t('f1AutoRetry') : policy === 'MANUAL_ON_UNCERTAIN' ? t('f1ManualRetry') : t('f1Unknown');
   const path = appPath(app.id) + '/automation';
   const [summary, setSummary] = useState<Summary>();
   const [runs, setRuns] = useState<Run[]>([]);
@@ -142,7 +161,7 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
       await loadDetail(runId);
       await loadRuns();
       await loadSummary();
-      setNotice('Failed actions retried.');
+      setNotice(t('f1ActionsRetried'));
     });
   }
 
@@ -180,7 +199,7 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
         secret: String(data.get('secret') ?? ''),
       }));
       await loadEndpoints();
-      setNotice('Webhook endpoint saved and validated.');
+      setNotice(t('f1EndpointSaved'));
     });
   }
 
@@ -193,7 +212,7 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
   }
 
   function rotateEndpoint(endpoint: WebhookEndpoint) {
-    if (!rotateSecret) { setError('Enter the new signing secret before rotating.'); return; }
+    if (!rotateSecret) { setError(t('f1NewSecretRequired')); return; }
     void run(async () => {
       await api(path + '/webhook-endpoints/' + endpoint.id + '/rotate-secret', token,
         json('POST', { secret: rotateSecret }));
@@ -212,7 +231,7 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
     void run(async () => {
       await api(path + '/webhook-deliveries/' + delivery.id + '/resend', token, json('POST'));
       await loadDeliveries();
-      setNotice('Delivery queued for resend under the same delivery ID.');
+      setNotice(t('f1DeliveryResendQueued'));
     });
   }
 
@@ -220,148 +239,148 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
     void run(async () => {
       await api(path + '/problem-chains/' + chain.rootCausationId + '/resume', token, json('POST'));
       await loadChains();
-      setNotice('Problem chain resumed.');
+      setNotice(t('f1ChainResumed'));
     });
   }
 
   const ruleName = (ruleId: string) => summary?.rules.find((rule) => rule.ruleId === ruleId)?.name ?? ruleId;
 
-  return <section className="stack" aria-label="Automation settings">
+  return <section className="stack" aria-label={t('f1AutomationSettings')}>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    <p>Actions run in order. If an action fails, the actions before it are not rolled back — retrying a failed run re-runs only the actions that did not succeed.</p>
+    <p>{t('f1AutomationOrderHelp')}</p>
 
-    <h3>Overview</h3>
+    <h3>{t('f1Overview')}</h3>
     {summary && <>
-      <p className="muted">Backlog · {summary.backlog} · Unprocessed events · {summary.unprocessedEvents}</p>
+      <p className="muted">{t('f1Backlog')} {summary.backlog} {t('f1Unprocessed')} {summary.unprocessedEvents}</p>
       <div className="automation-scroll"><table>
-        <thead><tr><th>Rule</th><th>Enabled</th><th>Succeeded</th><th>Failed</th><th>Skipped</th>
-          <th>Last status</th><th>Last run</th><th>Last error</th></tr></thead>
+        <thead><tr><th>{t('f1Rule')}</th><th>{t('f1Enabled')}</th><th>{t('f1Success')}</th><th>{t('f1Failure')}</th><th>{t('f1Skipped')}</th>
+          <th>{t('f1LastStatus')}</th><th>{t('f1LastRun')}</th><th>{t('f1LastError')}</th></tr></thead>
         <tbody>{summary.rules.map((rule) => <tr key={rule.ruleId}>
-          <td>{rule.name}{rule.authPausedAt && <span className="badge" title={'Authorization paused since ' + rule.authPausedAt + '. Re-approve an execution grant to resume.'}> Authorization paused</span>}</td><td>{rule.enabled ? 'Yes' : 'No'}</td><td>{rule.succeeded}</td>
+          <td>{rule.name}{rule.authPausedAt && <span className="badge" title={'Authorization paused since ' + rule.authPausedAt + '. Re-approve an execution grant to resume.'}> {t('f1AuthorizationPaused')}</span>}</td><td>{rule.enabled ? t('f1Yes') : 'No'}</td><td>{rule.succeeded}</td>
           <td>{rule.failed}</td><td>{rule.skipped}</td><td>{rule.lastStatus ?? '—'}</td>
           <td>{formatTime(rule.lastRunAt)}</td><td>{rule.lastError ?? '—'}</td>
         </tr>)}</tbody>
       </table></div>
-      {!summary.rules.length && <p className="muted">No automation rules yet.</p>}
+      {!summary.rules.length && <p className="muted">{t('f1NoAutomationRules')}</p>}
     </>}
 
     <AutomationRuleBuilder app={app} token={token} />
 
-    <h3>Run history</h3>
+    <h3>{t('f1RunHistory')}</h3>
     <div className="inline">
-      <label>Status <select value={statusFilter} onChange={(event) => changeStatus(event.target.value)}>
-        <option value="">All statuses</option>
-        {runStatuses.map((status) => <option key={status} value={status}>{status}</option>)}
+      <label>{t('viewWorkflow')} <select value={statusFilter} onChange={(event) => changeStatus(event.target.value)}>
+        <option value="">{t('f1AllStatuses')}</option>
+        {runStatuses.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}
       </select></label>
-      <label>Rule <select value={ruleFilter} onChange={(event) => changeRule(event.target.value)}>
-        <option value="">All rules</option>
+      <label>{t('f1Rule')} <select value={ruleFilter} onChange={(event) => changeRule(event.target.value)}>
+        <option value="">{t('f1AllRules')}</option>
         {(summary?.rules ?? []).map((rule) => <option key={rule.ruleId} value={rule.ruleId}>{rule.name}</option>)}
       </select></label>
-      <button type="button" disabled={busy} onClick={() => void run(async () => { await loadRuns(); })}>Refresh runs</button>
+      <button type="button" disabled={busy} onClick={() => void run(async () => { await loadRuns(); })}>{t('f1RefreshRuns')}</button>
     </div>
-    <p className="muted">{total} run{total === 1 ? '' : 's'} in total · showing {runs.length}</p>
+    <p className="muted">{t('f1RunsCount', { total, shown: runs.length })}</p>
     <div className="automation-scroll"><table>
-      <thead><tr><th>Started</th><th>Rule</th><th>Version</th><th>Record</th><th>Event</th><th>Trigger</th>
-        <th>Status</th><th>Attempts</th><th>Completed</th><th>Last error</th><th></th></tr></thead>
+      <thead><tr><th>{t('f1StartedAt')}</th><th>{t('f1Rule')}</th><th>{t('f1Version')}</th><th>{t('viewRecord')}</th><th>{t('f1Event')}</th><th>{t('f1Trigger')}</th>
+        <th>{t('viewWorkflow')}</th><th>{t('f1Attempts')}</th><th>{t('f1CompletedAt')}</th><th>{t('f1LastError')}</th><th></th></tr></thead>
       <tbody>{runs.map((item) => <tr key={item.id}>
         <td>{formatTime(item.startedAt)}</td><td>{ruleName(item.ruleId)}</td><td>{item.ruleVersion}</td>
         <td>{item.recordId}</td><td>{item.eventId ?? '—'}</td><td>{item.triggerIdentity}</td>
-        <td>{item.status}</td><td>{item.attemptCount}</td><td>{formatTime(item.completedAt)}</td>
+        <td>{statusLabel(item.status)}</td><td>{item.attemptCount}</td><td>{formatTime(item.completedAt)}</td>
         <td>{item.lastError ?? '—'}</td>
-        <td><button type="button" disabled={busy} onClick={() => void run(async () => { await loadDetail(item.id); })}>View run</button></td>
+        <td><button type="button" disabled={busy} onClick={() => void run(async () => { await loadDetail(item.id); })}>{t('f1ViewRun')}</button></td>
       </tr>)}</tbody>
     </table></div>
-    {!runs.length && <p className="muted">No runs match these filters.</p>}
+    {!runs.length && <p className="muted">{t('f1NoRunsMatch')}</p>}
 
     {detail && <div className="stack">
-      <h4>Run {detail.run.id}</h4>
+      <h4>{t('f1RunId', { id: detail.run.id })}</h4>
       <p className="muted">{ruleName(detail.run.ruleId)} · version {detail.run.ruleVersion} · {detail.run.status}
         {detail.run.lastError && <> · {detail.run.lastError}</>}</p>
       {detail.run.status === 'FAILED' && <div className="inline">
-        <button type="button" disabled={busy} onClick={() => retry(detail.run.id)}>Retry failed actions</button>
+        <button type="button" disabled={busy} onClick={() => retry(detail.run.id)}>{t('f1RetryFailedActions')}</button>
       </div>}
       <div className="automation-scroll"><table>
-        <thead><tr><th>#</th><th>Action</th><th>Status</th><th>Error code</th><th>Result reference</th>
-          <th>Attempts</th><th>Completed</th></tr></thead>
+        <thead><tr><th>#</th><th>{t('f1WorkflowAction')}</th><th>{t('viewWorkflow')}</th><th>{t('f1ErrorCode')}</th><th>{t('f1ResultReference')}</th>
+          <th>{t('f1Attempts')}</th><th>{t('f1CompletedAt')}</th></tr></thead>
         <tbody>{detail.actions.map((action) => <tr key={action.actionId}>
           <td>{action.position + 1}</td><td>{action.actionId}</td><td>{action.status}</td>
           <td>{action.errorCode ?? '—'}</td><td>{action.resultRef ?? '—'}</td>
           <td>{action.attemptCount}</td><td>{formatTime(action.completedAt)}</td>
         </tr>)}</tbody>
       </table></div>
-      {!detail.actions.length && <p className="muted">This run has no recorded actions.</p>}
-      <div className="inline"><button type="button" onClick={() => setDetail(undefined)}>Close run</button></div>
+      {!detail.actions.length && <p className="muted">{t('f1NoRunActions')}</p>}
+      <div className="inline"><button type="button" onClick={() => setDetail(undefined)}>{t('f1CloseRun')}</button></div>
     </div>}
 
-    <h3>Manual run</h3>
-    <p className="muted">Manual runs are only accepted when the rule’s trigger allows them.</p>
+    <h3>{t('f1ManualRun')}</h3>
+    <p className="muted">{t('f1ManualRunHelp')}</p>
     <form className="stack" onSubmit={manual}>
-      <label>Rule <select name="ruleId" required value={manualRuleId} onChange={(event) => setManualRuleId(event.target.value)}>
-        <option value="">Select a rule</option>
+      <label>{t('f1Rule')} <select name="ruleId" required value={manualRuleId} onChange={(event) => setManualRuleId(event.target.value)}>
+        <option value="">{t('f1SelectRule')}</option>
         {(summary?.rules ?? []).map((rule) => <option key={rule.ruleId} value={rule.ruleId}>{rule.name}</option>)}
       </select></label>
-      <label>Record ID <input name="recordId" required /></label>
-      <label>Idempotency key (optional) <input name="idempotencyKey" maxLength={120} /></label>
-      <div className="inline"><button type="submit" className="primary" disabled={busy || !manualRuleId}>Start manual run</button></div>
+      <label>{t('f1RecordId')} <input name="recordId" required /></label>
+      <label>{t('f1IdempotencyKey')} <input name="idempotencyKey" maxLength={120} /></label>
+      <div className="inline"><button type="submit" className="primary" disabled={busy || !manualRuleId}>{t('f1StartManualRun')}</button></div>
     </form>
-    {manualResult && <p role="status">Run status · {manualResult.run.status}
+    {manualResult && <p role="status">{t('f1RunStatus')} {manualResult.run.status}
       {manualResult.deduplicated ? ' · Deduplicated: an existing run was returned.' : ' · New run.'}</p>}
     {manualResult?.deduplicated && manualResult.run.status === 'FAILED' && <div className="stack">
-      <p role="alert">This existing run failed and was not executed again. Retry it instead of triggering a new manual run.</p>
+      <p role="alert">{t('f1ManualRetryHelp')}</p>
       <div className="inline"><button type="button" disabled={busy}
-        onClick={() => retry(manualResult.run.id)}>Retry failed actions</button></div>
+        onClick={() => retry(manualResult.run.id)}>{t('f1RetryFailedActions')}</button></div>
     </div>}
 
-    <h3>Webhook endpoints</h3>
+    <h3>{t('f1WebhookEndpoints')}</h3>
     <p className="muted">{AUTO_POLICY_RISK}</p>
     <p className="muted">{MANUAL_POLICY_RISK}</p>
     <form className="stack" onSubmit={createEndpoint}>
-      <label>Name <input name="name" required maxLength={120} /></label>
-      <label>URL (HTTPS only) <input name="url" required maxLength={2000} placeholder="https://example.com/webhook" /></label>
-      <label>Retry policy <select name="policy" defaultValue="AUTO_RETRY_AT_LEAST_ONCE">
-        <option value="AUTO_RETRY_AT_LEAST_ONCE">AUTO_RETRY_AT_LEAST_ONCE — automatic retries, at-least-once</option>
-        <option value="MANUAL_ON_UNCERTAIN">MANUAL_ON_UNCERTAIN — no automatic retry, manual resend only</option>
+      <label>{t('f1Name')} <input name="name" required maxLength={120} /></label>
+      <label>{t('f1HttpsUrl')} <input name="url" required maxLength={2000} placeholder="https://example.com/webhook" /></label>
+      <label>{t('f1RetryPolicy')} <select name="policy" defaultValue="AUTO_RETRY_AT_LEAST_ONCE">
+        <option value="AUTO_RETRY_AT_LEAST_ONCE">{t('f1AutoRetry')}</option>
+        <option value="MANUAL_ON_UNCERTAIN">{t('f1ManualRetry')}</option>
       </select></label>
-      <label>Signing secret <input name="secret" required minLength={8} maxLength={500} type="password" autoComplete="new-password" /></label>
-      <div className="inline"><button type="submit" className="primary" disabled={busy}>Save endpoint</button></div>
+      <label>{t('f1SigningSecret')} <input name="secret" required minLength={8} maxLength={500} type="password" autoComplete="new-password" /></label>
+      <div className="inline"><button type="submit" className="primary" disabled={busy}>{t('f1SaveEndpoint')}</button></div>
     </form>
     <div className="automation-scroll"><table>
-      <thead><tr><th>Name</th><th>URL</th><th>Policy</th><th>Key version</th><th>Validated</th><th></th></tr></thead>
+      <thead><tr><th>{t('f1Name')}</th><th>URL</th><th>{t('f1Policy')}</th><th>{t('f1KeyVersion')}</th><th>{t('f1Validated')}</th><th></th></tr></thead>
       <tbody>{endpoints.map((endpoint) => <tr key={endpoint.id}>
-        <td>{endpoint.name}</td><td>{endpoint.url}</td><td>{endpoint.policy}</td>
+        <td>{endpoint.name}</td><td>{endpoint.url}</td><td>{policyLabel(endpoint.policy)}</td>
         <td>{endpoint.keyVersion}{endpoint.previousKeyVersion ? ' (previous ' + endpoint.previousKeyVersion + ')' : ''}</td>
-        <td>{endpoint.validated ? 'Yes' : 'No — re-validation required before delivery'}</td>
+        <td>{endpoint.validated ? t('f1Yes') : t('f1Revalidate')}</td>
         <td><div className="inline">
-          <button type="button" disabled={busy} onClick={() => validateEndpoint(endpoint)}>Validate</button>
-          <button type="button" disabled={busy} onClick={() => rotateEndpoint(endpoint)}>Rotate secret</button>
+          <button type="button" disabled={busy} onClick={() => validateEndpoint(endpoint)}>{t('f1Validate')}</button>
+          <button type="button" disabled={busy} onClick={() => rotateEndpoint(endpoint)}>{t('f1RotateSecret')}</button>
         </div></td>
       </tr>)}</tbody>
     </table></div>
-    {!endpoints.length && <p className="muted">No webhook endpoints yet.</p>}
-    <label>New secret for rotation <input type="password" autoComplete="new-password" minLength={8} maxLength={500}
+    {!endpoints.length && <p className="muted">{t('f1NoEndpoints')}</p>}
+    <label>{t('f1NewSecret')} <input type="password" autoComplete="new-password" minLength={8} maxLength={500}
       value={rotateSecret} onChange={(event) => setRotateSecret(event.target.value)} /></label>
-    <p className="muted">Changing an endpoint URL in the API clears its validation; deliveries pause until you validate it again.</p>
+    <p className="muted">{t('f1EndpointChangeHelp')}</p>
 
-    <h3>Webhook deliveries</h3>
+    <h3>{t('f1WebhookDeliveries')}</h3>
     <div className="inline">
-      <button type="button" disabled={busy} onClick={() => void run(loadDeliveries)}>Refresh deliveries</button>
+      <button type="button" disabled={busy} onClick={() => void run(loadDeliveries)}>{t('f1RefreshDeliveries')}</button>
     </div>
     <div className="automation-scroll"><table>
-      <thead><tr><th>Created</th><th>Delivery ID</th><th>Endpoint</th><th>Policy</th><th>Status</th>
-        <th>Attempts</th><th>HTTP</th><th>Last error</th><th>Next attempt</th><th></th></tr></thead>
+      <thead><tr><th>{t('f1CreatedAt')}</th><th>{t('f1DeliveryId')}</th><th>{t('f1Endpoint')}</th><th>{t('f1Policy')}</th><th>{t('viewWorkflow')}</th>
+        <th>{t('f1Attempts')}</th><th>HTTP</th><th>{t('f1LastError')}</th><th>{t('f1NextAttempt')}</th><th></th></tr></thead>
       <tbody>{deliveries.map((delivery) => <tr key={delivery.id}>
         <td>{formatTime(delivery.createdAt)}</td><td>{delivery.deliveryId}</td>
-        <td>{delivery.endpointUrl ?? '—'}</td><td>{delivery.policy ?? '—'}</td><td>{delivery.status}</td>
+        <td>{delivery.endpointUrl ?? '—'}</td><td>{delivery.policy ? policyLabel(delivery.policy) : '—'}</td><td>{statusLabel(delivery.status)}</td>
         <td>{delivery.attempts}</td><td>{delivery.responseStatus ?? '—'}</td>
         <td>{delivery.errorType ?? '—'}</td><td>{formatTime(delivery.nextAttemptAt)}</td>
         <td>{delivery.status === 'MANUAL_REVIEW_REQUIRED' &&
-          <button type="button" disabled={busy} onClick={() => resendDelivery(delivery)}>Resend manually</button>}</td>
+          <button type="button" disabled={busy} onClick={() => resendDelivery(delivery)}>{t('f1ManualResend')}</button>}</td>
       </tr>)}</tbody>
     </table></div>
-    {!deliveries.length && <p className="muted">No webhook deliveries yet.</p>}
+    {!deliveries.length && <p className="muted">{t('f1NoWebhookDeliveries')}</p>}
     {attempts.length > 0 && <div className="automation-scroll"><table>
-      <thead><tr><th>Delivery</th><th>Attempt</th><th>Key version</th><th>Outcome</th><th>HTTP</th><th>Error</th><th>Started</th></tr></thead>
+      <thead><tr><th>Delivery</th><th>{t('f1Attempt')}</th><th>{t('f1KeyVersion')}</th><th>{t('f1Result')}</th><th>HTTP</th><th>{t('f1Error')}</th><th>{t('f1StartedAt')}</th></tr></thead>
       <tbody>{attempts.map((attempt) => <tr key={attempt.id}>
         <td>{deliveries.find((d) => d.id === attempt.deliveryRowId)?.deliveryId ?? attempt.deliveryRowId}</td>
         <td>{attempt.attemptNumber}</td><td>{attempt.keyVersion ?? '—'}</td><td>{attempt.outcome}</td>
@@ -369,14 +388,14 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
       </tr>)}</tbody>
     </table></div>}
 
-    <h3>Problem chains</h3>
-    <p className="muted">Resuming a chain does not replay anything: events that arrived while the chain was paused were discarded and will not be re-run.</p>
-    {!chains.length && <p className="muted">No paused problem chains.</p>}
+    <h3>{t('f1ProblemChains')}</h3>
+    <p className="muted">{t('f1ResumeChainHelp')}</p>
+    {!chains.length && <p className="muted">{t('f1NoPausedChains')}</p>}
     <ul className="plain">{chains.map((chain) => <li className="inline" key={chain.rootCausationId}>
       <span>{chain.reason} <span className="muted">· root {chain.rootCausationId}
         {chain.lastRunId && <> · last run {chain.lastRunId}</>}
         {chain.pausedAt && <> · paused {chain.pausedAt}</>}</span></span>
-      <button type="button" disabled={busy} onClick={() => resume(chain)}>Resume</button>
+      <button type="button" disabled={busy} onClick={() => resume(chain)}>{t('f1Resume')}</button>
     </li>)}</ul>
   </section>;
 }

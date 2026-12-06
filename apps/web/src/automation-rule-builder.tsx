@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, appPath, json, message, type App, type AppSummary } from './api';
 
@@ -21,9 +22,11 @@ type WorkflowGraphShape = {
 type WorkflowSettingsShape = { published?: WorkflowGraphShape | null; draft?: WorkflowGraphShape | null };
 
 const emptyGroup = { operator: 'and' as const, groups: [] as never[] };
-const operators = ['eq', 'ne', 'gt', 'lt', 'gte', 'lte', 'contains', 'not_contains', 'empty', 'nonempty', 'in', 'contains_any', 'contains_all', 'changed_to'];
+const operators = ['eq', 'ne', 'gt', 'lt', 'gte', 'lte', 'contains', 'not_contains', 'empty', 'nonempty', 'in', 'contains_any', 'contains_all', 'changed_to'] as const;
+const operatorLabels = {"eq": "eq", "ne": "ne", "gt": "f1GreaterThan", "lt": "f1LessThan", "gte": "gte", "lte": "lte", "contains": "contains", "not_contains": "notContains", "empty": "empty", "nonempty": "nonempty", "in": "f1ValueIn", "contains_any": "any", "contains_all": "f1ContainsAll", "changed_to": "f1ChangedTo"} as const;
 const actionTypes = ['NOTIFY', 'UPDATE_FIELDS', 'CREATE_RECORD', 'ADVANCE_WORKFLOW', 'WEBHOOK'] as const;
 type ActionType = typeof actionTypes[number];
+const actionLabels = {"NOTIFY": "f1SendNotice", "UPDATE_FIELDS": "f1AutomationUpdateFields", "CREATE_RECORD": "f1AddRecord", "ADVANCE_WORKFLOW": "f1AutomationAdvanceWorkflow", "WEBHOOK": "f1AutomationSendWebhook"} as const;
 
 type ActionDraft = {
   key: number; type: ActionType;
@@ -43,6 +46,7 @@ const newAction = (key: number): ActionDraft => ({
 let actionKey = 1;
 
 export function AutomationRuleBuilder({ app, token }: { app: App; token: string }) {
+  const { t } = useLanguage();
   const path = appPath(app.id) + '/automation';
   const fields = app.fields ?? [];
   const [rules, setRules] = useState<RuleRow[]>([]);
@@ -224,7 +228,7 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
       const result = await api<unknown>(path + `/rules/${selectedRuleId}/dry-run`, token,
         json('POST', { version: Number(selectedVersion), recordId: dryRunRecordId.trim() }));
       setDryRunResult(result);
-      setNotice('Dry run finished. Nothing was written, notified or sent.');
+      setNotice(t('f1DryRunFinished'));
     });
   }
   function doPublish() {
@@ -238,7 +242,7 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
     void run(async () => {
       await api(path + `/rules/${selectedRuleId}/enable`, token, json('POST', { enabled }));
       await loadRules();
-      setNotice(enabled ? 'Rule enabled.' : 'Rule disabled.');
+      setNotice(enabled ? t('f1RuleEnabled') : t('f1RuleDisabled'));
     });
   }
 
@@ -247,161 +251,161 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
   const toggle = (list: string[], set: (v: string[]) => void, value: string, checked: boolean) =>
     set(checked ? [...list, value] : list.filter((v) => v !== value));
 
-  return <section className="stack" aria-label="Automation rule management">
-    <h3>Rule management</h3>
-    <p className="muted">Build a rule with forms only — no code, JSON or SQL. In-app notifications are not email, SMS or push notifications.</p>
+  return <section className="stack" aria-label={t('f1RuleManagement')}>
+    <h3>{t('f1RuleManagement')}</h3>
+    <p className="muted">{t('f1RuleManagementHelp')}</p>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
 
     <form className="stack" onSubmit={createRule}>
-      <h4>1. New rule — trigger → condition → actions</h4>
-      <label>Name <input value={name} onChange={(e) => setName(e.target.value)} required /></label>
-      <label>Trigger <select value={triggerType} onChange={(e) => setTriggerType(e.target.value)}>
-        <option value="record.created">Record created</option>
-        <option value="record.updated">Record updated (field changes)</option>
-        <option value="record.deleted">Record deleted</option>
-        <option value="workflow.transitioned">Workflow moves to a state</option>
-        <option value="workflow.rejected">Workflow is sent back</option>
-        <option value="schedule.fixed">Fixed schedule</option>
-        <option value="schedule.dateRelative">Days before/after a date field</option>
+      <h4>{t('f1NewRuleSteps')}</h4>
+      <label>{t('f1Name')} <input value={name} onChange={(e) => setName(e.target.value)} required /></label>
+      <label>{t('f1Trigger')} <select value={triggerType} onChange={(e) => setTriggerType(e.target.value)}>
+        <option value="record.created">{t('f1TriggerCreated')}</option>
+        <option value="record.updated">{t('f1TriggerUpdatedFields')}</option>
+        <option value="record.deleted">{t('f1TriggerDeleted')}</option>
+        <option value="workflow.transitioned">{t('f1TriggerState')}</option>
+        <option value="workflow.rejected">{t('f1TriggerSentBack')}</option>
+        <option value="schedule.fixed">{t('f1FixedSchedule')}</option>
+        <option value="schedule.dateRelative">{t('f1FieldSchedule')}</option>
       </select></label>
       {(triggerType === 'record.updated' || triggerType === 'schedule.dateRelative') &&
-        <label>Field <select value={triggerFieldId} onChange={(e) => setTriggerFieldId(e.target.value)} required>
-          <option value="">Select a field</option>{fieldOptions(fields)}
+        <label>{t('f1Field')} <select value={triggerFieldId} onChange={(e) => setTriggerFieldId(e.target.value)} required>
+          <option value="">{t('f1ChooseField')}</option>{fieldOptions(fields)}
         </select></label>}
       {triggerType === 'record.updated' &&
-        <label>New value <input value={triggerNewValue} onChange={(e) => setTriggerNewValue(e.target.value)} /></label>}
+        <label>{t('f1NewValue')} <input value={triggerNewValue} onChange={(e) => setTriggerNewValue(e.target.value)} /></label>}
       {triggerType.startsWith('workflow.') &&
-        <label>Target state <select value={toStateId} onChange={(e) => setToStateId(e.target.value)} required>
-          <option value="">Select a state</option>
+        <label>{t('f1TargetState')} <select value={toStateId} onChange={(e) => setToStateId(e.target.value)} required>
+          <option value="">{t('f1ChooseState')}</option>
           {(workflow?.states ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select></label>}
       {triggerType === 'schedule.fixed' && <>
-        <label>Cadence <select value={cadence} onChange={(e) => setCadence(e.target.value)}>
-          <option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
+        <label>{t('f1Cadence')} <select value={cadence} onChange={(e) => setCadence(e.target.value)}>
+          <option value="daily">{t('f1Daily')}</option><option value="weekly">{t('f1Weekly')}</option><option value="monthly">{t('f1Monthly')}</option>
         </select></label>
-        {cadence === 'weekly' && <label>Weekday <select value={weekday} onChange={(e) => setWeekday(e.target.value)}>
+        {cadence === 'weekly' && <label>{t('f1Weekday')} <select value={weekday} onChange={(e) => setWeekday(e.target.value)}>
           {[1, 2, 3, 4, 5, 6, 0].map((d) => <option key={d} value={d}>{['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d]}</option>)}
         </select></label>}
-        {cadence === 'monthly' && <label>Day of month <input type="number" min="1" max="31" value={monthDay} onChange={(e) => setMonthDay(e.target.value)} /></label>}
-        <label>Missed runs <select value={missedRunPolicy} onChange={(e) => setMissedRunPolicy(e.target.value)}>
-          <option value="">Skip missed periods (default)</option>
-          <option value="catch_up_latest">Run the latest missed period once</option>
+        {cadence === 'monthly' && <label>{t('f1MonthDay')} <input type="number" min="1" max="31" value={monthDay} onChange={(e) => setMonthDay(e.target.value)} /></label>}
+        <label>{t('f1MissedRuns')} <select value={missedRunPolicy} onChange={(e) => setMissedRunPolicy(e.target.value)}>
+          <option value="">{t('f1SkipMissed')}</option>
+          <option value="catch_up_latest">{t('f1RunLatestMissed')}</option>
         </select></label>
       </>}
       {triggerType === 'schedule.dateRelative' &&
-        <label>Offset days (negative = before) <input type="number" value={offsetDays} onChange={(e) => setOffsetDays(e.target.value)} /></label>}
+        <label>{t('f1OffsetDays')} <input type="number" value={offsetDays} onChange={(e) => setOffsetDays(e.target.value)} /></label>}
       {(triggerType === 'schedule.fixed' || triggerType === 'schedule.dateRelative') && <>
-        <label>Local time <input type="time" value={localTime} onChange={(e) => setLocalTime(e.target.value)} /></label>
-        <label>Timezone <input value={timezone} onChange={(e) => setTimezone(e.target.value)} /></label>
+        <label>{t('f1LocalTime')} <input type="time" value={localTime} onChange={(e) => setLocalTime(e.target.value)} /></label>
+        <label>{t('f1TimeZone')} <input value={timezone} onChange={(e) => setTimezone(e.target.value)} /></label>
       </>}
-      <label className="option"><input type="checkbox" checked={allowManual} onChange={(e) => setAllowManual(e.target.checked)} /> Allow manual runs</label>
+      <label className="option"><input type="checkbox" checked={allowManual} onChange={(e) => setAllowManual(e.target.checked)} /> {t('f1AllowManual')}</label>
 
-      <fieldset className="stack"><legend>Condition (optional)</legend>
-        <label>Field <select value={condFieldId} onChange={(e) => setCondFieldId(e.target.value)}>
-          <option value="">No condition</option>{fieldOptions(fields)}
+      <fieldset className="stack"><legend>{t('f1OptionalCondition')}</legend>
+        <label>{t('f1Field')} <select value={condFieldId} onChange={(e) => setCondFieldId(e.target.value)}>
+          <option value="">{t('f1NoCondition')}</option>{fieldOptions(fields)}
         </select></label>
         {condFieldId && <>
-          <label>Operator <select value={condOperator} onChange={(e) => setCondOperator(e.target.value)}>
-            {operators.map((op) => <option key={op} value={op}>{op}</option>)}
+          <label>{t('f1Operator')} <select value={condOperator} onChange={(e) => setCondOperator(e.target.value)}>
+            {operators.map((op) => <option key={op} value={op}>{t(operatorLabels[op])}</option>)}
           </select></label>
-          <label>Value <input value={condValue} onChange={(e) => setCondValue(e.target.value)} /></label>
+          <label>{t('viewValue')} <input value={condValue} onChange={(e) => setCondValue(e.target.value)} /></label>
         </>}
       </fieldset>
 
-      <fieldset className="stack"><legend>Actions (run in order)</legend>
+      <fieldset className="stack"><legend>{t('f1OrderedActions')}</legend>
         {actions.map((draft, index) => <div key={draft.key} className="stack">
-          <label>Action {index + 1} <select value={draft.type} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, type: e.target.value as ActionType } : a))}>
-            {actionTypes.map((t) => <option key={t} value={t}>{t}</option>)}
+          <label>{t('f1WorkflowAction')} {index + 1} <select value={draft.type} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, type: e.target.value as ActionType } : a))}>
+            {actionTypes.map((kind) => <option key={kind} value={kind}>{t(actionLabels[kind])}</option>)}
           </select></label>
           {draft.type === 'NOTIFY' && <>
-            <label>Recipient user field <select value={draft.recipientFieldId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, recipientFieldId: e.target.value } : a))}>
-              <option value="">— or type user IDs below —</option>{fieldOptions(fields.filter((f) => f.type === 'user'))}
+            <label>{t('f1RecipientUserField')} <select value={draft.recipientFieldId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, recipientFieldId: e.target.value } : a))}>
+              <option value="">{t('f1RecipientUserIdAlternative')}</option>{fieldOptions(fields.filter((f) => f.type === 'user'))}
             </select></label>
-            <label>Recipient user IDs (comma separated) <input value={draft.recipientUserIds} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, recipientUserIds: e.target.value } : a))} /></label>
-            <label>Title <input value={draft.title} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, title: e.target.value } : a))} /></label>
-            <label>Body <input value={draft.body} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, body: e.target.value } : a))} /></label>
+            <label>{t('f1RecipientUserIds')} <input value={draft.recipientUserIds} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, recipientUserIds: e.target.value } : a))} /></label>
+            <label>{t('f1Title')} <input value={draft.title} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, title: e.target.value } : a))} /></label>
+            <label>{t('f1Body')} <input value={draft.body} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, body: e.target.value } : a))} /></label>
           </>}
           {draft.type === 'UPDATE_FIELDS' && <>
-            <label>Field <select value={draft.updateFieldId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, updateFieldId: e.target.value } : a))}>
-              <option value="">Select a field</option>{fieldOptions(fields)}
+            <label>{t('f1Field')} <select value={draft.updateFieldId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, updateFieldId: e.target.value } : a))}>
+              <option value="">{t('f1ChooseField')}</option>{fieldOptions(fields)}
             </select></label>
-            <label>Mode <select value={draft.updateMode} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, updateMode: e.target.value } : a))}>
-              <option value="set">Set value</option><option value="increment">Add number</option>
-              <option value="decrement">Subtract number</option><option value="clear">Clear</option><option value="copy">Copy from field</option>
+            <label>{t('f1Mode')} <select value={draft.updateMode} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, updateMode: e.target.value } : a))}>
+              <option value="set">{t('f1SetValue')}</option><option value="increment">{t('f1AddNumber')}</option>
+              <option value="decrement">{t('f1SubtractNumber')}</option><option value="clear">{t('f1ClearField')}</option><option value="copy">{t('f1CopyFromField')}</option>
             </select></label>
             {draft.updateMode === 'copy'
-              ? <label>Source field <select value={draft.updateSourceFieldId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, updateSourceFieldId: e.target.value } : a))}>
-                  <option value="">Select a field</option>{fieldOptions(fields)}
+              ? <label>{t('f1SourceField')} <select value={draft.updateSourceFieldId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, updateSourceFieldId: e.target.value } : a))}>
+                  <option value="">{t('f1ChooseField')}</option>{fieldOptions(fields)}
                 </select></label>
-              : draft.updateMode !== 'clear' && <label>Value <input value={draft.updateValue} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, updateValue: e.target.value } : a))} /></label>}
+              : draft.updateMode !== 'clear' && <label>{t('viewValue')} <input value={draft.updateValue} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, updateValue: e.target.value } : a))} /></label>}
           </>}
           {draft.type === 'CREATE_RECORD' && <>
-            <label>Target app <select value={draft.targetAppId} onChange={(e) => { const v = e.target.value; setActions(actions.map((a) => a.key === draft.key ? { ...a, targetAppId: v } : a)); void loadTargetFields(v); }}>
-              <option value="">Select an app</option>{apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            <label>{t('f1TargetApp')} <select value={draft.targetAppId} onChange={(e) => { const v = e.target.value; setActions(actions.map((a) => a.key === draft.key ? { ...a, targetAppId: v } : a)); void loadTargetFields(v); }}>
+              <option value="">{t('f1ChooseAnApp')}</option>{apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select></label>
-            <label>Target field <select value={draft.mapTargetFieldId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, mapTargetFieldId: e.target.value } : a))}>
-              <option value="">Select a field</option>{fieldOptions(targetFields[draft.targetAppId] ?? [])}
+            <label>{t('f1TargetField')} <select value={draft.mapTargetFieldId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, mapTargetFieldId: e.target.value } : a))}>
+              <option value="">{t('f1ChooseField')}</option>{fieldOptions(targetFields[draft.targetAppId] ?? [])}
             </select></label>
-            <label>Value from <select value={draft.mapMode} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, mapMode: e.target.value } : a))}>
-              <option value="source">Source record field</option><option value="constant">Fixed value</option>
+            <label>{t('f1ValueFrom')} <select value={draft.mapMode} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, mapMode: e.target.value } : a))}>
+              <option value="source">{t('f1RecordField')}</option><option value="constant">{t('f1Constant')}</option>
             </select></label>
             {draft.mapMode === 'source'
-              ? <label>Source field <select value={draft.mapSourceFieldId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, mapSourceFieldId: e.target.value } : a))}>
-                  <option value="">Select a field</option>{fieldOptions(fields)}
+              ? <label>{t('f1SourceField')} <select value={draft.mapSourceFieldId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, mapSourceFieldId: e.target.value } : a))}>
+                  <option value="">{t('f1ChooseField')}</option>{fieldOptions(fields)}
                 </select></label>
-              : <label>Fixed value <input value={draft.mapValue} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, mapValue: e.target.value } : a))} /></label>}
+              : <label>{t('f1Constant')} <input value={draft.mapValue} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, mapValue: e.target.value } : a))} /></label>}
           </>}
           {draft.type === 'ADVANCE_WORKFLOW' &&
-            <label>Workflow action <select value={draft.workflowActionId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, workflowActionId: e.target.value } : a))}>
-              <option value="">Select an action</option>
+            <label>{t('f1WorkflowAction')} <select value={draft.workflowActionId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, workflowActionId: e.target.value } : a))}>
+              <option value="">{t('f1ChooseAction')}</option>
               {(workflow?.actions ?? []).map((a) => <option key={a.id} value={a.id} disabled={!a.automationAllowed}>{a.name}{a.automationAllowed ? '' : ' (not allowed for automation)'}</option>)}
             </select></label>}
           {draft.type === 'WEBHOOK' &&
-            <label>Endpoint <select value={draft.endpointId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, endpointId: e.target.value } : a))}>
-              <option value="">Select an endpoint</option>{endpoints.map((e) => <option key={e.id} value={e.id}>{e.name} — {e.url}</option>)}
+            <label>{t('f1Endpoint')} <select value={draft.endpointId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, endpointId: e.target.value } : a))}>
+              <option value="">{t('f1ChooseEndpoint')}</option>{endpoints.map((e) => <option key={e.id} value={e.id}>{e.name} — {e.url}</option>)}
             </select></label>}
-          {actions.length > 1 && <button type="button" disabled={busy} onClick={() => setActions(actions.filter((a) => a.key !== draft.key))}>Remove action</button>}
+          {actions.length > 1 && <button type="button" disabled={busy} onClick={() => setActions(actions.filter((a) => a.key !== draft.key))}>{t('f1RemoveAction')}</button>}
         </div>)}
-        <button type="button" disabled={busy} onClick={() => setActions([...actions, newAction(actionKey++)])}>Add action</button>
+        <button type="button" disabled={busy} onClick={() => setActions([...actions, newAction(actionKey++)])}>{t('f1AddAction')}</button>
       </fieldset>
-      <div className="inline"><button type="submit" className="primary" disabled={busy || !name}>Save draft rule</button></div>
+      <div className="inline"><button type="submit" className="primary" disabled={busy || !name}>{t('f1SaveRuleDraft')}</button></div>
     </form>
 
-    <h4>2. Authorize → preflight → dry-run → publish → enable</h4>
-    <label>Rule <select value={selectedRuleId} onChange={(e) => { setSelectedRuleId(e.target.value); const r = rules.find((x) => x.id === e.target.value); if (r?.currentVersion) setSelectedVersion(String(r.currentVersion)); }}>
-      <option value="">Select a rule</option>
+    <h4>{t('f1PublishRuleSteps')}</h4>
+    <label>{t('f1Rule')} <select value={selectedRuleId} onChange={(e) => { setSelectedRuleId(e.target.value); const r = rules.find((x) => x.id === e.target.value); if (r?.currentVersion) setSelectedVersion(String(r.currentVersion)); }}>
+      <option value="">{t('f1SelectRule')}</option>
       {rules.filter((r) => !r.archivedAt).map((r) => <option key={r.id} value={r.id}>{r.name} (v{r.currentVersion ?? '—'}, {r.enabled ? 'enabled' : 'disabled'})</option>)}
     </select></label>
-    <label>Version <input type="number" min="1" value={selectedVersion} onChange={(e) => setSelectedVersion(e.target.value)} /></label>
+    <label>{t('f1Version')} <input type="number" min="1" value={selectedVersion} onChange={(e) => setSelectedVersion(e.target.value)} /></label>
     {selectedRule && <>
-      <fieldset className="stack"><legend>Permission summary — confirm to approve</legend>
+      <fieldset className="stack"><legend>{t('f1PermissionGrantSummary')}</legend>
         <p>{grantSummary}</p>
-        <p className="muted">Readable fields</p>
+        <p className="muted">{t('f1ReadableFields')}</p>
         {fields.map((f) => <label key={f.fieldId} className="option"><input type="checkbox" checked={readable.includes(f.fieldId)} onChange={(e) => toggle(readable, setReadable, f.fieldId, e.target.checked)} /> {f.name}</label>)}
-        <p className="muted">Writable fields (this app)</p>
+        <p className="muted">{t('f1WritableFields')}</p>
         {fields.map((f) => <label key={f.fieldId} className="option"><input type="checkbox" checked={writable.includes(f.fieldId)} onChange={(e) => toggle(writable, setWritable, f.fieldId, e.target.checked)} /> {f.name}</label>)}
-        <p className="muted">Linked apps it may create records in</p>
+        <p className="muted">{t('f1LinkedCreateApps')}</p>
         {apps.filter((a) => a.id !== app.id).map((a) => <label key={a.id} className="option"><input type="checkbox" checked={grantTargets.includes(a.id)} onChange={(e) => toggle(grantTargets, setGrantTargets, a.id, e.target.checked)} /> {a.name}</label>)}
-        <p className="muted">Allowed operations</p>
-        {actionTypes.map((t) => <label key={t} className="option"><input type="checkbox" checked={grantOps.includes(t)} onChange={(e) => toggle(grantOps, setGrantOps, t, e.target.checked)} /> {t}</label>)}
-        <div className="inline"><button type="button" className="primary" disabled={busy} onClick={approveGrant}>Approve this permission grant</button></div>
+        <p className="muted">{t('f1AllowedOperations')}</p>
+        {actionTypes.map((kind) => <label key={kind} className="option"><input type="checkbox" checked={grantOps.includes(kind)} onChange={(e) => toggle(grantOps, setGrantOps, kind, e.target.checked)} /> {t(actionLabels[kind])}</label>)}
+        <div className="inline"><button type="button" className="primary" disabled={busy} onClick={approveGrant}>{t('f1ApproveGrant')}</button></div>
       </fieldset>
       <div className="inline">
-        <button type="button" disabled={busy} onClick={doPreflight}>Run preflight</button>
-        <button type="button" disabled={busy} onClick={doPublish}>Publish version</button>
-        <button type="button" disabled={busy} onClick={() => doEnable(!selectedRule.enabled)}>{selectedRule.enabled ? 'Disable rule' : 'Enable rule'}</button>
+        <button type="button" disabled={busy} onClick={doPreflight}>{t('f1RunPreflight')}</button>
+        <button type="button" disabled={busy} onClick={doPublish}>{t('f1PublishVersion')}</button>
+        <button type="button" disabled={busy} onClick={() => doEnable(!selectedRule.enabled)}>{selectedRule.enabled ? t('f1DisableRule') : t('f1EnableRule')}</button>
       </div>
       {preflight && <div>
-        <p>{preflight.publishable ? 'Publishable.' : 'Not publishable yet.'}</p>
+        <p>{preflight.publishable ? t('f1Publishable') : t('f1NotPublishable')}</p>
         <ul>{preflight.findings.map((f, i) => <li key={i}>{f.severity}: {f.code}{f.message ? ' — ' + f.message : ''}</li>)}</ul>
       </div>}
       <div className="inline">
-        <label>Record ID for dry run <input value={dryRunRecordId} onChange={(e) => setDryRunRecordId(e.target.value)} /></label>
-        <button type="button" disabled={busy || !dryRunRecordId.trim()} onClick={doDryRun}>Dry run (writes nothing)</button>
+        <label>{t('f1DryRunRecord')} <input value={dryRunRecordId} onChange={(e) => setDryRunRecordId(e.target.value)} /></label>
+        <button type="button" disabled={busy || !dryRunRecordId.trim()} onClick={doDryRun}>{t('f1DryRun')}</button>
       </div>
-      {dryRunResult !== undefined && <details open><summary>Dry-run result</summary><pre>{JSON.stringify(dryRunResult, null, 2)}</pre></details>}
-      <p className="muted">Run results, failure reasons and the allowed recovery (retry failed actions) are in the run history below.</p>
+      {dryRunResult !== undefined && <details open><summary>{t('f1DryRunResult')}</summary><pre>{JSON.stringify(dryRunResult, null, 2)}</pre></details>}
+      <p className="muted">{t('f1RunHistoryHelp')}</p>
     </>}
   </section>;
 }
