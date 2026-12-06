@@ -75,7 +75,7 @@ test('FGJ browser (L7 / FGJ-CODE-01-R1-R1): a stale preference response cannot r
       // While A is still in flight, the user disables desktop
       // notifications in the UI: the PUT lands and the preference-changed
       // event starts request B, which returns the real (disabled) state.
-      await page.getByRole('button', { name: /Notifications,/ }).click();
+      await page.getByRole('button', { name: /通知、未読/ }).click();
       const toggle = page.getByLabel(/デスクトップ通知/);
       await toggle.waitFor();
       await toggle.uncheck();
@@ -149,7 +149,7 @@ test('FGJ browser (L7 / FGJ-CODE-01): unread rise fires exactly one desktop noti
       await signIn(page, owner);
       // Baseline: two unread exist before sign-in; the watcher must NOT
       // fire for the pre-existing backlog.
-      await page.getByRole('button', { name: /Notifications, 2 unread/ }).waitFor({ timeout: 20000 });
+      await page.getByRole('button', { name: /通知、未読2件/ }).waitFor({ timeout: 20000 });
       await page.waitForTimeout(3000);
       assert.equal(await desktopCount(page), 0);
       // A third notification arrives; the app re-renders (unread bell
@@ -160,7 +160,7 @@ test('FGJ browser (L7 / FGJ-CODE-01): unread rise fires exactly one desktop noti
       assert.equal(fired.title, 'CREATED');
       // Preference immediacy: toggling in the UI must reach the running
       // watcher without a reload or page switch.
-      await page.getByRole('button', { name: /Notifications,/ }).click();
+      await page.getByRole('button', { name: /通知、未読/ }).click();
       const toggle = page.getByLabel(/デスクトップ通知/);
       await toggle.waitFor();
       assert.equal(await toggle.isChecked(), true);

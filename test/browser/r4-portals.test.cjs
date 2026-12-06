@@ -57,16 +57,16 @@ test('R4 portals UI: published widget renders for the owner, manager publishes, 
     await page.getByText('browser-secret-row').waitFor();
     // Portal manager: create a portal, add a rich-text widget, publish it.
     await page.getByRole('button', { name: 'ポータル' }).click();
-    await page.getByRole('heading', { name: 'Portals' }).waitFor();
+    await page.getByRole('heading', { name: 'ポータル一覧' }).waitFor();
     await page.getByLabel('新しいポータル名').fill('Browser Portal');
     await page.getByRole('button', { name: 'ポータルを作成' }).click();
-    await page.getByRole('heading', { name: 'Edit: Browser Portal' }).waitFor();
+    await page.getByRole('heading', { name: 'Browser Portalを編集' }).waitFor();
     await page.getByRole('button', { name: 'ページを追加' }).click();
-    await page.getByLabel('Widget type').selectOption('rich-text');
+    await page.getByLabel('ブロックの種類').selectOption('rich-text');
     await page.getByRole('button', { name: 'ウィジェットを追加' }).click();
     await page.getByRole('button', { name: '公開', exact: true }).click();
-    await page.getByText(/Published version 1/).waitFor();
-    await page.getByText('v1 · PUBLISHED').waitFor();
+    await page.getByText(/バージョン 1 を公開しました。/).waitFor();
+    await page.getByText('v1 · 公開済み').waitFor();
 
     const page2 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page2.setDefaultTimeout(10000);

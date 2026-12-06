@@ -1,5 +1,5 @@
 import { RecordList, recordTitle, type ListPage, type ListTotals } from './record-list';
-import { LanguageProvider, localizedField, useLanguage } from './i18n';
+import { LanguageProvider, LanguageSwitcher, localizedField, useLanguage } from './i18n';
 import { CsvExport } from './csv-export';
 import { formatDecimal } from './decimal-format';
 import { categoryPath, fieldContract, isRecordInput, type FormLayout, type RecordData, type RecordResponse } from '@suzubase/shared-types';
@@ -51,14 +51,24 @@ class PageLoadBoundary extends Component<{ children: ReactNode }, { hasError: bo
 
   render() {
     if (this.state.hasError) {
-      return <div role="alert" className="stack">
-        <p>The page could not be loaded.</p>
-        <button onClick={() => window.location.reload()}>Reload</button>
-      </div>;
+      return <PageLoadError />;
     }
     return this.props.children;
   }
 }
+function PageLoadError() {
+  const { t } = useLanguage();
+  return <div role="alert" className="stack">
+    <p>{t('f1PageLoadError')}</p>
+    <button onClick={() => window.location.reload()}>{t('f1Reload')}</button>
+  </div>;
+}
+
+function AppLoading() {
+  const { t } = useLanguage();
+  return <div role="status">{t('f1Loading')}</div>;
+}
+
 type Item = Pick<RecordResponse, 'id' | 'recordNo' | 'data' | 'revision' | 'schemaVersion'> & { status?: string };
 type RecordForm = { record: RecordResponse; fields: Field[]; formLayout: FormLayout; can: { edit: boolean; delete: boolean } };
 type Search = { field: string; mode: string; query: string };
@@ -85,6 +95,7 @@ function useNarrow() {
 }
 
 function Login({ onLogin, notice }: { onLogin: (session: Session) => void; notice: string }) {
+  const { t } = useLanguage();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [challenge, setChallenge] = useState(false);
@@ -115,15 +126,16 @@ function Login({ onLogin, notice }: { onLogin: (session: Session) => void; notic
   return <main className="login">
     <section className="panel stack">
       <div className="brand"><span aria-hidden="true">S</span> SuzuBase</div>
-      <h1>ログイン</h1>
+      <h1>{t('f1Login')}</h1>
+      <LanguageSwitcher />
       {notice && <p role="status">{notice}</p>}
       <form className="stack" onSubmit={(event) => void submit(event)}>
-        <label>メールアドレス <input name="account" required autoComplete="username" /></label>
-        <label>パスワード <input type="password" name="password" required autoComplete="current-password" /></label>
-        {challenge && <label>認証コード（2要素認証）
+        <label>{t('f1Email')} <input name="account" required autoComplete="username" /></label>
+        <label>{t('f1Password')} <input type="password" name="password" required autoComplete="current-password" /></label>
+        {challenge && <label>{t('f1MfaCode')}
           <input name="factor" required autoComplete="one-time-code" autoFocus />
         </label>}
-        <button className="primary" disabled={busy}>{busy ? 'ログイン中…' : 'ログイン'}</button>
+        <button className="primary" disabled={busy}>{busy ? t('f1SigningIn') : t('f1Login')}</button>
       </form>
       {error && <p className="error" role="alert">{error}</p>}
     </section>
@@ -133,6 +145,7 @@ function Login({ onLogin, notice }: { onLogin: (session: Session) => void; notic
 function SampleLanding({ info, onLogin, onAdmin }: {
   info: SampleInfo; onLogin: (session: Session) => void; onAdmin: () => void;
 }) {
+  const { t } = useLanguage();
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -154,14 +167,15 @@ function SampleLanding({ info, onLogin, onAdmin }: {
     <SampleWatermark />
     <section className="panel stack">
       <div className="brand"><span aria-hidden="true">S</span> SuzuBase</div>
-      <h1>公開サンプル</h1>
-      <p>SuzuBase の公開サンプルです。架空の不動産会社「ひだまり不動産株式会社」の業務システム（顧客管理、物件管理、商談・案内管理、契約管理、売上・入金管理）を公開しています。データはすべて架空のデモ用で、実在の企業・個人の情報は含まれていません。</p>
-      <p>ログインなしで入って閲覧できます。レコードの追加・変更もできますが、使えるのはプルダウン・数値・日付などの構造化項目のみで、テキスト項目は読み取り専用です。サンプルのデータは毎朝 4 時に自動でリセットされ、初期状態に戻ります。</p>
+      <h1>{t('f1Sample')}</h1>
+      <LanguageSwitcher />
+      <p>{t('f1SampleIntro')}</p>
+      <p>{t('f1SampleUsage')}</p>
       {info.siteKey && <Turnstile siteKey={info.siteKey} onToken={setTurnstileToken} />}
       <button className="primary" disabled={busy || !turnstileToken} onClick={() => void enter()}>
-        {busy ? '入っています…' : 'サンプルに入る'}</button>
+        {busy ? t('f1EnteringSample') : t('f1EnterSample')}</button>
       {error && <p className="error" role="alert">{error}</p>}
-      <button type="button" onClick={onAdmin}>管理者ログイン</button>
+      <button type="button" onClick={onAdmin}>{t('f1AdminLogin')}</button>
     </section>
   </main>;
 }
@@ -363,10 +377,10 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       + (skippedAttachments ? ' 添付ファイルは引き継がれません。' : ''));
   }
 
-  if (!app) return <div className="stack"><button onClick={leave}>アプリ</button>
-    {maintenance ? <section aria-label="メンテナンス中"><h2>メンテナンス中</h2>
-      <p>このアプリは管理者によるメンテナンスのため一時的に利用できません。しばらくしてから再度お試しください。</p></section>
-    : error ? <p role="alert" className="error">{error}</p> : <p role="status">読み込み中…</p>}</div>;
+  if (!app) return <div className="stack"><button onClick={leave}>{t('f1Application')}</button>
+    {maintenance ? <section aria-label={t('f1UnderMaintenance')}><h2>{t('f1UnderMaintenance')}</h2>
+      <p>{t('f1MaintenanceMessage')}</p></section>
+    : error ? <p role="alert" className="error">{error}</p> : <p role="status">{t('f1Loading')}</p>}</div>;
 
   const canCreate = app.can.create && !app.archivedAt;
   const selectedView = app.views.find(({ id }) => id === (view ?? app.defaultId));
@@ -418,7 +432,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   const customizationActive = ['list', 'detail'].includes(screen);
 
   return <div className="stack">
-    <nav aria-label="Page location" className="inline breadcrumb"><button onClick={leave}>アプリ</button>
+    <nav aria-label={t('f1PageLocation')} className="inline breadcrumb"><button onClick={leave}>{t('f1Application')}</button>
       {screen !== 'list' && <button onClick={back}>{app.name}</button>}</nav>
     <CustomizationRuntime
       appId={app.id}
@@ -439,7 +453,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     />
     {feedback && <p className="banner" role="status">{feedback}</p>}
     {error && <p role="alert" className="error">{error}</p>}
-    {(screen === 'new' || screen === 'edit') && selectors.error && <p role="alert">Could not load directory options. {selectors.error}</p>}
+    {(screen === 'new' || screen === 'edit') && selectors.error && <p role="alert">{t('f1DirectoryLoadError')} {selectors.error}</p>}
     <div className="stack" data-customization-app={app.id}>
     {screen === 'notifications' && <NotificationCenter session={session} appId={appId}
       onOpen={(_, recordId) => void open(recordId)} onRead={refreshUnread} />}
@@ -448,7 +462,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     {screen === 'recycle' && <RecycleBin path={root} session={session} back={back} />}
     {screen === 'settings' && app.can.manage && (!narrow || session.profile.isAdmin) &&
       <Settings app={app} session={session} narrow={narrow} onClose={back} reload={reload} initialTab={initialSettingsTab} />}
-    {(screen === 'new' || screen === 'edit') && selectors.error && <p role="alert">選択肢の読み込みに失敗しました。{selectors.error}</p>}
+    {(screen === 'new' || screen === 'edit') && selectors.error && <p role="alert">{t('f1OptionLoadError')}{selectors.error}</p>}
     {(screen === 'new' || screen === 'edit') && <RecordEditor key={form?.record.id ?? 'new'}
       session={session} app={app} directory={selectors.options} fields={screen === 'edit' ? form!.fields : app.fields} layout={screen === 'edit' ? form!.formLayout : app.formLayout}
       desktopSupported={!narrow}
@@ -460,26 +474,26 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       <div className="inline spread">
         <h1>{recordTitle(form.fields, form.record.data) ?? 'レコード ' + form.record.recordNo}</h1>
         <div className="inline">
-          <button onClick={() => setScreen('print-record')}>印刷</button>
-          {canCreate && <button onClick={reuseAsNew}>新規レコードとして再利用</button>}
-          {!app.archivedAt && app.can.edit && form.can.edit && <button className="primary" onClick={() => { setFeedback(''); setScreen('edit'); }}>編集</button>}
-          {!app.archivedAt && app.can.delete && form.can.delete && <button onClick={() => setConfirm(true)}>ごみ箱へ移動</button>}
+          <button onClick={() => setScreen('print-record')}>{t('f1Print')}</button>
+          {canCreate && <button onClick={reuseAsNew}>{t('f1ReuseRecord')}</button>}
+          {!app.archivedAt && app.can.edit && form.can.edit && <button className="primary" onClick={() => { setFeedback(''); setScreen('edit'); }}>{t('f1Edit')}</button>}
+          {!app.archivedAt && app.can.delete && form.can.delete && <button onClick={() => setConfirm(true)}>{t('f1MoveToTrash')}</button>}
         </div>
       </div>
-      {form.record.migration && <p className="notice">移行されたレコード · 移行元レコード番号 {form.record.migration.sourceRecordNo ?? '—'} · 元の作成者 {form.record.migration.sourceActorName ?? form.record.migration.sourceActorId ?? '不明'}</p>}
-      {!app.archivedAt && navigate && (app.actions?.length ?? 0) > 0 && <div className="inline" aria-label="Record actions">
+      {form.record.migration && <p className="notice">{t('f1MigratedRecord')} {form.record.migration.sourceRecordNo ?? '—'} {t('f1OriginalAuthor')} {form.record.migration.sourceActorName ?? form.record.migration.sourceActorId ?? t('f1Unknown')}</p>}
+      {!app.archivedAt && navigate && (app.actions?.length ?? 0) > 0 && <div className="inline" aria-label={t('f1RecordActions')}>
         {app.actions!.map((action) => <button key={action.id} type="button" onClick={() => {
           void api<{ targetAppId: string; data: RecordData }>(root + '/' + form.record.id + '/actions/' + action.id + '/prepare', token, json('POST'))
             .then((prepared) => navigate(prepared.targetAppId, prepared.data))
             .catch((error) => setError(message(error)));
         }}>{action.name}</button>)}
       </div>}
-      {confirm && <section className="notice" aria-label="Confirm record deletion">
-        <p>レコード {form.record.recordNo} をごみ箱へ移動しますか？</p>
-        <div className="inline"><button onClick={() => setConfirm(false)}>キャンセル</button>
+      {confirm && <section className="notice" aria-label={t('f1ConfirmRecordDeletion')}>
+        <p>{t('f1ConfirmMoveRecord', { number: form.record.recordNo })}</p>
+        <div className="inline"><button onClick={() => setConfirm(false)}>{t('f1Cancel')}</button>
           <button className="danger" onClick={() => { void api(root + '/' + form.record.id, token,
-            json('DELETE', { revision: form.record.revision })).then(() => { back(); setFeedback('レコードをごみ箱へ移動しました'); })
-            .catch((error) => setError(message(error))); }}>移動の確認</button></div>
+            json('DELETE', { revision: form.record.revision })).then(() => { back(); setFeedback(t('f1RecordMoved')); })
+            .catch((error) => setError(message(error))); }}>{t('f1ConfirmMove')}</button></div>
       </section>}
       {app.workflowStates.length > 0 && <WorkflowDetail key={form.record.id + ':' + form.record.revision}
         record={form.record} session={session} refresh={() => void open(form.record.id)} />}
@@ -488,36 +502,36 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       {app.commentsEnabled && <Comments key={form.record.id} appId={app.id} recordId={form.record.id} session={session}
         archived={!!app.archivedAt} refresh={() => void open(form.record.id)} />}
       <div className="inline">
-        <button onClick={() => loadHistory()}>履歴を表示</button>
+        <button onClick={() => loadHistory()}>{t('f1ShowHistory')}</button>
         {app.can.export && <button onClick={() => void download(root + '/' + form.record.id + '/history/export', token, 'history.json')
-          .catch((error) => setError(message(error)))}>エクスポート履歴</button>}
+          .catch((error) => setError(message(error)))}>{t('f1ExportHistory')}</button>}
         {session.profile.canReadArchivedFields && <>
           <button onClick={() => void api<Archive>(root + '/' + form.record.id + '/archived-fields', token)
-            .then(setArchive).catch((error) => setError(message(error)))}>アーカイブ済みフィールドを表示</button>
+            .then(setArchive).catch((error) => setError(message(error)))}>{t('f1ShowArchivedFields')}</button>
           {app.can.export && <button onClick={() => void download(root + '/' + form.record.id + '/history/export?includeArchived=true',
-            token, 'history-with-archived-fields.json').catch((error) => setError(message(error)))}>アーカイブ済みフィールドを含むエクスポート履歴</button>}
+            token, 'history-with-archived-fields.json').catch((error) => setError(message(error)))}>{t('f1ExportHistoryArchived')}</button>}
         </>}
       </div>
-      {history && <section aria-label="Record history"><h2>変更履歴</h2>
+      {history && <section aria-label={t('f1RecordHistory')}><h2>{t('f1RecordHistory')}</h2>
         <div className="inline">
-          <label>イベント種別<select aria-label="History event type" value={historyFilter.kind}
+          <label>{t('f1HistoryEventType')}<select aria-label={t('f1HistoryEventType')} value={historyFilter.kind}
             onChange={(event) => applyHistoryFilter({ ...historyFilter, kind: event.target.value })}>
-            <option value="">すべて</option>
+            <option value="">{t('f1All')}</option>
             {[...new Set(history.events.map(({ kind }) => kind))].map((kind) =>
               <option key={kind} value={kind}>{kind}</option>)}
           </select></label>
-          <label>フィールド<select aria-label="History field" value={historyFilter.fieldId}
+          <label>{t('f1Field')}<select aria-label={t('f1HistoryField')} value={historyFilter.fieldId}
             onChange={(event) => applyHistoryFilter({ ...historyFilter, fieldId: event.target.value })}>
-            <option value="">すべて</option>
+            <option value="">{t('f1All')}</option>
             {[...new Map(Object.values(history.schemas).flat().map((field) => [field.fieldId, field])).values()]
               .map((field) => <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}
           </select></label>
         </div>
-        {history.historyDisabled && <p role="note" className="notice">History recording is off for this application — new changes are not recorded as restorable versions.</p>}
+        {history.historyDisabled && <p role="note" className="notice">{t('f1HistoryOff')}</p>}
         <ol className="history">{history.events.map((event) =>
         <li key={event.eventId}><strong>{event.kind === 'WORKFLOW_REPAIR' ? 'ワークフロー修復' : event.kind}</strong>
           {event.kind === 'restored' && event.restoredFromRevision != null && <span> · リビジョン {event.restoredFromRevision} に復元</span>} · {event.actorLabel}
-          {event.migration && <span > · 移行済み · 元の作成者 {event.migration.sourceActorId ?? '不明'}</span>}
+          {event.migration && <span > · 移行済み · 元の作成者 {event.migration.sourceActorId ?? t('f1Unknown')}</span>}
           {event.recorded === false && <span> · 記録されませんでした（履歴記録がオフ）</span>}
           <time>{new Date(event.occurredAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</time>
           {event.workflow && <div>{event.workflow.action ?? event.kind} · {event.workflow.from ?? '—'} → {event.workflow.to ?? '—'}
@@ -537,17 +551,17 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
               ? <span className="inline"><span>項目値とサブテーブルの行がリビジョン {event.recordRevision} の状態に戻ります。添付ファイルは、ファイルが残っている場合のみ復元されます — どれか1つでも失われていると復元は失敗し、何も変更されません。ワークフローのステータスは変わりません。</span><button type="button" onClick={() => {
                   void api(root + '/' + form.record.id + '/restore-revision', token, json('POST', {
                     revision: form.record.revision, targetRevision: event.recordRevision,
-                  })).then(() => { setRestoreTarget(undefined); setFeedback('レコードをリビジョン ' + event.recordRevision + ' に復元しました'); void open(form.record.id); })
+                  })).then(() => { setRestoreTarget(undefined); setFeedback(t('f1RecordRestored', { revision: event.recordRevision! })); void open(form.record.id); })
                     .catch((error) => setError(message(error)));
-                }}>このバージョンに戻す確認</button>
-                <button type="button" onClick={() => setRestoreTarget(undefined)}>キャンセル</button></span>
-              : <button type="button" onClick={() => setRestoreTarget(event.recordRevision)}>このバージョンに戻す</button>)}
+                }}>{t('f1ConfirmRestoreRecord')}</button>
+                <button type="button" onClick={() => setRestoreTarget(undefined)}>{t('f1Cancel')}</button></span>
+              : <button type="button" onClick={() => setRestoreTarget(event.recordRevision)}>{t('f1RestoreRecord')}</button>)}
         </li>)}</ol></section>}
-      {archive && <section aria-label="アーカイブ済みフィールド"><h2>アーカイブ済みフィールド</h2>
+      {archive && <section aria-label={t('f1ArchivedFields')}><h2>{t('f1ArchivedFields')}</h2>
         {Object.keys(archive.data).length ? <dl>{Object.entries(archive.data).map(([id, value]) => <div key={id}>
           <dt>{archive.definitions[id]?.name ?? id}</dt>
           <dd>{archive.definitions[id] ? displayValue(archive.definitions[id], value, session.profile.timeZone) : value}</dd>
-        </div>)}</dl> : <p>このレコードにはアーカイブ済みの項目値がありません。</p>}
+        </div>)}</dl> : <p>{t('f1NoArchivedValues')}</p>}
       </section>}
     </section>}
     {screen === 'print-record' && form && <RecordPrint app={app} session={session} record={form.record} fields={form.fields}
@@ -555,22 +569,22 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     {screen === 'print-list' && <ListPrint app={app} session={session} viewId={view ?? app.defaultId ?? undefined} category={category}
       search={search} directory={selectors.options} back={() => setScreen('list')} />}
     {screen === 'list' && <>
-      <button type="button" onClick={() => setScreen('notifications')}>アプリ通知</button>
+      <button type="button" onClick={() => setScreen('notifications')}>{t('f1AppNotifications')}</button>
       {app.workflowStates.length > 0 && <div className="inline">
-        <button type="button" onClick={() => setScreen('tasks')}>自分のタスク</button>
-        {app.can.manage && <button type="button" onClick={() => setScreen('unassigned')}>担当者がいないレコード</button>}
+        <button type="button" onClick={() => setScreen('tasks')}>{t('f1MyTasks')}</button>
+        {app.can.manage && <button type="button" onClick={() => setScreen('unassigned')}>{t('f1UnassignedRecords')}</button>}
       </div>}
       <div className="heading inline spread">
         <div><h1>{app.name}</h1>{app.description && <p className="muted">{app.description}</p>}</div>
         <div className="inline">
-          {app.can.manage && (!narrow || session.profile.isAdmin) && <button onClick={() => setScreen('settings')}>設定</button>}
-          {app.can.edit && !app.archivedAt && items.length > 0 && <button onClick={() => setBulkEdit(!bulkEdit)}>一括編集</button>}
+          {app.can.manage && (!narrow || session.profile.isAdmin) && <button onClick={() => setScreen('settings')}>{t('f1Settings')}</button>}
+          {app.can.edit && !app.archivedAt && items.length > 0 && <button onClick={() => setBulkEdit(!bulkEdit)}>{t('f1BulkEdit')}</button>}
           {app.can.edit && !app.archivedAt && items.length > 0 && app.workflowStates.length > 0 &&
-            <button onClick={() => setWorkflowBatch(!workflowBatch)}>一括処理</button>}
-          <button onClick={() => setChartsOpen(!chartsOpen)}>グラフ</button>
-          {onFullTextSearch && <button type="button" onClick={onFullTextSearch}>このアプリ内を全文検索</button>}
-          {session.profile.canManageRecycleBin && app.can.delete && <button onClick={() => setScreen('recycle')}>ごみ箱</button>}
-          {canCreate && <button className="primary" onClick={() => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); setFeedback(''); }}>レコードを追加</button>}
+            <button onClick={() => setWorkflowBatch(!workflowBatch)}>{t('f1BulkProcess')}</button>}
+          <button onClick={() => setChartsOpen(!chartsOpen)}>{t('f1TabCharts')}</button>
+          {onFullTextSearch && <button type="button" onClick={onFullTextSearch}>{t('f1SearchWithinApp')}</button>}
+          {session.profile.canManageRecycleBin && app.can.delete && <button onClick={() => setScreen('recycle')}>{t('f1Trash')}</button>}
+          {canCreate && <button className="primary" onClick={() => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); setFeedback(''); }}>{t('f1AddRecord')}</button>}
         </div>
       </div>
       {bulkEdit && app.can.edit && <BulkEdit app={app} directory={selectors.options} path={root} rows={items} session={session} done={() => load()}
@@ -578,16 +592,16 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       {workflowBatch && app.can.edit && <WorkflowBatch app={app} rows={items} session={session} close={() => setWorkflowBatch(false)} />}
       {chartsOpen && <ChartsPanel app={app} token={token} viewId={view ?? app.defaultId ?? undefined}
         timeZone={session.profile.timeZone} directory={selectors.options} close={() => setChartsOpen(false)} />}
-      {app.archivedAt && <p className="notice">このアプリはアーカイブされています。</p>}
+      {app.archivedAt && <p className="notice">{t('f1ArchivedApp')}</p>}
       <div className="toolbar">
         {app.views.length > 0 && <label>{app.views.some((entry) => entry.list) ? t('viewsTab') : 'ビュー'}<select aria-label={app.views.some((entry) => entry.list) ? t('viewsTab') : undefined} value={view ?? app.defaultId ?? ''}
           onChange={(event) => setView(event.target.value || undefined)}>
           {!app.defaultId && <option value="">{app.views.some((entry) => entry.list) ? t('viewAllRecords') : 'すべてのレコード'}</option>}
           {app.views.map((view) => <option key={view.id} value={view.id}>{view.name}</option>)}
         </select></label>}
-        {app.categories?.enabled && app.categories.nodes.length > 0 && <label>カテゴリ<select value={category ?? ''}
+        {app.categories?.enabled && app.categories.nodes.length > 0 && <label>{t('f1Category')}<select value={category ?? ''}
           onChange={(event) => setCategory(event.target.value || undefined)}>
-          <option value="">すべてのカテゴリ</option>
+          <option value="">{t('f1AllCategories')}</option>
           {app.categories.nodes.map((node) => <option key={node.id} value={node.id}>
             {categoryPath(app.categories, node.id).join(' / ') || node.name}</option>)}
         </select></label>}
@@ -596,30 +610,30 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
           const form = new FormData(event.currentTarget);
           setSearch({ field: currentSearchField.fieldId, query: String(form.get('query')), mode: String(form.get('mode')) });
         }}>
-          <label>検索フィールド<select value={currentSearchField.fieldId} onChange={(event) => setSearchField(event.target.value)}>
+          <label>{t('f1SearchField')}<select value={currentSearchField.fieldId} onChange={(event) => setSearchField(event.target.value)}>
             {searchable.map((field) => <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}</select></label>
-          <label>一致<select name="mode" key={currentSearchField.fieldId}>
-            <option value="exact">完全一致</option>{currentSearchField.type === 'phone' && <option value="tail">電話番号の下桁</option>}
-            {currentSearchField.searchMode === 'customer-id' && <option value="prefix">前方一致</option>}</select></label>
-          <label>検索値<input name="query" type="search" required /></label>
-          <button type="submit">検索</button>
+          <label>{t('f1Match')}<select name="mode" key={currentSearchField.fieldId}>
+            <option value="exact">{t('f1ExactMatch')}</option>{currentSearchField.type === 'phone' && <option value="tail">{t('f1PhoneSuffix')}</option>}
+            {currentSearchField.searchMode === 'customer-id' && <option value="prefix">{t('f1PrefixMatch')}</option>}</select></label>
+          <label>{t('f1SearchValue')}<input name="query" type="search" required /></label>
+          <button type="submit">{t('f1Search')}</button>
         </form>}
       </div>
       <div className="inline spread">
-        <p role="status">{busy ? selectedView?.list ? t('entryLoading') : '読み込み中…' : total === undefined ? '' : total + ' ' + (selectedView?.list ? t('viewRecordsCount') : '件')}</p>
-        {items.length > 0 && <button onClick={() => setScreen('print-list')}>一覧を印刷</button>}
+        <p role="status">{busy ? selectedView?.list ? t('entryLoading') : t('f1Loading') : total === undefined ? '' : total + ' ' + t('viewRecordsCount')}</p>
+        {items.length > 0 && <button onClick={() => setScreen('print-list')}>{t('f1PrintList')}</button>}
         {app.can.export && <CsvExport path={base + '/csv/export'} token={token} onError={setError}
           filters={{ ...(view && { view }), ...(search && { field: search.field, query: search.query, mode: search.mode }) }}
-          csvLabel={search ? '検索結果をエクスポート' : 'CSVエクスポート'} zipLabel="CSVと添付ファイルをエクスポート" />}
+          csvLabel={search ? t('f1ExportResults') : t('f1ExportCsv')} zipLabel={t('f1ExportCsvAttachments')} />}
       </div>
       {!selectedView?.list && summary.length > 0 && <div className="inline summaries">{summary.map((entry) =>
         <span key={entry.fieldId}><strong>{app.fields.find(({ fieldId }) => fieldId === entry.fieldId)?.name}</strong> ·
-          {' 合計 '}{formatAggregate(entry.sum)} · 平均 {formatAggregate(entry.average)}</span>)}</div>}
-      {calendar ? <section aria-label="Calendar" className="stack">
+          {t('sum')} {formatAggregate(entry.sum)} · {t('average')} {formatAggregate(entry.average)}</span>)}</div>}
+      {calendar ? <section aria-label={t('legacyViewCalendar')} className="stack">
         <div className="inline spread">
-          <button type="button" onClick={() => setCalendarMonth(calendarMonth - 1)}>← 前月</button>
+          <button type="button" onClick={() => setCalendarMonth(calendarMonth - 1)}>{t('f1PreviousMonth')}</button>
           <strong>{calendarYear} / {calendarMonthIndex + 1}</strong>
-          <button type="button" onClick={() => setCalendarMonth(calendarMonth + 1)}>次月 →</button>
+          <button type="button" onClick={() => setCalendarMonth(calendarMonth + 1)}>{t('f1NextMonth')}</button>
         </div>
         <div className="calendar-grid">
           {['月', '火', '水', '木', '金', '土', '日'].map((day) => <div key={day} className="calendar-head">{day}</div>)}
@@ -630,11 +644,11 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
               onClick={() => { setFeedback(''); void open(record.id); }}>
               {calendarTitleField && record.data[calendarTitleField.fieldId]
                 ? displayValue(calendarTitleField, record.data[calendarTitleField.fieldId], session.profile.timeZone, selectors.options)
-                : 'レコード ' + record.recordNo}
+                : t('f1RecordNumber', { number: record.recordNo })}
             </button>)}
           </div>)}
         </div>
-        {calendarTruncated && <p className="muted">今月は最初の1,000件のみ表示しています。</p>}
+        {calendarTruncated && <p className="muted">{t('f1CalendarLimit')}</p>}
       </section> : (items.length > 0 || (selectedView?.list && !!viewTotals?.summaries.length)) ? <RecordList
         app={app} session={session} view={selectedView} items={items} directory={selectors.options}
         totals={viewTotals} onOpen={(record) => { setFeedback(''); void open(record.id); }}
@@ -642,8 +656,8 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
               ? <span className="inline"><RuntimeField field={field} value={inlineEdit.value} session={session} app={app}
                   directory={selectors.options} disabled={false} onPending={() => undefined}
                   onChange={(value) => setInlineEdit({ recordId: record.id, fieldId: field.fieldId, value })} />
-                <button type="button" onClick={() => void saveInlineEdit(record, field)}>保存</button>
-                <button type="button" onClick={() => setInlineEdit(undefined)}>キャンセル</button></span>
+                <button type="button" onClick={() => void saveInlineEdit(record, field)}>{t('f1Save')}</button>
+                <button type="button" onClick={() => setInlineEdit(undefined)}>{t('f1Cancel')}</button></span>
               : <span onDoubleClick={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? () =>
                   setInlineEdit({ recordId: record.id, fieldId: field.fieldId, value: record.data[field.fieldId] ?? '' }) : undefined}
                 title={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? 'ダブルクリックで編集' : undefined}>
@@ -651,11 +665,11 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       /> : !busy && <section className="panel stack">
           <h2>{selectedView?.list ? t('viewEmpty') : 'レコードが見つかりません'}</h2>
           <div className="inline">
-            {search && <button onClick={() => setSearch(undefined)}>絞り込みをクリア</button>}
-            {canCreate && <button className="primary" onClick={() => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); }}>レコードを追加</button>}
+            {search && <button onClick={() => setSearch(undefined)}>{t('f1ClearFilter')}</button>}
+            {canCreate && <button className="primary" onClick={() => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); }}>{t('f1AddRecord')}</button>}
           </div>
         </section>}
-      {search && items.length > 0 && <div><button onClick={() => setSearch(undefined)}>絞り込みをクリア</button></div>}
+      {search && items.length > 0 && <div><button onClick={() => setSearch(undefined)}>{t('f1ClearFilter')}</button></div>}
       {cursor && <div><button onClick={() => void load(cursor!)} disabled={busy}>{selectedView?.list ? t('viewMore') : 'さらに読み込む'}</button></div>}
     </>}
     </div>
@@ -665,6 +679,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
 function GuestAccept({ tokenValue, onDone, onSession }: {
   tokenValue: string; onDone: () => void; onSession: (accessToken: string) => void;
 }) {
+  const { t } = useLanguage();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   return <main className="login">
@@ -685,17 +700,18 @@ function GuestAccept({ tokenValue, onDone, onSession }: {
         setError(message(reason)); setBusy(false);
       });
     }}>
-      <h1>ゲスト招待</h1>
-      <p>招待を受けると、このスペース専用のゲストアカウントでログインできます。既にゲストアカウントをお持ちの方は、そのパスワードを入力してください（表示名は不要です）。</p>
-      <label>表示名 <input name="displayName" maxLength={120} autoComplete="name" /></label>
-      <label>パスワード <input name="password" type="password" required autoComplete="new-password" /></label>
+      <h1>{t('f1GuestInvite')}</h1>
+      <p>{t('f1GuestInviteHelp')}</p>
+      <label>{t('f1DisplayName')} <input name="displayName" maxLength={120} autoComplete="name" /></label>
+      <label>{t('f1Password')} <input name="password" type="password" required autoComplete="new-password" /></label>
       {error && <p className="error" role="alert">{error}</p>}
-      <button type="submit" className="primary" disabled={busy}>招待を受ける</button>
+      <button type="submit" className="primary" disabled={busy}>{t('f1AcceptInvite')}</button>
     </form>
   </main>;
 }
 
 function Root() {
+  const { t } = useLanguage();
   const [inviteToken] = useState(() => new URLSearchParams(location.hash.replace(/^#/, '')).get('guest-accept'));
   const [inviteDone, setInviteDone] = useState(false);
   const [session, setSession] = useState<Session>();
@@ -731,13 +747,13 @@ function Root() {
     return <GuestAccept tokenValue={inviteToken} onDone={() => {
       history.replaceState(null, '', location.pathname);
       setInviteDone(true);
-      setNotice('招待を受け付けました。ゲストアカウントでログインしてください。');
+      setNotice(t('f1InviteAccepted'));
     }} onSession={(accessToken) => {
       history.replaceState(null, '', location.pathname);
       setInviteDone(true);
       void api<Profile>('/auth/profile', accessToken).then((profile) => {
         setSession({ token: accessToken, profile, draftAllowed: { current: true } });
-      }).catch(() => setNotice('招待を受け付けました。ゲストアカウントでログインしてください。'));
+      }).catch(() => setNotice(t('f1InviteAccepted')));
     }} />;
   }
   return session ? <>
@@ -749,24 +765,24 @@ function Root() {
         const value = String(new FormData(event.currentTarget).get('q') ?? '').trim();
         if (!value) return;
         setGlobalSearch({ q: value }); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setConditionSearch(false);
-      }}><input name="q" type="search" placeholder="すべてのアプリとコメントを検索" aria-label="全体検索" />
-        <button type="submit" aria-label="検索を実行">検索</button></form>
-      <button type="button" onClick={() => { setConditionSearch(true); setGlobalSearch(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>条件検索</button>
-      <div className="inline account"><span>{session.profile.displayName ?? session.profile.email}</span>
-        <button type="button" aria-label={'Notifications, ' + unread.count + ' unread'} aria-expanded={notificationOpen}
+      }}><input name="q" type="search" placeholder={t('f1GlobalSearchPlaceholder')} aria-label={t('f1GlobalSearch')} />
+        <button type="submit" aria-label={t('f1SubmitSearch')}>{t('f1Search')}</button></form>
+      <button type="button" onClick={() => { setConditionSearch(true); setGlobalSearch(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>{t('f1ConditionSearch')}</button>
+      <div className="inline account">{(!current || notificationOpen || security || directory || portalAdmin || notifyAdmin || globalSearch || conditionSearch || oauthSearch) && <LanguageSwitcher />}<span>{session.profile.displayName ?? session.profile.email}</span>
+        <button type="button" aria-label={t('f1UnreadNotifications', { count: unread.count })} aria-expanded={notificationOpen}
           onClick={() => { setNotificationOpen(!notificationOpen); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>
           <span aria-hidden="true">🔔</span> {unread.count}
         </button>
         {session.profile.isAdmin && <>
-          <button onClick={() => { setDirectory(true); setSecurity(false); setNotificationOpen(false); setPortalAdmin(false); setNotifyAdmin(false); }}>ユーザー・組織</button>
-          <button onClick={() => { setSecurity(true); setDirectory(false); setNotificationOpen(false); setPortalAdmin(false); setNotifyAdmin(false); }}>アカウントセキュリティ</button>
-          <button onClick={() => { setPortalAdmin(true); setDirectory(false); setSecurity(false); setNotificationOpen(false); setNotifyAdmin(false); }}>ポータル</button>
-          <button onClick={() => { setNotifyAdmin(true); setPortalAdmin(false); setDirectory(false); setSecurity(false); setNotificationOpen(false); }}>通知設定</button>
+          <button onClick={() => { setDirectory(true); setSecurity(false); setNotificationOpen(false); setPortalAdmin(false); setNotifyAdmin(false); }}>{t('f1UserDirectory')}</button>
+          <button onClick={() => { setSecurity(true); setDirectory(false); setNotificationOpen(false); setPortalAdmin(false); setNotifyAdmin(false); }}>{t('f1AccountSecurity')}</button>
+          <button onClick={() => { setPortalAdmin(true); setDirectory(false); setSecurity(false); setNotificationOpen(false); setNotifyAdmin(false); }}>{t('f1Portal')}</button>
+          <button onClick={() => { setNotifyAdmin(true); setPortalAdmin(false); setDirectory(false); setSecurity(false); setNotificationOpen(false); }}>{t('f1NotificationSettings')}</button>
         </>}
-        <button onClick={() => { setNotice(''); void logout(); }}>ログアウト</button></div>
+        <button onClick={() => { setNotice(''); void logout(); }}>{t('f1Logout')}</button></div>
     </div></header>
     {session.profile.sampleGuest && <div className="sample-banner" role="note">
-      公開サンプル環境です · ひだまり不動産株式会社（架空）の業務システム デモ · テキスト項目は読み取り専用 · データは毎日 04:00 に自動リセット</div>}
+      {t('f1SampleBanner')}</div>}
     <main className="workspace">
       {conditionSearch ? <ConditionSearchPage session={session}
         back={() => setConditionSearch(false)}
@@ -782,7 +798,7 @@ function Root() {
         setSpaceId(undefined);
         setNotificationOpen(false);
       }} /> : oauthSearch ? <OAuthConsent token={session.token} search={oauthSearch} /> : directory ? <Directory session={session} back={() => setDirectory(false)} /> : security ? <AccountSecurity token={session.token} close={() => setSecurity(false)} signInAgain={() => {
-        setNotice('二要素認証の設定が変更されました。再度ログインしてください。');
+        setNotice(t('f1SecurityChanged'));
         void logout();
       }} /> : spaceId ? <SpacePage session={session} spaceId={spaceId} back={() => setSpaceId(undefined)}
           openApp={(appId) => { setSpaceId(undefined); setCurrent({ appId }); }} />
@@ -795,7 +811,7 @@ function Root() {
             {session.profile.isAdmin && <DeletedSpaces session={session} />}
             {session.profile.canManageRecycleBin && <DeletedApps session={session} />}
             {session.profile.isAdmin && <section className="stack">
-              <button type="button" aria-expanded={importsOpen} onClick={() => setImportsOpen(!importsOpen)}>移行パッケージのインポート</button>
+              <button type="button" aria-expanded={importsOpen} onClick={() => setImportsOpen(!importsOpen)}>{t('f1ImportPackage')}</button>
               {importsOpen && <ImportWizard session={session} />}
             </section>}
           </div>}
@@ -806,15 +822,15 @@ function Root() {
     : <>
       {sample?.enabled && <SampleWatermark />}
       {sample?.enabled && <p className="login-back">
-        <button type="button" onClick={() => setAdminLogin(false)}>← サンプルの入口に戻る</button></p>}
+        <button type="button" onClick={() => setAdminLogin(false)}>{t('f1BackToSample')}</button></p>}
       <Login notice={notice} onLogin={(value) => { setSession(value); setNotice(''); }} />
     </>;
 }
 
 createRoot(document.getElementById('root')!).render(
-  <PageLoadBoundary>
-    <Suspense fallback={<div role="status">Loading…</div>}>
-      <LanguageProvider><Root /></LanguageProvider>
-    </Suspense>
-  </PageLoadBoundary>,
+  <LanguageProvider>
+    <PageLoadBoundary>
+      <Suspense fallback={<AppLoading />}><Root /></Suspense>
+    </PageLoadBoundary>
+  </LanguageProvider>,
 );

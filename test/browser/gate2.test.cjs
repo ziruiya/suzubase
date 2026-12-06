@@ -98,7 +98,7 @@ test('G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen
         }
 
         if (width === 390) {
-          await page.getByRole('button', { name: /Notifications, \d+ unread/ }).click();
+          await page.getByRole('button', { name: /通知、未読\d+件/ }).click();
           await page.getByRole('heading', { name: '通知' }).waitFor();
           await page.getByText('Created Mobile record', { exact: true }).waitFor();
           assert.ok(await page.getByText('未読', { exact: true }).count() >= 1);

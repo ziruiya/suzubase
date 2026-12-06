@@ -1,5 +1,5 @@
 import { DesignerEntry } from './designer-entry';
-import { useLanguage } from './i18n';
+import { useLanguage, type MessageKey } from './i18n';
 import type { AggregateResult, ChartDefinition } from '@suzubase/shared-types';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api, appPath, json, message, type AppSummary, type Field, type Session } from './api';
@@ -49,15 +49,15 @@ type WidgetOutcome =
 
 type Navigate = (appId: string, recordId?: string, settingsTab?: 'Form') => void;
 
-const WIDGET_TITLES: Record<string, string> = {
-  'announcements': 'Announcements',
-  'process-inbox': 'Work inbox',
-  'notifications': 'Notifications',
-  'space-list': 'Spaces',
-  'app-grid': 'Applications',
-  'chart': 'Chart',
-  'record-list': 'Records',
-  'rich-text': '',
+const WIDGET_LABELS: Partial<Record<string, MessageKey>> = {
+  'announcements': 'f1Announcements',
+  'process-inbox': 'f1WorkInbox',
+  'notifications': 'f1Notifications',
+  'space-list': 'f1Spaces',
+  'app-grid': 'f1Applications',
+  'chart': 'f1TabCharts',
+  'record-list': 'viewRecords',
+  'rich-text': 'f1RichText',
 };
 
 interface AnnouncementItem { id: string; title: string; body: string; pinned: boolean; createdAt: string }
@@ -75,11 +75,12 @@ function pseudoField(column: RecordColumn): Field {
 }
 
 export function ChartWidgetView({ session, data }: { session: Session; data: unknown }) {
+  const { t } = useLanguage();
   const payload = data as {
     kind: 'aggregate' | 'crosstab'; chart: ChartDefinition | null;
     result?: AggregateResult; fields: Field[];
   } & Partial<CrosstabBundle>;
-  if (!payload.chart) return <p className="muted">グラフを表示できません。</p>;
+  if (!payload.chart) return <p className="muted">{t('f1ChartUnavailable')}</p>;
   const chart = payload.chart;
   return <ChartRenderer fields={payload.fields} type={chart.type} style={chart.style}
     groupBy={chart.groupBy} measures={chart.measures}
@@ -94,10 +95,11 @@ export function ChartWidgetView({ session, data }: { session: Session; data: unk
 export function RecordListView({ session, data, openRecord }: {
   session: Session; data: unknown; openRecord: (recordId: string) => void;
 }) {
+  const { t } = useLanguage();
   const payload = data as { columns: RecordColumn[]; items: RecordRow[]; nextCursor: string | null };
-  if (!payload.items.length) return <p className="muted">レコードはありません。</p>;
+  if (!payload.items.length) return <p className="muted">{t('f1NoRecords')}</p>;
   return <div className="portal-table-wrap"><table className="portal-table">
-    <thead><tr><th>No.</th>{payload.columns.map((column) => <th key={column.fieldId}>{column.name}</th>)}</tr></thead>
+    <thead><tr><th>{t('f1RecordNoHeading')}</th>{payload.columns.map((column) => <th key={column.fieldId}>{column.name}</th>)}</tr></thead>
     <tbody>{payload.items.map((row) => <tr key={row.id} onClick={() => openRecord(row.id)}>
       <td>{row.recordNo}</td>
       {payload.columns.map((column) => <td key={column.fieldId}>
@@ -110,6 +112,7 @@ export function RecordListView({ session, data, openRecord }: {
 function AnnouncementsView({ session, data, reload }: {
   session: Session; data: unknown; reload: () => void;
 }) {
+  const { t } = useLanguage();
   const { token, profile } = session;
   const [error, setError] = useState('');
   const items = data as AnnouncementItem[];
@@ -132,54 +135,57 @@ function AnnouncementsView({ session, data, reload }: {
         {profile.isAdmin && <button type="button" onClick={() => {
           void api('/announcements/' + item.id, token, json('DELETE')).then(reload)
             .catch((error) => setError(message(error)));
-        }}>削除</button>}</div>
+        }}>{t('f1Delete')}</button>}</div>
       <p className="comment-body">{item.body}</p>
       <small className="muted">{new Date(item.createdAt).toLocaleString('ja-JP', { timeZone: profile.timeZone })}</small>
-    </li>)}</ul> : <p className="muted">お知らせはありません。</p>}
+    </li>)}</ul> : <p className="muted">{t('f1NoAnnouncements')}</p>}
     {profile.isAdmin && <form className="panel stack" onSubmit={(event) => void add(event)}>
-      <label>タイトル<input name="title" required maxLength={200} /></label>
-      <label>本文<textarea name="body" required rows={3} maxLength={10000} /></label>
-      <label className="option"><input type="checkbox" name="pinned" /> トップに固定</label>
-      <button className="primary">お知らせを投稿</button>
+      <label>{t('f1Title')}<input name="title" required maxLength={200} /></label>
+      <label>{t('f1Body')}<textarea name="body" required rows={3} maxLength={10000} /></label>
+      <label className="option"><input type="checkbox" name="pinned" /> {t('f1PinAnnouncement')}</label>
+      <button className="primary">{t('f1PostAnnouncement')}</button>
     </form>}
   </div>;
 }
 
 function ProcessInboxView({ data, navigate }: { data: unknown; navigate: Navigate }) {
+  const { t } = useLanguage();
   const [tab, setTab] = useState<'pending' | 'processed'>('pending');
   const inbox = data as { pending: InboxItem[]; processed: InboxItem[] };
   const items = tab === 'pending' ? inbox.pending : inbox.processed;
   return <div className="stack">
-    <div className="inline" role="tablist" aria-label="Work inbox tabs">
+    <div className="inline" role="tablist" aria-label={t('f1InboxTabs')}>
       <button type="button" role="tab" aria-selected={tab === 'pending'} onClick={() => setTab('pending')}>
-        未処理{inbox.pending.length ? ` (${inbox.pending.length})` : ''}</button>
-      <button type="button" role="tab" aria-selected={tab === 'processed'} onClick={() => setTab('processed')}>自分が処理したもの</button>
+        {t('f1Pending')}{inbox.pending.length ? ` (${inbox.pending.length})` : ''}</button>
+      <button type="button" role="tab" aria-selected={tab === 'processed'} onClick={() => setTab('processed')}>{t('f1ProcessedByMe')}</button>
     </div>
     {items.length ? <ul className="plain stack">{items.map((task) => <li key={task.appId + task.recordId}>
       <button type="button" onClick={() => navigate(task.appId, task.recordId)}>
-        {task.appName} · レコード {task.recordNo}{task.stateName ? ' · ' + task.stateName : ''}</button></li>)}</ul>
-      : <p className="muted">{tab === 'pending' ? '未処理の項目はありません。' : '処理済みの項目はまだありません。'}</p>}
+        {task.appName} {t('f1InboxRecord', { number: task.recordNo })}{task.stateName ? ' · ' + task.stateName : ''}</button></li>)}</ul>
+      : <p className="muted">{tab === 'pending' ? t('f1NoPending') : t('f1NoProcessed')}</p>}
   </div>;
 }
 
 function NotificationsView({ session, data, onOpen }: {
   session: Session; data: unknown; onOpen?: () => void;
 }) {
+  const { t } = useLanguage();
   const payload = data as { items: NoticeItem[]; unread: number };
   return <div className="stack">
-    {payload.unread > 0 && <p><span className="badge">未読 {payload.unread} 件</span></p>}
+    {payload.unread > 0 && <p><span className="badge">{t('f1UnreadTotal', { count: payload.unread })}</span></p>}
     {payload.items.length ? <ul className="plain stack">{payload.items.map((item) => <li key={item.id}>
       <strong>{item.readAt ? '' : '● '}{item.title}</strong>
       <small className="muted"> {item.appName} · {new Date(item.createdAt).toLocaleString('ja-JP', { timeZone: session.profile.timeZone })}</small>
       <p className="comment-body">{item.body}</p></li>)}</ul>
-      : <p className="muted">通知はありません。</p>}
-    {onOpen && <button type="button" onClick={onOpen}>通知センターを開く</button>}
+      : <p className="muted">{t('f1NoNotifications')}</p>}
+    {onOpen && <button type="button" onClick={onOpen}>{t('f1OpenNotificationCenter')}</button>}
   </div>;
 }
 
 function SpaceListView({ session, data, openSpace, reload }: {
   session: Session; data: unknown; openSpace: (id: string) => void; reload: () => void;
 }) {
+  const { t } = useLanguage();
   const { token } = session;
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
@@ -198,22 +204,22 @@ function SpaceListView({ session, data, openSpace, reload }: {
   }
   return <div className="stack">
     <div className="inline spread"><span />
-      <button type="button" className="primary" onClick={() => setCreating(!creating)}>{creating ? 'キャンセル' : '新しいスペース'}</button></div>
+      <button type="button" className="primary" onClick={() => setCreating(!creating)}>{creating ? t('f1Cancel') : t('f1NewSpace')}</button></div>
     {error && <p className="error" role="alert">{error}</p>}
     {creating && <form className="panel stack" onSubmit={(event) => void create(event)}>
-      <label>名前<input name="name" required maxLength={120} /></label>
-      <label>公開範囲<select name="visibility" defaultValue="public">
-        <option value="public">公開 — テナント全員が参加できます</option>
-        <option value="members-only">メンバーのみ（他の人には表示されません）</option>
+      <label>{t('f1Name')}<input name="name" required maxLength={120} /></label>
+      <label>{t('f1Visibility')}<select name="visibility" defaultValue="public">
+        <option value="public">{t('f1PublicSpace')}</option>
+        <option value="members-only">{t('f1PrivateSpace')}</option>
       </select></label>
-      <button className="primary">スペースを作成</button>
+      <button className="primary">{t('f1CreateSpace')}</button>
     </form>}
     <div className="app-grid">{spaces.map((space) => (
       <button className="app-card" key={space.id} onClick={() => openSpace(space.id)}>
         <span><strong>{space.name}</strong>
-          <small>{space.visibility === 'members-only' ? 'メンバーのみ' : '公開'} · アプリ {space.appCount} 件 · メンバー {space.memberSubjects} 人</small></span>
+          <small>{space.visibility === 'members-only' ? t('f1MembersOnly') : t('f1Public')} {t('f1SpaceCounts', { apps: space.appCount, members: space.memberSubjects })}</small></span>
       </button>))}</div>
-    {!spaces.length && <p className="muted">参加できるスペースがまだありません。</p>}
+    {!spaces.length && <p className="muted">{t('f1NoJoinableSpaces')}</p>}
   </div>;
 }
 
@@ -222,6 +228,7 @@ interface CreationPreviewColumn { header: string; name: string; type: string; mi
 interface CreationPreview { kind: string; encoding: string | null; rowCount: number; columns: CreationPreviewColumn[] }
 
 function CreateFromFile({ token, navigate }: { token: string; navigate: Navigate }) {
+  const { t } = useLanguage();
   const [payload, setPayload] = useState<{ kind: 'csv' | 'xlsx'; contentBase64: string } | null>(null);
   const [preview, setPreview] = useState<CreationPreview | null>(null);
   const [columns, setColumns] = useState<{ header: string; name: string; type: string }[]>([]);
@@ -274,43 +281,41 @@ function CreateFromFile({ token, navigate }: { token: string; navigate: Navigate
   }
 
   return <div className="panel stack">
-    <strong>Create from an Excel or CSV file</strong>
-    <p className="muted">Upload a .xlsx (first worksheet) or .csv file. Column types are inferred from the
-      values; check them before creating — after creation, field types can only be changed within the
-      usual schema rules.</p>
-    <label>File <input type="file" accept=".csv,.xlsx" onChange={(event) => {
+    <strong>{t('f1CreateFromSheet')}</strong>
+    <p className="muted">{t('f1CreateFromSheetHelp')}</p>
+    <label>{t('f1File')} <input type="file" accept=".csv,.xlsx" onChange={(event) => {
       const file = event.target.files?.[0];
       if (file) void onFile(file);
     }} /></label>
     {error && <p className="error" role="alert">{error}</p>}
-    {busy && <p className="muted">Working…</p>}
+    {busy && <p className="muted">{t('f1Working')}</p>}
     {preview && payload && <form className="stack" onSubmit={(event) => void create(event)}>
-      <p className="muted">{preview.rowCount} data rows detected.</p>
-      {payload.kind === 'csv' && <label>Text encoding <select value={encoding} onChange={(event) => {
+      <p className="muted">{preview.rowCount} {t('f1DetectedRows')}</p>
+      {payload.kind === 'csv' && <label>{t('f1TextEncoding')} <select value={encoding} onChange={(event) => {
         setEncoding(event.target.value);
         if (payload) void runPreview(payload, event.target.value);
       }}>
         <option value="utf-8">UTF-8</option>
         <option value="shift_jis">Shift_JIS</option>
       </select></label>}
-      <table className="data-table"><thead><tr><th>Column</th><th>Field name</th><th>Type</th><th>Samples</th></tr></thead>
+      <table className="data-table"><thead><tr><th>{t('f1Column')}</th><th>{t('f1FieldName')}</th><th>{t('f1Type')}</th><th>{t('f1Samples')}</th></tr></thead>
         <tbody>{preview.columns.map((column, index) => <tr key={column.header}>
-          <td>{column.header}{column.mixed && <> <span className="badge">mixed → text</span></>}{column.note && <><br /><small className="muted">{column.note}</small></>}</td>
+          <td>{column.header}{column.mixed && <> <span className="badge">{t('f1MixedText')}</span></>}{column.note && <><br /><small className="muted">{column.note}</small></>}</td>
           <td><input value={columns[index]?.name ?? column.name} onChange={(event) => setColumns((current) =>
             current.map((entry, at) => at === index ? { ...entry, name: event.target.value } : entry))} required /></td>
           <td><select value={columns[index]?.type ?? column.type} onChange={(event) => setColumns((current) =>
             current.map((entry, at) => at === index ? { ...entry, type: event.target.value } : entry))}>
-            <option value="text">Text</option>
-            <option value="multiline">Multi-line text</option>
-            <option value="number">Number</option>
-            <option value="date">Date</option>
-            <option value="datetime">Date &amp; time</option>
+            <option value="text">{t('f1Text')}</option>
+            <option value="multiline">{t('f1Multiline')}</option>
+            <option value="number">{t('f1Number')}</option>
+            <option value="date">{t('f1Date')}</option>
+            <option value="datetime">{t('f1Datetime')}</option>
           </select></td>
           <td><small className="muted">{column.samples.join(' / ')}</small></td>
         </tr>)}</tbody></table>
-      <label>Application name <input name="name" required /></label>
-      <label>App code <input name="code" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
-      <button className="primary" disabled={busy}>Create application and import</button>
+      <label>{t('f1ApplicationName')} <input name="name" required /></label>
+      <label>{t('f1AppCodeInput')} <input name="code" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
+      <button className="primary" disabled={busy}>{t('f1CreateAndImport')}</button>
       {result && <p className="muted">{result}</p>}
     </form>}
   </div>;
@@ -356,10 +361,10 @@ function AppGridView({ session, widget, data, navigate, favorites }: {
   return <div className="stack">
     <div className="toolbar">
       {canFavorite && <label className="option"><input type="checkbox" checked={favoritesOnly}
-        onChange={(event) => setFavoritesOnly(event.target.checked)} /> お気に入りのみ</label>}
-      {!widget.config.groupId && groups.size > 0 && <label>アプリグループ <select value={groupId}
+        onChange={(event) => setFavoritesOnly(event.target.checked)} /> {t('f1FavoritesOnly')}</label>}
+      {!widget.config.groupId && groups.size > 0 && <label>{t('f1ApplicationGroup')} <select value={groupId}
         onChange={(event) => setSelectedGroup(event.target.value)}>
-        <option value="">すべてのグループ</option>
+        <option value="">{t('f1AllGroups')}</option>
         {[...groups].sort(([, a], [, b]) => a.localeCompare(b)).map(([id, name]) =>
           <option key={id} value={id}>{name}</option>)}
       </select></label>}
@@ -374,7 +379,7 @@ function AppGridView({ session, widget, data, navigate, favorites }: {
       <div className="app-grid-item" key={app.id}>
         <button type="button" className="app-card" onClick={() => navigate(app.id)}>
           <span className="app-icon" aria-hidden="true">{app.name.slice(0, 1)}</span>
-          <span><strong>{app.name}</strong><small>{app.description || app.code}</small>{app.archivedAt && <small>アーカイブ済み</small>}</span>
+          <span><strong>{app.name}</strong><small>{app.description || app.code}</small>{app.archivedAt && <small>{t('f1Archived')}</small>}</span>
         </button>
         {canFavorite && <button type="button" className="app-favorite"
           aria-label={'お気に入り ' + app.name} aria-pressed={app.isFavorite} disabled={favorites.pending[app.id]}
@@ -383,7 +388,7 @@ function AppGridView({ session, widget, data, navigate, favorites }: {
             void favorites.set(app.id, !app.isFavorite).catch((error) => setError(message(error)));
           }}>{app.isFavorite ? '★' : '☆'}</button>}
       </div>)}</div>
-    {!visible.length && <p className="muted">{favoritesOnly ? 'お気に入りのアプリがありません。' : '利用できるアプリがありません。'}</p>}
+    {!visible.length && <p className="muted">{favoritesOnly ? t('f1NoFavoriteApps') : t('f1NoAvailableApps')}</p>}
   </div>;
 }
 
@@ -391,6 +396,7 @@ export function WidgetDataView({ session, typeId, data, navigate, openSpace, onO
   session: Session; typeId: string; data: unknown; navigate: Navigate;
   openSpace: (id: string) => void; onOpenNotifications?: () => void; reload: () => void;
 }) {
+  const { t } = useLanguage();
   switch (typeId) {
     case 'announcements': return <AnnouncementsView session={session} data={data} reload={reload} />;
     case 'process-inbox': return <ProcessInboxView data={data} navigate={navigate} />;
@@ -400,7 +406,7 @@ export function WidgetDataView({ session, typeId, data, navigate, openSpace, onO
     case 'chart': return <ChartWidgetView session={session} data={data} />;
     case 'record-list': return null; // rendered by WidgetBlock (needs the target app id)
     case 'rich-text': return <RichTextValue html={(data as { html: string }).html} />;
-    default: return <p className="muted">Unsupported widget.</p>;
+    default: return <p className="muted">{t('f1UnsupportedWidget')}</p>;
   }
 }
 
@@ -408,6 +414,7 @@ function WidgetBlock({ session, portalId, widget, navigate, openSpace, onOpenNot
   session: Session; portalId: string; widget: PortalWidgetInstance; navigate: Navigate;
   openSpace: (id: string) => void; onOpenNotifications?: () => void; favorites: AppFavorites;
 }) {
+  const { t } = useLanguage();
   const { token } = session;
   const [outcome, setOutcome] = useState<WidgetOutcome>();
   const [generation, setGeneration] = useState(0);
@@ -420,16 +427,17 @@ function WidgetBlock({ session, portalId, widget, navigate, openSpace, onOpenNot
       .catch(() => { if (live) setOutcome({ state: 'error' }); });
     return () => { live = false; };
   }, [portalId, widget.instanceId, generation]);
+  const label = WIDGET_LABELS[widget.typeId];
   const title = typeof widget.config.title === 'string' && widget.config.title
-    ? widget.config.title : WIDGET_TITLES[widget.typeId] ?? '';
-  return <section className="panel stack portal-widget" aria-label={title || widget.typeId}
+    ? widget.config.title : label && widget.typeId !== 'rich-text' ? t(label) : '';
+  return <section className="panel stack portal-widget" aria-label={title || (label ? t(label) : t('f1WidgetType'))}
     style={{ gridColumn: `${widget.layout.x + 1} / span ${widget.layout.w}`, gridRow: `${widget.layout.y + 1} / span ${widget.layout.h}` }}>
     {title && <h2>{title}</h2>}
-    {!outcome ? <p className="muted">Loading…</p>
-      : outcome.state === 'timeout' ? <p className="muted">Loading timed out. <button type="button" onClick={() => setGeneration((value) => value + 1)}>Retry</button></p>
-      : outcome.state === 'busy' ? <p className="muted">This block is busy. <button type="button" onClick={() => setGeneration((value) => value + 1)}>Retry</button></p>
-      : outcome.state === 'error' ? <p className="muted">This block failed to load. <button type="button" onClick={() => setGeneration((value) => value + 1)}>Retry</button></p>
-      : outcome.state !== 'ok' ? <p className="muted">This block is not available.</p>
+    {!outcome ? <p className="muted">{t('f1Loading')}</p>
+      : outcome.state === 'timeout' ? <p className="muted">{t('f1WidgetTimeout')} <button type="button" onClick={() => setGeneration((value) => value + 1)}>{t('f1Retry')}</button></p>
+      : outcome.state === 'busy' ? <p className="muted">{t('f1WidgetBusy')} <button type="button" onClick={() => setGeneration((value) => value + 1)}>{t('f1Retry')}</button></p>
+      : outcome.state === 'error' ? <p className="muted">{t('f1WidgetFailed')} <button type="button" onClick={() => setGeneration((value) => value + 1)}>{t('f1Retry')}</button></p>
+      : outcome.state !== 'ok' ? <p className="muted">{t('f1WidgetUnavailable')}</p>
       : widget.typeId === 'app-grid' ? <AppGridView session={session} widget={widget} data={outcome.data} navigate={navigate} favorites={favorites} />
       : widget.typeId === 'record-list' ? <RecordListView session={session} data={outcome.data}
           openRecord={(recordId) => navigate(String(widget.config.appId), recordId)} />
@@ -443,6 +451,7 @@ export function PortalHome({ session, navigate, openSpace, onOpenNotifications }
   session: Session; navigate: Navigate; openSpace: (id: string) => void;
   onOpenNotifications?: () => void;
 }) {
+  const { t } = useLanguage();
   const { token } = session;
   const [model, setModel] = useState<PortalViewModel>();
   const [error, setError] = useState('');
@@ -470,17 +479,17 @@ export function PortalHome({ session, navigate, openSpace, onOpenNotifications }
       .catch((error) => setError(message(error)));
   }, []);
   if (error) return <p className="error" role="alert">{error}</p>;
-  if (!model) return <p className="muted">Loading…</p>;
+  if (!model) return <p className="muted">{t('f1Loading')}</p>;
   const page = model.pages.find((item) => item.id === pageId) ?? model.pages[0];
   const widgets = [...(page?.widgets ?? [])].sort((a, b) => a.layout.y - b.layout.y || a.layout.x - b.layout.x);
   return <div className="stack">
-    {model.pages.length > 1 && <div className="inline" role="tablist" aria-label="Portal pages">
+    {model.pages.length > 1 && <div className="inline" role="tablist" aria-label={t('f1PortalPages')}>
       {model.pages.map((item) => <button type="button" role="tab" key={item.id}
         aria-selected={page?.id === item.id} onClick={() => setPageId(item.id)}>{item.title || item.id}</button>)}
     </div>}
     {!model.hasPublished || !page
-      ? <p className="muted">This portal has no published layout yet.{session.profile.isAdmin
-        ? ' Open Portals in the header to build one.' : ''}</p>
+      ? <p className="muted">{t('f1NoPortalLayout')}{session.profile.isAdmin
+        ? t('f1PortalEmptyAdmin') : ''}</p>
       : <div className="portal-grid">{widgets.map((widget) => <WidgetBlock key={widget.instanceId}
           session={session} portalId={model.portal.id} widget={widget} navigate={navigate}
           openSpace={openSpace} onOpenNotifications={onOpenNotifications} favorites={favorites} />)}</div>}
@@ -491,6 +500,7 @@ export function PortalHome({ session, navigate, openSpace, onOpenNotifications }
 export function EmbedBlock({ session, spaceId, embed, openApp }: {
   session: Session; spaceId: string; embed: TopicEmbed; openApp: (id: string) => void;
 }) {
+  const { t } = useLanguage();
   const { token } = session;
   const [outcome, setOutcome] = useState<WidgetOutcome>();
   useEffect(() => {
@@ -500,19 +510,19 @@ export function EmbedBlock({ session, spaceId, embed, openApp }: {
       .catch(() => { if (live) setOutcome({ state: 'error' }); });
     return () => { live = false; };
   }, [spaceId, embed.appId, embed.chartId, embed.viewId]);
-  if (!outcome) return <p className="muted">Loading embedded view…</p>;
+  if (!outcome) return <p className="muted">{t('f1LoadingEmbed')}</p>;
   if (outcome.state === 'no-access') {
-    return <p className="muted panel">You don't have access to this embedded view.</p>;
+    return <p className="muted panel">{t('f1EmbedDenied')}</p>;
   }
   if (outcome.state === 'missing-target') {
-    return <p className="muted panel">The embedded target no longer exists.</p>;
+    return <p className="muted panel">{t('f1EmbedMissing')}</p>;
   }
-  if (outcome.state === 'timeout') return <p className="muted panel">埋め込みビューの読み込みがタイムアウトしました。</p>;
-  if (outcome.state !== 'ok') return <p className="muted panel">埋め込みビューの読み込みに失敗しました。</p>;
+  if (outcome.state === 'timeout') return <p className="muted panel">{t('f1EmbedTimeout')}</p>;
+  if (outcome.state !== 'ok') return <p className="muted panel">{t('f1EmbedFailed')}</p>;
   return <div className="panel stack">{embed.kind === 'chart'
     ? <ChartWidgetView session={session} data={outcome.data} />
     : <RecordListView session={session} data={outcome.data} openRecord={() => openApp(embed.appId)} />}
-    <button type="button" onClick={() => openApp(embed.appId)}>Open application</button></div>;
+    <button type="button" onClick={() => openApp(embed.appId)}>{t('f1OpenApp')}</button></div>;
 }
 
 const EMBED_MARKER = /\[\[suzubase-embed:(\d+)\]\]/g;
@@ -570,15 +580,21 @@ interface VersionRow {
   createdAt: string; publishedAt: string | null;
 }
 
-const WIDGET_TYPE_META: { typeId: string; label: string; defaultLayout: { w: number; h: number } }[] = [
-  { typeId: 'announcements', label: 'Announcements', defaultLayout: { w: 12, h: 4 } },
-  { typeId: 'process-inbox', label: 'Work inbox', defaultLayout: { w: 6, h: 5 } },
-  { typeId: 'notifications', label: 'Notifications', defaultLayout: { w: 6, h: 5 } },
-  { typeId: 'space-list', label: 'Space list', defaultLayout: { w: 12, h: 4 } },
-  { typeId: 'app-grid', label: 'Application grid', defaultLayout: { w: 12, h: 6 } },
-  { typeId: 'chart', label: 'Chart', defaultLayout: { w: 6, h: 5 } },
-  { typeId: 'record-list', label: 'Record list', defaultLayout: { w: 12, h: 6 } },
-  { typeId: 'rich-text', label: 'Rich text', defaultLayout: { w: 12, h: 3 } },
+const portalVersionStatus: Partial<Record<string, MessageKey>> = {
+  DRAFT: 'f1PortalDraftStatus',
+  PUBLISHED: 'f1PortalPublishedStatus',
+  SUPERSEDED: 'f1PortalSupersededStatus',
+};
+
+const WIDGET_TYPE_META: { typeId: string; defaultLayout: { w: number; h: number } }[] = [
+  { typeId: 'announcements', defaultLayout: { w: 12, h: 4 } },
+  { typeId: 'process-inbox', defaultLayout: { w: 6, h: 5 } },
+  { typeId: 'notifications', defaultLayout: { w: 6, h: 5 } },
+  { typeId: 'space-list', defaultLayout: { w: 12, h: 4 } },
+  { typeId: 'app-grid', defaultLayout: { w: 12, h: 6 } },
+  { typeId: 'chart', defaultLayout: { w: 6, h: 5 } },
+  { typeId: 'record-list', defaultLayout: { w: 12, h: 6 } },
+  { typeId: 'rich-text', defaultLayout: { w: 12, h: 3 } },
 ];
 
 function newInstanceId() {
@@ -586,6 +602,7 @@ function newInstanceId() {
 }
 
 export function PortalManager({ session, back }: { session: Session; back: () => void }) {
+  const { t } = useLanguage();
   const { token } = session;
   const [portals, setPortals] = useState<PortalSummary[]>([]);
   const [selected, setSelected] = useState<string>();
@@ -608,13 +625,13 @@ export function PortalManager({ session, back }: { session: Session; back: () =>
   }
   const current = portals.find((portal) => portal.id === selected);
   return <div className="stack">
-    <button type="button" onClick={back}>← Portal</button>
-    <h1>Portals</h1>
+    <button type="button" onClick={back}>{t('f1BackToPortal')}</button>
+    <h1>{t('f1Portals')}</h1>
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <form className="panel stack" onSubmit={(event) => void create(event)}>
-      <label>新しいポータル名<input name="name" required maxLength={120} /></label>
-      <button className="primary">ポータルを作成</button>
+      <label>{t('f1NewPortalName')}<input name="name" required maxLength={120} /></label>
+      <button className="primary">{t('f1CreatePortal')}</button>
     </form>
     <ul className="plain stack">{portals.map((portal) => <li className="panel stack" key={portal.id}>
       <div className="inline spread">
@@ -630,24 +647,25 @@ export function PortalManager({ session, back }: { session: Session; back: () =>
             if (!name) return;
             void api('/portals/' + portal.id, token, json('PATCH', { name }))
               .then(load).catch((error) => setError(message(error)));
-          }}>Rename</button>
+          }}>{t('f1Rename')}</button>
           {portal.kind !== 'home' && <button type="button" onClick={() => {
-            if (!window.confirm('Archive this portal?')) return;
+            if (!window.confirm(t('f1ArchivePortalConfirm'))) return;
             void api('/portals/' + portal.id, token, json('DELETE'))
-              .then(async () => { setNotice('Portal archived.'); await load(); })
+              .then(async () => { setNotice(t('f1PortalArchived')); await load(); })
               .catch((error) => setError(message(error)));
-          }}>アーカイブ</button>}
+          }}>{t('f1Archive')}</button>}
         </span>}
       </div>
     </li>)}</ul>
     {current && !current.archivedAt && <PortalEditor key={current.id} session={session} portal={current}
-      onPublished={() => { setNotice('Portal published.'); void load(); }} />}
+      onPublished={() => { setNotice(t('f1PortalPublished')); void load(); }} />}
   </div>;
 }
 
 function PortalEditor({ session, portal, onPublished }: {
   session: Session; portal: PortalSummary; onPublished: () => void;
 }) {
+  const { t } = useLanguage();
   const { token } = session;
   const [draft, setDraft] = useState<DraftResponse>();
   const [pages, setPages] = useState<PortalPageDoc[]>([]);
@@ -714,13 +732,13 @@ function PortalEditor({ session, portal, onPublished }: {
           baseVersion: draft.version ?? draft.baseVersion,
           baseRevision: draft.revision, pages,
         }));
-      setNotice('Draft saved (v' + result.version + ', revision ' + result.revision + ').');
+      setNotice(t('f1PortalDraftSaved', { version: result.version, revision: result.revision }));
       await loadDraft();
       await loadVersions();
       return true;
     } catch (error) {
       setError(message(error) + (error instanceof Error && 'status' in error && (error as { status?: number }).status === 409
-        ? ' Reload the draft before saving again.' : ''));
+        ? t('f1PortalSaveConflict') : ''));
       return false;
     }
   }
@@ -730,7 +748,7 @@ function PortalEditor({ session, portal, onPublished }: {
     try {
       if (!await save()) return;
       const result = await api<{ published: number }>('/portals/' + portal.id + '/publish', token, json('POST', {}));
-      setNotice('Published version ' + result.published + '.');
+      setNotice(t('f1PublishedVersion', { version: result.published }));
       await loadDraft();
       await loadVersions();
       onPublished();
@@ -742,59 +760,57 @@ function PortalEditor({ session, portal, onPublished }: {
   }
 
   async function discardDraft() {
-    if (!window.confirm('Discard the current draft? The editor restarts from the published version.')) return;
+    if (!window.confirm(t('f1ConfirmDiscardDraft'))) return;
     setError(''); setNotice('');
     try {
       await api('/portals/' + portal.id + '/draft', token, json('DELETE'));
-      setNotice('Draft discarded. The editor now starts from the published version.');
+      setNotice(t('f1DraftDiscarded'));
       await loadDraft();
       await loadVersions();
     } catch (error) { setError(message(error)); }
   }
 
   async function rollback(version: number) {
-    if (!window.confirm('Roll back to version ' + version + '? It is copied into a new published version.')) return;
+    if (!window.confirm(t('f1ConfirmRollback', { version }))) return;
     setError(''); setNotice('');
     try {
       const result = await api<{ published: number; rolledBackFrom: number }>(
         '/portals/' + portal.id + '/rollback', token, json('POST', { sourceVersion: version }));
-      setNotice('Rolled back: v' + result.rolledBackFrom + ' copied to v' + result.published + '.');
+      setNotice(t('f1VersionRolledBack', { source: result.rolledBackFrom, version: result.published }));
       await loadDraft();
       await loadVersions();
       onPublished();
     } catch (error) { setError(message(error)); }
   }
 
-  if (!draft) return <p className="muted">Loading editor…</p>;
+  if (!draft) return <p className="muted">{t('f1LoadingEditor')}</p>;
   const evaluations = new Map(draft.evaluations.map((item) => [item.instanceId, item]));
-  return <section className="stack" aria-label="Portal editor">
-    <h2>Edit: {portal.name}</h2>
+  return <section className="stack" aria-label={t('f1PortalEditor')}>
+    <h2>{t('f1EditPortal', { name: portal.name })}</h2>
     {draft.stale && <div className="panel stack" role="alert">
-      <strong>This draft is stale.</strong>
-      <p className="muted">The published version moved (a publish or rollback landed after this
-        draft was created), so it cannot be published. Discard it and restart from the
-        published version.</p>
-      <div><button type="button" onClick={() => void discardDraft()}>下書きを破棄</button></div>
+      <strong>{t('f1StaleDraft')}</strong>
+      <p className="muted">{t('f1StaleDraftHelp')}</p>
+      <div><button type="button" onClick={() => void discardDraft()}>{t('f1DiscardDraft')}</button></div>
     </div>}
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    {problems.length > 0 && <div className="panel stack"><strong>Publish precheck failed:</strong>
+    {problems.length > 0 && <div className="panel stack"><strong>{t('f1PublishPrecheckFailed')}</strong>
       <ul>{problems.map((problem) => <li key={problem.instanceId}>
         {problem.instanceId}: {problem.status}{problem.reason ? ' (' + problem.reason + ')' : ''}</li>)}</ul></div>}
     {pages.map((page, pageIndex) => <fieldset className="stack panel" key={page.id}>
-      <legend>Page {pageIndex + 1}</legend>
+      <legend>{t('f1PageNumber', { number: pageIndex + 1 })}</legend>
       <div className="inline">
-        <label>タイトル<input value={page.title} onChange={(event) => updatePages(pages.map((item, i) =>
+        <label>{t('f1Title')}<input value={page.title} onChange={(event) => updatePages(pages.map((item, i) =>
           i === pageIndex ? { ...item, title: event.target.value } : item))} /></label>
         {pages.length > 1 && <button type="button" onClick={() =>
-          updatePages(pages.filter((_, i) => i !== pageIndex))}>Remove page</button>}
+          updatePages(pages.filter((_, i) => i !== pageIndex))}>{t('f1RemovePage')}</button>}
       </div>
       {[...page.widgets].sort((a, b) => a.layout.y - b.layout.y || a.layout.x - b.layout.x)
         .map((widget) => {
           const widgetIndex = page.widgets.indexOf(widget);
           const evaluation = evaluations.get(widget.instanceId);
           return <fieldset className="stack" key={widget.instanceId}>
-            <legend>{widget.typeId}{evaluation && evaluation.status !== 'ok'
+            <legend>{t(WIDGET_LABELS[widget.typeId] ?? 'f1WidgetType')}{evaluation && evaluation.status !== 'ok'
               ? ' — ' + evaluation.status + (evaluation.reason ? ' (' + evaluation.reason + ')' : '') : ''}</legend>
             <WidgetConfigForm session={session} widget={widget} apps={apps} spaces={spaces} groups={groups}
               appDetails={appDetails} ensureAppDetail={ensureAppDetail}
@@ -803,7 +819,7 @@ function PortalEditor({ session, portal, onPublished }: {
             <div className="inline">
               <button type="button" onClick={() => updatePages(pages.map((item, i) => i !== pageIndex ? item : {
                 ...item, widgets: item.widgets.filter((_, j) => j !== widgetIndex),
-              }))}>Remove widget</button>
+              }))}>{t('f1RemoveWidget')}</button>
             </div>
           </fieldset>;
         })}
@@ -814,7 +830,7 @@ function PortalEditor({ session, portal, onPublished }: {
           ...item,
           widgets: [...item.widgets, {
             instanceId: newInstanceId(), typeId,
-            config: typeId === 'rich-text' ? { bodyHtml: '<p>Text</p>' }
+            config: typeId === 'rich-text' ? { bodyHtml: '<p>' + t('f1Text') + '</p>' }
               : typeId === 'app-grid' ? { showCreate: true } : {},
             layout: { x: 0, y: maxY, ...meta.defaultLayout },
           }],
@@ -823,31 +839,39 @@ function PortalEditor({ session, portal, onPublished }: {
     </fieldset>)}
     <div className="inline">
       <button type="button" onClick={() => updatePages([...pages, {
-        id: 'page-' + newInstanceId(), title: 'Page ' + (pages.length + 1), widgets: [],
-      }])}>ページを追加</button>
-      <button type="button" onClick={() => void save()}>Save draft</button>
-      <button type="button" className="primary" onClick={() => void publish()}>公開</button>
+        id: 'page-' + newInstanceId(), title: t('f1PageNumber', { number: pages.length + 1 }), widgets: [],
+      }])}>{t('f1AddPage')}</button>
+      <button type="button" onClick={() => void save()}>{t('f1SaveDraft')}</button>
+      <button type="button" className="primary" onClick={() => void publish()}>{t('f1Publish')}</button>
     </div>
-    <fieldset className="stack panel"><legend>Version history</legend>
+    <fieldset className="stack panel"><legend>{t('f1VersionHistory')}</legend>
       {versions.length ? <ul className="plain stack">{versions.map((row) => <li key={row.version} className="inline spread">
-        <span>v{row.version} · {row.status}{row.sourceVersion ? ' · copied from v' + row.sourceVersion : ''}
+        <span>v{row.version} · {t(portalVersionStatus[row.status] ?? 'f1Unknown')}{row.sourceVersion ? t('f1CopiedFromVersion', { version: row.sourceVersion }) : ''}
           <small className="muted"> · {new Date(row.createdAt).toLocaleString()}</small></span>
         {row.status === 'SUPERSEDED' && <button type="button" onClick={() => void rollback(row.version)}>
-          Roll back to this version</button>}
-      </li>)}</ul> : <p className="muted">No versions yet.</p>}
+          {t('f1RollbackVersion')}</button>}
+      </li>)}</ul> : <p className="muted">{t('f1NoVersions')}</p>}
     </fieldset>
   </section>;
 }
 
 function AddWidget({ onAdd }: { onAdd: (typeId: string) => void }) {
+  const { t } = useLanguage();
   const [typeId, setTypeId] = useState('rich-text');
   return <div className="inline">
-    <select value={typeId} onChange={(event) => setTypeId(event.target.value)} aria-label="Widget type">
-      {WIDGET_TYPE_META.map((meta) => <option key={meta.typeId} value={meta.typeId}>{meta.label}</option>)}
+    <select value={typeId} onChange={(event) => setTypeId(event.target.value)} aria-label={t('f1WidgetType')}>
+      {WIDGET_TYPE_META.map((meta) => <option key={meta.typeId} value={meta.typeId}>{t(WIDGET_LABELS[meta.typeId] ?? 'f1WidgetType')}</option>)}
     </select>
-    <button type="button" onClick={() => onAdd(typeId)}>ウィジェットを追加</button>
+    <button type="button" onClick={() => onAdd(typeId)}>{t('f1AddWidget')}</button>
   </div>;
 }
+
+const portalLayoutLabels = {
+  x: 'f1LayoutHorizontalStart',
+  y: 'f1LayoutVerticalStart',
+  w: 'f1LayoutWidth',
+  h: 'f1LayoutHeight',
+} as const;
 
 function WidgetConfigForm({ session, widget, apps, spaces, groups, appDetails, ensureAppDetail, onConfig, onLayout }: {
   session: Session; widget: PortalWidgetInstance;
@@ -857,6 +881,7 @@ function WidgetConfigForm({ session, widget, apps, spaces, groups, appDetails, e
   onConfig: (config: Record<string, unknown>) => void;
   onLayout: (layout: PortalWidgetInstance['layout']) => void;
 }) {
+  const { t } = useLanguage();
   const config = widget.config;
   const set = (patch: Record<string, unknown>) => onConfig({ ...config, ...patch });
   const appId = typeof config.appId === 'string' ? config.appId : '';
@@ -865,47 +890,47 @@ function WidgetConfigForm({ session, widget, apps, spaces, groups, appDetails, e
   const detail = appId ? appDetails[appId] : undefined;
   const number = (value: unknown, fallback: number) => typeof value === 'number' ? value : fallback;
   return <div className="stack">
-    <label>ブロック名<input value={typeof config.title === 'string' ? config.title : ''}
+    <label>{t('f1WidgetName')}<input value={typeof config.title === 'string' ? config.title : ''}
       onChange={(event) => set({ title: event.target.value })} maxLength={200} /></label>
     {(widget.typeId === 'announcements' || widget.typeId === 'process-inbox' || widget.typeId === 'notifications'
-      || widget.typeId === 'record-list') && <label>表示件数<input type="number" min={1} max={100}
+      || widget.typeId === 'record-list') && <label>{t('f1DisplayLimit')}<input type="number" min={1} max={100}
         value={number(config.limit, widget.typeId === 'process-inbox' ? 20 : 10)}
         onChange={(event) => set({ limit: Number(event.target.value) })} /></label>}
     {widget.typeId === 'app-grid' && <>
-      <label>Space filter <select value={typeof config.spaceId === 'string' ? config.spaceId : ''}
+      <label>{t('f1SpaceFilter')} <select value={typeof config.spaceId === 'string' ? config.spaceId : ''}
         onChange={(event) => set({ spaceId: event.target.value || null })}>
-        <option value="">すべてのアプリ</option>
+        <option value="">{t('f1AllApps')}</option>
         {spaces.map((space) => <option key={space.id} value={space.id}>{space.name}</option>)}
       </select></label>
-      <label>Application group filter <select value={groupId}
+      <label>{t('f1GroupFilter')} <select value={groupId}
         onChange={(event) => set({ groupId: event.target.value || undefined })}>
-        <option value="">All groups</option>
+        <option value="">{t('f1AllGroups')}</option>
         {groupId && !groups.some((group) => group.id === groupId) &&
-          <option value={groupId}>Unavailable group</option>}
+          <option value={groupId}>{t('f1UnavailableGroup')}</option>}
         {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
       </select></label>
       <label className="option"><input type="checkbox" checked={config.showCreate !== false}
-        onChange={(event) => set({ showCreate: event.target.checked })} /> 「新しいアプリ」ボタンを表示</label>
+        onChange={(event) => set({ showCreate: event.target.checked })} /> {t('f1ShowNewApp')}</label>
     </>}
     {(widget.typeId === 'chart' || widget.typeId === 'record-list') && <>
-      <label>アプリ<select value={appId} onChange={(event) => set({
+      <label>{t('f1Application')}<select value={appId} onChange={(event) => set({
         appId: event.target.value, chartId: undefined, viewId: undefined, fieldIds: undefined,
       })}>
-        <option value="">Select an application…</option>
+        <option value="">{t('f1ChooseApp')}</option>
         {apps.map((app) => <option key={app.id} value={app.id}>{app.name}</option>)}
       </select></label>
-      {widget.typeId === 'chart' && <label>グラフ<select value={typeof config.chartId === 'string' ? config.chartId : ''}
+      {widget.typeId === 'chart' && <label>{t('f1TabCharts')}<select value={typeof config.chartId === 'string' ? config.chartId : ''}
         onChange={(event) => set({ chartId: event.target.value })}>
-        <option value="">Select a chart…</option>
+        <option value="">{t('f1ChooseChart')}</option>
         {(detail?.charts ?? []).map((chart) => <option key={chart.id} value={chart.id}>{chart.name}</option>)}
       </select></label>}
       {widget.typeId === 'record-list' && <>
-        <label>ビュー<select value={typeof config.viewId === 'string' ? config.viewId : ''}
+        <label>{t('viewsTab')}<select value={typeof config.viewId === 'string' ? config.viewId : ''}
           onChange={(event) => set({ viewId: event.target.value || undefined })}>
-          <option value="">既定のビュー</option>
+          <option value="">{t('f1DefaultView')}</option>
           {(detail?.views ?? []).map((view) => <option key={view.id} value={view.id}>{view.name ?? view.id}</option>)}
         </select></label>
-        <fieldset><legend>Columns (empty = all visible)</legend>
+        <fieldset><legend>{t('f1ChooseColumns')}</legend>
           {(detail?.fields ?? []).map((field) => <label className="option" key={field.fieldId}>
             <input type="checkbox"
               checked={Array.isArray(config.fieldIds) && (config.fieldIds as string[]).includes(field.fieldId)}
@@ -921,13 +946,13 @@ function WidgetConfigForm({ session, widget, apps, spaces, groups, appDetails, e
       html={typeof config.bodyHtml === 'string' ? config.bodyHtml : ''} disabled={false}
       onChange={(value) => set({ bodyHtml: value })} />}
     <div className="inline">
-      {(['x', 'y', 'w', 'h'] as const).map((axis) => <label key={axis}>{axis} <input type="number"
+      {(['x', 'y', 'w', 'h'] as const).map((axis) => <label key={axis}>{t(portalLayoutLabels[axis])} <input type="number"
         value={widget.layout[axis]} min={axis === 'x' ? 0 : axis === 'w' || axis === 'h' ? 1 : 0}
         max={axis === 'x' ? 11 : axis === 'w' ? 12 : axis === 'h' ? 40 : 999}
         onChange={(event) => onLayout({ ...widget.layout, [axis]: Number(event.target.value) })} /></label>)}
     </div>
     {session.profile.isAdmin && widget.typeId !== 'rich-text' && widget.typeId !== 'space-list' && !appId
       && (widget.typeId === 'chart' || widget.typeId === 'record-list')
-      && <p className="muted">Pick an application to finish configuring this block.</p>}
+      && <p className="muted">{t('f1ChooseAppToConfigure')}</p>}
   </div>;
 }
