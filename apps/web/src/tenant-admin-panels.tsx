@@ -29,7 +29,7 @@ export function AppGroupsPanel({ session }: PanelProps) {
   const [notice, setNotice] = useState('');
   async function act(operation: () => Promise<unknown>) {
     setNotice('');
-    try { await operation(); reload(); setNotice('Saved.'); } catch (error) { setNotice(message(error)); }
+    try { await operation(); reload(); setNotice(t('f1Saved')); } catch (error) { setNotice(message(error)); }
   }
   return <div className="stack">
     <p className="muted">{t('f1AppGroupsHelp')}</p>
@@ -55,7 +55,7 @@ export function AppGroupsPanel({ session }: PanelProps) {
         <ul className="plain">{data.apps.filter(({ groupId }) => groupId === group.id)
           .map((app) => <li key={app.id}>{app.name}</li>)}</ul>
         <button onClick={() => {
-          if (window.confirm('Delete app group ' + group.name + '? Its apps become ungrouped.')) {
+          if (window.confirm(t('f1ConfirmDeleteAppGroup', { name: group.name }))) {
             void act(() => api('/tenant/app-groups/' + group.id, token, { method: 'DELETE' }));
           }
         }}>{t('f1DeleteGroup')}</button>
@@ -86,17 +86,17 @@ export function TokensPanel({ session }: PanelProps) {
   return <div className="stack">
     <p className="muted">{t('f1TenantTokensHelp')}</p>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    <div className="inline"><span>{active} active tokens</span>
+    <div className="inline"><span>{t('f1ActiveTokensCount', { count: active })}</span>
       <button className="danger" disabled={!active} onClick={() => {
-        if (window.confirm('Revoke ALL active API tokens in this tenant?')) {
+        if (window.confirm(t('f1ConfirmRevokeAllTokens'))) {
           void api<{ revoked: number }>('/tenant/tokens/revoke-all', token, json('POST'))
-            .then(({ revoked }) => { setNotice(revoked + ' tokens revoked.'); reload(); })
+            .then(({ revoked }) => { setNotice(t('f1TokensRevokedCount', { count: revoked })); reload(); })
             .catch((error) => setNotice(message(error)));
         }
       }}>{t('f1RevokeAllTokens')}</button></div>
     <ul className="plain stack">{data?.tokens.map((row) => <li key={row.id}>
-      <strong>{row.label || '(no label)'}</strong> · {row.appName} · issued by {row.issuerName} · {row.actions.join(', ')}
-      <span className="muted"> · {new Date(row.createdAt).toLocaleString()}{row.revokedAt ? ' · revoked ' + new Date(row.revokedAt).toLocaleString() : ' · active'}</span>
+      <strong>{row.label || t('f1NoLabel')}</strong> · {row.appName} · {t('f1IssuedBy', { name: row.issuerName })} · {row.actions.join(', ')}
+      <span className="muted"> · {new Date(row.createdAt).toLocaleString()}{row.revokedAt ? t('f1RevokedAt', { date: new Date(row.revokedAt).toLocaleString() }) : t('f1TokenActive')}</span>
     </li>)}</ul>
   </div>;
 }
@@ -122,7 +122,7 @@ export function LoginHistoryPanel({ session }: PanelProps) {
     </select></label>
     {error && <p role="alert">{error}</p>}
     <ul className="plain stack">{data?.items.map((row) => <li key={row.id}>
-      {new Date(row.createdAt).toLocaleString()} · {row.userName ?? row.loginName} · {row.success ? 'Success' : 'Failure'}
+      {new Date(row.createdAt).toLocaleString()} · {row.userName ?? row.loginName} · {t(row.success ? 'f1Success' : 'f1Failure')}
       <span className="muted"> · {row.ip ?? ''}</span>
     </li>)}</ul>
     {after && <button onClick={() => setAfter(undefined)}>{t('f1FirstPage')}</button>}
@@ -150,7 +150,7 @@ export function AuditLogPanel({ session }: PanelProps) {
         setAfter(undefined);
         setAction(String(new FormData(event.currentTarget).get('action') ?? ''));
       }}>
-        <label>{t('f1WorkflowAction')} <input name="action" placeholder="e.g. tenant.tokens.revoke_all" /></label><button>{t('viewFilters')}</button>
+        <label>{t('f1WorkflowAction')} <input name="action" placeholder={t('f1AuditActionPlaceholder')} /></label><button>{t('viewFilters')}</button>
       </form>
       <button onClick={() => void download('/tenant/audit-events/export' + (action ? '?action=' + encodeURIComponent(action) : ''),
         token, 'audit-log.csv').catch((error) => setAction(message(error)))}>{t('f1ExportCsv')}</button>
@@ -188,7 +188,7 @@ export function PermissionOverviewPanel({ session, members, organizations }: Pan
     event.preventDefault();
     setError('');
     const [kind, id] = subject.split(':');
-    if (!id) { setError('Choose a user or an organization'); return; }
+    if (!id) { setError(t('f1ChooseUserOrOrg')); return; }
     try {
       setOverview(await api<Overview>('/tenant/permission-overview?' + new URLSearchParams({ [kind!]: id }), token));
     } catch (error) {
@@ -207,13 +207,23 @@ export function PermissionOverviewPanel({ session, members, organizations }: Pan
     </form>
     {error && <p role="alert">{error}</p>}
     {overview?.subjects.map((subjectResult) => <div className="stack" key={subjectResult.userId}>
-      <h3>{subjectResult.userName}{subjectResult.disabled ? ' (disabled)' : ''}</h3>
+      <h3>{subjectResult.userName}{subjectResult.disabled ? t('f1DisabledBadge') : ''}</h3>
       {subjectResult.apps.map((app) => <details className="panel" key={app.appId}><summary>{app.appName}</summary>
-        {app.effective ? <p>Effective · view ✓ · create {app.effective.canCreate ? '✓' : '—'} · edit {app.effective.canEdit ? '✓' : '—'} ·
-          delete {app.effective.canDelete ? '✓' : '—'} · manage {app.effective.canManage ? '✓' : '—'} ·
-          records: {String(app.effective.recordViewScope)} · fields visible {String(app.effective.fieldsVisible)}/{String(app.effective.fieldsTotal)}</p>
-          : <p>Effective · no access</p>}
-        <p className="muted">Configured rules · app {app.configured.app.length} · record {app.configured.record.length} · field {app.configured.field.length}</p>
+        {app.effective ? <p>{t('f1EffectiveAccessSummary', {
+          create: app.effective.canCreate ? '✓' : '—',
+          edit: app.effective.canEdit ? '✓' : '—',
+          del: app.effective.canDelete ? '✓' : '—',
+          manage: app.effective.canManage ? '✓' : '—',
+          scope: String(app.effective.recordViewScope),
+          visible: String(app.effective.fieldsVisible),
+          total: String(app.effective.fieldsTotal),
+        })}</p>
+          : <p>{t('f1EffectiveNoAccess')}</p>}
+        <p className="muted">{t('f1ConfiguredRulesSummary', {
+          appCount: app.configured.app.length,
+          recordCount: app.configured.record.length,
+          fieldCount: app.configured.field.length,
+        })}</p>
       </details>)}
     </div>)}
   </div>;
@@ -346,12 +356,12 @@ export function IpPolicyPanel({ session }: PanelProps) {
   }, [data]);
   const cidrHint = (value: string) => {
     const [ip, prefix, extra] = value.split('/');
-    if (extra !== undefined || !ip) return 'CIDR の形式で入力してください（例: 203.0.113.0/24）';
+    if (extra !== undefined || !ip) return t('f1IpCidrFormatHint');
     const v6 = ip.includes(':');
-    if (!v6 && !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return 'IPv4 アドレスの形式が正しくありません';
-    if (v6 && !/^[0-9a-fA-F:]+$/.test(ip)) return 'IPv6 アドレスの形式が正しくありません';
+    if (!v6 && !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return t('f1IpV4FormatError');
+    if (v6 && !/^[0-9a-fA-F:]+$/.test(ip)) return t('f1IpV6FormatError');
     if (prefix !== undefined && (!/^\d+$/.test(prefix) || Number(prefix) > (v6 ? 128 : 32))) {
-      return `プレフィックス長は 0〜${v6 ? 128 : 32} で入力してください`;
+      return t('f1IpPrefixRangeError', { max: v6 ? 128 : 32 });
     }
     return '';
   };
@@ -378,13 +388,13 @@ export function IpPolicyPanel({ session }: PanelProps) {
         rulesDigest,
         ...(acknowledgeLockoutRisk ? { acknowledgeLockoutRisk: true } : {}),
       }));
-      setNotice(`保存しました（バージョン ${saved.version}）`);
+      setNotice(t('f1SavedWithVersion', { version: saved.version }));
       reload();
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409
         && (caught.body as { code?: string }).code === 'ip_policy_lockout_risk') {
         const detail = typeof caught.body.message === 'string' ? caught.body.message : '';
-        if (window.confirm(`${detail}\n\n現在の接続元 IP（${data.currentIp}）は許可リストに含まれていません。保存すると自分が締め出されます。本当に保存しますか？`)) {
+        if (window.confirm(t('f1IpLockoutConfirm', { detail, ip: data.currentIp }))) {
           await save(true);
         }
         return;
@@ -393,26 +403,26 @@ export function IpPolicyPanel({ session }: PanelProps) {
     }
   }
   return <div className="stack">
-    <p className="muted">このテナントへのアクセスを許可する接続元 IP（CIDR）を制限します。有効にすると、許可リストに含まれない IP からのアクセスはすべて拒否されます。変更は次のリクエストから即座に反映されます。</p>
+    <p className="muted">{t('f1IpPolicyHelp')}</p>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}{problem && <p role="alert">{problem}</p>}
     {data && <>
-      <p>現在の接続元 IP: <strong>{data.currentIp}</strong>
-        <span className="muted"> · ポリシーバージョン {data.version}</span></p>
+      <p>{t('f1CurrentIpLabel')}<strong>{data.currentIp}</strong>
+        <span className="muted">{t('f1PolicyVersionLabel', { version: data.version })}</span></p>
       <label className="option"><input type="checkbox" checked={enabled}
-        onChange={(event) => setEnabled(event.target.checked)} /> IP制限を有効にする</label>
+        onChange={(event) => setEnabled(event.target.checked)} /> {t('f1EnableIpRestriction')}</label>
       <div className="stack">
         {rules.map((rule, index) => <div className="inline" key={index}>
           <label>{t('f1Cidr')} <input value={rule.cidr} placeholder="203.0.113.0/24"
             onChange={(event) => setRules(rules.map((row, i) => i === index ? { ...row, cidr: event.target.value } : row))} /></label>
-          <label>メモ <input value={rule.note}
+          <label>{t('f1Memo')} <input value={rule.note}
             onChange={(event) => setRules(rules.map((row, i) => i === index ? { ...row, note: event.target.value } : row))} /></label>
           <button onClick={() => setRules(rules.filter((_, i) => i !== index))}>{t('f1Delete')}</button>
         </div>)}
         <div><button disabled={rules.length >= 200}
           onClick={() => setRules([...rules, { cidr: '', note: '' }])}>{t('f1AddRule')}</button>
-          <span className="muted"> · {rules.length} / 200 件</span></div>
+          <span className="muted">{t('f1RulesCountLimit', { count: rules.length })}</span></div>
       </div>
-      {enabled && rules.length === 0 && <p role="alert">有効にするには許可する CIDR が 1 件以上必要です。</p>}
+      {enabled && rules.length === 0 && <p role="alert">{t('f1IpAtLeastOneRule')}</p>}
       <div><button onClick={() => void save()}>{t('f1Save')}</button></div>
     </>}
   </div>;
@@ -468,12 +478,12 @@ export function AdminInventoryPanel({ session }: PanelProps) {
   const { data, error, reload } = useLoad<Inventory>('/tenant/inventory', token);
   const [notice, setNotice] = useState('');
   async function deleteTemplate(id: string, name: string) {
-    if (!window.confirm('Delete space template ' + name + '? Spaces already built from it are not affected.')) return;
+    if (!window.confirm(t('f1ConfirmDeleteSpaceTemplate', { name }))) return;
     setNotice('');
     try {
       await api('/space-templates/' + id, token, json('DELETE'));
       reload();
-      setNotice('Template deleted.');
+      setNotice(t('f1TemplateDeleted'));
     } catch (error) { setNotice(message(error)); }
   }
   return <section className="stack" aria-label={t('f1Inventory')}>
@@ -481,13 +491,23 @@ export function AdminInventoryPanel({ session }: PanelProps) {
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {data && <>
-      <h4>Spaces ({data.spaces.length})</h4>
+      <h4>{t('f1SpacesCountHeader', { count: data.spaces.length })}</h4>
       <ul className="plain stack">{data.spaces.map((space) => <li className="panel" key={space.id}>
-        <strong>{space.name}</strong> <small>{space.visibility} · {space.state} · {space.memberCount} members · {space.appCount} apps · {space.topicCount} topics</small>
+        <strong>{space.name}</strong> <small>{t('f1SpaceInventoryMeta', {
+          visibility: space.visibility === 'members-only' ? t('f1MembersOnly') : t('f1Public'),
+          state: t(space.state === 'deleted' ? 'f1DeletedLabel' : 'f1ActiveLabel'),
+          members: space.memberCount,
+          apps: space.appCount,
+          topics: space.topicCount,
+        })}</small>
       </li>)}</ul>
-      <h4>Space templates ({data.templates.length})</h4>
+      <h4>{t('f1SpaceTemplatesCountHeader', { count: data.templates.length })}</h4>
       <ul className="plain stack">{data.templates.map((template) => <li className="panel inline spread" key={template.id}>
-        <span><strong>{template.name}</strong> <small>{template.appCount} apps · by {template.createdByName ?? 'unknown'} · {new Date(template.createdAt).toLocaleDateString()}</small></span>
+        <span><strong>{template.name}</strong> <small>{t('f1TemplateInventoryMeta', {
+          apps: template.appCount,
+          author: template.createdByName ?? t('f1Unknown'),
+          date: new Date(template.createdAt).toLocaleDateString(),
+        })}</small></span>
         <button type="button" onClick={() => void deleteTemplate(template.id, template.name)}>{t('f1DeleteTemplate')}</button>
       </li>)}</ul>
     </>}
@@ -555,7 +575,7 @@ export function OAuthClientsPanel({ session }: PanelProps) {
     {secret && <p>{t('f1SecretShownOnce')} <code>{secret}</code></p>}
     {clients === undefined ? <p>{t('f1Loading')}</p> : <ul className="stack">
       {clients.map((client) => <li key={client.id}>
-        <strong>{client.name}</strong> <code>{client.clientId}</code> ({client.clientType}, {client.enabled ? 'enabled' : 'disabled'})
+        <strong>{client.name}</strong> <code>{client.clientId}</code> ({t(client.clientType === 'confidential' ? 'f1Confidential' : 'f1PublicClientType')}, {t(client.enabled ? 'f1Enabled' : 'f1Disabled')})
         <br />{t('f1RedirectUris')} {client.redirectUris.join(', ')}
         <br />{t('f1OAuthScopes')} {client.allowedScopes.map((scope) => t(oauthScopeLabels[scope] ?? 'f1Unknown')).join(' · ')}
         {client.enabled && <div>

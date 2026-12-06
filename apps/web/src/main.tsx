@@ -373,8 +373,8 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     setLocalPrefill(data);
     setForm(undefined);
     setScreen('new');
-    setFeedback('レコード ' + form.record.recordNo + ' をコピーしました。確認して保存すると新しいレコードが作成されます。'
-      + (skippedAttachments ? ' 添付ファイルは引き継がれません。' : ''));
+    setFeedback(t('f1RecordCopiedFeedback', { number: form.record.recordNo })
+      + (skippedAttachments ? t('f1SkippedAttachmentsNote') : ''));
   }
 
   if (!app) return <div className="stack"><button onClick={leave}>{t('f1Application')}</button>
@@ -394,7 +394,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       const { results } = await api<{ results: { id: string; status: number }[] }>(root + '/batch', token, json('PATCH', {
         fieldId: field.fieldId, value, items: [{ id: record.id, revision: record.revision }],
       }));
-      if (results[0] && results[0].status !== 200) throw new Error('レコードが変更されたか、値が拒否されました。再読み込みしてからお試しください。');
+      if (results[0] && results[0].status !== 200) throw new Error(t('f1InlineEditRejected'));
       setInlineEdit(undefined);
       await load();
     } catch (error) { setError(message(error)); }
@@ -469,10 +469,10 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       record={screen === 'edit' ? form!.record : undefined}
       initialData={screen === 'new' ? (localPrefill ?? prefill) : undefined}
       onCancel={() => screen === 'edit' ? setScreen('detail') : back()}
-      onSaved={(saved) => { setFeedback('保存しました'); void open(saved.id); }} />}
+      onSaved={(saved) => { setFeedback(t('f1Saved')); void open(saved.id); }} />}
     {screen === 'detail' && form && <section className="panel stack">
       <div className="inline spread">
-        <h1>{recordTitle(form.fields, form.record.data) ?? 'レコード ' + form.record.recordNo}</h1>
+        <h1>{recordTitle(form.fields, form.record.data) ?? t('f1RecordNumber', { number: form.record.recordNo })}</h1>
         <div className="inline">
           <button onClick={() => setScreen('print-record')}>{t('f1Print')}</button>
           {canCreate && <button onClick={reuseAsNew}>{t('f1ReuseRecord')}</button>}
@@ -529,26 +529,26 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
         </div>
         {history.historyDisabled && <p role="note" className="notice">{t('f1HistoryOff')}</p>}
         <ol className="history">{history.events.map((event) =>
-        <li key={event.eventId}><strong>{event.kind === 'WORKFLOW_REPAIR' ? 'ワークフロー修復' : event.kind}</strong>
-          {event.kind === 'restored' && event.restoredFromRevision != null && <span> · リビジョン {event.restoredFromRevision} に復元</span>} · {event.actorLabel}
-          {event.migration && <span > · 移行済み · 元の作成者 {event.migration.sourceActorId ?? t('f1Unknown')}</span>}
-          {event.recorded === false && <span> · 記録されませんでした（履歴記録がオフ）</span>}
+        <li key={event.eventId}><strong>{event.kind === 'WORKFLOW_REPAIR' ? t('f1WorkflowRepair') : event.kind}</strong>
+          {event.kind === 'restored' && event.restoredFromRevision != null && <span>{t('f1RestoredFromRevision', { revision: event.restoredFromRevision })}</span>} · {event.actorLabel}
+          {event.migration && <span>{t('f1MigratedByLine', { author: event.migration.sourceActorId ?? t('f1Unknown') })}</span>}
+          {event.recorded === false && <span>{t('f1NotRecordedOff')}</span>}
           <time>{new Date(event.occurredAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</time>
           {event.workflow && <div>{event.workflow.action ?? event.kind} · {event.workflow.from ?? '—'} → {event.workflow.to ?? '—'}
             {event.workflow.reason && ' · ' + event.workflow.reason}
-            {event.workflow.assigneeIds.length > 0 && ' · 担当者 ' + event.workflow.assigneeIds.length + ' 名'}</div>}
+            {event.workflow.assigneeIds.length > 0 && t('f1AssigneesCountLine', { count: event.workflow.assigneeIds.length })}</div>}
           {event.changes.map((change) => {
             const field = history.schemas[event.schemaVersion]?.find(({ fieldId }) => fieldId === change.fieldId);
             const format = (value: string | null) => value === null ? '—' : field ? displayValue(field, value, session.profile.timeZone) : value;
             const child = field?.table?.fields.find(({ fieldId }) => fieldId === change.childFieldId);
             return <div key={[change.fieldId, change.rowId, change.childFieldId, change.rowChange].join('/')}>
-              {field?.name ?? change.fieldId}{child && ' · ' + child.name}{change.rowId && ' · 行 ' + change.rowId}
+              {field?.name ?? change.fieldId}{child && ' · ' + child.name}{change.rowId && t('f1RowNumberLabel', { row: change.rowId })}
               {change.rowChange && ' · ' + change.rowChange} · {format(change.oldValue)} → {format(change.newValue)}
             </div>;
           })}
           {!app.archivedAt && app.can.edit && form.can.edit && event.recordRevision !== undefined &&
             event.recorded !== false && event.recordRevision < form.record.revision && (restoreTarget === event.recordRevision
-              ? <span className="inline"><span>項目値とサブテーブルの行がリビジョン {event.recordRevision} の状態に戻ります。添付ファイルは、ファイルが残っている場合のみ復元されます — どれか1つでも失われていると復元は失敗し、何も変更されません。ワークフローのステータスは変わりません。</span><button type="button" onClick={() => {
+              ? <span className="inline"><span>{t('f1RestoreRevisionConfirmText', { revision: event.recordRevision })}</span><button type="button" onClick={() => {
                   void api(root + '/' + form.record.id + '/restore-revision', token, json('POST', {
                     revision: form.record.revision, targetRevision: event.recordRevision,
                   })).then(() => { setRestoreTarget(undefined); setFeedback(t('f1RecordRestored', { revision: event.recordRevision! })); void open(form.record.id); })
@@ -594,9 +594,9 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
         timeZone={session.profile.timeZone} directory={selectors.options} close={() => setChartsOpen(false)} />}
       {app.archivedAt && <p className="notice">{t('f1ArchivedApp')}</p>}
       <div className="toolbar">
-        {app.views.length > 0 && <label>{app.views.some((entry) => entry.list) ? t('viewsTab') : 'ビュー'}<select aria-label={app.views.some((entry) => entry.list) ? t('viewsTab') : undefined} value={view ?? app.defaultId ?? ''}
+        {app.views.length > 0 && <label>{app.views.some((entry) => entry.list) ? t('viewsTab') : t('f1ViewLabel')}<select aria-label={app.views.some((entry) => entry.list) ? t('viewsTab') : undefined} value={view ?? app.defaultId ?? ''}
           onChange={(event) => setView(event.target.value || undefined)}>
-          {!app.defaultId && <option value="">{app.views.some((entry) => entry.list) ? t('viewAllRecords') : 'すべてのレコード'}</option>}
+          {!app.defaultId && <option value="">{t('viewAllRecords')}</option>}
           {app.views.map((view) => <option key={view.id} value={view.id}>{view.name}</option>)}
         </select></label>}
         {app.categories?.enabled && app.categories.nodes.length > 0 && <label>{t('f1Category')}<select value={category ?? ''}
@@ -636,7 +636,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
           <button type="button" onClick={() => setCalendarMonth(calendarMonth + 1)}>{t('f1NextMonth')}</button>
         </div>
         <div className="calendar-grid">
-          {['月', '火', '水', '木', '金', '土', '日'].map((day) => <div key={day} className="calendar-head">{day}</div>)}
+          {(['f1CalMon', 'f1CalTue', 'f1CalWed', 'f1CalThu', 'f1CalFri', 'f1CalSat', 'f1CalSun'] as const).map((day) => <div key={day} className="calendar-head">{t(day)}</div>)}
           {Array.from({ length: calendarOffset }, (_, index) => <div key={'blank-' + index} className="calendar-cell muted" />)}
           {Array.from({ length: calendarDays }, (_, index) => index + 1).map((day) => <div key={day} className="calendar-cell">
             <button type="button" className="calendar-day" disabled={!canCreate} onClick={() => createOnDay(day)}>{day}</button>
@@ -660,17 +660,17 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
                 <button type="button" onClick={() => setInlineEdit(undefined)}>{t('f1Cancel')}</button></span>
               : <span onDoubleClick={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? () =>
                   setInlineEdit({ recordId: record.id, fieldId: field.fieldId, value: record.data[field.fieldId] ?? '' }) : undefined}
-                title={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? 'ダブルクリックで編集' : undefined}>
+                title={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? t('f1DoubleClickToEdit') : undefined}>
                 {value}</span>}
       /> : !busy && <section className="panel stack">
-          <h2>{selectedView?.list ? t('viewEmpty') : 'レコードが見つかりません'}</h2>
+          <h2>{selectedView?.list ? t('viewEmpty') : t('f1NoRecordsFound')}</h2>
           <div className="inline">
             {search && <button onClick={() => setSearch(undefined)}>{t('f1ClearFilter')}</button>}
             {canCreate && <button className="primary" onClick={() => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); }}>{t('f1AddRecord')}</button>}
           </div>
         </section>}
       {search && items.length > 0 && <div><button onClick={() => setSearch(undefined)}>{t('f1ClearFilter')}</button></div>}
-      {cursor && <div><button onClick={() => void load(cursor!)} disabled={busy}>{selectedView?.list ? t('viewMore') : 'さらに読み込む'}</button></div>}
+      {cursor && <div><button onClick={() => void load(cursor!)} disabled={busy}>{t(selectedView?.list ? 'viewMore' : 'f1LoadMore')}</button></div>}
     </>}
     </div>
   </div>;

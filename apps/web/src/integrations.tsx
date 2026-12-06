@@ -1,4 +1,4 @@
-import { useLanguage } from './i18n';
+import { useLanguage, type MessageKey } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, appPath, json, message, type App, type Session } from './api';
 
@@ -40,7 +40,7 @@ function WebhookPanel({ app, session }: { app: App; session: Session }) {
         enabled: data.has('enabled'),
       }));
       setConfig(saved);
-      setNotice('Webhook configuration saved. Deliveries run through the automation engine and are signed with the endpoint secret (kintone webhooks have no secret; this product signs — receivers should verify the signature).');
+      setNotice(t('f1WebhookSaved'));
     } catch (error) {
       setError(message(error));
     }
@@ -70,6 +70,14 @@ type BulkTask = {
   failed: { recordId: string; error: string }[]; createdAt: string; completedAt: string | null;
 };
 
+const bulkStatusKeys: Record<string, MessageKey> = {
+  pending: 'f1BulkTaskPending',
+  running: 'f1BulkTaskRunning',
+  completed: 'f1BulkTaskCompleted',
+  partial: 'f1BulkTaskPartial',
+  failed: 'f1BulkTaskFailed',
+};
+
 function BulkDeletePanel({ app, session }: { app: App; session: Session }) {
   const { t } = useLanguage();
   const { token } = session;
@@ -92,7 +100,7 @@ function BulkDeletePanel({ app, session }: { app: App; session: Session }) {
     try {
       await api(base + '/settings', token, json('PUT', { enabled: next }));
       setEnabled(next);
-      setNotice(next ? 'Bulk delete enabled for this application.' : 'Bulk delete disabled. Its API now answers 404, like a feature that does not exist.');
+      setNotice(t(next ? 'f1BulkDeleteEnabled' : 'f1BulkDeleteDisabled'));
       if (next) await loadTasks();
     } catch (error) { setError(message(error)); }
   }
@@ -105,7 +113,7 @@ function BulkDeletePanel({ app, session }: { app: App; session: Session }) {
       const task = await api<BulkTask>(base + '/tasks', token, json('POST', {
         recordIds: ids, conditionSummary: data.get('conditionSummary'),
       }));
-      setNotice(`Task created with ${task.total} records frozen. Review the count before executing — deletion cannot be undone beyond the recycle bin.`);
+      setNotice(t('f1BulkTaskCreated', { count: task.total }));
       await loadTasks();
     } catch (error) { setError(message(error)); }
   }
@@ -113,7 +121,8 @@ function BulkDeletePanel({ app, session }: { app: App; session: Session }) {
     setError(''); setNotice('');
     try {
       const task = await api<BulkTask>(base + '/tasks/' + taskId + (retry ? '/retry' : '/execute'), token, json('POST'));
-      setNotice(`Task ${task.status}: ${task.done}/${task.total} deleted, ${task.failed.length} failed.`);
+      const statusLabel = bulkStatusKeys[task.status] ? t(bulkStatusKeys[task.status]) : task.status;
+      setNotice(t('f1BulkTaskOutcome', { status: statusLabel, done: task.done, total: task.total, failed: task.failed.length }));
       await loadTasks();
     } catch (error) { setError(message(error)); }
   }
@@ -132,8 +141,8 @@ function BulkDeletePanel({ app, session }: { app: App; session: Session }) {
         <button>{t('f1CreateBulkTask')}</button>
       </form>
       <ul className="plain stack">{tasks.map((task) => <li key={task.id} className="stack">
-        <span>{new Date(task.createdAt).toLocaleString()} · {task.conditionSummary} · {task.done}/{task.total} · <strong>{task.status}</strong></span>
-        {task.failed.length > 0 && <details><summary>{task.failed.length} failures</summary>
+        <span>{new Date(task.createdAt).toLocaleString()} · {task.conditionSummary} · {task.done}/{task.total} · <strong>{bulkStatusKeys[task.status] ? t(bulkStatusKeys[task.status]) : task.status}</strong></span>
+        {task.failed.length > 0 && <details><summary>{t('f1FailuresCount', { count: task.failed.length })}</summary>
           <ul>{task.failed.map((failure) => <li key={failure.recordId}>{failure.recordId} — {failure.error}</li>)}</ul></details>}
         <span className="inline">
           {task.status !== 'completed' && <button onClick={() => void runTask(task.id, false)}>{t('f1ExecuteTask')}</button>}
@@ -152,11 +161,11 @@ export function IntegrationsPanel({ app, session, openTab }: {
     <p className="muted">{t('f1IntegrationIntro')}</p>
     <ul className="plain stack">
       <li><button type="button" onClick={() => openTab('Import / export')}>{t('f1ApiTokens')}</button>
-        <span className="muted"> — issue and revoke this app's API tokens (in Import / export). Token actions: view, create, edit, delete, manage, and workflow:execute for workflow transitions. Notification, automation and migration APIs stay session-only.</span></li>
+        <span className="muted">{t('f1ApiTokensDesc')}</span></li>
       <li><button type="button" onClick={() => openTab('Automation')}>{t('f1AutomationAndWebhooks')}</button>
-        <span className="muted"> — rules, schedules and the webhook endpoints used below.</span></li>
+        <span className="muted">{t('f1AutomationWebhooksDesc')}</span></li>
       <li><button type="button" onClick={() => openTab('Notifications')}>{t('f1NoticeRules')}</button>
-        <span className="muted"> — who gets notified about this app's records.</span></li>
+        <span className="muted">{t('f1NoticeRulesDesc')}</span></li>
     </ul>
     <WebhookPanel app={app} session={session} />
     <BulkDeletePanel app={app} session={session} />

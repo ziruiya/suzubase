@@ -1,4 +1,4 @@
-import { useLanguage } from './i18n';
+import { useLanguage, type Translate } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import { api, type Session } from './api';
 
@@ -38,7 +38,7 @@ function randomSessionId() {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-function scopeSelectorList(selectorText: string, scope: string) {
+function scopeSelectorList(selectorText: string, scope: string, t: Translate) {
   const selectors: string[] = [];
   let start = 0;
   let depth = 0;
@@ -61,11 +61,11 @@ function scopeSelectorList(selectorText: string, scope: string) {
     }
   }
   selectors.push(selectorText.slice(start).trim());
-  if (selectors.some((selector) => !selector)) throw new Error('Invalid customization selector');
+  if (selectors.some((selector) => !selector)) throw new Error(t('f1InvalidCustomizationSelector'));
   return selectors.map((selector) => `${scope} ${selector}`).join(', ');
 }
 
-function scopedCssText(content: string, appId: string) {
+function scopedCssText(content: string, appId: string, t: Translate) {
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(content);
   const scope = `[data-customization-app="${CSS.escape(appId)}"]`;
@@ -74,9 +74,9 @@ function scopedCssText(content: string, appId: string) {
       const styleRule = rule as CSSStyleRule;
       if (['position', 'z-index', 'inset', 'inset-block', 'inset-inline', 'top', 'right', 'bottom', 'left',
         'transform', 'translate', 'scale', 'rotate', 'perspective'].some((property) => styleRule.style.getPropertyValue(property))) {
-        throw new Error('Customization CSS cannot position or layer application content');
+        throw new Error(t('f1CustomizationCssPositionDenied'));
       }
-      return `${scopeSelectorList(styleRule.selectorText, scope)} { ${styleRule.style.cssText} }`;
+      return `${scopeSelectorList(styleRule.selectorText, scope, t)} { ${styleRule.style.cssText} }`;
     }
     if (rule.type === CSSRule.MEDIA_RULE || rule.type === CSSRule.SUPPORTS_RULE) {
       const groupingRule = rule as CSSGroupingRule;
@@ -84,7 +84,7 @@ function scopedCssText(content: string, appId: string) {
         ? (rule as CSSMediaRule).conditionText : (rule as CSSSupportsRule).conditionText;
       return `${condition} { ${serialize(groupingRule.cssRules)} }`;
     }
-    throw new Error('Unsupported customization CSS rule');
+    throw new Error(t('f1UnsupportedCustomizationCssRule'));
   }).join('\n');
   return serialize(sheet.cssRules);
 }
@@ -274,10 +274,10 @@ export function CustomizationRuntime({
             credentials: 'same-origin',
             cache: 'no-store',
           });
-          if (!response.ok) throw new Error('Customization resource unavailable');
+          if (!response.ok) throw new Error(t('f1CustomizationResourceUnavailable'));
           return { ...resource, content: await response.text() };
         }));
-        const css = stylesWithContent.map(({ content = '' }) => scopedCssText(content, appId)).join('\n');
+        const css = stylesWithContent.map(({ content = '' }) => scopedCssText(content, appId, t)).join('\n');
         if (cancelled || timedOut || resourceFingerprint.current === undefined) return;
         setScopedStyles(css);
         if (scripts.length === 0) {
@@ -292,7 +292,7 @@ export function CustomizationRuntime({
             credentials: 'same-origin',
             cache: 'no-store',
           });
-          if (!response.ok) throw new Error('Customization resource unavailable');
+          if (!response.ok) throw new Error(t('f1CustomizationResourceUnavailable'));
           return { ...resource, content: await response.text() };
         }));
         if (cancelled || timedOut || resourceFingerprint.current === undefined) return;

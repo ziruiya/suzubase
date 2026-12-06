@@ -102,7 +102,7 @@ export function ImportWizard({ session }: { session: Session }) {
     await refresh(); await open(job.id);
   }
   async function channel(jobId: string, suffix: string, body?: unknown) {
-    if (!migrationToken) throw new Error('Issue or paste a migration token first.');
+    if (!migrationToken) throw new Error(t('f1MigrationTokenRequired'));
     return api<MigrationJob>(jobPath(jobId) + suffix, migrationToken, json('POST', body));
   }
 
@@ -122,7 +122,7 @@ export function ImportWizard({ session }: { session: Session }) {
         <span><strong>{job.sourceAppCode ?? job.id}</strong> · {job.status} / {job.stage}
           {job.completion && ' · ' + job.completion}</span>
         <button type="button" disabled={busy} onClick={() => void run(() => open(job.id))}>
-          {detail?.id === job.id ? 'Refresh' : 'Open'}</button>
+          {t(detail?.id === job.id ? 'f1Refresh' : 'f1Open')}</button>
       </div>)}
       {!jobs.length && <p className="muted">{t('f1NoImportJobs')}</p>}
     </div>
@@ -188,8 +188,8 @@ function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken
     {job.errorReport && <div className="stack"><h4>{t('f1PreflightErrorReport')}</h4>
       <ul>{job.errorReport.errors.map((entry, index) => <li key={index}>
         {entry.object}: {entry.message}
-        {entry.referrer && ' · referrer ' + entry.referrer}
-        {entry.missingTarget && ' · missing ' + entry.missingTarget}</li>)}</ul>
+        {entry.referrer && t('f1ImportReferrer', { name: entry.referrer })}
+        {entry.missingTarget && t('f1ImportMissingTarget', { name: entry.missingTarget })}</li>)}</ul>
       <button type="button" onClick={() => void download(jobPath(job.id) + '/error-report', token,
         'import-error-report.json')}>{t('f1DownloadReport')}</button></div>}
     {(job.status === 'staging' || job.status === 'ready') && <>
@@ -222,7 +222,7 @@ function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken
             onChange={(event) => setMigrationToken(event.target.value)} placeholder="sbm1_…" />
         </div>
         {issuedToken && <p role="status">{t('f1TokenOnce')} <code>{issuedToken.token}</code>
-          · expires {new Date(issuedToken.expiresAt).toLocaleString()}</p>}
+          {t('f1ExpiresAt', { date: new Date(issuedToken.expiresAt).toLocaleString() })}</p>}
         <div className="inline">
           <button type="button" disabled={busy || !migrationToken}
             onClick={() => void run(() => channel(job.id, '/run'))}>{t('f1RunRestoreNow')}</button>
@@ -237,7 +237,7 @@ function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken
     {!!pending.assignees?.length && <fieldset className="stack">
       <legend>{t('f1ResolveAssignees')}</legend>
       {pending.assignees.map((entry) => <div key={entry.recordId} className="inline spread">
-        <span>{t('viewRecord')} {entry.sourceRecordNo ?? entry.recordId} · source user {entry.sourceUserId}</span>
+        <span>{t('viewRecord')} {entry.sourceRecordNo ?? entry.recordId}{t('f1SourceUser', { id: entry.sourceUserId })}</span>
         <span className="inline">
           <select id={'assignee-' + entry.recordId}>
             {members.map((member) => <option key={member.id} value={member.id}>{member.label}</option>)}
@@ -290,7 +290,7 @@ function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken
           {entry.item}: {entry.reason}</li>)}</ul></>}
       {!!report.difference.pendingTokenReissues.length && <><h5>{t('f1ReissueApiTokens')}</h5>
         <ul>{report.difference.pendingTokenReissues.map((entry, index) => <li key={index}>
-          {entry.name} ({entry.scope}){entry.reissuedAt ? ' · re-issued' : ''}</li>)}</ul></>}
+          {entry.name} ({entry.scope}){entry.reissuedAt ? t('f1Reissued') : ''}</li>)}</ul></>}
       {!!report.difference.externalSystemsToNotify.length && <p>
         {t('f1ExternalSystemsToNotify')} {report.difference.externalSystemsToNotify.join(', ')}</p>}
     </div>}
@@ -328,7 +328,7 @@ function DependencyResolver({ entry, apps, token, busy, migrationToken, channel,
   }, [targetAppId]);
   const foreign = entry.foreignFieldIds ?? [];
   return <div className="stack panel">
-    <span>{entry.kind} field · source target application {entry.sourceAppCode ?? '—'}</span>
+    <span>{t('f1DependencyFieldSourceApp', { kind: entry.kind === 'lookup' ? t('f1FieldLookup') : entry.kind === 'related' ? t('f1FieldRelated') : entry.kind, app: entry.sourceAppCode ?? '—' })}</span>
     <label>{t('f1RestoreReference')}
       <select value={targetAppId} onChange={(event) => setTargetAppId(event.target.value)}>
         <option value="">{t('f1Select')}</option>
@@ -392,7 +392,7 @@ export function ExportPanel({ app, session }: { app: App; session: Session }) {
     </div>
     {jobs.map((job) => <div key={job.id} className="panel inline spread">
       <span>{new Date(job.createdAt).toLocaleString()} · {job.status} / {job.stage}
-        {job.packageBytes ? ' · ' + job.packageBytes + ' bytes' : ''}{job.error ? ' · ' + job.error : ''}</span>
+        {job.packageBytes ? t('f1BytesCount', { count: job.packageBytes }) : ''}{job.error ? ' · ' + job.error : ''}</span>
       <span className="inline">
         {(job.status === 'queued') && <button type="button" disabled={busy} onClick={() => void run(() =>
           api(base + '/exports/' + job.id + '/run', token, json('POST')))}>{t('f1Run')}</button>}
@@ -406,8 +406,8 @@ export function ExportPanel({ app, session }: { app: App; session: Session }) {
       <p className="muted">{t('f1ReissueTokenHelp')}</p>
       {issued && <p role="status">{t('f1NewTokenOnce')} <code>{issued}</code></p>}
       {reissues.map((entry) => <div key={entry.jobId + entry.name} className="panel inline spread">
-        <span>{entry.name} · scope {entry.scope}
-          {entry.reissuedAt ? ' · re-issued ' + new Date(entry.reissuedAt).toLocaleString() : ' · pending'}</span>
+        <span>{entry.name}{t('f1ScopeValue', { scope: entry.scope })}
+          {entry.reissuedAt ? t('f1ReissuedAt', { date: new Date(entry.reissuedAt).toLocaleString() }) : t('f1PendingStatus')}</span>
         {!entry.reissuedAt && <button type="button" disabled={busy} onClick={() => void run(async () => {
           const created = await api<{ token: string }>(base + '/tokens', token, json('POST', {
             label: entry.name,

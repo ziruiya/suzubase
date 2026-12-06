@@ -38,13 +38,13 @@ function SelectorCandidatePicker({ type, selected = [], path, token }: {
   }, [path, token]);
   if (!directory) return <>
     {selected.map((id) => <input key={id} type="hidden" name="attr.selectorCandidates" value={id} />)}
-    <p role="status">{error || 'Loading selector candidates…'}</p>
+    <p role="status">{error || t('f1LoadingSelectorCandidates')}</p>
   </>;
   const options = directory[type];
   return <label>{t('f1FieldCandidates')}
     <select multiple name="attr.selectorCandidates" defaultValue={selected}>
       {options.map(({ id, name, disabled }) => <option key={id} value={id}>
-        {name}{disabled ? '（已停用）' : ''}
+        {name}{disabled ? t('f1DisabledBadge') : ''}
       </option>)}
       {selected.filter((id) => !options.some((option) => option.id === id)).map((id) =>
         <option key={id} value={id}>{id} {t('f1Unavailable')}</option>)}
@@ -277,15 +277,15 @@ function CustomizationSettings({ app, session }: { app: App; session: Session })
       <div className="inline spread"><strong>{item.name}</strong><span className="muted">{item.kind} · v{item.version}</span></div>
       <code>{item.sha256}</code>
       <div className="inline">
-        <button type="button" disabled={busy} onClick={() => void patch(item.id, { enabled: !item.enabled })}>{item.enabled ? 'Disable' : 'Enable'}</button>
+        <button type="button" disabled={busy} onClick={() => void patch(item.id, { enabled: !item.enabled })}>{t(item.enabled ? 'f1Disable' : 'f1Enable')}</button>
         <button type="button" disabled={busy} onClick={() => void toggleVersions(item.id)}>
-          {Object.hasOwn(versions, item.id) ? 'Hide versions' : 'Version history'}
+          {t(Object.hasOwn(versions, item.id) ? 'f1HideVersions' : 'f1VersionHistory')}
         </button>
         <button type="button" disabled={busy || index === 0} onClick={() => void reorder(index, -1)}>{t('f1MoveUp')}</button>
         <button type="button" disabled={busy || index === items.length - 1} onClick={() => void reorder(index, 1)}>{t('f1MoveDown')}</button>
         <button type="button" disabled={busy} onClick={() => void remove(item.id)}>{t('f1Delete')}</button>
       </div>
-      {versions[item.id] && <ol aria-label={`${item.name} versions`} className="plain">
+      {versions[item.id] && <ol aria-label={t('f1ItemVersions', { name: item.name })} className="plain">
         {versions[item.id].map((version) => <li className="inline spread" key={version.version}>
           <span>v{version.version} · {version.kind} · {new Date(version.createdAt).toLocaleString()}</span>
           <button type="button" disabled={busy || version.version === item.version}
@@ -580,6 +580,6 @@ function ReferencedByList({ path, token }: { path: string; token: string }) {
     {rows === undefined ? <p>{t('f1Loading')}</p> : rows.length === 0
       ? <p>{t('f1NoReferences')}</p>
       : <ul>{rows.map((row) => <li key={row.appId + '/' + row.fieldId}>
-          {row.appName} · {row.fieldName} ({row.kind === 'lookup' ? 'Lookup' : 'Related records'})</li>)}</ul>}
+          {row.appName} · {row.fieldName} ({t(row.kind === 'lookup' ? 'f1FieldLookup' : 'f1FieldRelated')})</li>)}</ul>}
   </section>;
 }

@@ -1,4 +1,4 @@
-import { useLanguage } from './i18n';
+import { useLanguage, type Translate } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, appPath, download, json, message, response, type AppSummary, type Session } from './api';
 import { PostBody, type TopicEmbed } from './portal';
@@ -151,11 +151,11 @@ function SpaceTemplatesPanel({ token, openSpace }: { token: string; openSpace: (
         json('POST', { name: data.get('name') }));
       const notes = [
         ...built.convertedFields.map((field) => `${field.appCode}.${field.fieldName}: ${field.reason}`),
-        ...built.droppedActions.map((action) => `${action.appCode}: action "${action.actionName}" dropped (target outside the template)`),
-        ...built.strippedAssignees.map((entry) => `${entry.appCode}: ${entry.count} workflow assignee(s) left unassigned`),
+        ...built.droppedActions.map((action) => t('f1TemplateDroppedAction', { app: action.appCode, action: action.actionName })),
+        ...built.strippedAssignees.map((entry) => t('f1TemplateStrippedAssignees', { app: entry.appCode, count: entry.count })),
         ...built.resetSettings,
       ];
-      setNotice(`Space "${built.space.name}" created with ${built.apps.length} application(s).` + (notes.length ? ' ' + notes.join(' ') : ''));
+      setNotice(t('f1SpaceCreatedFromTemplate', { name: built.space.name, apps: built.apps.length }) + (notes.length ? ' ' + notes.join(' ') : ''));
       openSpace(built.space.id);
     } catch (caught) { setError(message(caught)); }
   }
@@ -166,14 +166,14 @@ function SpaceTemplatesPanel({ token, openSpace }: { token: string; openSpace: (
     {notice && <p className="muted">{notice}</p>}
     {templates.map((template) => <div className="panel stack" key={template.id}>
       <div className="inline spread"><strong>{template.name}</strong>
-        <small className="muted">{template.appCount} application(s) · from space "{template.space.name}"</small></div>
+        <small className="muted">{t('f1TemplateSummaryMeta', { count: template.appCount, space: template.space.name })}</small></div>
       <form className="inline" onSubmit={(event) => void createSpace(event, template)}>
         <label>{t('f1NewSpaceName')} <input name="name" required maxLength={120} /></label>
         <button className="primary">{t('f1CreateSpace')}</button>
       </form>
       <div className="inline">
         <button type="button" onClick={() => void (async () => {
-          const name = window.prompt('Rename template', template.name);
+          const name = window.prompt(t('f1RenameTemplatePrompt'), template.name);
           if (!name) return;
           try {
             await api('/space-templates/' + template.id, token, json('PATCH', { name }));
@@ -181,7 +181,7 @@ function SpaceTemplatesPanel({ token, openSpace }: { token: string; openSpace: (
           } catch (caught) { setError(message(caught)); }
         })()}>{t('f1Rename')}</button>
         <button type="button" onClick={() => void (async () => {
-          if (!window.confirm('Delete this template? Spaces already created from it are not affected.')) return;
+          if (!window.confirm(t('f1ConfirmDeleteTemplate'))) return;
           try {
             await api('/space-templates/' + template.id, token, { method: 'DELETE' });
             await load();
@@ -216,7 +216,7 @@ export function SpacesSection({ session, openSpace }: { session: Session; openSp
   }
   return <section aria-label={t('f1Space')} className="stack">
     <div className="inline spread"><h2>{t('f1Space')}</h2>
-      <button type="button" className="primary" onClick={() => setCreating(!creating)}>{creating ? 'キャンセル' : '新しいスペース'}</button></div>
+      <button type="button" className="primary" onClick={() => setCreating(!creating)}>{t(creating ? 'f1Cancel' : 'f1NewSpace')}</button></div>
     {error && <p className="error" role="alert">{error}</p>}
     {creating && <form className="panel stack" onSubmit={(event) => void create(event)}>
       <label>{t('f1Name')}<input name="name" required maxLength={120} /></label>
@@ -230,7 +230,7 @@ export function SpacesSection({ session, openSpace }: { session: Session; openSp
       <button className="app-card" key={space.id} onClick={() => openSpace(space.id)}>
         <span style={{ display: 'block', width: '100%' }}><SpaceBanner spaceId={space.id} coverRef={space.coverRef} token={token} height={40} /></span>
         <span><strong>{space.name}</strong>
-          <small>{space.visibility === 'members-only' ? 'メンバーのみ' : '公開'} · アプリ {space.appCount} 件 · メンバー {space.memberSubjects} 人</small></span>
+          <small>{t('f1SpaceSummaryMeta', { visibility: t(space.visibility === 'members-only' ? 'f1MembersOnly' : 'f1Public'), apps: space.appCount, members: space.memberSubjects })}</small></span>
       </button>))}</div>
     {!spaces.length && !error && <p className="muted">{t('f1NoJoinableSpacesWithApps')}</p>}
     <SpaceTemplatesPanel token={token} openSpace={openSpace} />
@@ -238,7 +238,7 @@ export function SpacesSection({ session, openSpace }: { session: Session; openSp
 }
 
 export function DeletedSpaces({ session }: { session: Session }) {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const [items, setItems] = useState<DeletedSpace[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -264,7 +264,7 @@ export function DeletedSpaces({ session }: { session: Session }) {
     {notice && <p role="status">{notice}</p>}
     <ul className="plain stack">{items.map((item) => <li className="inline" key={item.id}>
       <strong>{item.name}</strong>
-      <span className="muted">{t('f1Application')} {item.appCount} 件が割り当てられたまま · {new Date(item.restoreDeadline).toLocaleDateString('ja-JP')} まで復元できます</span>
+      <span className="muted">{t('f1DeletedSpaceMeta', { apps: item.appCount, date: new Date(item.restoreDeadline).toLocaleDateString(language === 'zh' ? 'zh-CN' : 'ja-JP') })}</span>
       <button type="button" disabled={!item.restorable} onClick={() => void act(item.id, 'restore')}>{t('f1Restore')}</button>
       <button type="button" onClick={() => void act(item.id, 'purge')}>{t('f1DeletePermanently')}</button>
     </li>)}</ul>
@@ -410,7 +410,7 @@ export function DeletedApps({ session }: { session: Session }) {
           <button type="button" onClick={() => void restore(item.id, { detachFromSpace: true })}>{t('f1RestoreWithoutSpace')}</button>
         </div>}
         {task && <div className="inline">
-          <span className="muted">{t('f1Purge')} {task.status}{task.step ? ' · step ' + task.step : ''}</span>
+          <span className="muted">{t('f1Purge')} {task.status}{task.step ? t('f1PurgeStep', { step: task.step }) : ''}</span>
           {task.error && <span className="error">{task.error}</span>}
           {task.status === 'PENDING' && <button type="button" onClick={() => void drive(item.id, 'execute')}>{t('f1RunNow')}</button>}
           {(task.status === 'FAILED_RETRYABLE' || task.status === 'MANUAL') && <>
@@ -432,20 +432,24 @@ interface MovePrecheck {
   inboundReferences: { appId: string; appName: string }[];
 }
 
-async function runMove(token: string, appId: string, targetSpaceId: string | null, expectedSpaceId: string | null) {
+async function runMove(t: Translate, token: string, appId: string, targetSpaceId: string | null, expectedSpaceId: string | null) {
   const precheck = await api<MovePrecheck>('/apps/' + appId + '/move-space/precheck', token,
     json('POST', { targetSpaceId }));
   const lines = [
-    'Space boundary impact: ' + precheck.aclImpact.boundaryLosing + ' people lose entry, ' + precheck.aclImpact.boundaryGaining + ' gain entry.',
+    t('f1MoveBoundaryImpact', { losing: precheck.aclImpact.boundaryLosing, gaining: precheck.aclImpact.boundaryGaining }),
     precheck.aclImpact.basis,
   ];
   if (precheck.apiTokenIssuers.length) {
-    lines.push('Active API tokens: ' + precheck.apiTokenIssuers.map((issuer) => issuer.email + ' (' + issuer.activeTokens + ')').join(', ') + '. Tokens follow their issuer across the move.');
+    lines.push(t('f1MoveActiveTokens', {
+      issuers: precheck.apiTokenIssuers.map((issuer) => issuer.email + ' (' + issuer.activeTokens + ')').join(', '),
+    }));
   }
   if (precheck.inboundReferences.length) {
-    lines.push('Referenced by: ' + precheck.inboundReferences.map((ref) => ref.appName).join(', ') + ' — references keep working only while the referencing user passes both boundaries.');
+    lines.push(t('f1MoveReferencedBy', {
+      apps: precheck.inboundReferences.map((ref) => ref.appName).join(', '),
+    }));
   }
-  if (!window.confirm(lines.join('\n') + '\n\nMove the application?')) return false;
+  if (!window.confirm(lines.join('\n') + '\n\n' + t('f1ConfirmMoveApp'))) return false;
   await api('/apps/' + appId + '/move-space', token, json('POST', {
     targetSpaceId, expectedSpaceId, moveId: crypto.randomUUID(),
   }));
@@ -506,7 +510,7 @@ function EmbedPicker({ token, apps, onAdd }: {
 export function SpacePage({ session, spaceId, back, openApp }: {
   session: Session; spaceId: string; back: () => void; openApp: (id: string) => void;
 }) {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const [detail, setDetail] = useState<SpaceDetail>();
   const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
@@ -604,7 +608,7 @@ export function SpacePage({ session, spaceId, back, openApp }: {
     if (!app) return;
     setError(''); setNotice('');
     try {
-      if (await runMove(token, app.id, spaceId, app.spaceId ?? null)) {
+      if (await runMove(t, token, app.id, spaceId, app.spaceId ?? null)) {
         setNotice(t('f1AppMovedToSpace'));
         await load();
       }
@@ -615,7 +619,7 @@ export function SpacePage({ session, spaceId, back, openApp }: {
     <button type="button" onClick={back}>{t('f1BackToPortal')}</button>
     <SpaceBanner spaceId={space.id} coverRef={space.coverRef} token={token} height={110} />
     <div className="inline spread"><h1>{space.name}</h1>
-      <span className="muted">{space.visibility === 'members-only' ? 'メンバーのみ' : '公開'}{space.status === 'deleted' ? ' · 削除済み' : ''}</span></div>
+      <span className="muted">{t(space.visibility === 'members-only' ? 'f1MembersOnly' : 'f1Public')}{space.status === 'deleted' ? t('f1SpaceDeletedTag') : ''}</span></div>
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {!access.canEnter && <div className="panel stack">
@@ -623,10 +627,10 @@ export function SpacePage({ session, spaceId, back, openApp }: {
       {access.isTenantAdmin && space.visibility === 'members-only' && <div className="inline">
         <button type="button" className="primary" onClick={() => void run(async () => {
           await api('/spaces/' + spaceId + '/elevate', token, json('POST', {}));
-        }, 'You joined the space. Space administrators were notified.')}>{t('f1JoinElevatedSpace')}</button>
+        }, t('f1ElevatedJoinedNotice'))}>{t('f1JoinElevatedSpace')}</button>
         {ownMemberRow && <button type="button" onClick={() => void run(async () => {
           await api('/spaces/' + spaceId + '/elevate', token, json('DELETE'));
-        }, 'Elevation revoked.')}>{t('f1RevokeElevation')}</button>}
+        }, t('f1ElevationRevokedNotice'))}>{t('f1RevokeElevation')}</button>}
       </div>}
     </div>}
     {access.canEnter && <div className="space-layout">
@@ -645,7 +649,7 @@ export function SpacePage({ session, spaceId, back, openApp }: {
         {topic && <>
           <ul className="plain stack">{posts.map((post) => <li className="panel stack" key={post.id}>
             <PostBody session={session} spaceId={spaceId} post={post} openApp={openApp} />
-            <small className="muted">{post.authorName ?? post.authorEmail} · {new Date(post.createdAt).toLocaleString('ja-JP', { timeZone: profile.timeZone })}</small>
+            <small className="muted">{post.authorName ?? post.authorEmail} · {new Date(post.createdAt).toLocaleString(language === 'zh' ? 'zh-CN' : 'ja-JP', { timeZone: profile.timeZone })}</small>
             {post.attachments?.length > 0 && <ul className="plain inline">{post.attachments.map((file) => <li key={file.fileId}>
               <button type="button" onClick={() => void download(
                 '/spaces/' + spaceId + '/topics/' + topic.id + '/posts/' + post.id + '/files/' + file.fileId,
@@ -674,12 +678,12 @@ export function SpacePage({ session, spaceId, back, openApp }: {
             <RichTextEditor id={'space-post-' + topic.id} html={draft} disabled={false} onChange={setDraft} />
             {embeds.length > 0 && <ul className="plain inline">
               {embeds.map((embed, index) => <li key={index}>
-                <span className="badge">{embed.kind === 'chart' ? 'グラフ' : 'レコード一覧'} · {embed.appId.slice(0, 8)}…</span>
+                <span className="badge">{t(embed.kind === 'chart' ? 'f1TabCharts' : 'viewRecords')} · {embed.appId.slice(0, 8)}…</span>
                 <button type="button" onClick={() => removeEmbed(index)}>{t('f1Delete')}</button></li>)}
             </ul>}
             <EmbedPicker token={token} apps={embedApps} onAdd={addEmbed} />
             <div className="stack">
-              <label>添付ファイル（{pendingFiles.length}/10）
+              <label>{t('f1AttachmentsLimit', { count: pendingFiles.length, max: 10 })}
                 <input type="file" multiple disabled={pendingFiles.length >= 10}
                   onChange={(event) => { void stageFiles(event.target.files); event.target.value = ''; }} /></label>
               {pendingFiles.length > 0 && <ul className="plain inline">
@@ -727,7 +731,7 @@ export function SpacePage({ session, spaceId, back, openApp }: {
         <section className="panel stack">
           <h2>{t('f1Members')}</h2>
           <ul className="plain stack">{detail.members.map((member) => <li className="inline" key={member.id}>
-            <span>{member.label} <small className="muted">{member.subjectKind === 'user' ? '' : member.subjectKind === 'organization' ? '組織' : 'グループ'}{member.role === 'admin' ? ' · 管理者' : ''}{member.includeDescendants ? ' · 子組織を含む' : ''}</small></span>
+            <span>{member.label} <small className="muted">{member.subjectKind === 'user' ? '' : t(member.subjectKind === 'organization' ? 'f1Organization' : 'f1Group')}{member.role === 'admin' ? t('f1RoleAdminTag') : ''}{member.includeDescendants ? t('f1IncludeSuborgsTag') : ''}</small></span>
             {access.isSpaceAdmin && <button type="button" onClick={() => void run(async () => {
               await api('/spaces/' + spaceId + '/members/' + member.subjectKind + '/' + member.subjectId, token, json('DELETE'));
             })}>{t('f1Delete')}</button>}
@@ -735,15 +739,15 @@ export function SpacePage({ session, spaceId, back, openApp }: {
           {access.isSpaceAdmin && directory && <AddMemberForm directory={directory} onAdd={async (body) => {
             await run(async () => {
               await api('/spaces/' + spaceId + '/members', token, json('POST', body));
-            }, 'メンバーを追加しました。');
+            }, t('f1MemberAddedNotice'));
           }} />}
           {space.visibility === 'public' && !ownMemberRow && !space.lockMembership &&
             <button type="button" onClick={() => void run(async () => {
               await api('/spaces/' + spaceId + '/join', token, json('POST', {}));
-            }, 'スペースに参加しました。')}>{t('f1JoinSpace')}</button>}
+            }, t('f1SpaceJoinedNotice'))}>{t('f1JoinSpace')}</button>}
           {ownMemberRow && <button type="button" onClick={() => void run(async () => {
             await api('/spaces/' + spaceId + '/leave', token, json('POST', {}));
-          }, 'スペースから退出しました。')}>{t('f1LeaveSpace')}</button>}
+          }, t('f1SpaceLeftNotice'))}>{t('f1LeaveSpace')}</button>}
         </section>
         {access.canManageMetadata && <GuestsPanel spaceId={spaceId} token={token} run={run} />}
         {access.canManageMetadata && <SpaceSettings detail={detail} token={token} run={run} back={back} />}
@@ -778,7 +782,7 @@ function GuestsPanel({ spaceId, token, run }: {
       void run(async () => {
         await api('/spaces/' + spaceId + '/guests/access', token, json('PATCH', { enabled }));
         await load();
-      }, enabled ? 'Guest access enabled.' : 'Guest access disabled.');
+      }, t(enabled ? 'f1GuestAccessEnabled' : 'f1GuestAccessDisabled'));
     }} /> {t('f1AllowGuests')}</label>
     <p className="muted">{t('f1GuestAccessHelp')}</p>
     <form className="stack" onSubmit={(event) => {
@@ -789,7 +793,7 @@ function GuestsPanel({ spaceId, token, run }: {
           '/spaces/' + spaceId + '/guests/invitations', token, json('POST', { email: form.get('email') }));
         setLink(location.origin + location.pathname + '#guest-accept=' + invitation.token);
         await load();
-      }, 'Invitation created. Share the link below with the guest.');
+      }, t('f1GuestInvitationCreated'));
     }}>
       <label>{t('f1GuestEmail')}<input name="email" type="email" required /></label>
       <button type="submit">{t('f1CreateInvitation')}</button>
@@ -801,12 +805,12 @@ function GuestsPanel({ spaceId, token, run }: {
       {member.status === 'active' && <button type="button" onClick={() => void run(async () => {
         await api('/spaces/' + spaceId + '/guests/' + member.userId, token, json('DELETE'));
         await load();
-      }, 'Guest access revoked.')}>{t('f1Revoke')}</button>}
+      }, t('f1GuestAccessRevoked'))}>{t('f1Revoke')}</button>}
     </li>)}</ul>}
     {data.invitations.length > 0 && <div className="stack">
       <h3>{t('f1PendingInvitations')}</h3>
       <ul className="plain stack">{data.invitations.map((invitation) => <li key={invitation.id}>
-        {invitation.email} <small className="muted">expires {new Date(invitation.expiresAt).toLocaleDateString()}</small></li>)}</ul>
+        {invitation.email} <small className="muted">{t('f1ExpiresDate', { date: new Date(invitation.expiresAt).toLocaleDateString() })}</small></li>)}</ul>
     </div>}
   </section>;
 }
@@ -896,7 +900,7 @@ function SpaceSettings({ detail, token, run, back }: {
           lockMembership: data.has('lockMembership'),
           ...(coverRef === 'upload' ? {} : { coverRef: coverRef === '' ? null : coverRef }),
         }));
-      }, 'Space settings saved.');
+      }, t('f1SpaceSettingsSaved'));
     }}>
       <label>{t('f1Name')}<input name="name" defaultValue={space.name} required maxLength={120} /></label>
       <label>{t('f1Visibility')}<select name="visibility" defaultValue={space.visibility}>
@@ -920,10 +924,11 @@ function SpaceSettings({ detail, token, run, back }: {
         const result = await api<{ skippedApps: { name: string }[] }>('/space-templates', token,
           json('POST', { spaceId: space.id, name: data.get('templateName') }));
         if (result.skippedApps.length) {
-          throw new Error('Template saved, but these applications have no published version and were skipped: '
-            + result.skippedApps.map((entry) => entry.name).join(', '));
+          throw new Error(t('f1TemplateSavedWithSkips', {
+            apps: result.skippedApps.map((entry) => entry.name).join(', '),
+          }));
         }
-      }, 'Space template saved.');
+      }, t('f1SpaceTemplateSaved'));
     }}>
       <label>{t('f1SaveSpaceTemplate')} <input name="templateName" required maxLength={120} placeholder={t('f1TemplateName')} /></label>
       <p className="muted">{t('f1SpaceTemplateHelp')}</p>
@@ -932,7 +937,7 @@ function SpaceSettings({ detail, token, run, back }: {
     <label>{t('f1UploadCoverImage')}
       <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
         const file = event.target.files?.[0];
-        if (file) void run(async () => { await uploadCover(file); }, 'Cover updated.');
+        if (file) void run(async () => { await uploadCover(file); }, t('f1CoverUpdated'));
       }} /></label>
     {space.status === 'active' && <div className="stack">
       <h3>{t('f1DangerZone')}</h3>
@@ -964,7 +969,7 @@ export function AppSpaceSettings({ appId, token }: { appId: string; token: strin
     setError(''); setNotice('');
     try {
       const targetId = target === '' ? null : target;
-      if (await runMove(token, appId, targetId, currentSpaceId ?? null)) {
+      if (await runMove(t, token, appId, targetId, currentSpaceId ?? null)) {
         setCurrentSpaceId(targetId);
         setNotice(t('f1AppMoved'));
       }
@@ -975,7 +980,7 @@ export function AppSpaceSettings({ appId, token }: { appId: string; token: strin
   const current = spaces.find((space) => space.id === currentSpaceId);
   return <section className="panel stack" aria-label={t('f1Space')}>
     <h3>{t('f1Space')}</h3>
-    <p className="muted">Current space: {current ? current.name : currentSpaceId === null ? 'None (tenant level)' : 'Not visible to you'}</p>
+    <p className="muted">{t('f1CurrentSpaceLabel', { name: current ? current.name : currentSpaceId === null ? t('f1TenantNoSpace') : t('f1SpaceNotVisible') })}</p>
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <label>{t('f1MoveTo')} <select value={target} onChange={(event) => setTarget(event.target.value)}>

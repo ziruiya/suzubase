@@ -1,4 +1,4 @@
-import { useLanguage } from './i18n';
+import { useLanguage, type MessageKey } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { WorkflowDefinition } from '@suzubase/shared-types';
 import { api, appPath, json, message, type App, type Session } from './api';
@@ -11,11 +11,11 @@ type BatchOutcome = {
 };
 type Settings = { enabled: boolean; versions: { version: number; status: string }[] };
 
-const statusLabel: Record<BatchOutcome['status'], string> = {
-  done: 'Advanced',
-  already_done: 'Already in the target state (not applied twice)',
-  countersign_pending: 'Countersign vote recorded — waiting for the remaining approvers',
-  failed: 'Failed',
+const statusLabel: Record<BatchOutcome['status'], MessageKey> = {
+  done: 'f1BatchStatusAdvanced',
+  already_done: 'f1BatchStatusAlreadyDone',
+  countersign_pending: 'f1BatchStatusCountersignPending',
+  failed: 'f1BatchStatusFailed',
 };
 
 /** K10: batch workflow execution over the records shown in the list. */
@@ -61,8 +61,12 @@ export function WorkflowBatch({ app, rows, session, close }: {
       setResults(outcome.results.map((result) => ({
         ...result, recordNo: rows.find(({ id }) => id === result.recordId)?.recordNo ?? result.recordId,
       })));
-      setSummary(`${outcome.summary.done} advanced · ${outcome.summary.alreadyDone} already done · ` +
-        `${outcome.summary.countersignPending} countersign pending · ${outcome.summary.failed} failed`);
+      setSummary(t('f1BatchWorkflowSummary', {
+        done: outcome.summary.done,
+        alreadyDone: outcome.summary.alreadyDone,
+        pending: outcome.summary.countersignPending,
+        failed: outcome.summary.failed,
+      }));
       setSelection([]);
     } catch (error) {
       setError(message(error));
@@ -73,7 +77,7 @@ export function WorkflowBatch({ app, rows, session, close }: {
 
   return <section className="panel stack" aria-label={t('f1BatchWorkflow')}>
     <div className="inline spread"><h2>{t('f1BatchWorkflow')}</h2><button onClick={close}>{t('f1Close')}</button></div>
-    {!definition ? <p role="status">{error || 'No published workflow for this application.'}</p> : <form className="stack" onSubmit={(event) => void submit(event)}>
+    {!definition ? <p role="status">{error || t('f1NoPublishedWorkflow')}</p> : <form className="stack" onSubmit={(event) => void submit(event)}>
       <fieldset className="stack" disabled={busy}><legend>{t('f1DisplayedRecords')}</legend>
         {rows.slice(0, 100).map(({ id, recordNo }) => <label key={id} className="option">
           <input type="checkbox" checked={selection.includes(id)} onChange={(event) =>
@@ -84,7 +88,7 @@ export function WorkflowBatch({ app, rows, session, close }: {
         <option value="">{t('f1ChooseAction')}</option>
         {definition.actions.map((action) => <option key={action.id} value={action.id}>
           {action.name} ({definition.states.find(({ id }) => id === action.fromStateId)?.name} → {
-            definition.states.find(({ id }) => id === action.toStateId)?.name}){action.executorMode === 'all' ? ' · countersign' : ''}
+            definition.states.find(({ id }) => id === action.toStateId)?.name}){action.executorMode === 'all' ? t('f1CountersignSuffix') : ''}
         </option>)}
       </select></label>
       <p className="muted">{t('f1BatchWorkflowHelp')}</p>
@@ -93,6 +97,6 @@ export function WorkflowBatch({ app, rows, session, close }: {
     {error && <p role="alert">{error}</p>}
     {summary && <p role="status">{summary}</p>}
     {results.length > 0 && <ul aria-label={t('f1BatchWorkflowResults')}>{results.map((outcome) =>
-      <li key={outcome.recordId}>{t('viewRecord')} {outcome.recordNo} · {statusLabel[outcome.status]}{outcome.error ? ' — ' + outcome.error : ''}</li>)}</ul>}
+      <li key={outcome.recordId}>{t('viewRecord')} {outcome.recordNo} · {t(statusLabel[outcome.status])}{outcome.error ? ' — ' + outcome.error : ''}</li>)}</ul>}
   </section>;
 }

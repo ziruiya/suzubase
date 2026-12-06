@@ -1410,6 +1410,311 @@ const messages = {
   subtableChildUnique: ['この明細表内で重複禁止', '同一条记录内禁止重复'],
   subtableRemoveChild: ['列を削除', '删除列'],
   subtableAddChild: ['列を追加', '添加列'],
+
+  // F-1 final sweep keys
+  f1WebhookSaved: [
+    'Webhook設定を保存しました。送信は自動化機能を通じて行われ、送信先の秘密鍵で署名されます（kintoneのWebhookとは異なり署名が付くため、受信側で署名を検証してください）。',
+    'Webhook 设置已保存。通知会通过自动化功能发送，并使用目标地址的密钥签名（与 kintone Webhook 不同，本产品会附带签名，接收方应验证该签名）。',
+  ],
+  f1BulkDeleteEnabled: ['このアプリの一括削除を有効にしました。', '已为此应用启用批量删除。'],
+  f1BulkDeleteDisabled: ['一括削除を無効にしました。この機能のAPIは利用できなくなります。', '已停用批量删除，相关接口也已不可用。'],
+  f1BulkTaskCreated: [
+    '対象 {count} 件を確定してタスクを作成しました。実行前に件数をご確認ください（ごみ箱での保管期限を過ぎると元に戻せません）。',
+    '已锁定 {count} 条记录并创建任务。运行前请确认数量——超过回收站保留期限后将无法恢复。',
+  ],
+  f1BulkTaskOutcome: [
+    'タスク {status}：{done}/{total} 件を削除、{failed} 件失敗しました。',
+    '任务{status}：已删除 {done}/{total} 条，失败 {failed} 条。',
+  ],
+  f1FailuresCount: ['失敗 {count} 件', '{count} 条失败'],
+  f1BulkTaskPending: ['待機中', '待运行'],
+  f1BulkTaskRunning: ['実行中', '运行中'],
+  f1BulkTaskCompleted: ['完了', '已完成'],
+  f1BulkTaskPartial: ['一部完了', '部分完成'],
+  f1BulkTaskFailed: ['失敗', '失败'],
+  f1ApiTokensDesc: [
+    ' — このアプリのAPIトークンを発行・取り消しします（「インポート・エクスポート」内）。トークンには閲覧・追加・編集・削除・管理およびワークフロー進行の権限を付与できます。通知・自動化・移行の操作はログイン中のブラウザからのみ行えます。',
+    ' — 签发和撤销此应用的 API 令牌（位于“导入与导出”内）。令牌可授予查看、添加、编辑、删除、管理以及推进工作流等操作权限。通知、自动化和迁移仅限当前登录会话操作。',
+  ],
+  f1AutomationWebhooksDesc: [
+    ' — ルール、定期実行、および下で使用するWebhookの送信先を設定します。',
+    ' — 管理规则、定时任务以及下方使用的 Webhook 目标地址。',
+  ],
+  f1NoticeRulesDesc: [
+    ' — このアプリのレコードについて誰に通知するかを設定します。',
+    ' — 设置此应用的记录变动要通知给谁。',
+  ],
+
+  f1Saved: ['保存しました。', '已保存。'],
+  f1ConfirmDeleteAppGroup: [
+    'アプリグループ「{name}」を削除しますか？含まれるアプリは「グループなし」になります。',
+    '删除应用分组“{name}”？其中的应用将变为未分组。',
+  ],
+  f1ActiveTokensCount: ['有効なトークン {count} 件', '{count} 个有效令牌'],
+  f1ConfirmRevokeAllTokens: [
+    'この組織の有効なAPIトークンをすべて取り消しますか？',
+    '撤销此组织内的全部有效 API 令牌？',
+  ],
+  f1TokensRevokedCount: ['{count} 件のトークンを取り消しました。', '已撤销 {count} 个令牌。'],
+  f1NoLabel: ['（ラベルなし）', '（无标签）'],
+  f1IssuedBy: ['発行者：{name}', '签发人：{name}'],
+  f1RevokedAt: [' · 取消日時：{date}', ' · 撤销时间：{date}'],
+  f1TokenActive: [' · 有効', ' · 有效'],
+  f1AuditActionPlaceholder: ['例：tenant.tokens.revoke_all', '例如：tenant.tokens.revoke_all'],
+  f1ChooseUserOrOrg: ['ユーザーまたは組織を選択してください。', '请选择用户或组织。'],
+  f1DisabledBadge: ['（無効）', '（已停用）'],
+  f1EffectiveAccessSummary: [
+    '実際の権限 · 閲覧 ✓ · 追加 {create} · 編集 {edit} · 削除 {del} · 管理 {manage} · レコード：{scope} · 表示項目 {visible}/{total}',
+    '实际权限 · 查看 ✓ · 添加 {create} · 编辑 {edit} · 删除 {del} · 管理 {manage} · 记录范围：{scope} · 可见字段 {visible}/{total}',
+  ],
+  f1EffectiveNoAccess: ['実際の権限 · アクセス権なし', '实际权限 · 无访问权限'],
+  f1ConfiguredRulesSummary: [
+    '設定済みのルール · アプリ {appCount} · レコード {recordCount} · 項目 {fieldCount}',
+    '已配置规则 · 应用 {appCount} · 记录 {recordCount} · 字段 {fieldCount}',
+  ],
+  f1IpCidrFormatHint: [
+    'CIDR の形式で入力してください（例: 203.0.113.0/24）',
+    '请按 CIDR 格式输入（例：203.0.113.0/24）',
+  ],
+  f1IpV4FormatError: ['IPv4 アドレスの形式が正しくありません', 'IPv4 地址格式不正确'],
+  f1IpV6FormatError: ['IPv6 アドレスの形式が正しくありません', 'IPv6 地址格式不正确'],
+  f1IpPrefixRangeError: ['プレフィックス長は 0〜{max} で入力してください', '前缀长度请输入 0～{max} 之间的整数'],
+  f1SavedWithVersion: ['保存しました（バージョン {version}）', '已保存（版本 {version}）'],
+  f1IpLockoutConfirm: [
+    '{detail}\n\n現在の接続元 IP（{ip}）は許可リストに含まれていません。保存すると自分が締め出されます。本当に保存しますか？',
+    '{detail}\n\n当前来源 IP（{ip}）不在允许列表中，保存后你自己将被锁定无法访问。确定要保存吗？',
+  ],
+  f1IpPolicyHelp: [
+    'このテナントへのアクセスを許可する接続元 IP（CIDR）を制限します。有効にすると、許可リストに含まれない IP からのアクセスはすべて拒否されます。変更は次のリクエストから即座に反映されます。',
+    '限制允许访问此组织的来源 IP（CIDR）。启用后，不在允许列表中的 IP 请求将被全部拒绝，更改会从下次请求起立即生效。',
+  ],
+  f1CurrentIpLabel: ['現在の接続元 IP：', '当前来源 IP：'],
+  f1PolicyVersionLabel: [' · ポリシーバージョン {version}', ' · 策略版本 {version}'],
+  f1EnableIpRestriction: ['IP制限を有効にする', '启用 IP 限制'],
+  f1Memo: ['メモ', '备注'],
+  f1RulesCountLimit: [' · {count} / 200 件', ' · {count} / 200 条'],
+  f1IpAtLeastOneRule: [
+    '有効にするには許可する CIDR が 1 件以上必要です。',
+    '启用前至少需要添加 1 条允许的 CIDR 规则。',
+  ],
+  f1ConfirmDeleteSpaceTemplate: [
+    'スペーステンプレート「{name}」を削除しますか？このテンプレートからすでに作成されたスペースには影響しません。',
+    '删除空间模板“{name}”？已基于此模板创建的空间不受影响。',
+  ],
+  f1TemplateDeleted: ['テンプレートを削除しました。', '模板已删除。'],
+  f1SpacesCountHeader: ['スペース（{count} 件）', '空间（{count} 个）'],
+  f1SpaceInventoryMeta: [
+    '{visibility} · {state} · メンバー {members} · アプリ {apps} · トピック {topics}',
+    '{visibility} · {state} · {members} 名成员 · {apps} 个应用 · {topics} 个话题',
+  ],
+  f1SpaceTemplatesCountHeader: ['スペーステンプレート（{count} 件）', '空间模板（{count} 个）'],
+  f1TemplateInventoryMeta: [
+    'アプリ {apps} 件 · 作成者：{author} · {date}',
+    '{apps} 个应用 · 创建者：{author} · {date}',
+  ],
+  f1Disabled: ['無効', '已停用'],
+  f1Confidential: ['機密', '机密'],
+  f1PublicClientType: ['パブリック', '公开'],
+
+  f1RuleDraftSaved: [
+    'ルール「{name}」の下書きをバージョン {version} として保存しました。下の権限の内容を確認し、事前チェック・試行・公開の順に進めてください。',
+    '规则草稿“{name}”已保存为版本 {version}。请先确认下方权限摘要，再依次进行预检、试运行和发布。',
+  ],
+  f1GrantSummaryCreatePart: [
+    '、連携先アプリ {count} 件へのレコード作成',
+    '，并在 {count} 个关联应用中新建记录',
+  ],
+  f1GrantSummary: [
+    'このルールでは、このアプリの {read} 項目の読み取り、{write} 項目への書き込み{createPart}が許可されます（操作：{ops}）。権限やユーザー、署名鍵の変更や、人の代わりに行うワークフロー承認はできません。',
+    '此规则可读取此应用的 {read} 个字段、写入 {write} 个字段{createPart}，允许的操作：{ops}。它不能更改权限、用户或密钥，也不能代替人工进行审批。',
+  ],
+  f1GrantApproved: [
+    'バージョン {version} の実行権限を許可しました。続いて事前チェックを実行してください。',
+    '已批准版本 {version} 的执行权限。请接着运行预检。',
+  ],
+  f1RulePreflightPassed: [
+    '事前チェックに合格しました。このルールは公開できます。',
+    '预检通过：此规则可以发布。',
+  ],
+  f1RulePreflightBlocked: [
+    '公開できない問題が見つかりました。下の確認結果をご確認ください。',
+    '预检发现阻碍发布的问题，请查看下方详情。',
+  ],
+  f1RuleVersionPublished: [
+    'バージョン {version} を公開しました。ルールを有効にすると動作を開始します。',
+    '版本 {version} 已发布。启用规则后即可开始运行。',
+  ],
+  f1Weekday0: ['日曜日', '星期日'],
+  f1Weekday1: ['月曜日', '星期一'],
+  f1Weekday2: ['火曜日', '星期二'],
+  f1Weekday3: ['水曜日', '星期三'],
+  f1Weekday4: ['木曜日', '星期四'],
+  f1Weekday5: ['金曜日', '星期五'],
+  f1Weekday6: ['土曜日', '星期六'],
+  f1AutomationNotAllowed: ['（自動化では使用不可）', '（不允许在自动化中执行）'],
+
+  f1InvalidCustomizationSelector: [
+    'カスタマイズのCSSセレクタが正しくありません。',
+    '自定义 CSS 选择器无效。',
+  ],
+  f1CustomizationCssPositionDenied: [
+    'カスタマイズのCSSでは配置や重なり順を指定できません。',
+    '自定义 CSS 不能修改页面定位或层级。',
+  ],
+  f1UnsupportedCustomizationCssRule: [
+    'このカスタマイズでは利用できないCSSルールが含まれています。',
+    '包含不支持的自定义 CSS 规则。',
+  ],
+  f1CustomizationResourceUnavailable: [
+    'カスタマイズ用のファイルを読み込めませんでした。',
+    '无法加载自定义资源。',
+  ],
+
+  f1MigrationTokenRequired: [
+    '先に移行用トークンを発行するか、貼り付けてください。',
+    '请先签发或粘贴迁移令牌。',
+  ],
+  f1Refresh: ['更新', '刷新'],
+  f1ImportReferrer: [' · 参照元 {name}', ' · 引用方 {name}'],
+  f1ImportMissingTarget: [' · 参照先なし {name}', ' · 缺失目标 {name}'],
+  f1ExpiresAt: [' · 有効期限：{date}', ' · 过期时间：{date}'],
+  f1SourceUser: [' · 移行元ユーザー {id}', ' · 原用户 {id}'],
+  f1Reissued: [' · 再発行済み', ' · 已重新签发'],
+  f1DependencyFieldSourceApp: [
+    '{kind} 項目 · 移行元の参照先アプリ {app}',
+    '{kind} 字段 · 原目标应用 {app}',
+  ],
+  f1FieldLookup: ['ルックアップ', '关联引用'],
+  f1FieldRelated: ['関連レコード', '关联记录'],
+  f1BytesCount: [' · {count} バイト', ' · {count} 字节'],
+  f1ScopeValue: [' · 権限範囲 {scope}', ' · 权限范围 {scope}'],
+  f1ReissuedAt: [' · 再発行日時 {date}', ' · 重新签发于 {date}'],
+  f1PendingStatus: [' · 保留中', ' · 待处理'],
+
+  f1TemplateDroppedAction: [
+    '{app}：操作「{action}」は参照先がテンプレート外のため除外されました',
+    '{app}：操作“{action}”的目标应用不在模板内，已略过',
+  ],
+  f1TemplateStrippedAssignees: [
+    '{app}：ワークフローの担当者 {count} 件を未割り当てにしました',
+    '{app}：已将 {count} 处工作流负责人清空为未分配',
+  ],
+  f1SpaceCreatedFromTemplate: [
+    'スペース「{name}」をアプリ {apps} 件で作成しました。',
+    '已创建空间“{name}”，包含 {apps} 个应用。',
+  ],
+  f1TemplateSummaryMeta: [
+    'アプリ {count} 件 · 元のスペース「{space}」',
+    '{count} 个应用 · 来自空间“{space}”',
+  ],
+  f1RenameTemplatePrompt: ['テンプレート名を変更', '重命名模板'],
+  f1ConfirmDeleteTemplate: [
+    'このテンプレートを削除しますか？すでに作成したスペースには影響しません。',
+    '删除此模板？已基于此模板创建的空间不受影响。',
+  ],
+  f1SpaceSummaryMeta: [
+    '{visibility} · アプリ {apps} 件 · メンバー {members} 人',
+    '{visibility} · {apps} 个应用 · {members} 名成员',
+  ],
+  f1DeletedSpaceMeta: [
+    'アプリ {apps} 件が割り当てられたまま · {date} まで復元できます',
+    '仍关联 {apps} 个应用 · 可在 {date} 前恢复',
+  ],
+  f1PurgeStep: [' · 工程 {step}', ' · 步骤 {step}'],
+  f1MoveBoundaryImpact: [
+    '閲覧範囲への影響：アクセスできなくなる人数 {losing} 名、新しく閲覧できる人数 {gaining} 名。',
+    '访问边界影响：失去访问权限 {losing} 人，新增访问权限 {gaining} 人。',
+  ],
+  f1MoveActiveTokens: [
+    '有効なAPIトークン：{issuers}。トークンは移動後も発行者の権限に従います。',
+    '有效 API 令牌：{issuers}。移动后令牌仍随签发人保留。',
+  ],
+  f1MoveReferencedBy: [
+    'このアプリを参照しているアプリ：{apps} — 参照元のユーザーが両方の境界を通過できる場合のみ参照が維持されます。',
+    '引用此应用的应用：{apps} —— 仅当引用方用户同时具备两侧权限时引用才继续有效。',
+  ],
+  f1ConfirmMoveApp: ['このアプリを移動しますか？', '确认移动此应用吗？'],
+  f1SpaceDeletedTag: [' · 削除済み', ' · 已删除'],
+  f1ElevatedJoinedNotice: [
+    'スペースに参加しました。スペース管理者に通知されました。',
+    '已加入空间，并已通知空间管理员。',
+  ],
+  f1ElevationRevokedNotice: ['管理者としての参加を取り消しました。', '已撤销管理员临时加入状态。'],
+  f1AttachmentsLimit: ['添付ファイル（{count}/{max}）', '附件（{count}/{max}）'],
+  f1RoleAdminTag: [' · 管理者', ' · 管理员'],
+  f1IncludeSuborgsTag: [' · 子組織を含む', ' · 包含下级组织'],
+  f1MemberAddedNotice: ['メンバーを追加しました。', '已添加成员。'],
+  f1SpaceJoinedNotice: ['スペースに参加しました。', '已加入空间。'],
+  f1SpaceLeftNotice: ['スペースから退出しました。', '已退出空间。'],
+  f1GuestAccessEnabled: ['ゲストアクセスを有効にしました。', '已启用访客访问。'],
+  f1GuestAccessDisabled: ['ゲストアクセスを無効にしました。', '已停用访客访问。'],
+  f1GuestInvitationCreated: [
+    '招待を作成しました。下のリンクをゲストに共有してください。',
+    '已创建邀请。请将下方链接分享给访客。',
+  ],
+  f1GuestAccessRevoked: ['ゲストアクセスを取り消しました。', '已撤销访客访问。'],
+  f1ExpiresDate: ['有効期限 {date}', '有效期至 {date}'],
+  f1SpaceSettingsSaved: ['スペース設定を保存しました。', '空间设置已保存。'],
+  f1TemplateSavedWithSkips: [
+    'テンプレートを保存しました。ただし次のアプリは公開版がないため含まれていません：{apps}',
+    '模板已保存，但以下应用尚无已发布版本，已跳过：{apps}',
+  ],
+  f1SpaceTemplateSaved: ['スペーステンプレートを保存しました。', '空间模板已保存。'],
+  f1CoverUpdated: ['カバー画像を更新しました。', '封面图片已更新。'],
+  f1CurrentSpaceLabel: ['現在のスペース：{name}', '当前空间：{name}'],
+  f1SpaceNotVisible: ['表示できないスペース', '对你不可见'],
+
+  f1BatchStatusAdvanced: ['進めました', '已推进'],
+  f1BatchStatusAlreadyDone: ['すでに変更後のステータスのため、再適用していません', '已处于目标状态（未重复执行）'],
+  f1BatchStatusCountersignPending: [
+    '合議の投票を記録しました（他の承認者の回答待ち）',
+    '会签投票已记录——等待其余审批人',
+  ],
+  f1BatchStatusFailed: ['失敗', '失败'],
+  f1BatchWorkflowSummary: [
+    '{done} 件進行 · {alreadyDone} 件は既に完了 · {pending} 件は合議待ち · {failed} 件失敗',
+    '{done} 条已推进 · {alreadyDone} 条已处于目标状态 · {pending} 条等待会签 · {failed} 条失败',
+  ],
+  f1NoPublishedWorkflow: ['このアプリには公開中のワークフローがありません。', '此应用尚未发布工作流。'],
+  f1CountersignSuffix: [' · 合議', ' · 会签'],
+
+  f1RecordCopiedFeedback: [
+    'レコード {number} をコピーしました。確認して保存すると新しいレコードが作成されます。',
+    '已复制记录 {number}。确认并保存后将创建新记录。',
+  ],
+  f1SkippedAttachmentsNote: [' 添付ファイルは引き継がれません。', ' 附件不会带入新记录。'],
+  f1InlineEditRejected: [
+    'レコードが変更されたか、値が拒否されました。再読み込みしてからお試しください。',
+    '记录已被更改或输入值无效，请刷新后再试。',
+  ],
+  f1WorkflowRepair: ['ワークフロー修復', '工作流修复'],
+  f1RestoredFromRevision: [' · リビジョン {revision} に復元', ' · 已恢复到版本 {revision}'],
+  f1MigratedByLine: [' · 移行済み · 元の作成者 {author}', ' · 已迁移 · 原创建者 {author}'],
+  f1NotRecordedOff: [' · 記録されませんでした（履歴記録がオフ）', ' · 未记录（已停用变更历史）'],
+  f1AssigneesCountLine: [' · 担当者 {count} 名', ' · {count} 名负责人'],
+  f1RowNumberLabel: [' · 行 {row}', ' · 行 {row}'],
+  f1RestoreRevisionConfirmText: [
+    '項目値とサブテーブルの行がリビジョン {revision} の状態に戻ります。添付ファイルは、ファイルが残っている場合のみ復元されます — どれか1つでも失われていると復元は失敗し、何も変更されません。ワークフローのステータスは変わりません。',
+    '字段值和明细表行将恢复到版本 {revision} 的内容。附件仅在文件仍保留时才能恢复——只要缺少任一文件，恢复就会失败且不做任何修改。工作流状态不会改变。',
+  ],
+  f1ViewLabel: ['ビュー', '视图'],
+  f1CalMon: ['月', '一'],
+  f1CalTue: ['火', '二'],
+  f1CalWed: ['水', '三'],
+  f1CalThu: ['木', '四'],
+  f1CalFri: ['金', '五'],
+  f1CalSat: ['土', '六'],
+  f1CalSun: ['日', '日'],
+  f1DoubleClickToEdit: ['ダブルクリックで編集', '双击编辑'],
+  f1NoRecordsFound: ['レコードが見つかりません', '未找到记录'],
+  f1LoadMore: ['さらに読み込む', '加载更多'],
+
+  f1LoadingSelectorCandidates: ['選択候補を読み込み中…', '正在加载候选项…'],
+  f1Enable: ['有効にする', '启用'],
+  f1HideVersions: ['バージョンを隠す', '隐藏版本'],
+  f1ItemVersions: ['{name} のバージョン履歴', '{name} 的版本历史'],
+  f1ActiveLabel: ['有効', '有效'],
+  f1DeletedLabel: ['削除済み', '已删除'],
 } as const;
 
 export const componentNames = {

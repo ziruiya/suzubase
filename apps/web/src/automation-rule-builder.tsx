@@ -194,15 +194,17 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
       setGrantTargets(actions.filter((a) => a.type === 'CREATE_RECORD').map((a) => a.targetAppId).filter(Boolean));
       setGrantOps([...new Set(config.actions.map((a) => a.type))]);
       await loadRules();
-      setNotice(`Draft rule "${name}" saved as version ${saved.version.version}. Confirm the permission summary below, then preflight, dry-run and publish.`);
+      setNotice(t('f1RuleDraftSaved', { name, version: saved.version.version }));
     });
   }
 
   const selectedRule = rules.find((rule) => rule.id === selectedRuleId);
+  const createPart = grantTargets.length ? t('f1GrantSummaryCreatePart', { count: grantTargets.length }) : '';
+  const opsText = grantOps.length
+    ? grantOps.map((op) => (op in actionLabels ? t(actionLabels[op as ActionType]) : op)).join('、')
+    : t('f1None');
   const grantSummary = selectedRule
-    ? `This rule may read ${readable.length} field(s) of this app, write ${writable.length} field(s)` +
-      `${grantTargets.length ? `, create records in ${grantTargets.length} linked app(s)` : ''}, ` +
-      `using operations: ${grantOps.join(', ') || 'none'}. It can never change permissions, users or keys, and it cannot approve anything in place of a person.`
+    ? t('f1GrantSummary', { read: readable.length, write: writable.length, createPart, ops: opsText })
     : '';
 
   function approveGrant() {
@@ -212,7 +214,7 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
         readableFieldIds: readable, targetAppIds: grantTargets, writableFieldIds: writable,
         allowedOperations: grantOps,
       }));
-      setNotice('Permission grant approved for version ' + selectedVersion + '. Run preflight next.');
+      setNotice(t('f1GrantApproved', { version: selectedVersion }));
     });
   }
   function doPreflight() {
@@ -220,7 +222,7 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
       const result = await api<Preflight>(path + `/rules/${selectedRuleId}/preflight`, token,
         json('POST', { version: Number(selectedVersion) }));
       setPreflight(result);
-      setNotice(result.publishable ? 'Preflight passed: the rule can be published.' : 'Preflight found blocking problems — see the findings below.');
+      setNotice(t(result.publishable ? 'f1RulePreflightPassed' : 'f1RulePreflightBlocked'));
     });
   }
   function doDryRun() {
@@ -235,7 +237,7 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
     void run(async () => {
       await api(path + `/rules/${selectedRuleId}/publish`, token, json('POST', { version: Number(selectedVersion) }));
       await loadRules();
-      setNotice('Version ' + selectedVersion + ' published. Enable the rule to start it.');
+      setNotice(t('f1RuleVersionPublished', { version: selectedVersion }));
     });
   }
   function doEnable(enabled: boolean) {
@@ -285,7 +287,7 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
           <option value="daily">{t('f1Daily')}</option><option value="weekly">{t('f1Weekly')}</option><option value="monthly">{t('f1Monthly')}</option>
         </select></label>
         {cadence === 'weekly' && <label>{t('f1Weekday')} <select value={weekday} onChange={(e) => setWeekday(e.target.value)}>
-          {[1, 2, 3, 4, 5, 6, 0].map((d) => <option key={d} value={d}>{['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d]}</option>)}
+          {[1, 2, 3, 4, 5, 6, 0].map((d) => <option key={d} value={d}>{t((['f1Weekday0', 'f1Weekday1', 'f1Weekday2', 'f1Weekday3', 'f1Weekday4', 'f1Weekday5', 'f1Weekday6'] as const)[d])}</option>)}
         </select></label>}
         {cadence === 'monthly' && <label>{t('f1MonthDay')} <input type="number" min="1" max="31" value={monthDay} onChange={(e) => setMonthDay(e.target.value)} /></label>}
         <label>{t('f1MissedRuns')} <select value={missedRunPolicy} onChange={(e) => setMissedRunPolicy(e.target.value)}>
@@ -359,7 +361,7 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
           {draft.type === 'ADVANCE_WORKFLOW' &&
             <label>{t('f1WorkflowAction')} <select value={draft.workflowActionId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, workflowActionId: e.target.value } : a))}>
               <option value="">{t('f1ChooseAction')}</option>
-              {(workflow?.actions ?? []).map((a) => <option key={a.id} value={a.id} disabled={!a.automationAllowed}>{a.name}{a.automationAllowed ? '' : ' (not allowed for automation)'}</option>)}
+              {(workflow?.actions ?? []).map((a) => <option key={a.id} value={a.id} disabled={!a.automationAllowed}>{a.name}{a.automationAllowed ? '' : t('f1AutomationNotAllowed')}</option>)}
             </select></label>}
           {draft.type === 'WEBHOOK' &&
             <label>{t('f1Endpoint')} <select value={draft.endpointId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, endpointId: e.target.value } : a))}>
@@ -375,7 +377,7 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
     <h4>{t('f1PublishRuleSteps')}</h4>
     <label>{t('f1Rule')} <select value={selectedRuleId} onChange={(e) => { setSelectedRuleId(e.target.value); const r = rules.find((x) => x.id === e.target.value); if (r?.currentVersion) setSelectedVersion(String(r.currentVersion)); }}>
       <option value="">{t('f1SelectRule')}</option>
-      {rules.filter((r) => !r.archivedAt).map((r) => <option key={r.id} value={r.id}>{r.name} (v{r.currentVersion ?? '—'}, {r.enabled ? 'enabled' : 'disabled'})</option>)}
+      {rules.filter((r) => !r.archivedAt).map((r) => <option key={r.id} value={r.id}>{r.name} (v{r.currentVersion ?? '—'}, {t(r.enabled ? 'f1Enabled' : 'f1Disabled')})</option>)}
     </select></label>
     <label>{t('f1Version')} <input type="number" min="1" value={selectedVersion} onChange={(e) => setSelectedVersion(e.target.value)} /></label>
     {selectedRule && <>
