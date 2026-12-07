@@ -14,6 +14,7 @@ import { completeLayout, FormGrid, LayoutField } from './form-layout';
 import { RuntimeField, Subtable } from './forms';
 import { LookupPreview } from './lookup';
 import { useLanguage } from './i18n';
+import { stableSignature } from './layout-signature';
 import './form-canvas.css';
 
 function GroupActions({ groups, current, change }: {
@@ -43,20 +44,6 @@ export const canvasCollision: CollisionDetection = (args) => {
   return strip ? [strip] : hits;
 };
 const noChange = () => undefined;
-
-// Layout signatures must be producer-independent: a layout that round-trips
-// through the API comes back with JSON object keys in storage order (jsonb
-// does not preserve insertion order), so plain JSON.stringify comparisons
-// between locally built layouts and server-returned layouts never match and
-// the sync effect mistakes the canvas's own save echo for an external change.
-function stableSignature(value: unknown): string {
-  if (Array.isArray(value)) return '[' + value.map(stableSignature).join(',') + ']';
-  if (value && typeof value === 'object') {
-    return '{' + Object.keys(value).sort().map((key) =>
-      JSON.stringify(key) + ':' + stableSignature((value as Record<string, unknown>)[key])).join(',') + '}';
-  }
-  return JSON.stringify(value);
-}
 
 function CanvasField({ field, app, session }: { field: Field; app: App; session: Session }) {
   const id = useId();
