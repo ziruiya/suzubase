@@ -234,7 +234,8 @@ test('M-05 T08: after the final save, a page reload restores the last layout', a
   const inDesigner = await h.page.locator('.form-canvas').isVisible().catch(() => false);
   if (!inDesigner) {
     const card = h.page.locator('.app-card').filter({ hasText: /Orders/ });
-    if (await card.isVisible().catch(() => false)) await card.click();
+    await card.waitFor();
+    await card.click();
     await h.button('設定').click();
     await h.page.locator('.form-canvas').waitFor();
   }
