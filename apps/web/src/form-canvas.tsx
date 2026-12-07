@@ -44,6 +44,20 @@ export const canvasCollision: CollisionDetection = (args) => {
 };
 const noChange = () => undefined;
 
+// Layout signatures must be producer-independent: a layout that round-trips
+// through the API comes back with JSON object keys in storage order (jsonb
+// does not preserve insertion order), so plain JSON.stringify comparisons
+// between locally built layouts and server-returned layouts never match and
+// the sync effect mistakes the canvas's own save echo for an external change.
+function stableSignature(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(stableSignature).join(',') + ']';
+  if (value && typeof value === 'object') {
+    return '{' + Object.keys(value).sort().map((key) =>
+      JSON.stringify(key) + ':' + stableSignature((value as Record<string, unknown>)[key])).join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
+
 function CanvasField({ field, app, session }: { field: Field; app: App; session: Session }) {
   const id = useId();
   const { t } = useLanguage();
@@ -199,7 +213,7 @@ export function FormCanvas({
   const saveRef = useRef(save);
   saveRef.current = save;
   const saving = useRef<FormLayout | null>(null);
-  const syncedSignature = useRef(JSON.stringify(completeLayout(fields, saved)));
+  const syncedSignature = useRef(stableSignature(completeLayout(fields, saved)));
 
   useEffect(() => {
     onStatusChange?.(status);
@@ -208,9 +222,9 @@ export function FormCanvas({
   // Keep canvas synced when external operations (field add/delete) change saved layout or fields.
   useEffect(() => {
     const completed = completeLayout(fields, saved);
-    const nextSignature = JSON.stringify(completed);
+    const nextSignature = stableSignature(completed);
     if (nextSignature === syncedSignature.current) return;
-    if (saving.current && nextSignature === JSON.stringify(saving.current)) {
+    if (saving.current && nextSignature === stableSignature(saving.current)) {
       // Echo of this canvas's own in-flight save (the save callback refetches the
       // draft): not an external change, so it must never stomp local undo/redo
       // state that was committed while the save was in flight.
@@ -218,7 +232,7 @@ export function FormCanvas({
       return;
     }
     syncedSignature.current = nextSignature;
-    if (nextSignature === JSON.stringify(desired.current)) {
+    if (nextSignature === stableSignature(desired.current)) {
       lastSaved.current = desired.current;
       return;
     }
@@ -250,7 +264,7 @@ export function FormCanvas({
           saving.current = value;
           await saveRef.current(value);
           lastSaved.current = value;
-          syncedSignature.current = JSON.stringify(value);
+          syncedSignature.current = stableSignature(value);
         }
         setStatus('saved');
       } catch (error) {
@@ -276,7 +290,7 @@ export function FormCanvas({
   function commit(rows: FormLayout, spilled = false) {
     if (rows.length > 500) { setNotice('rowLimit'); return; }
     if (rows.some(({ cells }) => widthOf(cells) > 12)) { setNotice('widthLimit'); return; }
-    if (JSON.stringify(rows) === JSON.stringify(current)) return;
+    if (stableSignature(rows) === stableSignature(current)) return;
     desired.current = rows;
     setNotice(spilled ? 'spill' : undefined);
     setHistory({ past: [...history.past, current], current: rows, future: [] });
