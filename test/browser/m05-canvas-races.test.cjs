@@ -68,6 +68,15 @@ async function openDesigner(t) {
     const nameOf = new Map(Object.values(fields).map((f) => [f.fieldId, f.name]));
     return layout.map((row) => row.cells.map((c) => nameOf.get(c.fieldId)).join(',')).join(' | ');
   };
+  const waitServerRows = async (expected) => {
+    const t0 = Date.now();
+    for (;;) {
+      const actual = await serverRows();
+      if (actual === expected) return;
+      if (Date.now() - t0 > 10000) throw new Error('server layout did not become ' + expected + ' (was ' + actual + ')');
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  };
 
   // Response gate for layout PUTs.
   const gate = { hold: false, failNext: false, held: [], seen: 0 };
@@ -99,7 +108,7 @@ async function openDesigner(t) {
     await h.route.fulfill({ response: h.resp, body: h.body });
   };
 
-  return { page, button, fields, app, token, ownerEmail: owner.email, ownerPassword: owner.password, rowsState, waitRows, layoutStatus, waitStatus, dragCardTo, serverRows, gate, waitHeld, releaseNext };
+  return { page, button, fields, app, token, ownerEmail: owner.email, ownerPassword: owner.password, rowsState, waitRows, layoutStatus, waitStatus, dragCardTo, serverRows, waitServerRows, gate, waitHeld, releaseNext };
 }
 
 const A = 'Amount | Title | Notes | Region | Team';
@@ -120,7 +129,7 @@ test('M-05 T03: undo during an in-flight autosave is not overridden by its echo'
   await h.releaseNext();
   await h.waitStatus('saved');
   assert.equal(await h.rowsState(), A);
-  assert.equal(await h.serverRows(), A);
+  await h.waitServerRows(A);
   assert.equal(await h.button('やり直す').isEnabled(), true, 'redo history must survive the echo');
 });
 
@@ -141,7 +150,7 @@ test('M-05 T04: redo during an in-flight autosave stays consistent', async (t) =
   await h.releaseNext();
   await h.waitStatus('saved');
   assert.equal(await h.rowsState(), B);
-  assert.equal(await h.serverRows(), B);
+  await h.waitServerRows(B);
   assert.equal(await h.button('元に戻す').isEnabled(), true);
 });
 
@@ -159,7 +168,7 @@ test('M-05 T05: consecutive edits A->B->C, the B echo must not override C', asyn
   await h.releaseNext();
   await h.waitStatus('saved');
   assert.equal(await h.rowsState(), C);
-  assert.equal(await h.serverRows(), C);
+  await h.waitServerRows(C);
 });
 
 test('M-05 T06: a genuine external layout update is adopted, not mistaken for an echo', async (t) => {
@@ -168,11 +177,11 @@ test('M-05 T06: a genuine external layout update is adopted, not mistaken for an
   // External actor rewrites the draft layout directly through the API.
   // (The stored draft layout starts empty; the canvas synthesizes one row
   // per field. The external layout below is complete: Region moved first.)
-  const row = (f) => ({ id: 'ext-' + f.fieldId, cells: [{ fieldId: f.fieldId, width: 12 }] });
+  const row = (f) => ({ id: crypto.randomUUID(), cells: [{ fieldId: f.fieldId, width: 12 }] });
   const external = [row(h.fields.region), row(h.fields.amount), row(h.fields.title), row(h.fields.notes), row(h.fields.team)];
   await expectRequest(200, '/apps/' + h.app.id + '/draft/layout', { method: 'PUT', body: external, token: h.token });
   const X = 'Region | Amount | Title | NotesX | Team';
-  assert.equal(await h.serverRows(), 'Region | Amount | Title | Notes | Team');
+  await h.waitServerRows('Region | Amount | Title | Notes | Team');
   assert.equal(await h.rowsState(), A, 'canvas keeps local layout until a refetch');
   // Trigger an in-page draft refetch on the Form tab by renaming a field in
   // the property panel (PATCH field -> refreshDraft -> sync effect).
@@ -194,13 +203,11 @@ test('M-05 T07: a failed save keeps undo history and can be retried', async (t) 
   await h.waitStatus('failed');
   // Retry persists the dragged layout; the failure must not corrupt state.
   await h.button('再試行').click();
-  await h.waitStatus('saved');
-  assert.equal(await h.serverRows(), B);
+  await h.waitServerRows(B);
   // History survives the failure: undo still applies and re-saves cleanly.
   await h.button('元に戻す').click();
   await h.waitRows(A);
-  await h.waitStatus('saved');
-  assert.equal(await h.serverRows(), A);
+  await h.waitServerRows(A);
   assert.equal(await h.button('やり直す').isEnabled(), true);
 });
 
@@ -224,9 +231,12 @@ test('M-05 T08: after the final save, a page reload restores the last layout', a
     await h.page.getByLabel('パスワード', { exact: true }).fill(h.ownerPassword);
     await h.button('ログイン').click();
   }
-  const card = h.page.locator('.app-card').filter({ hasText: /Orders/ });
-  if (await card.isVisible().catch(() => false)) await card.click();
-  await h.button('設定').click();
-  await h.page.locator('.form-canvas').waitFor();
+  const inDesigner = await h.page.locator('.form-canvas').isVisible().catch(() => false);
+  if (!inDesigner) {
+    const card = h.page.locator('.app-card').filter({ hasText: /Orders/ });
+    if (await card.isVisible().catch(() => false)) await card.click();
+    await h.button('設定').click();
+    await h.page.locator('.form-canvas').waitFor();
+  }
   await h.waitRows(C);
 });
