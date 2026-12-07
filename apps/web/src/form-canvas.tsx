@@ -198,6 +198,7 @@ export function FormCanvas({
   const pending = useRef<Promise<void> | null>(null);
   const saveRef = useRef(save);
   saveRef.current = save;
+  const saving = useRef<FormLayout | null>(null);
   const syncedSignature = useRef(JSON.stringify(completeLayout(fields, saved)));
 
   useEffect(() => {
@@ -209,6 +210,13 @@ export function FormCanvas({
     const completed = completeLayout(fields, saved);
     const nextSignature = JSON.stringify(completed);
     if (nextSignature === syncedSignature.current) return;
+    if (saving.current && nextSignature === JSON.stringify(saving.current)) {
+      // Echo of this canvas's own in-flight save (the save callback refetches the
+      // draft): not an external change, so it must never stomp local undo/redo
+      // state that was committed while the save was in flight.
+      syncedSignature.current = nextSignature;
+      return;
+    }
     syncedSignature.current = nextSignature;
     if (nextSignature === JSON.stringify(desired.current)) {
       lastSaved.current = desired.current;
@@ -239,6 +247,7 @@ export function FormCanvas({
       try {
         while (desired.current !== lastSaved.current) {
           const value = desired.current;
+          saving.current = value;
           await saveRef.current(value);
           lastSaved.current = value;
           syncedSignature.current = JSON.stringify(value);
@@ -248,6 +257,7 @@ export function FormCanvas({
         setStatus('failed');
         throw error;
       } finally {
+        saving.current = null;
         pending.current = null;
       }
     })();
@@ -273,15 +283,21 @@ export function FormCanvas({
   }
 
   function undo(redo: boolean) {
-    const { past, future } = history;
-    if (redo && future.length) {
-      desired.current = future[0];
-      setHistory({ past: [...past, current], current: future[0], future: future.slice(1) });
-    }
-    if (!redo && past.length) {
-      desired.current = past.at(-1)!;
-      setHistory({ past: past.slice(0, -1), current: past.at(-1)!, future: [current, ...future] });
-    }
+    // Functional update: undo/redo must apply to the latest committed history,
+    // never to a stale render closure, so an interleaved sync or commit cannot
+    // resurrect the pre-undo layout.
+    setHistory((prev) => {
+      if (redo && prev.future.length) {
+        desired.current = prev.future[0];
+        return { past: [...prev.past, prev.current], current: prev.future[0], future: prev.future.slice(1) };
+      }
+      if (!redo && prev.past.length) {
+        const target = prev.past.at(-1)!;
+        desired.current = target;
+        return { past: prev.past.slice(0, -1), current: target, future: [prev.current, ...prev.future] };
+      }
+      return prev;
+    });
     setNotice(undefined);
   }
 
