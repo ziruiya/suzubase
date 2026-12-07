@@ -102,7 +102,7 @@ export function Comments({ appId, recordId, session, archived, refresh }: {
       void mutate('', 'POST', { parentId: replyTo?.id, parts: payload });
     }}>
       {replyTo && <div className="inline">
-        <span>Replying to {replyTo.author}</span>
+        <span>{t('r4ReplyingTo', { author: replyTo.author })}</span>
         <button type="button" onClick={() => setReplyTo(undefined)}>{t('f1CancelReply')}</button>
       </div>}
       {parts.length > 0 && <div className="stack">

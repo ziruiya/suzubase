@@ -30,9 +30,11 @@ function parseArray(value: string) {
   }
 }
 
+class RequiredFieldError extends Error {}
+
 export function normalizeInForm(field: Field, value: string, timeZone: string): string {
   if (field.required && (!value || (field.type === 'richText' && !richTextSummary(value)) || value === '[]' && (multiOptionFieldTypes.has(field.type) || field.type === 'attachment'))) {
-    throw new Error('Required');
+    throw new RequiredFieldError(translateMessage('r4Required'));
   }
   if (field.table && value) {
     return JSON.stringify(tableRows(value).map(({ rowId, data }) => ({
@@ -422,7 +424,8 @@ export function RecordEditor({
       activeDraft.current = draft;
       setState('local draft saved');
     } catch (error) {
-      setError(message(error));
+      const transactionAborted = error instanceof Error && error.message === 'Draft transaction aborted';
+      setError(transactionAborted ? t('f1ApiRequestFailed') : message(error));
     }
   }
 
@@ -444,7 +447,7 @@ export function RecordEditor({
         const normalized = normalizeInForm(field, values[field.fieldId] ?? '', profile.timeZone);
         if (normalized || baseline && normalized === '') data[field.fieldId] = normalized;
       } catch (error) {
-        form.setError(field.fieldId, { message: message(error) });
+        form.setError(field.fieldId, { message: error instanceof RequiredFieldError ? t('r4Required') : message(error) });
         invalid = true;
       }
     }

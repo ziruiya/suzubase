@@ -65,7 +65,7 @@ export function NotificationSettings({ appId, token, fields, onSaved }: {
     {notice && <p role="status">{notice}</p>}
     {settings && <form className="stack" onSubmit={(event) => { event.preventDefault(); void save(); }}>
       {rules.map((rule) => <fieldset key={rule.id} className="stack">
-        <legend>{rule.title || 'Notification rule'}</legend>
+        <legend>{rule.title || t('r4NotificationRule')}</legend>
         <label className="option"><input type="checkbox" checked={rule.enabled} onChange={(event) =>
           update({ ...rule, enabled: event.target.checked })} /> {t('f1Enabled')}</label>
         <label>{t('f1Trigger')} <select value={rule.trigger} onChange={(event) => update({

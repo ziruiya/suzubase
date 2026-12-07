@@ -93,7 +93,7 @@ test('R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse wi
       await page.getByRole('button', { name: '一覧を印刷' }).click();
       await page.locator('.print-table tbody tr').first().waitFor();
       assert.equal(await page.locator('.print-table tbody tr').count(), 2);
-      assert.ok(await page.getByText('2 records').count() >= 1);
+      assert.ok(await page.getByText('レコード 2 件').count() >= 1);
     } finally {
       await browser.close();
     }
@@ -130,7 +130,7 @@ test('R7 wave 1 browser: search-mode list print traverses beyond the first 50 ma
       await page.getByRole('button', { name: '一覧を印刷' }).click();
       await page.locator('.print-table tbody tr').first().waitFor();
       assert.equal(await page.locator('.print-table tbody tr').count(), 60);
-      assert.ok(await page.getByText('60 records').count() >= 1);
+      assert.ok(await page.getByText('レコード 60 件').count() >= 1);
     } finally {
       await browser.close();
     }

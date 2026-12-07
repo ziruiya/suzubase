@@ -409,3 +409,66 @@ notifications 表（packages/db/src/schema.ts）具备可靠来源标识：`sour
 - test/browser/m01-notifications.test.cjs：浏览器实跑断言来源门控在桌面通知、门户部件、通知中心三入口一致——SYSTEM 固定通知本地化显示、自定义同名/同正文通知在 ja/zh 下均保持原文。
 - 实跑（最终树，仓库 compose 形态）：db 全套 523/523 通过（含本节 db 测试）；浏览器全套 21 项中本节测试通过（其余结果见收官证据包；r2-customization 为已登记的负载 flake，失败点在多轮间轮换、与本批改动无涉，隔离复跑记录一并附证据包）。
 - typecheck：web、api 双过。
+
+## 十一、R4 销账（M-03 全量 36 条及 drafts 兜底）
+
+### 原位置与词典键
+
+| 序号 | 冻结候选原位置 | 文案 | 键名 |
+| ---: | --- | --- | --- |
+| 1 | `automation-settings.tsx:188` | 幂等命中失败的运行 | `r4AutoDedupFailed` |
+| 2 | `automation-settings.tsx:190` | 幂等命中已有运行 | `r4AutoDedupExisting` |
+| 3 | `automation-settings.tsx:191` | 手动运行结束状态 | `r4AutoManualFinished` |
+| 4 | `automation-settings.tsx:213` | 端点重新验证 | `r4AutoEndpointRevalidated` |
+| 5 | `automation-settings.tsx:224` | 签名密钥轮换 | `r4AutoSigningSecretRotated` |
+| 6 | `automation-settings.tsx:262` | 授权暂停提示 | `r4AutoAuthorizationPausedSince` |
+| 7 | `automation-settings.tsx:300` | 运行详情版本 | `r4AutoRunVersion` |
+| 8 | `automation-settings.tsx:330` | 运行去重提示 | `r4AutoRunDeduplicated` |
+| 9 | `automation-settings.tsx:330` | 新运行提示 | `r4AutoRunNew` |
+| 10 | `automation-settings.tsx:397` | 问题链根因 | `r4AutoChainRoot` |
+| 11 | `automation-settings.tsx:398` | 问题链最近运行 | `r4AutoChainLastRun` |
+| 12 | `automation-settings.tsx:399` | 问题链暂停时间 | `r4AutoChainPausedAt` |
+| 13 | `category-settings.tsx:26` | 分类加载兜底 | `r4LoadingCategories` |
+| 14 | `category-settings.tsx:81` | 分类名称 aria-label | `r4CategoryName` |
+| 15 | `category-settings.tsx:86` | 新增子分类弹窗 | `r4NewSubcategoryName` |
+| 16 | `charts.tsx:152` | 饼图其他类别 | `r4ChartOther` |
+| 17 | `charts.tsx:256` | 聚合表记录数列 | `r4ChartRecords` |
+| 18 | `charts.tsx:264` | 计数依据及枚举 | `r4ChartCountBasis`, `r4ChartBasisRecords`, `r4ChartBasisOptionHits` |
+| 19 | `charts.tsx:264` | 指标汇总依据及枚举 | `r4ChartMeasureBasis`, `r4ChartBasisTableRows`, `r4ChartBasisExplodedContributions` |
+| 20 | `comments.tsx:105` | 回复对象 | `r4ReplyingTo` |
+| 21 | `csv-export.tsx:5` | CSV 导出默认按钮 | `r4ExportCsv` |
+| 22 | `csv-export.tsx:5` | 含附件导出默认按钮 | `r4ExportWithAttachments` |
+| 23 | `directory.tsx:58` | 管理员标记 | `r4DirectoryAdministrator` |
+| 24 | `directory.tsx:83` | 交接记录应用 | `r4DirectoryHandoffApplication` |
+| 25 | `directory.tsx:91` | 交接分配记录 | `r4DirectoryAssignmentRecord` |
+| 26 | `forms.tsx:35` | 必填字段错误 | `r4Required` |
+| 27 | `notification-settings.tsx:68` | 空标题通知规则 | `r4NotificationRule` |
+| 28 | `portal.tsx:264` | 文件读取失败 | `r4FileReadFailed` |
+| 29 | `portal.tsx:284` | 导入结果及首条失败行号 | `r4ImportRows`, `r4ImportRowsWithFailures` |
+| 30 | `portal.tsx:647` | 门户已发布版本 | `r4PortalPublishedVersion` |
+| 31 | `portal.tsx:647` | 门户未发布 | `r4PortalUnpublished` |
+| 32 | `portal.tsx:648` | 门户草稿版本 | `r4PortalDraftVersion` |
+| 33 | `portal.tsx:649` | 门户已归档 | `r4PortalArchived` |
+| 34 | `portal.tsx:653` | 门户重命名弹窗 | `r4RenamePortal` |
+| 35 | `print.tsx:170–172` | 打印页眉搜索、数量和截断上限 | `r4PrintSearch`, `r4PrintRecordCount`, `r4PrintTruncated` |
+| 36 | `record-list.tsx:58` | 默认记录列表 aria-label | `r4Records` |
+
+### 显示路径与兜底
+
+- 自动化通知用原按钮键 `f1RetryFailedActions` 填入重试操作名。手动运行通知、运行详情和手动运行状态行均通过既有 `statusLabel()` 显示运行状态。聚合表先转译计数及指标依据，再插入说明。
+- `csv-export.tsx` 使用 `csvLabel ?? t('r4ExportCsv')` 和 `zipLabel ?? t('r4ExportWithAttachments')`，调用方传入空字符串时也保持优先。
+- 文件读取失败由 `onFile` 捕获，经 `setError(t('r4FileReadFailed'))` 显示在现有 `role=alert`，同时清除待提交内容和预览并提前返回。下次正常预览开始时清除错误。
+- `normalizeInForm` 以 `RequiredFieldError` 标识原有必填错误，`RecordEditor.submit` 捕获后按当前组件语言映射为 `r4Required`。错误自带同一词典键的译文，供使用现有 `message(error)` 的其他调用方显示。字段必填判断与递归校验沿用原路径。
+- `drafts.ts:37` 在事务触发 `onabort` 且 `transaction.error` 为空时产生已知错误。仅 `forms.tsx` 的 `saveDraft` 捕获处将此错误映射为既有 `f1ApiRequestFailed`（ja「リクエストに失敗しました。」、zh「请求失败。」），随后由现有 `role=alert` 显示。其他错误仍交给 `message(error)`。扫描器将 `drafts.ts:37` 与 `drafts.ts:46` 继续列为 `ALLOW-conditional`，两处存储与事务代码均保留。
+
+### 验证
+
+- 使用协调员原版 AST 扫描器和分类器。冻结候选为 390 条，含 36 条 `DEFECT`。复扫共 355 条，`DEFECT` 0、`REVIEW` 0、`ALLOW` 353、`ALLOW-conditional` 2。额外按文件、AST 上下文和文本核对原 36 条，排除单纯移动行号导致的漏报。完整分类输出位于 `/tmp/r4-rescan-census.txt`。
+- `pnpm --filter @suzubase/web typecheck` 和 `pnpm --filter @suzubase/api typecheck` 均通过。首次执行发现干净克隆缺少工作区依赖的 `dist` 声明，按仓库构建顺序补建 `shared-types` 和 `db` 后重跑通过。
+- 隔离烟测使用模拟 FileReader 和预览 API，在 ja、zh 下分别验证正常预览、读取失败时显示双语告警并撤下表单、失败文件无预览请求、重选正常文件恢复。另核对 CSV 默认与显式标签、重试按钮用词、必填文案及打印数量。
+
+### 测试文案同步
+
+- `test/browser/r7-wave1.test.cjs:96` 的打印数量期望从 `2 records` 同步为 `レコード 2 件`。
+- `test/browser/r7-wave1.test.cjs:133` 的打印数量期望从 `60 records` 同步为 `レコード 60 件`。
+- 两处都取自 `r4PrintRecordCount` 的日语词条，保留原有匹配及数量断言。整套浏览器集成测试未执行。

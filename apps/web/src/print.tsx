@@ -167,9 +167,12 @@ export function ListPrint({ app, session, viewId, category, search, directory, b
     <header className="stack">
       <h1>{app.name}</h1>
       <p>{view ? t('f1PrintView', { name: view.name }) : t('viewAllRecords')}
-        {search && ' · Search · ' + (app.fields.find(({ fieldId }) => fieldId === search.field)?.name ?? search.field) + ' · ' + search.query}
-        {items && ' · ' + items.length + ' records'}
-        {truncated && ' (truncated at the ' + listPrintCap + '-record print limit)'}</p>
+        {search && t('r4PrintSearch', {
+          field: app.fields.find(({ fieldId }) => fieldId === search.field)?.name ?? search.field,
+          query: search.query,
+        })}
+        {items && t('r4PrintRecordCount', { count: items.length })}
+        {truncated && t('r4PrintTruncated', { limit: listPrintCap })}</p>
       <p className="muted">{t('f1PrintDate', { date: new Date().toLocaleString(undefined, { timeZone: session.profile.timeZone }) })}</p>
     </header>
     {error && <p role="alert" className="error">{error}</p>}

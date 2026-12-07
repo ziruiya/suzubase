@@ -23,7 +23,7 @@ export function CategorySettings({ app, token }: { app: App; token: string }) {
       .catch((error) => setError(message(error)));
   }, [app.id]);
 
-  if (!configuration) return <p className="muted">{error || 'Loading categories…'}</p>;
+  if (!configuration) return <p className="muted">{error || t('r4LoadingCategories')}</p>;
   const nodes = configuration.nodes;
   const childrenOf = (parentId: string | null) => nodes
     .filter((node) => node.parentId === parentId)
@@ -78,12 +78,12 @@ export function CategorySettings({ app, token }: { app: App; token: string }) {
 
   const renderNode = (node: CategoryNode, depth: number): React.ReactNode => <li key={node.id} className="stack">
     <div className="inline" style={{ marginLeft: depth * 24 }}>
-      <input aria-label={'Category name ' + node.name} value={node.name} maxLength={64}
+      <input aria-label={t('r4CategoryName', { name: node.name })} value={node.name} maxLength={64}
         onChange={(event) => rename(node.id, event.target.value)} />
       <button type="button" disabled={busy} onClick={() => move(node.id, -1)}>{t('f1MoveUp')}</button>
       <button type="button" disabled={busy} onClick={() => move(node.id, 1)}>{t('f1MoveDown')}</button>
       <button type="button" disabled={busy} onClick={() => {
-        const name = window.prompt('New subcategory name');
+        const name = window.prompt(t('r4NewSubcategoryName'));
         if (name) add(node.id, name);
       }}>{t('f1AddSubcategory')}</button>
       <button type="button" disabled={busy} onClick={() => remove(node.id)}>{t('f1Delete')}</button>

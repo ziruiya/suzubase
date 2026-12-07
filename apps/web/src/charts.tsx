@@ -149,7 +149,7 @@ export function ChartRenderer({ fields, type, style, groupBy, measures, result, 
           })}
       </svg>
       <ul className="plain">{shown.map(({ v, i }, index) => <li key={index}>
-        <span className="swatch" style={{ background: color(index) }} /> {i === -1 ? 'Other' : categories[i]} · {fmt(String(v))}
+        <span className="swatch" style={{ background: color(index) }} /> {i === -1 ? t('r4ChartOther') : categories[i]} · {fmt(String(v))}
         {total > 0 && ` (${((v / total) * 100).toFixed(1)}%)`}</li>)}
       </ul>
     </div>;
@@ -250,10 +250,11 @@ function AggregateTable({ fields, groupBy, measures, result, timeZone, directory
   fields: Field[]; groupBy: AggregateGroupKey[]; measures: AggregateMeasure[];
   result: AggregateResult; timeZone: string; directory?: SelectorOptions;
 }) {
+  const { t } = useLanguage();
   return <div className="stack">
     <table className="data-table"><thead><tr>
       {groupBy.map((key, i) => <th key={i}>{fields.find(({ fieldId }) => fieldId === key.fieldId)?.name ?? key.fieldId}</th>)}
-      {measures.map((measure, i) => <th key={i}>{measure.kind === 'count' ? 'Records'
+      {measures.map((measure, i) => <th key={i}>{measure.kind === 'count' ? t('r4ChartRecords')
         : `${fields.find(({ fieldId }) => fieldId === measure.fieldId)?.name ?? ''} ${measure.kind}`}</th>)}
     </tr></thead><tbody>
       {result.rows.map((row, i) => <tr key={i}>
@@ -261,7 +262,11 @@ function AggregateTable({ fields, groupBy, measures, result, timeZone, directory
         {row.measures.map((value, mi) => <td key={mi}>{fmt(value)}</td>)}
       </tr>)}
     </tbody></table>
-    <p className="muted">Count basis: {result.countBasis}{result.measureBasis ? ` · Measure basis: ${result.measureBasis}` : ''}</p>
+    <p className="muted">{t('r4ChartCountBasis', {
+      basis: t(result.countBasis === 'records' ? 'r4ChartBasisRecords' : 'r4ChartBasisOptionHits'),
+    })}{result.measureBasis && t('r4ChartMeasureBasis', {
+      basis: t(result.measureBasis === 'table-rows' ? 'r4ChartBasisTableRows' : 'r4ChartBasisExplodedContributions'),
+    })}</p>
   </div>;
 }
 

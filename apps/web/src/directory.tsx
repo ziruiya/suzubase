@@ -55,7 +55,7 @@ function MemberEditor({ member, members, organizations, token, run, current }: {
     catch (error) { setError(message(error)); }
   }
   return <details className="panel">
-    <summary>{member.label}{member.isAdmin ? ' · Administrator' : ''}</summary>
+    <summary>{member.label}{member.isAdmin ? t('r4DirectoryAdministrator') : ''}</summary>
     <div className="stack">
       <p>{member.email}{member.loginName && ' · ' + member.loginName}</p>
       <Form onSubmit={(values) => run(() => api(path, token, json('PATCH', {
@@ -80,7 +80,7 @@ function MemberEditor({ member, members, organizations, token, run, current }: {
         {plan ? <section aria-label={t('f1DisableMember')} className="stack">
           {plan.records.length > 0 && <div>
             <p>{t('f1HandoffRecords')}</p>
-            <ul>{plan.records.map((record) => <li key={record.id}>{t('viewRecord')} {record.recordNo} · application {record.appId}</li>)}</ul>
+            <ul>{plan.records.map((record) => <li key={record.id}>{t('viewRecord')} {record.recordNo}{t('r4DirectoryHandoffApplication', { id: record.appId })}</li>)}</ul>
           </div>}
           {plan.assignments.map((record) => <Form key={record.id} onSubmit={(data) => run(async () => {
             await api(appPath(record.appId) + '/records/' + record.id + '/workflow/handoff', token, json('POST', {
@@ -88,7 +88,7 @@ function MemberEditor({ member, members, organizations, token, run, current }: {
             }));
             await preview();
           })}>
-            <p>{record.appName} · Record {record.recordNo} · {record.state}</p>
+            <p>{record.appName}{t('r4DirectoryAssignmentRecord', { number: record.recordNo })} · {record.state}</p>
             <label>{t('f1TransferTo')} <select name="recipient" required>
               <option value="">{t('f1ChooseMember')}</option>
               {members.filter(({ id, disabledAt }) => id !== member.id && !disabledAt).map(({ id, label }) =>

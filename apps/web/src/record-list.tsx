@@ -55,7 +55,7 @@ export function RecordList({ app, session, view: selectedView, items, directory,
     return value ? displayValue(field, value, session.profile.timeZone, directory) : '—';
   }
 
-  return <section aria-label={selectedView?.list ? t('viewRecords') : 'Records'} className={selectedView?.list ? 'record-grid designed-list' : 'record-grid'}>{items.map((record) =>
+  return <section aria-label={selectedView?.list ? t('viewRecords') : t('r4Records')} className={selectedView?.list ? 'record-grid designed-list' : 'record-grid'}>{items.map((record) =>
         <article className="record-card" key={record.id}>
           <button className="record-link" disabled={!onOpen} onClick={() => onOpen?.(record)}>
             {recordTitle(app.fields, record.data) ?? t('viewRecord') + ' ' + record.recordNo}

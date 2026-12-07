@@ -2,7 +2,7 @@ import { useLanguage } from './i18n';
 import { type FormEvent } from 'react';
 import { download, message } from './api';
 
-export function CsvExport({ path, token, filters, csvLabel = 'Export CSV', zipLabel = 'Export with attachments', onError }: {
+export function CsvExport({ path, token, filters, csvLabel, zipLabel, onError }: {
   path: string;
   token: string;
   filters?: Record<string, string>;
@@ -36,7 +36,7 @@ export function CsvExport({ path, token, filters, csvLabel = 'Export CSV', zipLa
       <option value="iso">{t('f1Iso')}</option>
       <option value="local">{t('f1LocalDateFormat')}</option>
     </select></label>
-    <button type="submit">{csvLabel}</button>
-    <button type="submit" name="attachments" value="true">{zipLabel}</button>
+    <button type="submit">{csvLabel ?? t('r4ExportCsv')}</button>
+    <button type="submit" name="attachments" value="true">{zipLabel ?? t('r4ExportWithAttachments')}</button>
   </form>;
 }

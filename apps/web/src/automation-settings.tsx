@@ -185,10 +185,10 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
       await loadRuns();
       await loadSummary();
       setNotice(result.deduplicated && result.run.status === 'FAILED'
-        ? 'An existing run was returned for this idempotency key, and that run FAILED. It was not executed again — use “Retry failed actions” on the run to retry it.'
+        ? t('r4AutoDedupFailed', { retry: t('f1RetryFailedActions') })
         : result.deduplicated
-          ? 'An existing run was returned for this idempotency key; no new run was started.'
-          : 'Manual run finished with status ' + result.run.status + '.');
+          ? t('r4AutoDedupExisting')
+          : t('r4AutoManualFinished', { status: statusLabel(result.run.status) }));
     });
   }
 
@@ -210,7 +210,7 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
     void run(async () => {
       await api(path + '/webhook-endpoints/' + endpoint.id + '/validate', token, json('POST'));
       await loadEndpoints();
-      setNotice('Endpoint re-validated: ' + endpoint.url);
+      setNotice(t('r4AutoEndpointRevalidated', { url: endpoint.url }));
     });
   }
 
@@ -221,8 +221,7 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
         json('POST', { secret: rotateSecret }));
       setRotateSecret('');
       await loadEndpoints();
-      setNotice('Signing secret rotated. New attempts sign with the new key version; ' +
-        'the previous key stays available to receivers for in-flight deliveries.');
+      setNotice(t('r4AutoSigningSecretRotated'));
     });
   }
 
@@ -259,7 +258,7 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
         <thead><tr><th>{t('f1Rule')}</th><th>{t('f1Enabled')}</th><th>{t('f1Success')}</th><th>{t('f1Failure')}</th><th>{t('f1Skipped')}</th>
           <th>{t('f1LastStatus')}</th><th>{t('f1LastRun')}</th><th>{t('f1LastError')}</th></tr></thead>
         <tbody>{summary.rules.map((rule) => <tr key={rule.ruleId}>
-          <td>{rule.name}{rule.authPausedAt && <span className="badge" title={'Authorization paused since ' + rule.authPausedAt + '. Re-approve an execution grant to resume.'}> {t('f1AuthorizationPaused')}</span>}</td><td>{t(rule.enabled ? 'f1Yes' : 'f1No')}</td><td>{rule.succeeded}</td>
+          <td>{rule.name}{rule.authPausedAt && <span className="badge" title={t('r4AutoAuthorizationPausedSince', { time: rule.authPausedAt })}> {t('f1AuthorizationPaused')}</span>}</td><td>{t(rule.enabled ? 'f1Yes' : 'f1No')}</td><td>{rule.succeeded}</td>
           <td>{rule.failed}</td><td>{rule.skipped}</td><td>{rule.lastStatus ? statusLabel(rule.lastStatus) : '—'}</td>
           <td>{formatTime(rule.lastRunAt)}</td><td>{rule.lastError ?? '—'}</td>
         </tr>)}</tbody>
@@ -297,7 +296,7 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
 
     {detail && <div className="stack">
       <h4>{t('f1RunId', { id: detail.run.id })}</h4>
-      <p className="muted">{ruleName(detail.run.ruleId)} · version {detail.run.ruleVersion} · {detail.run.status}
+      <p className="muted">{ruleName(detail.run.ruleId)}{t('r4AutoRunVersion', { version: detail.run.ruleVersion })} · {statusLabel(detail.run.status)}
         {detail.run.lastError && <> · {detail.run.lastError}</>}</p>
       {detail.run.status === 'FAILED' && <div className="inline">
         <button type="button" disabled={busy} onClick={() => retry(detail.run.id)}>{t('f1RetryFailedActions')}</button>
@@ -326,8 +325,8 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
       <label>{t('f1IdempotencyKey')} <input name="idempotencyKey" maxLength={120} /></label>
       <div className="inline"><button type="submit" className="primary" disabled={busy || !manualRuleId}>{t('f1StartManualRun')}</button></div>
     </form>
-    {manualResult && <p role="status">{t('f1RunStatus')} {manualResult.run.status}
-      {manualResult.deduplicated ? ' · Deduplicated: an existing run was returned.' : ' · New run.'}</p>}
+    {manualResult && <p role="status">{t('f1RunStatus')} {statusLabel(manualResult.run.status)}
+      {manualResult.deduplicated ? t('r4AutoRunDeduplicated') : t('r4AutoRunNew')}</p>}
     {manualResult?.deduplicated && manualResult.run.status === 'FAILED' && <div className="stack">
       <p role="alert">{t('f1ManualRetryHelp')}</p>
       <div className="inline"><button type="button" disabled={busy}
@@ -394,9 +393,9 @@ export function AutomationSettings({ app, token }: { app: App; token: string }) 
     <p className="muted">{t('f1ResumeChainHelp')}</p>
     {!chains.length && <p className="muted">{t('f1NoPausedChains')}</p>}
     <ul className="plain">{chains.map((chain) => <li className="inline" key={chain.rootCausationId}>
-      <span>{chain.reason} <span className="muted">· root {chain.rootCausationId}
-        {chain.lastRunId && <> · last run {chain.lastRunId}</>}
-        {chain.pausedAt && <> · paused {chain.pausedAt}</>}</span></span>
+      <span>{chain.reason} <span className="muted">{t('r4AutoChainRoot', { id: chain.rootCausationId })}
+        {chain.lastRunId && t('r4AutoChainLastRun', { id: chain.lastRunId })}
+        {chain.pausedAt && t('r4AutoChainPausedAt', { time: chain.pausedAt })}</span></span>
       <button type="button" disabled={busy} onClick={() => resume(chain)}>{t('f1Resume')}</button>
     </li>)}</ul>
   </section>;

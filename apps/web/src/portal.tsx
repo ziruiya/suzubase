@@ -258,12 +258,20 @@ function CreateFromFile({ token, navigate }: { token: string; navigate: Navigate
 
   async function onFile(file: File) {
     const kind = file.name.toLowerCase().endsWith('.xlsx') ? 'xlsx' : 'csv';
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error('Could not read the file'));
-      reader.readAsDataURL(file);
-    });
+    let dataUrl: string;
+    try {
+      dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+    } catch {
+      setPayload(null);
+      setPreview(null);
+      setError(t('r4FileReadFailed'));
+      return;
+    }
     const next = { kind, contentBase64: dataUrl.split(',')[1] ?? '' } as { kind: 'csv' | 'xlsx'; contentBase64: string };
     setPayload(next);
     await runPreview(next);
@@ -281,7 +289,10 @@ function CreateFromFile({ token, navigate }: { token: string; navigate: Navigate
         name: formData.get('name'), code: formData.get('code'), columns,
       };
       const created = await api<{ app: { id: string }; import: { imported: number; failed: number; errorReport: { line: number }[] } }>('/app-creation', token, json('POST', body));
-      setResult(`Imported ${created.import.imported} rows${created.import.failed ? `, ${created.import.failed} rows failed (first at line ${created.import.errorReport[0]?.line ?? '?'})` : ''}.`);
+      const { imported, failed, errorReport } = created.import;
+      setResult(failed
+        ? t('r4ImportRowsWithFailures', { imported, failed, line: errorReport[0]?.line ?? '?' })
+        : t('r4ImportRows', { imported }));
       navigate(created.app.id);
     } catch (caught) { setError(message(caught)); }
     setBusy(false);
@@ -644,13 +655,13 @@ export function PortalManager({ session, back }: { session: Session; back: () =>
       <div className="inline spread">
         <button type="button" onClick={() => setSelected(portal.id)}>
           <strong>{portal.name}</strong> <small className="muted">{portal.kind}
-            {portal.currentPublishedVersion ? ' · published v' + portal.currentPublishedVersion : ' · unpublished'}
-            {portal.currentDraftVersion ? ' · draft v' + portal.currentDraftVersion : ''}
-            {portal.archivedAt ? ' · archived' : ''}</small>
+            {portal.currentPublishedVersion ? t('r4PortalPublishedVersion', { version: portal.currentPublishedVersion }) : t('r4PortalUnpublished')}
+            {portal.currentDraftVersion ? t('r4PortalDraftVersion', { version: portal.currentDraftVersion }) : ''}
+            {portal.archivedAt ? t('r4PortalArchived') : ''}</small>
         </button>
         {!portal.archivedAt && <span className="inline">
           <button type="button" onClick={() => {
-            const name = window.prompt('Rename portal', portal.name);
+            const name = window.prompt(t('r4RenamePortal'), portal.name);
             if (!name) return;
             void api('/portals/' + portal.id, token, json('PATCH', { name }))
               .then(load).catch((error) => setError(message(error)));
