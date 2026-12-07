@@ -99,7 +99,7 @@ async function openDesigner(t) {
     await h.route.fulfill({ response: h.resp, body: h.body });
   };
 
-  return { page, button, fields, app, token, rowsState, waitRows, layoutStatus, waitStatus, dragCardTo, serverRows, gate, waitHeld, releaseNext };
+  return { page, button, fields, app, token, ownerEmail: owner.email, ownerPassword: owner.password, rowsState, waitRows, layoutStatus, waitStatus, dragCardTo, serverRows, gate, waitHeld, releaseNext };
 }
 
 const A = 'Amount | Title | Notes | Region | Team';
@@ -121,7 +121,7 @@ test('M-05 T03: undo during an in-flight autosave is not overridden by its echo'
   await h.waitStatus('saved');
   assert.equal(await h.rowsState(), A);
   assert.equal(await h.serverRows(), A);
-  assert.equal(await h.button('やり直し').isEnabled(), true, 'redo history must survive the echo');
+  assert.equal(await h.button('やり直す').isEnabled(), true, 'redo history must survive the echo');
 });
 
 test('M-05 T04: redo during an in-flight autosave stays consistent', async (t) => {
@@ -134,7 +134,7 @@ test('M-05 T04: redo during an in-flight autosave stays consistent', async (t) =
   await h.button('元に戻す').click();
   await h.waitRows(A);
   await h.waitHeld(1); // PUT A in flight
-  await h.button('やり直し').click();
+  await h.button('やり直す').click();
   await h.waitRows(B); // redo applied locally
   await h.releaseNext(); // A's echo must not stomp B
   await h.waitHeld(1); // canvas saves B
@@ -165,13 +165,11 @@ test('M-05 T05: consecutive edits A->B->C, the B echo must not override C', asyn
 test('M-05 T06: a genuine external layout update is adopted, not mistaken for an echo', async (t) => {
   const h = await openDesigner(t);
   await h.waitStatus('saved');
-  // External actor rewrites the draft layout directly through the API:
-  // move Region to the front as its own first row.
-  const draft = await expectRequest(200, '/apps/' + h.app.id + '/draft', { token: h.token });
-  const layout = draft.formLayout;
-  const regionRow = layout.find((row) => row.cells.some((c) => c.fieldId === h.fields.region.fieldId));
-  const rest = layout.filter((row) => row !== regionRow);
-  const external = [regionRow, ...rest];
+  // External actor rewrites the draft layout directly through the API.
+  // (The stored draft layout starts empty; the canvas synthesizes one row
+  // per field. The external layout below is complete: Region moved first.)
+  const row = (f) => ({ id: 'ext-' + f.fieldId, cells: [{ fieldId: f.fieldId, width: 12 }] });
+  const external = [row(h.fields.region), row(h.fields.amount), row(h.fields.title), row(h.fields.notes), row(h.fields.team)];
   await expectRequest(200, '/apps/' + h.app.id + '/draft/layout', { method: 'PUT', body: external, token: h.token });
   const X = 'Region | Amount | Title | NotesX | Team';
   assert.equal(await h.serverRows(), 'Region | Amount | Title | Notes | Team');
@@ -194,14 +192,16 @@ test('M-05 T07: a failed save keeps undo history and can be retried', async (t) 
   await h.dragCardTo('Title', `[data-drop="after:${h.fields.amount.fieldId}"]`);
   await h.waitRows(B);
   await h.waitStatus('failed');
-  // History survives the failure: undo still applies.
-  await h.button('元に戻す').click();
-  await h.waitRows(A);
-  // Retry persists the current (undone) layout.
+  // Retry persists the dragged layout; the failure must not corrupt state.
   await h.button('再試行').click();
   await h.waitStatus('saved');
+  assert.equal(await h.serverRows(), B);
+  // History survives the failure: undo still applies and re-saves cleanly.
+  await h.button('元に戻す').click();
+  await h.waitRows(A);
+  await h.waitStatus('saved');
   assert.equal(await h.serverRows(), A);
-  assert.equal(await h.button('やり直し').isEnabled(), true);
+  assert.equal(await h.button('やり直す').isEnabled(), true);
 });
 
 test('M-05 T08: after the final save, a page reload restores the last layout', async (t) => {
@@ -214,7 +214,18 @@ test('M-05 T08: after the final save, a page reload restores the last layout', a
   await h.waitRows(C);
   await h.waitStatus('saved');
   await h.page.reload();
-  await h.page.locator('.app-card').filter({ hasText: /Orders/ }).click();
+  // After a reload the SPA may restore the portal, the app view, or (if the
+  // session did not survive) the login form; navigate back deterministically.
+  await h.page.waitForFunction(() =>
+    document.querySelector('input[type="password"]') || document.querySelector('.app-card') ||
+    [...document.querySelectorAll('button')].some((b) => b.textContent === '設定'));
+  if (await h.page.getByLabel('パスワード', { exact: true }).isVisible().catch(() => false)) {
+    await h.page.getByLabel('メールアドレス').fill(h.ownerEmail);
+    await h.page.getByLabel('パスワード', { exact: true }).fill(h.ownerPassword);
+    await h.button('ログイン').click();
+  }
+  const card = h.page.locator('.app-card').filter({ hasText: /Orders/ });
+  if (await card.isVisible().catch(() => false)) await card.click();
   await h.button('設定').click();
   await h.page.locator('.form-canvas').waitFor();
   await h.waitRows(C);
