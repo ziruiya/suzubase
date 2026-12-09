@@ -55,9 +55,15 @@ function InlineText({ value, hint, autoEdit, onCommit, onDraftChange, onDraftDis
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   const autoEditDone = useRef(false);
+  // One editing session commits at most once: Enter commits and unmounts
+  // the input, and the resulting blur must not commit a second time — the
+  // duplicate save is a full extra base-revision PATCH racing whatever the
+  // user does next.
+  const finishedRef = useRef(false);
   useEffect(() => {
     if (autoEdit && !autoEditDone.current) {
       autoEditDone.current = true;
+      finishedRef.current = false;
       setDraft(value);
       setEditing(true);
     }
@@ -68,9 +74,11 @@ function InlineText({ value, hint, autoEdit, onCommit, onDraftChange, onDraftDis
     // both assistive tooling and name-based queries. Keyboard users rename
     // via the property panel's name input.
     return <span className="canvas-inline-text" title={hint}
-      onClick={(event) => { event.stopPropagation(); setDraft(value); setEditing(true); }}>{value}</span>;
+      onClick={(event) => { event.stopPropagation(); finishedRef.current = false; setDraft(value); setEditing(true); }}>{value}</span>;
   }
   const commit = () => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
     setEditing(false);
     const next = draft.trim();
     if (next && next !== value) onCommit(next);
@@ -85,7 +93,7 @@ function InlineText({ value, hint, autoEdit, onCommit, onDraftChange, onDraftDis
     onKeyDown={(event) => {
       event.stopPropagation();
       if (event.key === 'Enter') { event.preventDefault(); commit(); }
-      if (event.key === 'Escape') { event.preventDefault(); setDraft(value); setEditing(false); onDraftDiscard?.(); }
+      if (event.key === 'Escape') { event.preventDefault(); finishedRef.current = true; setDraft(value); setEditing(false); onDraftDiscard?.(); }
     }}
     onBlur={commit} />;
 }

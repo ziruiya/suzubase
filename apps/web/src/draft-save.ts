@@ -222,6 +222,20 @@ export class DraftSaveService {
     return result;
   }
 
+  /** Run a designer write that lives OUTSIDE the revision-tracked channels
+   * (field add/delete: POST/DELETE carry no base revision) on the same
+   * serial queue as the tracked saves. A base-revision PATCH must never
+   * overlap such a write: the untracked write advances the server draft
+   * revision mid-flight, the PATCH then fails 409 DRAFT_CONFLICT, and the
+   * conflict pause strands every later save behind it (the publish/switch
+   * barrier can never settle). Queueing both on one chain removes the
+   * overlap without weakening any revision check. */
+  async runExclusive<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(task, task);
+    this.queue = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
   /** Pure barrier: resolves when the queue drains. Sends nothing, mutates nothing. */
   async waitForSaves(): Promise<void> {
     let current: Promise<void>;

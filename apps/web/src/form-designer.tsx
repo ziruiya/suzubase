@@ -191,6 +191,10 @@ export function FormDesigner({
     setBusy(true);
     try {
       await flushCanvas();
+      // R2 merge fix: the POST/PUT below carry no base revision but advance
+      // the server draft revisions; they must run on the shared save queue
+      // (runExclusive) so they can never overlap an in-flight tracked save.
+      await saveService.runExclusive(async () => {
       const baseLayout = canvasRef.current?.currentLayout() ?? completeLayout(definitions, layout);
       const payload = buildNewFieldPayload(item, definitions, language);
       const created = await postFieldWithUniqueCode(payload, item.preset ?? item.layoutKind ?? item.type);
@@ -205,6 +209,7 @@ export function FormDesigner({
       setSelectedFieldId(created.fieldId);
       setJustAddedFieldId(created.fieldId);
       setAutoEditFieldId(created.fieldId);
+      });
     } catch (err) {
       setError(message(err));
     } finally {
@@ -222,6 +227,7 @@ export function FormDesigner({
     setNotice('');
     try {
       await flushCanvas();
+      return await saveService.runExclusive(async () => {
       const baseLayout = canvasRef.current?.currentLayout() ?? completeLayout(definitions, layout);
       const payload = buildNewFieldPayload(item, definitions, language);
       payload.name = generateUniqueName(name, definitions.map((f) => f.name));
@@ -248,6 +254,7 @@ export function FormDesigner({
       setAutoEditFieldId('');
       setLastQuickAdd({ fieldId: created.fieldId, name: created.name });
       return true;
+      });
     } catch (err) {
       setError(message(err));
       return false;
@@ -268,6 +275,7 @@ export function FormDesigner({
     setBusy(true);
     try {
       await flushCanvas();
+      await saveService.runExclusive(async () => {
       const baseLayout = canvasRef.current?.currentLayout() ?? completeLayout(definitions, layout);
       const created = await postFieldWithUniqueCode(payload, pendingAdd.item.type);
       const groupIds = new Set(definitions.filter((f) => f.layoutElement?.kind === 'group').map((f) => f.fieldId));
@@ -278,6 +286,7 @@ export function FormDesigner({
       setSelectedFieldId(created.fieldId);
       setJustAddedFieldId(created.fieldId);
       setAutoEditFieldId(created.fieldId);
+      });
     } finally {
       setBusy(false);
     }
@@ -358,10 +367,12 @@ export function FormDesigner({
 
   async function performDeleteField(fieldId: string) {
     await flushCanvas();
-    await api(path + '/draft/fields/' + fieldId, token, json('DELETE'));
-    if (selectedFieldId === fieldId) setSelectedFieldId(undefined);
-    setDeleteWarning(undefined);
-    await refreshDraft();
+    await saveService.runExclusive(async () => {
+      await api(path + '/draft/fields/' + fieldId, token, json('DELETE'));
+      if (selectedFieldId === fieldId) setSelectedFieldId(undefined);
+      setDeleteWarning(undefined);
+      await refreshDraft();
+    });
   }
 
   // Track C: deleting a field names its dependencies at the moment the
