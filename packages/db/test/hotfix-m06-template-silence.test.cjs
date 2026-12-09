@@ -9,7 +9,7 @@
  *  - 夹具前提（buildHotfixFixture 源 repairs）：通知规则含启用项、图表含启用
  *    schedule、记录动作 ≥1（含包外目标）、工作流已启用——逐项断言成立后才建模板。
  *  - 走完整成功的 createSpace（事务提交，非回滚证明）：模板创建 → 实例化。
- *  - 断言新建全部应用（≥3 个 appId）在 notifications、outbox、
+ *  - 断言新建全部应用（恰 2 个 appId——夹具空间仅 customers/repairs 2 个可模板化应用）在 notifications、outbox、
  *    automation_webhook_deliveries、automation_webhook_attempts、automation_runs、
  *    automation_run_actions、workflow_events、record_events 八张副作用表中每表
  *    零行——在 createSpace 全程（含阶段二 publish/enable）结束后读回。
