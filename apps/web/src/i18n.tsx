@@ -1298,6 +1298,7 @@ const messages = {
   tcImpactUnknowns: ['確認できないこと', '无法确认的内容'],
   tcImpactNone: ['変わることはありません', '没有变化'],
   tcImpactRecordsTotal: ['今ある記録は {count} 件です', '现有记录共 {count} 条'],
+  tcImpactDataMigration: ['この公開で既存の記録の値が移行されたり消えたりする可能性があります', '这次发布可能迁移或清除现有记录的值'],
   tcImpactLosingAccess: ['{count} 人がこのアプリの記録を見られなくなります', '{count} 人将无法再看到这个应用的记录'],
   tcImpactConfirm: ['この内容で公開する', '按此内容发布'],
   tcImpactBlocked: ['確認できない項目があるため、まだ公開できません。先に確認してください。', '有无法确认的项目，暂时不能发布。请先核实。'],
@@ -1306,6 +1307,8 @@ const messages = {
   tcImpactShareColleagues: ['同僚も使えるようにする（見て、入力できる）', '让同事也能使用（可查看、可录入）'],
   tcPublishedUsers: ['公開しました。今このアプリを使えるのは：{who}', '已发布。现在可以使用这个应用的是：{who}'],
   tcWhoEveryone: ['同僚全員', '全体同事'],
+  tcWhoUnknown: ['確認できませんでした', '无法确认'],
+  draftInvalidInput: ['入力内容が正しくないため、まだ保存されていません', '输入内容不正确，尚未保存'],
   tcWhoSelf: ['あなただけ', '只有你'],
   tcWhoSome: ['{count} 人の同僚', '{count} 位同事'],
   tcInviteColleagues: ['同僚を招待する', '邀请同事'],
@@ -1355,6 +1358,11 @@ const messages = {
   tcRecheck: ['公開後の確認（この人として見直す）', '发布后复核（以这个人视角再看一遍）'],
   tcRecheckMismatch: ['公開後の確認で、試した結果と違うところがありました', '发布后复核发现与试看结果不一致'],
   tcRecheckOk: ['公開後の確認でも同じ結果でした', '发布后复核结果一致'],
+  tcRecheckNotPublished: ['まだ公開されていないため、公開後の確認はできません', '尚未发布，无法做发布后复核'],
+  tcPresetDiffTitle: ['同僚プリセットで追加される権限（既存の権限は消えません）', '同事预设将新增的权限（不会删除已有权限）'],
+  tcPresetConfirm: ['この追加だけを反映する', '只应用这些新增'],
+  tcPresetNoAdditions: ['追加される権限はありません（すでに設定済みです）', '没有需要新增的权限（已经设置过了）'],
+  tcTestrunIsolated: ['試し用では操作できません（正式データに触れないため無効化しています）', '试跑中不可操作（为避免触碰正式数据已禁用）'],
 
 
   // Component panel

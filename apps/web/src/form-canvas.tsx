@@ -47,15 +47,23 @@ const noChange = () => undefined;
 
 export type InlinePatch = (fieldId: string, patch: Record<string, unknown>) => Promise<void> | void;
 
-function InlineText({ value, hint, autoEdit, onCommit }: {
+function InlineText({ value, hint, autoEdit, onCommit, onDraftChange, onDraftDiscard }: {
   value: string; hint: string; autoEdit?: boolean; onCommit: (next: string) => void;
+  onDraftChange?: (draft: string) => void;
+  onDraftDiscard?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   const autoEditDone = useRef(false);
+  // One editing session commits at most once: Enter commits and unmounts
+  // the input, and the resulting blur must not commit a second time — the
+  // duplicate save is a full extra base-revision PATCH racing whatever the
+  // user does next.
+  const finishedRef = useRef(false);
   useEffect(() => {
     if (autoEdit && !autoEditDone.current) {
       autoEditDone.current = true;
+      finishedRef.current = false;
       setDraft(value);
       setEditing(true);
     }
@@ -66,30 +74,36 @@ function InlineText({ value, hint, autoEdit, onCommit }: {
     // both assistive tooling and name-based queries. Keyboard users rename
     // via the property panel's name input.
     return <span className="canvas-inline-text" title={hint}
-      onClick={(event) => { event.stopPropagation(); setDraft(value); setEditing(true); }}>{value}</span>;
+      onClick={(event) => { event.stopPropagation(); finishedRef.current = false; setDraft(value); setEditing(true); }}>{value}</span>;
   }
   const commit = () => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
     setEditing(false);
     const next = draft.trim();
     if (next && next !== value) onCommit(next);
+    else onDraftDiscard?.();
   };
   return <input className="canvas-inline-input" value={draft} autoFocus aria-label={hint}
     onFocus={(event) => event.currentTarget.select()}
-    onChange={(event) => setDraft(event.target.value)}
+    onChange={(event) => { setDraft(event.target.value); onDraftChange?.(event.target.value); }}
     onPointerDown={(event) => event.stopPropagation()}
     onMouseDown={(event) => event.stopPropagation()}
     onClick={(event) => event.stopPropagation()}
     onKeyDown={(event) => {
       event.stopPropagation();
       if (event.key === 'Enter') { event.preventDefault(); commit(); }
-      if (event.key === 'Escape') { event.preventDefault(); setDraft(value); setEditing(false); }
+      if (event.key === 'Escape') { event.preventDefault(); finishedRef.current = true; setDraft(value); setEditing(false); onDraftDiscard?.(); }
     }}
     onBlur={commit} />;
 }
 
-function CanvasField({ field, app, session, onInlinePatch, autoEditName, selected }: {
+function CanvasField({ field, app, session, onInlinePatch, onInlineDraft, onInlineDiscard, autoEditName, selected }: {
   field: Field; app: App; session: Session;
-  onInlinePatch?: InlinePatch; autoEditName?: boolean; selected?: boolean;
+  onInlinePatch?: InlinePatch;
+  onInlineDraft?: (fieldId: string, draft: string) => void;
+  onInlineDiscard?: (fieldId: string) => void;
+  autoEditName?: boolean; selected?: boolean;
 }) {
   const id = useId();
   const { t } = useLanguage();
@@ -97,6 +111,8 @@ function CanvasField({ field, app, session, onInlinePatch, autoEditName, selecte
   const canInlineEdit = !!onInlinePatch;
   const nameNode = field.attributes?.hideName ? '' : canInlineEdit
     ? <InlineText value={field.name} hint={t('renameFieldHint')} autoEdit={autoEditName}
+      onDraftChange={(draft) => onInlineDraft?.(field.fieldId, draft)}
+      onDraftDiscard={() => onInlineDiscard?.(field.fieldId)}
       onCommit={(name) => { void onInlinePatch(field.fieldId, { name }); }} />
     : field.name;
   return <div className="form-field">
@@ -112,6 +128,8 @@ function CanvasField({ field, app, session, onInlinePatch, autoEditName, selecte
     {selected && canInlineEdit && field.options && field.options.length > 0 && <ul className="canvas-inline-options">
       {field.options.map((option) => <li key={option.value}>
         <InlineText value={option.label} hint={t('editOptionHint')}
+          onDraftChange={(draft) => onInlineDraft?.(field.fieldId, draft)}
+          onDraftDiscard={() => onInlineDiscard?.(field.fieldId)}
           onCommit={(label) => {
             void onInlinePatch(field.fieldId, {
               options: field.options!.map((opt) => opt.value === option.value ? { ...opt, label } : opt),
@@ -224,6 +242,8 @@ export function FormCanvas({
   externalDragging,
   onStatusChange,
   onInlinePatch,
+  onInlineDraft,
+  onInlineDiscard,
 }: {
   fields: Field[]; saved: FormLayout; save: (value: FormLayout) => Promise<void>; app: App; session: Session; busy?: boolean;
   ref?: Ref<FormCanvasHandle>;
@@ -237,6 +257,8 @@ export function FormCanvas({
   externalDragging?: CanvasSource;
   onStatusChange?: (status: SaveState) => void;
   onInlinePatch?: InlinePatch;
+  onInlineDraft?: (fieldId: string, draft: string) => void;
+  onInlineDiscard?: (fieldId: string) => void;
 }) {
   const { t, language } = useLanguage();
   const [history, setHistory] = useState<History>(() => ({ past: [], current: completeLayout(fields, saved), future: [] }));
@@ -377,6 +399,7 @@ export function FormCanvas({
   const fieldContent = (field: Field) => <CanvasField
     field={{ ...field, editable: isRecordInput(field.type) && !field.formula && !lookupTargets.has(field.fieldId) }}
     app={app} session={session} onInlinePatch={preview ? undefined : onInlinePatch}
+    onInlineDraft={preview ? undefined : onInlineDraft} onInlineDiscard={preview ? undefined : onInlineDiscard}
     autoEditName={!preview && (autoEditFieldId ?? justAddedFieldId) === field.fieldId} selected={!preview && selected === field.fieldId} />;
 
   function renderOverlay(source: CanvasSource) {

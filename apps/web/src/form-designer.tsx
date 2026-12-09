@@ -72,6 +72,7 @@ export function FormDesigner({
   const [publishedWho, setPublishedWho] = useState('');
   const [deleteWarning, setDeleteWarning] = useState<{ fieldId: string; names: string[]; recordCount: number }>();
   const [testrunOpen, setTestrunOpen] = useState(false);
+  const [editorEpoch, setEditorEpoch] = useState(0);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor));
   const selectedField = definitions.find((field) => field.fieldId === selectedFieldId);
@@ -94,18 +95,47 @@ export function FormDesigner({
     return () => window.removeEventListener('beforeunload', guard);
   }, [saveService]);
 
-  /** Resolves once every queued save has finished (barrier task, sends nothing). */
+  /** R2-A (A-M01): pure queue barrier — waits for outstanding saves only.
+   * It enqueues nothing and mutates no save state, so a retained failure
+   * can never be cleared by waiting. */
   async function waitForSaves() {
-    await saveService.save('fields', async (base) => ({ revision: base ?? saveService.getRevision('fields') })).catch(() => undefined);
+    await saveService.waitForSaves();
+  }
+
+  /** R2-A (A-M02): unified unsaved-state barrier for publish / field
+   * switch / testrun / leave. Local edits register as dirty immediately,
+   * but the autosave poller may not have enqueued them yet — so wait for
+   * the queue AND give the poller a bounded grace period to flush local
+   * edits. Returns false when unconfirmed work remains (failure, conflict
+   * or invalid input), true when everything is server-confirmed. */
+  async function settleSaves(timeoutMs = 12000): Promise<boolean> {
+    const start = Date.now();
+    for (;;) {
+      await waitForSaves();
+      if (!saveService.isDirty()) return true;
+      const status = saveService.getStatus();
+      if (status === 'error' || status === 'conflict' || saveService.hasInvalidLocalEdit()) return false;
+      if (Date.now() - start > timeoutMs) return false;
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
   }
 
   async function loadLatest() {
     const next = await refreshDraft();
     if (next) saveService.adoptRevisions({ fields: next.revision, layout: next.layoutRevision });
+    // R2-A (A-M03): adopting the latest state must also resynchronize the
+    // visible editor content; retained tasks were dropped by
+    // adoptRevisions, and the epoch remount makes the property panel
+    // re-baseline from the freshly loaded draft instead of resending
+    // stale local input.
+    setEditorEpoch((epoch) => epoch + 1);
   }
 
   async function overwriteConflict() {
     if (!window.confirm(t('draftOverwriteConfirm'))) return;
+    // R2-A (A-M03): forceRetry binds the overwrite to the newest server
+    // revision from the 409 body — a third window's newer write is NOT
+    // blindly overwritten; the conflict simply remains if it moved.
     await saveService.forceRetry().catch(() => undefined);
     await refreshDraft();
   }
@@ -161,6 +191,10 @@ export function FormDesigner({
     setBusy(true);
     try {
       await flushCanvas();
+      // R2 merge fix: the POST/PUT below carry no base revision but advance
+      // the server draft revisions; they must run on the shared save queue
+      // (runExclusive) so they can never overlap an in-flight tracked save.
+      await saveService.runExclusive(async () => {
       const baseLayout = canvasRef.current?.currentLayout() ?? completeLayout(definitions, layout);
       const payload = buildNewFieldPayload(item, definitions, language);
       const created = await postFieldWithUniqueCode(payload, item.preset ?? item.layoutKind ?? item.type);
@@ -175,6 +209,7 @@ export function FormDesigner({
       setSelectedFieldId(created.fieldId);
       setJustAddedFieldId(created.fieldId);
       setAutoEditFieldId(created.fieldId);
+      });
     } catch (err) {
       setError(message(err));
     } finally {
@@ -192,6 +227,7 @@ export function FormDesigner({
     setNotice('');
     try {
       await flushCanvas();
+      return await saveService.runExclusive(async () => {
       const baseLayout = canvasRef.current?.currentLayout() ?? completeLayout(definitions, layout);
       const payload = buildNewFieldPayload(item, definitions, language);
       payload.name = generateUniqueName(name, definitions.map((f) => f.name));
@@ -218,6 +254,7 @@ export function FormDesigner({
       setAutoEditFieldId('');
       setLastQuickAdd({ fieldId: created.fieldId, name: created.name });
       return true;
+      });
     } catch (err) {
       setError(message(err));
       return false;
@@ -238,6 +275,7 @@ export function FormDesigner({
     setBusy(true);
     try {
       await flushCanvas();
+      await saveService.runExclusive(async () => {
       const baseLayout = canvasRef.current?.currentLayout() ?? completeLayout(definitions, layout);
       const created = await postFieldWithUniqueCode(payload, pendingAdd.item.type);
       const groupIds = new Set(definitions.filter((f) => f.layoutElement?.kind === 'group').map((f) => f.fieldId));
@@ -248,6 +286,7 @@ export function FormDesigner({
       setSelectedFieldId(created.fieldId);
       setJustAddedFieldId(created.fieldId);
       setAutoEditFieldId(created.fieldId);
+      });
     } finally {
       setBusy(false);
     }
@@ -298,31 +337,42 @@ export function FormDesigner({
     }
   }
 
-  async function handleSaveField(fieldId: string, patch: Record<string, unknown>, listVisible?: boolean) {
+  async function handleSaveField(fieldId: string, patch: Record<string, unknown>, listVisible?: boolean, editKey?: string) {
     setError('');
     setNotice('');
+    // R2 TRACK-B (B-M01): any edit after the impact panel opened makes the
+    // shown statement stale — the panel closes and publish must recompute.
+    if (impact) setImpact(undefined);
     await flushCanvas().catch(() => undefined);
     // Autosave via the shared channel: the PATCH carries the base revision and
     // the status only becomes 'saved' after the server confirms (see draft-save.ts).
     await saveService.save('fields', async (baseRevision) => {
-      const result = await api<{ revision: number }>(path + '/draft/fields/' + fieldId, token, {
+      return api<{ revision: number }>(path + '/draft/fields/' + fieldId, token, {
         ...json('PATCH', patch),
         headers: baseRevision !== undefined ? { 'x-draft-base-revision': String(baseRevision) } : {},
       });
-      if (listVisible !== undefined) {
+    }, { editKey });
+    if (listVisible !== undefined) {
+      // R2-A (A-M04): list visibility is a SEPARATE confirmed write with its
+      // own retained task. If the field PATCH succeeded but this write
+      // fails, retrying re-runs only this task — the already-confirmed
+      // PATCH is never replayed and cannot be misread as a conflict.
+      await saveService.save('fields', async () => {
         await updateListVisibility(fieldId, listVisible);
-      }
-      return result;
-    });
+        return { revision: saveService.getRevision('fields') };
+      }, { editKey: editKey ? editKey + ':list' : undefined });
+    }
     await refreshDraft();
   }
 
   async function performDeleteField(fieldId: string) {
     await flushCanvas();
-    await api(path + '/draft/fields/' + fieldId, token, json('DELETE'));
-    if (selectedFieldId === fieldId) setSelectedFieldId(undefined);
-    setDeleteWarning(undefined);
-    await refreshDraft();
+    await saveService.runExclusive(async () => {
+      await api(path + '/draft/fields/' + fieldId, token, json('DELETE'));
+      if (selectedFieldId === fieldId) setSelectedFieldId(undefined);
+      setDeleteWarning(undefined);
+      await refreshDraft();
+    });
   }
 
   // Track C: deleting a field names its dependencies at the moment the
@@ -345,6 +395,7 @@ export function FormDesigner({
     try {
       await api(path + '/publish', token, json('POST', {
         expectedBaseVersion: current.baseVersion,
+        ...(current.impactDigest ? { expectedImpactDigest: current.impactDigest } : {}),
         acknowledgeLowRiskUnknowns: acknowledged,
         shareWithColleagues: shareColleagues,
         ...(migration || workflowFallback ? {
@@ -357,6 +408,7 @@ export function FormDesigner({
       setWorkflowFallback(false);
       setMigration('');
       setImpact(undefined);
+      setShareColleagues(false);
       await refreshDraft();
       await reload();
       // Answer the sharing question at the moment of completion: who can
@@ -364,9 +416,16 @@ export function FormDesigner({
       try {
         const acl = await api<{ app: { action: string; subject: { kind: string; id?: string } }[] }>(path + '/draft/acl', token);
         const viewers = acl.app.filter(({ action }) => action === 'view');
-        setPublishedWho(viewers.some(({ subject }) => subject.kind === 'everyone') ? t('tcWhoEveryone')
-          : viewers.length ? t('tcWhoSome', { count: viewers.length }) : t('tcWhoSelf'));
-      } catch { setPublishedWho(t('tcWhoSelf')); }
+        // R2-A (A-M05): never derive a headcount from the number of view
+        // RULES. 'everyone' means every tenant member; a count is shown
+        // only when every view rule names an individual user (distinct
+        // user subjects); anything else is reported as unconfirmable.
+        if (viewers.some(({ subject }) => subject.kind === 'everyone')) setPublishedWho(t('tcWhoEveryone'));
+        else if (viewers.length === 0) setPublishedWho(t('tcWhoSelf'));
+        else if (viewers.every(({ subject }) => subject.kind === 'user')) {
+          setPublishedWho(t('tcWhoSome', { count: new Set(viewers.map(({ subject }) => subject.id)).size }));
+        } else setPublishedWho(t('tcWhoUnknown'));
+      } catch { setPublishedWho(t('tcWhoUnknown')); }
       setNotice(t('publishedNotice') + ' \u8a66\u3057\u7528\u306e\u8a18\u9332\u306f\u516c\u958b\u3057\u3066\u3082\u6b63\u5f0f\u30c7\u30fc\u30bf\u306b\u306f\u306a\u308a\u307e\u305b\u3093');
       await api(path + '/testrun/session', token, json('DELETE')).catch(() => undefined);
     } catch (err) {
@@ -396,13 +455,24 @@ export function FormDesigner({
     setMigrationRequired(false);
     await runAction(async () => {
       await flushCanvas();
-      await waitForSaves();
-      if (saveService.isDirty()) throw new Error(t('failed'));
-      const current = await api<PublishImpactData>(path + '/publish/impact', token, json('POST', {}));
+      if (!await settleSaves()) throw new Error(t('failed'));
+      const current = await api<PublishImpactData>(path + '/publish/impact', token, json('POST', { shareWithColleagues: shareColleagues }));
       if (current.noImpact && !current.permissionChanged) {
         await doPublish(current, []);
         return;
       }
+      setImpact(current);
+    });
+  }
+
+  // R2 TRACK-B (B-M01): toggling the sharing option changes what will be
+  // published, so the impact statement (and its digest) is recomputed with
+  // the sharing grant included before the user can confirm.
+  async function handleShareChange(value: boolean) {
+    setShareColleagues(value);
+    if (!impact) return;
+    await runAction(async () => {
+      const current = await api<PublishImpactData>(path + '/publish/impact', token, json('POST', { shareWithColleagues: value }));
       setImpact(current);
     });
   }
@@ -435,7 +505,8 @@ export function FormDesigner({
         <span className="designer-state-pill">
           {hasUnpublished ? t('unpublishedNotice') : t('allPublishedNotice')}
         </span>
-        <span className="draft-save-status" data-testid="draft-save-status" data-status={saveStatus} role="status">
+        <span className="draft-save-status" data-testid="draft-save-status" data-status={saveStatus}
+          data-unresolved={saveService.getUnresolvedCount()} role="status">
           {saveStatus === 'saving' ? t('saving')
             : saveStatus === 'saved' ? t('saved')
             : saveStatus === 'unsaved' ? t('unsaved')
@@ -457,11 +528,14 @@ export function FormDesigner({
         {hasUnpublished && <button type="button" className="primary" disabled={busy} onClick={() => void handlePublish()}>
           {t('publishApp')}
         </button>}
-        <button type="button" disabled={busy} onClick={() => setTestrunOpen(true)}>試してみる</button>
+        <button type="button" disabled={busy} onClick={() => void (async () => {
+          await flushCanvas().catch(() => undefined);
+          if (!await settleSaves() && !window.confirm(t('leaveUnsavedConfirm'))) return;
+          setTestrunOpen(true);
+        })()}>試してみる</button>
         <button type="button" onClick={() => void (async () => {
           await flushCanvas().catch(() => undefined);
-          await waitForSaves();
-          if (saveService.isDirty() && !window.confirm(t('leaveUnsavedConfirm'))) return;
+          if (!await settleSaves() && !window.confirm(t('leaveUnsavedConfirm'))) return;
           onClose();
         })()}>
           {t('backToRecords')}
@@ -501,8 +575,8 @@ export function FormDesigner({
         {publishProblems.map((problem, index) => <li key={index}>{problem.reason || problem.message}</li>)}
       </ul>
     </details>}
-    {impact && <PublishImpactPanel impact={impact} shareColleagues={shareColleagues} onShareChange={setShareColleagues}
-      busy={busy} onCancel={() => setImpact(undefined)}
+    {impact && <PublishImpactPanel impact={impact} shareColleagues={shareColleagues} onShareChange={(value) => void handleShareChange(value)}
+      busy={busy} onCancel={() => { setImpact(undefined); setShareColleagues(false); }}
       onConfirm={(acknowledged) => void runAction(async () => { await doPublish(impact, acknowledged); })} />}
     {publishedWho && <p role="status" className="notice">{t('tcPublishedUsers', { who: publishedWho })}</p>}
     {deleteWarning && <div className="warning" role="alert">
@@ -550,20 +624,37 @@ export function FormDesigner({
             externalDragging={dragging?.kind === 'palette' ? undefined : dragging}
             selected={selectedFieldId}
             onSelect={(id) => {
-              setPendingAdd(undefined);
-              setSelectedFieldId(id);
+              void (async () => {
+                // R2-A (A-M02): switching fields goes through the same
+                // unsaved-state barrier as publish/leave: wait for the
+                // queue, and if edits are still unconfirmed ask before
+                // switching away from them.
+                // R2-A (A-M01/A-M02): switching fields never loses work —
+                // every edit is retained in the save service (failed tasks
+                // and local edits alike) and the panel flushes on unmount,
+                // so after a best-effort settle the switch always proceeds.
+                // A blocking confirm here would strand the user on a field
+                // whose save is failing.
+                await settleSaves(1200);
+                setPendingAdd(undefined);
+                setSelectedFieldId(id);
+              })();
             }}
             justAddedFieldId={justAddedFieldId}
             autoEditFieldId={autoEditFieldId}
             onFlashDone={() => setJustAddedFieldId(undefined)}
             pendingPreview={pendingAdd ? { icon: pendingAdd.item.icon, name: pendingAdd.item.name[language] } : undefined}
             fields={definitions}
-            onInlinePatch={(fieldId, patch) => handleSaveField(fieldId, patch)}
+            onInlinePatch={(fieldId, patch) => handleSaveField(fieldId, patch, undefined, 'inline:' + fieldId)}
+            onInlineDraft={(fieldId, draft) => saveService.replaceLocalEdit('fields',
+              'inline:' + fieldId, 'inline:' + fieldId, !draft.trim())}
+            onInlineDiscard={(fieldId) => saveService.discardLocalEdit('inline:' + fieldId)}
             saved={layout}
             app={app}
             session={session}
             busy={busy}
             save={async (value) => {
+              if (impact) setImpact(undefined);
               await saveService.save('layout', async (baseRevision) =>
                 api<{ revision: number }>(path + '/draft/layout', token, {
                   ...json('PUT', value),
@@ -574,6 +665,9 @@ export function FormDesigner({
           />
         </div>
         <PropertyPanel
+          editorEpoch={editorEpoch}
+          onLocalEdit={(oldKey, newKey, invalid) => saveService.replaceLocalEdit('fields', oldKey, newKey, invalid)}
+          onLocalClean={(key) => saveService.discardLocalEdit(key)}
           app={app}
           token={token}
           fields={definitions}

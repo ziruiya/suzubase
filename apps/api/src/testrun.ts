@@ -1,16 +1,18 @@
 import {
-  BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Injectable, NotFoundException, Param, Post, Put, Query, UseGuards,
+  BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, Injectable, NotFoundException, Param, Post, Put, Query, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, automationRuleVersions, automationRules, automationWebhookEndpoints, eq, groupMembers, inArray, isNull,
+  and, apps, automationRuleVersions, automationRules, automationWebhookEndpoints, eq, groupMembers, inArray, isNull,
   records, sql, tenantMembers, testrunActions, testrunRecords, testrunSessions, users,
+  workflowActions, workflowDefinitions, workflowStates,
   type TenantContext, type TenantTransaction,
   withTenantTransaction,
 } from '@suzubase/db';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
+import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { identifier, parseInput } from './validation';
 
@@ -22,9 +24,15 @@ import { identifier, parseInput } from './validation';
 // webhook deliveries, never enqueues a webhook and never mints a session
 // for another identity: the "roles" here are simulated labels stored on
 // the test-run session itself, always operated by the designer user who
-// opened it. The single formal-data surface is lookup-refs, which returns
-// only {id, label} of records belonging to an app that a draft lookup
-// field explicitly references (read-only master-data reference).
+// opened it.
+//
+// Data-scope contract (R2 TRACK-B, B-M04): the DEFAULT data of a test run
+// is synthetic — shadow records created inside the session plus simulated
+// action previews. The single deliberate exception is lookup-refs: a
+// read-only master-data reference returning {id, label} of records of the
+// app a draft lookup field explicitly references, filtered by the actual
+// operator's own record- and field-level authorization (see lookupRefs).
+// The preset role never widens or narrows that authorization.
 
 const roleInput = z.strictObject({ role: z.enum(['submitter', 'approver']).optional() });
 const roleRequiredInput = z.strictObject({ role: z.enum(['submitter', 'approver']) });
@@ -48,15 +56,135 @@ function renderTemplate(template: string, data: Record<string, unknown>): string
   });
 }
 
+// R2 TRACK-B (B-M05): every shadow result carries an honesty label.
+// - 'simulated': evaluated with the real rule/condition semantics.
+// - 'potential': the action is only shown as a possibility; its full
+//   preconditions were not (or cannot be) verified here.
+// - 'indeterminate': the outcome cannot be determined in the test run.
+type Fidelity = 'simulated' | 'potential' | 'indeterminate';
+
+type ConditionItem = { fieldId: string; operator: string; value?: unknown };
+type ConditionGroup = { operator: 'and' | 'or'; groups: { conditions: ConditionItem[] }[] };
+
+function collectionOf(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
+  if (typeof value === 'string' && value) {
+    try { const parsed: unknown = JSON.parse(value); if (Array.isArray(parsed)) return parsed; } catch { /* scalar */ }
+    return [value];
+  }
+  return value === undefined || value === null || value === '' ? [] : [value];
+}
+
+function valuesEqual(a: unknown, b: unknown): boolean {
+  return String(a ?? '') === String(b ?? '');
+}
+
+/** Evaluate one automation condition item against shadow data. Returns
+ * undefined when the operator cannot be decided in the test run. */
+function evaluateCondition(data: Record<string, unknown>, item: ConditionItem): boolean | undefined {
+  const left = data[item.fieldId];
+  const right = item.value;
+  switch (item.operator) {
+    case 'empty': return left === undefined || left === null || left === '' || (Array.isArray(left) && !left.length);
+    case 'nonempty': return !(left === undefined || left === null || left === '' || (Array.isArray(left) && !left.length));
+    case 'eq': return valuesEqual(left, right);
+    case 'ne': return left !== undefined && !valuesEqual(left, right);
+    case 'contains': {
+      const values = collectionOf(left);
+      return values.length ? values.some((value) => valuesEqual(value, right))
+        : typeof left === 'string' && left.includes(String(right ?? ''));
+    }
+    case 'not_contains': {
+      const values = collectionOf(left);
+      return values.length ? !values.some((value) => valuesEqual(value, right))
+        : left === undefined || left === null || (typeof left === 'string' && !left.includes(String(right ?? '')));
+    }
+    case 'in': {
+      if (!Array.isArray(right)) return false;
+      const values = collectionOf(left);
+      return values.length ? values.some((entry) => right.some((value) => valuesEqual(entry, value)))
+        : right.some((value) => valuesEqual(left, value));
+    }
+    case 'contains_any': return Array.isArray(right) && collectionOf(left).some((entry) => right.some((value) => valuesEqual(entry, value)));
+    case 'contains_all': return Array.isArray(right) && right.every((value) => collectionOf(left).some((entry) => valuesEqual(entry, value)));
+    // 'changed_to' compares against a previous value; the shadow run keeps
+    // no before-image, so the honest answer is "cannot be determined".
+    case 'changed_to': return undefined;
+    case 'gt': case 'lt': case 'gte': case 'lte': {
+      if (left === undefined || left === null || right === null || right === undefined) return false;
+      const numeric = (value: unknown) => typeof value === 'number' || (typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value));
+      const order = numeric(left) && numeric(right)
+        ? Math.sign(Number(left) - Number(right))
+        : Math.sign(String(left).localeCompare(String(right)));
+      return item.operator === 'gt' ? order > 0 : item.operator === 'lt' ? order < 0 : item.operator === 'gte' ? order >= 0 : order <= 0;
+    }
+    default: return undefined;
+  }
+}
+
+/** Three-valued group evaluation: false beats indeterminate beats true. */
+function evaluateConditionGroup(data: Record<string, unknown>, group: ConditionGroup | undefined): boolean | undefined {
+  if (!group || !group.groups?.length) return true;
+  const results = group.groups.map(({ conditions }) => {
+    let sawIndeterminate = false;
+    for (const item of conditions) {
+      const result = evaluateCondition(data, item);
+      if (result === false) return false;
+      if (result === undefined) sawIndeterminate = true;
+    }
+    return sawIndeterminate ? undefined : true;
+  });
+  if (group.operator === 'and') {
+    if (results.some((result) => result === false)) return false;
+    if (results.some((result) => result === undefined)) return undefined;
+    return true;
+  }
+  if (results.some((result) => result === true)) return true;
+  if (results.some((result) => result === undefined)) return undefined;
+  return false;
+}
+
 @Injectable()
 export class TestrunService {
-  constructor(private readonly schema: AppSchemaService) {}
+  constructor(private readonly schema: AppSchemaService, private readonly authorization: AuthorizationService) {}
+
+  /** R2 TRACK-B (B-M06): digest of the draft generation a session is bound
+   * to — draft version plus every configuration layer that shapes the test
+   * run. Any draft edit, publish or rollback changes it. */
+  private async draftBinding(tx: TenantTransaction, context: TenantContext, appId: string,
+    app: { draftSchemaVersion: number | null; publishedSchemaVersion: number }) {
+    const version = app.draftSchemaVersion ?? app.publishedSchemaVersion;
+    const fields = await this.schema.getFields(tx, context, appId, version);
+    const snapshot = await this.schema.getVersion(tx, context, appId, version);
+    const digest = createHash('sha256').update(JSON.stringify({
+      version, fields,
+      acl: snapshot.aclConfiguration, layout: snapshot.formLayout, views: snapshot.viewConfiguration,
+      notifications: snapshot.notificationRules, categories: snapshot.categoryConfiguration,
+      actions: snapshot.actions, charts: snapshot.chartConfiguration,
+    })).digest('hex');
+    return { draftVersion: version, configDigest: digest };
+  }
 
   private async activeSession(tx: TenantTransaction, context: TenantContext, appId: string) {
     const [session] = await tx.select().from(testrunSessions).where(and(
       eq(testrunSessions.tenantId, context.tenantId), eq(testrunSessions.appId, appId),
       eq(testrunSessions.createdBy, context.userId), eq(testrunSessions.status, 'active'),
     ));
+    if (!session) return undefined;
+    // A session whose draft generation has moved on is invalid: delete it
+    // (cascading to its shadow rows) instead of resurrecting stale state.
+    // Sessions written before the binding existed (null digest) are
+    // adopted once by openSession and invalidated here on any later read
+    // path that requires a live binding.
+    if (session.configDigest) {
+      const app = await this.schema.managedApp(tx, context, appId);
+      const binding = await this.draftBinding(tx, context, appId, app);
+      if (binding.configDigest !== session.configDigest || binding.draftVersion !== session.draftVersion) {
+        await tx.delete(testrunSessions).where(and(
+          eq(testrunSessions.tenantId, context.tenantId), eq(testrunSessions.id, session.id)));
+        return undefined;
+      }
+    }
     return session;
   }
 
@@ -68,7 +196,8 @@ export class TestrunService {
       eq(testrunActions.tenantId, context.tenantId), eq(testrunActions.sessionId, session.id),
     )).orderBy(testrunActions.createdAt);
     return {
-      session: { id: session.id, appId: session.appId, role: session.role, status: session.status },
+      session: { id: session.id, appId: session.appId, role: session.role, status: session.status,
+        draftVersion: session.draftVersion, configDigest: session.configDigest },
       // Every action entry is a shadow result: executed is always false and
       // the UI labels each one 実際には送っていません／書いていません.
       records: sessionRecords.map((row) => ({
@@ -76,23 +205,34 @@ export class TestrunService {
       })),
       actions: actions.map((row) => ({
         id: row.id, recordId: row.recordId, kind: row.kind, summary: row.summary, executed: row.executed,
+        fidelity: ((row.summary as { fidelity?: string } | null)?.fidelity ?? 'potential') as Fidelity,
       })),
     };
   }
 
   openSession(context: TenantContext, appId: string, role: TestrunRole | undefined) {
     return withTenantTransaction(context, async (tx) => {
-      await this.schema.managedApp(tx, context, appId);
+      const app = await this.schema.managedApp(tx, context, appId);
+      const binding = await this.draftBinding(tx, context, appId, app);
       let session = await this.activeSession(tx, context, appId);
       if (!session) {
         [session] = await tx.insert(testrunSessions).values({
           id: randomUUID(), tenantId: context.tenantId, appId, createdBy: context.userId,
           role: role ?? 'submitter', status: 'active',
+          draftVersion: binding.draftVersion, configDigest: binding.configDigest,
         }).returning();
-      } else if (role && session.role !== role) {
-        [session] = await tx.update(testrunSessions).set({ role, updatedAt: sql`clock_timestamp()` }).where(and(
-          eq(testrunSessions.tenantId, context.tenantId), eq(testrunSessions.id, session.id),
-        )).returning();
+      } else {
+        const patch: Partial<typeof testrunSessions.$inferInsert> = {};
+        if (role && session.role !== role) patch.role = role;
+        if (session.configDigest !== binding.configDigest || session.draftVersion !== binding.draftVersion) {
+          patch.draftVersion = binding.draftVersion;
+          patch.configDigest = binding.configDigest;
+        }
+        if (Object.keys(patch).length) {
+          [session] = await tx.update(testrunSessions).set({ ...patch, updatedAt: sql`clock_timestamp()` }).where(and(
+            eq(testrunSessions.tenantId, context.tenantId), eq(testrunSessions.id, session.id),
+          )).returning();
+        }
       }
       return this.payload(tx, context, session);
     });
@@ -138,6 +278,7 @@ export class TestrunService {
     const versions = await tx.select({
       ruleId: automationRuleVersions.ruleId, version: automationRuleVersions.version,
       status: automationRuleVersions.status, trigger: automationRuleVersions.trigger,
+      conditions: automationRuleVersions.conditions,
       actions: automationRuleVersions.actions,
     }).from(automationRuleVersions).innerJoin(automationRules, and(
       eq(automationRules.tenantId, automationRuleVersions.tenantId),
@@ -147,10 +288,24 @@ export class TestrunService {
       eq(automationRuleVersions.tenantId, context.tenantId), eq(automationRuleVersions.appId, appId),
       eq(automationRules.enabled, true), isNull(automationRules.archivedAt),
     )).orderBy(automationRuleVersions.version);
-    // Latest version per rule wins; a draft version shadows the published
-    // one so the designer tests what they are about to publish.
-    const latest = new Map<string, typeof versions[number]>();
-    for (const row of versions) latest.set(row.ruleId, row);
+    // R2 TRACK-B (B-M05): version selection is explicit. The effective
+    // version is the newest PUBLISHED one; a newer DRAFT is what the
+    // designer is preparing, so it is used but every result is downgraded
+    // to 'potential' (未検証) — an archived-only rule never fires.
+    const chosen = new Map<string, { row: typeof versions[number]; draftOnly: boolean }>();
+    const byRule = new Map<string, typeof versions>();
+    for (const row of versions) byRule.set(row.ruleId, [...(byRule.get(row.ruleId) ?? []), row]);
+    for (const [ruleId, rows] of byRule) {
+      const published = rows.filter((row) => row.status === 'published');
+      const drafts = rows.filter((row) => row.status === 'draft');
+      if (published.length) {
+        const newestPublished = published[published.length - 1];
+        const newerDraft = drafts.find((row) => row.version > newestPublished.version);
+        chosen.set(ruleId, newerDraft ? { row: newerDraft, draftOnly: true } : { row: newestPublished, draftOnly: false });
+      } else if (drafts.length) {
+        chosen.set(ruleId, { row: drafts[drafts.length - 1], draftOnly: true });
+      }
+    }
     const created: typeof testrunActions.$inferSelect[] = [];
     const push = async (kind: string, summary: Record<string, unknown>) => {
       const [row] = await tx.insert(testrunActions).values({
@@ -159,8 +314,25 @@ export class TestrunService {
       }).returning();
       created.push(row);
     };
-    for (const rule of latest.values()) {
+    for (const { row: rule, draftOnly } of chosen.values()) {
       if (rule.trigger.eventType !== 'record.created') continue;
+      // Trigger conditions are really evaluated against the shadow data:
+      // a rule whose conditions do not hold produces no actions, and a
+      // rule whose conditions cannot be decided is reported as
+      // indeterminate instead of a confident simulation.
+      const snapshotResult = evaluateConditionGroup(data, rule.conditions?.eventSnapshot as ConditionGroup | undefined);
+      const currentResult = evaluateConditionGroup(data, rule.conditions?.currentState as ConditionGroup | undefined);
+      const conditionResult = snapshotResult === false || currentResult === false ? false
+        : snapshotResult === undefined || currentResult === undefined ? undefined : true;
+      if (conditionResult === false) continue;
+      if (conditionResult === undefined) {
+        await push('other', {
+          actionType: 'automation-rule', ruleId: rule.ruleId, fidelity: 'indeterminate',
+          note: '自動化の条件を試し用では判定できませんでした。正式な動作は未検証です。',
+        });
+        continue;
+      }
+      const baseFidelity: Fidelity = draftOnly ? 'potential' : 'simulated';
       for (const action of rule.actions) {
         if (action.type === 'CREATE_RECORD' && action.targetAppId) {
           const mapped: Record<string, unknown> = {};
@@ -173,7 +345,7 @@ export class TestrunService {
             data: mapped, status: 'draft', createdByRole: 'automation',
           }).returning();
           await push('create_record', {
-            targetAppId: action.targetAppId, data: mapped, shadowRecordId: shadow.id,
+            targetAppId: action.targetAppId, data: mapped, shadowRecordId: shadow.id, fidelity: baseFidelity,
             note: '試し用スペースの中だけで作成しました。正式なアプリには書いていません。',
           });
         } else if (action.type === 'NOTIFY') {
@@ -206,7 +378,7 @@ export class TestrunService {
           await push('notify', {
             recipients: [...wanted].map((id) => ({ userId: id, name: byId.get(id) ?? (id === 'role:approver' ? 'テスト承認者（試し用）' : id) })),
             title: renderTemplate(notify.title ?? '', data),
-            body: renderTemplate(notify.body ?? '', data),
+            body: renderTemplate(notify.body ?? '', data), fidelity: baseFidelity,
             note: '通知は送っていません。宛先と内容のプレビューだけを表示しています。',
           });
         } else if (action.type === 'WEBHOOK') {
@@ -215,23 +387,44 @@ export class TestrunService {
               eq(automationWebhookEndpoints.id, action.webhook.endpointId))) : [];
           await push('webhook', {
             endpointId: action.webhook?.endpointId ?? null,
-            endpointUrl: endpoint?.url ?? null,
+            endpointUrl: endpoint?.url ?? null, fidelity: baseFidelity,
             payloadSummary: { recordId, fields: Object.fromEntries(Object.entries(data).map(([key, value]) => [key, value])) },
             note: 'Webhookは呼んでいません。送信先とペイロードの要約だけを表示しています。',
           });
         } else if (action.type === 'UPDATE_FIELDS') {
-          const updates = (action.updates ?? []).map((update) => ({
-            fieldId: update.fieldId, mode: update.mode,
-            value: update.mode === 'copy' && update.sourceFieldId ? data[update.sourceFieldId] ?? null : update.value ?? null,
-          }));
-          await push('update_fields', { updates, note: '試し用の記録の中だけで更新しました。' });
+          // R2 TRACK-B (B-M05): set/clear/copy/increment/decrement are
+          // computed with their real semantics; anything that cannot be
+          // computed exactly is indeterminate and changes nothing.
+          const updates: { fieldId: string; mode: string; value: unknown }[] = [];
+          let indeterminate = false;
+          for (const update of action.updates ?? []) {
+            if (update.mode === 'copy') {
+              updates.push({ fieldId: update.fieldId, mode: update.mode, value: update.sourceFieldId ? data[update.sourceFieldId] ?? null : null });
+            } else if (update.mode === 'set') {
+              updates.push({ fieldId: update.fieldId, mode: update.mode, value: update.value ?? null });
+            } else if (update.mode === 'clear') {
+              updates.push({ fieldId: update.fieldId, mode: update.mode, value: null });
+            } else if (update.mode === 'increment' || update.mode === 'decrement') {
+              const current = Number(data[update.fieldId] ?? 0);
+              const delta = Number(update.value);
+              if (!Number.isFinite(current) || !Number.isFinite(delta)) { indeterminate = true; break; }
+              updates.push({ fieldId: update.fieldId, mode: update.mode,
+                value: String(update.mode === 'increment' ? current + delta : current - delta) });
+            } else { indeterminate = true; break; }
+          }
+          if (indeterminate) {
+            await push('update_fields', { updates: [], fidelity: 'indeterminate',
+              note: 'この項目更新は試し用では正確に計算できないため、結果は未検証です。' });
+          } else {
+            await push('update_fields', { updates, fidelity: baseFidelity, note: '試し用の記録の中だけで更新しました。' });
+          }
         } else if (action.type === 'ADVANCE_WORKFLOW') {
           await push('advance_workflow', {
-            workflowActionId: action.workflowActionId ?? null,
-            note: '試し用スペースの中だけで進めました。正式な記録の状態は変えていません。',
+            workflowActionId: action.workflowActionId ?? null, fidelity: 'potential',
+            note: '試し用スペースの中だけで進めました。正式な記録の状態は変えていません（フローの詳細条件は未検証です）。',
           });
         } else {
-          await push('other', { actionType: action.type, note: '試し用では実行していません。' });
+          await push('other', { actionType: action.type, fidelity: 'potential', note: '試し用では実行していません。' });
         }
       }
     }
@@ -248,6 +441,42 @@ export class TestrunService {
       const known = new Set(fields.map((field) => field.fieldId));
       for (const key of Object.keys(data)) {
         if (!known.has(key)) throw new BadRequestException(`Unknown field: ${key}`);
+      }
+      // R2 TRACK-B (B-M05): the shadow create applies the same basic
+      // contract as the formal create — required fields, option membership,
+      // numeric shape and read-only (calculation/layout) fields — instead
+      // of accepting anything with a known field id.
+      const problems: { fieldId: string; reason: string }[] = [];
+      const isEmpty = (value: unknown) => value === undefined || value === null || value === ''
+        || (Array.isArray(value) && !value.length);
+      for (const field of fields) {
+        if (field.type === 'layout') continue;
+        const value = data[field.fieldId];
+        if (field.type === 'calculation' || field.type === 'related') {
+          if (!isEmpty(value)) problems.push({ fieldId: field.fieldId, reason: 'read-only-field' });
+          continue;
+        }
+        if (field.required && isEmpty(value)) {
+          problems.push({ fieldId: field.fieldId, reason: 'required' });
+          continue;
+        }
+        if (isEmpty(value)) continue;
+        if (field.type === 'number' && !(typeof value === 'number' || (typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value)))) {
+          problems.push({ fieldId: field.fieldId, reason: 'not-a-number' });
+        }
+        if ((field.type === 'select' || field.type === 'radio')
+          && field.options.length && !field.options.some((option) => option.value === String(value))) {
+          problems.push({ fieldId: field.fieldId, reason: 'option-not-allowed' });
+        }
+        if ((field.type === 'checkbox' || field.type === 'multiselect') && field.options.length) {
+          const values = collectionOf(value).map(String);
+          if (values.some((entry) => !field.options.some((option) => option.value === entry))) {
+            problems.push({ fieldId: field.fieldId, reason: 'option-not-allowed' });
+          }
+        }
+      }
+      if (problems.length) {
+        throw new BadRequestException({ message: 'Test-run record failed validation', problems });
       }
       const [record] = await tx.insert(testrunRecords).values({
         id: randomUUID(), tenantId: context.tenantId, sessionId: session.id, appId,
@@ -269,7 +498,8 @@ export class TestrunService {
       }
       return {
         record: { id: current.id, appId: current.appId, data: current.data, status: current.status, createdByRole: current.createdByRole },
-        actions: actions.map((row) => ({ id: row.id, recordId: row.recordId, kind: row.kind, summary: row.summary, executed: row.executed })),
+        actions: actions.map((row) => ({ id: row.id, recordId: row.recordId, kind: row.kind, summary: row.summary, executed: row.executed,
+          fidelity: ((row.summary as { fidelity?: string } | null)?.fidelity ?? 'potential') as Fidelity })),
       };
     });
   }
@@ -284,6 +514,37 @@ export class TestrunService {
         eq(testrunRecords.id, recordId),
       ));
       if (!record) throw new NotFoundException('Test-run record not found');
+      // R2 TRACK-B (B-M05): when the app runs a real published workflow,
+      // the fixed preset chain must not contradict it. If the published
+      // workflow has no such transition, the outcome is indeterminate —
+      // the shadow record does not move and no success is claimed.
+      const [appRow] = await tx.select({ workflowEnabled: apps.workflowEnabled })
+        .from(apps).where(and(
+          eq(apps.tenantId, context.tenantId), eq(apps.id, appId)));
+      if (appRow?.workflowEnabled) {
+        const [definition] = await tx.select().from(workflowDefinitions).where(and(
+          eq(workflowDefinitions.tenantId, context.tenantId), eq(workflowDefinitions.appId, appId),
+          eq(workflowDefinitions.status, 'published'),
+        )).orderBy(sql`${workflowDefinitions.version} DESC`).limit(1);
+        if (definition) {
+          const states = await tx.select().from(workflowStates).where(and(
+            eq(workflowStates.tenantId, context.tenantId), eq(workflowStates.appId, appId),
+            eq(workflowStates.workflowId, definition.id)));
+          const byCode = new Map(states.map((state) => [state.code, state]));
+          const from = byCode.get(record.status);
+          const target = byCode.get(to);
+          const actions = from && target ? await tx.select().from(workflowActions).where(and(
+            eq(workflowActions.tenantId, context.tenantId), eq(workflowActions.appId, appId),
+            eq(workflowActions.workflowId, definition.id),
+            eq(workflowActions.fromStateId, from.id), eq(workflowActions.toStateId, target.id))) : [];
+          if (!actions.length) {
+            throw new ConflictException({
+              message: 'The published workflow does not define this transition; the test run cannot determine the outcome',
+              fidelity: 'indeterminate', from: record.status, to,
+            });
+          }
+        }
+      }
       const step = TRANSITIONS[record.status as TestrunStatus];
       if (!step || step.to !== to) {
         throw new BadRequestException(`Cannot move a ${record.status} test-run record to ${to}`);
@@ -300,9 +561,9 @@ export class TestrunService {
         id: randomUUID(), tenantId: context.tenantId, sessionId: session.id, recordId,
         kind: 'workflow',
         summary: {
-          from: record.status, to, actorRole: session.role,
+          from: record.status, to, actorRole: session.role, fidelity: 'potential',
           assignee: to === 'submitted' ? 'テスト承認者（試し用）' : session.role === 'approver' ? 'テスト承認者（試し用）' : '普通填报者（試し用）',
-          note: '担当は試し用の模擬身份です。真人には通知を送っていません。',
+          note: '担当は試し用の模擬身份です。真人には通知を送っていません。状態遷移は簡易フローでの模擬です。',
         },
         executed: false,
       });
@@ -318,20 +579,38 @@ export class TestrunService {
       const field = fields.find((entry) => entry.fieldId === fieldId);
       if (!field?.lookup) throw new BadRequestException('Field is not a lookup field');
       const targetAppId = field.lookup.appId;
-      const targetApp = await this.schema.managedApp(tx, context, targetAppId);
-      const targetFields = await this.schema.getFields(tx, context, targetAppId, targetApp.publishedSchemaVersion);
-      const displayField = targetFields.find((entry) => entry.fieldId === field.lookup?.keyFieldId)
-        ?? targetFields.find((entry) => entry.type !== 'layout' && entry.type !== 'lookup') ?? targetFields[0];
-      // Read-only master-data reference: id + display label only. No other
-      // formal field values leave through the test-run surface.
+      // R2 TRACK-B (B-M04): formal Lookup references are the ONE deliberate
+      // exception to the synthetic-data default, and they are scoped to the
+      // ACTUAL OPERATOR (never the preset test-run role, never mere app
+      // management): the operator must be able to view the target app, only
+      // records the operator may view are candidates, and the label comes
+      // solely from the lookup key field — hidden by field ACL, there is
+      // no label and no fallback to some other field's value.
+      const { access } = await this.schema.access(tx, context, targetAppId, 'view');
+      // The target app is read WITHOUT managedApp: requiring 'manage' on
+      // the target would both leak its existence to non-managers and deny
+      // legitimate viewers. Only the published version is ever read.
+      const [targetApp] = await tx.select({ publishedSchemaVersion: apps.publishedSchemaVersion })
+        .from(apps).where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, targetAppId))).limit(1);
+      if (!targetApp) throw new BadRequestException('Lookup target app is not available');
+      const targetFields = await this.schema.getFields(tx, context, targetAppId,
+        targetApp.publishedSchemaVersion);
+      const displayField = targetFields.find((entry) => entry.fieldId === field.lookup?.keyFieldId);
+      if (!displayField) throw new BadRequestException('Lookup key field is not available');
+      const labelAllowed = this.authorization.fieldDecision(access, displayField.fieldId, 'view').allowed;
+      const recordGate = this.authorization.recordScope(access, 'view');
       const rows = await tx.select({ id: records.id, data: records.data }).from(records).where(and(
         eq(records.tenantId, context.tenantId), eq(records.appId, targetAppId), isNull(records.deletedAt),
+        recordGate,
       )).limit(100);
       return {
-        fieldId, targetAppId, readOnly: true,
+        fieldId, targetAppId, readOnly: true, source: 'formal-authorized' as const,
         items: rows.map((row) => ({
           id: row.id,
-          label: displayField ? String((row.data as Record<string, unknown>)[displayField.fieldId] ?? row.id) : row.id,
+          label: labelAllowed
+            ? String((row.data as Record<string, unknown>)[displayField.fieldId] ?? row.id)
+            : null,
+          ...(labelAllowed ? {} : { labelHidden: true }),
         })),
       };
     });

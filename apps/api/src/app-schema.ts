@@ -1,14 +1,14 @@
 import { validateListView } from './list-view';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Headers, Injectable, NotFoundException,
   Delete, Param, Patch, Post, Put, Query, ServiceUnavailableException, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, appFavorites, appGroups, appPurgeTasks, apps, appCounters, appVersions, eq, records, fields, isNull, lte, memberGroups, organizations, or, recordReferences, recordUniqueValues, spaceAuditEvents, spaces, sql, tenantMembers, users, workflowDefinitions, TenantContext, TenantTransaction, withTenantTransaction,
+  and, appFavorites, appGroups, appPurgeTasks, apps, appCounters, appVersions, automationRules, automationRuleVersions, eq, records, fields, isNull, lte, memberGroups, organizations, or, recordReferences, recordUniqueValues, spaceAuditEvents, spaces, sql, tenantMembers, testrunSessions, users, workflowDefinitions, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
-import { AclConfiguration, AppAction, autoNumberHelp, calculationDisplayFormats, defaultNowSentinel, fieldContract, fieldTypes, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, optionFieldTypes, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, SavedView, type AssigneeSource, type WorkflowAction, type WorkflowState, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
+import { AclConfiguration, AppAction, appActions, autoNumberHelp, calculationDisplayFormats, defaultNowSentinel, fieldContract, fieldTypes, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, optionFieldTypes, recordActions, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, SavedView, type AssigneeSource, type WorkflowAction, type WorkflowState, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { AuthorizationService, formulaReferences, RecordAccess } from './authorization';
 import { AllowApiToken, AllowOAuth, AuthenticatedTenant, SessionGuard } from './identity';
@@ -247,11 +247,18 @@ const previewInput = z.strictObject({
 const publishInput = z.strictObject({
   migration: migrationInput.optional(),
   expectedBaseVersion: z.int().min(1).optional(),
+  expectedImpactDigest: z.string().min(8).max(128).optional(),
   acknowledgeLowRiskUnknowns: z.array(z.string().min(1).max(200)).max(50).optional(),
+  shareWithColleagues: z.boolean().optional(),
+});
+const impactInput = z.strictObject({
   shareWithColleagues: z.boolean().optional(),
 });
 const compareInput = z.strictObject({
   userId: identifier, recordId: identifier.optional(),
+});
+const recheckInput = z.strictObject({
+  userId: identifier, recordId: identifier.optional(), draftVersion: z.int().min(1).optional(),
 });
 const dependencyInput = z.strictObject({
   fieldId: identifier, optionValue: z.string().min(1).max(4000).optional(),
@@ -265,12 +272,55 @@ const takeoverInput = z.strictObject({
 
 export const appHttp = {
   createAppInput, appInput, settingsInput, lifecycleInput, fieldInput, fieldPatch, layoutInput, option, numbering, lookupInput, relatedInput, tableInput,
-  formLayoutInput, viewInput, defaultViewInput, aclInput, previewInput, publishInput, compareInput, dependencyInput, binQuery, fieldAttributes, actionsInput,
+  formLayoutInput, viewInput, defaultViewInput, aclInput, previewInput, publishInput, impactInput, compareInput, recheckInput, dependencyInput, binQuery, fieldAttributes, actionsInput,
   takeoverInput,
 };
 
 
 type AppVersionRow = typeof appVersions.$inferSelect;
+
+/** R2 TRACK-B (B-M01): the colleagues-sharing ACL additions, as a pure
+ * function so the publish impact statement can price them into the digest
+ * before anything is written. */
+export function aclWithColleagueShare(acl: AclConfiguration): AclConfiguration {
+  const next: AclConfiguration = JSON.parse(JSON.stringify(acl)) as AclConfiguration;
+  const has = (layer: 'app' | 'record', action: string) => next[layer].some((rule) =>
+    rule.action === action && rule.subject.kind === 'everyone');
+  if (!has('app', 'view')) next.app.push({ id: randomUUID(), action: 'view', subject: { kind: 'everyone' } } as AclConfiguration['app'][number]);
+  if (!has('record', 'view')) next.record.push({ id: randomUUID(), action: 'view', subject: { kind: 'everyone' }, conditions: [] } as AclConfiguration['record'][number]);
+  if (!has('app', 'create')) next.app.push({ id: randomUUID(), action: 'create', subject: { kind: 'everyone' } } as AclConfiguration['app'][number]);
+  return next;
+}
+
+/** Deterministic digest over everything a publish would make live: field
+ * definitions plus every configuration layer of the draft snapshot, with
+ * the sharing intent folded in. Rule ids inside the ACL are excluded so a
+ * re-generated share rule does not churn the digest. */
+export function draftContentDigest(input: {
+  baseVersion: number; draftVersion: number; fields: unknown; snapshot: AppVersionRow;
+  acl: AclConfiguration; shareWithColleagues: boolean;
+}): string {
+  const stripIds = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(stripIds);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+        .filter(([key]) => key !== 'id').sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, entry]) => [key, stripIds(entry)]));
+    }
+    return value;
+  };
+  const payload = {
+    baseVersion: input.baseVersion, draftVersion: input.draftVersion, shareWithColleagues: input.shareWithColleagues,
+    fields: stripIds(input.fields),
+    acl: stripIds(input.acl),
+    formLayout: stripIds(input.snapshot.formLayout), viewConfiguration: stripIds(input.snapshot.viewConfiguration),
+    notificationRules: stripIds(input.snapshot.notificationRules),
+    categoryConfiguration: stripIds(input.snapshot.categoryConfiguration),
+    actions: stripIds(input.snapshot.actions), chartConfiguration: stripIds(input.snapshot.chartConfiguration),
+    fieldEdits: stripIds(input.snapshot.fieldEdits),
+  };
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+}
 
 export interface AppStructureSnapshot {
   sourceAppId: string;
@@ -1326,7 +1376,12 @@ export class AppSchemaService {
         fieldEdits, formLayout: patch ? formLayout : withoutLayoutField(formLayout, fieldId),
       }).where(this.versionScope(context, appId, version));
       const revision = await this.bumpDraftRevision(tx, context, appId);
-      return edited ? { ...edited, revision } : { fieldId, deleted: true, revision };
+      if (edited) return { ...edited, revision };
+      // R2-A (A-M04): deleting a field also rewrites the layout, so the
+      // layout channel revision must advance too — a stale layout save from
+      // another window is then rejected instead of resurrecting the field.
+      const layoutRevision = await this.bumpDraftRevision(tx, context, appId, 'layout');
+      return { fieldId, deleted: true, revision, layoutRevision };
     });
   }
 
@@ -1378,38 +1433,30 @@ export class AppSchemaService {
   }
 
   async publish(context: TenantContext, appId: string, migration?: MigrationStrategy, transaction?: TenantTransaction,
-    guard?: { expectedBaseVersion?: number; acknowledgeLowRiskUnknowns?: string[]; shareWithColleagues?: boolean }) {
+    guard?: { expectedBaseVersion?: number; expectedImpactDigest?: string; acknowledgeLowRiskUnknowns?: string[]; shareWithColleagues?: boolean }) {
     const result = await this.inTransaction(context, transaction, async (tx) => {
       await lockSchemaChanges(tx, context);
       const app = await this.managedApp(tx, context, appId);
       const version = app.draftSchemaVersion;
       if (version === null) throw new ConflictException('No draft to publish');
-      if (guard?.expectedBaseVersion !== undefined) {
-        const impact = await this.computeImpact(tx, context, app);
-        if (guard.expectedBaseVersion !== app.publishedSchemaVersion) {
-          throw new ConflictException({ message: 'Publish impact is stale and was recomputed against the current published version', staleImpact: true, impact });
-        }
-        const blocking = (impact.unknowns as { level: string }[]).filter(({ level }) => level === 'blocking');
-        if (blocking.length) {
-          throw new ConflictException({ message: 'Publish is blocked by unverified items', blockingUnknowns: blocking, impact });
-        }
-        const unacknowledged = (impact.unknowns as { id: string; level: string }[])
-          .filter(({ level }) => level === 'low')
-          .filter(({ id }) => !(guard.acknowledgeLowRiskUnknowns ?? []).includes(id));
-        if (unacknowledged.length) {
-          throw new ConflictException({ message: 'Unverified low-risk items require confirmation before publishing', unacknowledgedUnknowns: unacknowledged, impact });
-        }
+      // R2 TRACK-B (B-M01): the publish guard is a server-side invariant, not
+      // an opt-in. The impact statement is ALWAYS recomputed against the
+      // live draft (sharing intent included); blocking unknowns refuse the
+      // publish no matter which API shape the caller used, and a supplied
+      // base version / impact digest must still match the draft the caller
+      // actually reviewed — editing the draft after the panel opened (even
+      // on the same published base) invalidates earlier confirmations.
+      const impact = await this.computeImpact(tx, context, app, { shareWithColleagues: guard?.shareWithColleagues });
+      if (guard?.expectedBaseVersion !== undefined && guard.expectedBaseVersion !== app.publishedSchemaVersion) {
+        throw new ConflictException({ message: 'Publish impact is stale and was recomputed against the current published version', staleImpact: true, impact });
       }
-      if (guard?.shareWithColleagues) {
-        const draftSnapshot = await this.getVersion(tx, context, appId, version);
-        const acl = draftSnapshot.aclConfiguration;
-        const has = (layer: 'app' | 'record', action: string) => acl[layer].some((rule) =>
-          rule.action === action && rule.subject.kind === 'everyone');
-        if (!has('app', 'view')) acl.app.push({ id: randomUUID(), action: 'view', subject: { kind: 'everyone' } } as typeof acl.app[number]);
-        if (!has('record', 'view')) acl.record.push({ id: randomUUID(), action: 'view', subject: { kind: 'everyone' }, conditions: [] } as typeof acl.record[number]);
-        if (!has('app', 'create')) acl.app.push({ id: randomUUID(), action: 'create', subject: { kind: 'everyone' } } as typeof acl.app[number]);
-        await tx.update(appVersions).set({ aclConfiguration: acl }).where(this.versionScope(context, appId, version));
+      if (guard?.expectedImpactDigest !== undefined && guard.expectedImpactDigest !== impact.impactDigest) {
+        throw new ConflictException({ message: 'Publish impact is stale and was recomputed against the current draft', staleImpact: true, impact });
       }
+      // The blocking-unknown gate is enforced below, after the classic
+      // dependency problems have been computed, so a publish refused for
+      // dependency reasons keeps its established problem report shape and
+      // a publish refused by the impact gate carries both reports.
       const previous = await this.getVersion(tx, context, appId, app.publishedSchemaVersion);
       const draft = await this.getVersion(tx, context, appId, version);
       const currentFields = await this.getFields(tx, context, appId, app.publishedSchemaVersion);
@@ -1447,6 +1494,24 @@ export class AppSchemaService {
       if (!validLayout(draft.formLayout, draftFields)) {
         dependencyProblems.push({ fieldId: '', dependency: 'layout', reason: 'Update invalid layout references' });
       }
+      // R2 TRACK-B (B-M01): the impact gate. Blocking unknowns refuse the
+      // publish no matter which API shape the caller used; when classic
+      // dependency problems also exist they ride along in the established
+      // report fields so existing consumers keep working.
+      const blocking = (impact.unknowns as { level: string }[]).filter(({ level }) => level === 'blocking');
+      if (blocking.length) {
+        throw new ConflictException({ message: 'Publish is blocked by unverified items', blockingUnknowns: blocking, impact,
+          problems: dependencyProblems, skippedDependencies: [] });
+      }
+      const guardSupplied = guard?.expectedBaseVersion !== undefined || guard?.expectedImpactDigest !== undefined;
+      if (guardSupplied) {
+        const unacknowledged = (impact.unknowns as { id: string; level: string }[])
+          .filter(({ level }) => level === 'low')
+          .filter(({ id }) => !(guard.acknowledgeLowRiskUnknowns ?? []).includes(id));
+        if (unacknowledged.length) {
+          throw new ConflictException({ message: 'Unverified low-risk items require confirmation before publishing', unacknowledgedUnknowns: unacknowledged, impact });
+        }
+      }
       const existing = new Map(currentFields.map((field) => [field.fieldId, field]));
       const destructive = isDestructive(currentFields, draftFields) || draftFields.some(({ fieldId, formula, searchMode, type }) => {
         const old = existing.get(fieldId);
@@ -1473,7 +1538,16 @@ export class AppSchemaService {
       };
       const disclosedIssues = await disclose(issues);
       const disclosedRepairs = await disclose(repaired);
-      const changes = JSON.stringify([draftFields, draft.formLayout, draft.viewConfiguration, draft.aclConfiguration, draft.notificationRules, draft.categoryConfiguration, draft.actions, draft.chartConfiguration]) !==
+      // R2 merge fix: the no-changes gate must judge the draft AS IT WILL BE
+      // PUBLISHED — the same effective ACL computeImpact prices into the
+      // impact digest (B-M01). Comparing the pre-share draft ACL here made a
+      // share-only publish (no other draft change) read as 'Draft has no
+      // changes' and refuse, even though the confirmed impact reported the
+      // sharing change. aclWithColleagueShare is idempotent, so an already
+      // shared draft still compares equal and a true no-change publish is
+      // still refused.
+      const effectiveDraftAcl = guard?.shareWithColleagues ? aclWithColleagueShare(draft.aclConfiguration) : draft.aclConfiguration;
+      const changes = JSON.stringify([draftFields, draft.formLayout, draft.viewConfiguration, effectiveDraftAcl, draft.notificationRules, draft.categoryConfiguration, draft.actions, draft.chartConfiguration]) !==
         JSON.stringify([currentFields, previous.formLayout, previous.viewConfiguration, previous.aclConfiguration, previous.notificationRules, previous.categoryConfiguration, previous.actions, previous.chartConfiguration]);
       const scope = and(eq(apps.tenantId, context.tenantId), eq(apps.id, appId));
       const needsMigration = destructive && plan.length > 0 && !migration;
@@ -1494,10 +1568,29 @@ export class AppSchemaService {
           skippedDependencies: [],
         } };
       }
+      // R2 TRACK-B (B-M01): the colleagues-sharing ACL is written only now —
+      // after every validation gate has passed — inside the same
+      // transaction, so a failed publish can never leave an unconfirmed
+      // sharing grant behind in the draft.
+      if (guard?.shareWithColleagues) {
+        const draftSnapshot = await this.getVersion(tx, context, appId, version);
+        const shared = aclWithColleagueShare(draftSnapshot.aclConfiguration);
+        await tx.update(appVersions).set({ aclConfiguration: shared }).where(this.versionScope(context, appId, version));
+      }
       await tx.update(apps).set({ draftStatus: 'publishable' }).where(scope);
       const [published] = await tx.update(apps).set({
-        publishedSchemaVersion: version, draftSchemaVersion: null, draftStatus: null, draftRevision: 0, draftLayoutRevision: 0,
+        // R2-A (A-M03): revisions are monotonic across draft lifecycles —
+        // publishing ADVANCES both counters instead of resetting them to
+        // 0, so a stale window from the previous draft cycle can never
+        // present a base revision that aliases the next cycle (no ABA).
+        publishedSchemaVersion: version, draftSchemaVersion: null, draftStatus: null,
+        draftRevision: sql`${apps.draftRevision} + 1`, draftLayoutRevision: sql`${apps.draftLayoutRevision} + 1`,
       }).where(scope).returning();
+      // R2 TRACK-B (B-M06): test-run sessions are bound to the draft
+      // generation; a successful publish ends them server-side instead of
+      // relying on the browser's best-effort DELETE.
+      await tx.delete(testrunSessions).where(and(
+        eq(testrunSessions.tenantId, context.tenantId), eq(testrunSessions.appId, appId)));
       const confirmation = { ...published, skippedDependencies: [], resolvedDependencies: workflow.resolved };
       const report = plan.length ? await this.applyMigration(tx, context, appId, version, draftFields, plan, disclosedRepairs, migration!) : undefined;
       await moveToAdministratorPool(tx, context, appId, workflow.pool);
@@ -1999,62 +2092,149 @@ export class AppSchemaService {
     return withTenantTransaction(context, async (tx) => {
       const app = await this.managedApp(tx, context, appId);
       const publishedFields = await this.getFields(tx, context, appId, app.publishedSchemaVersion);
-      const published = await this.authorization.preview(tx, context, appId, target,
-        { recordId: selection.recordId }, publishedFields);
       const draftVersion = app.draftSchemaVersion ?? app.publishedSchemaVersion;
       const draftFields = draftVersion === app.publishedSchemaVersion ? publishedFields
         : await this.getFields(tx, context, appId, draftVersion);
-      const draft = await this.authorization.previewVersion(tx, context, appId, target,
-        { recordId: selection.recordId }, draftFields, draftVersion);
-      const state = (side: typeof published | typeof draft, scope: 'app' | 'record', action: string) => {
-        const ind = (side as typeof draft).indeterminate?.some((item) => item.scope === scope && item.action === action);
+      // R2 TRACK-B (B-M03): both sides run through engines with the same
+      // semantics (published = preview, draft = previewVersion, which now
+      // mirrors the space boundary, guest handling and workflow-repair
+      // rule). A target whose membership is missing or disabled cannot be
+      // evaluated at all: every cell is indeterminate, never a fabricated
+      // allowed/denied.
+      const [member] = await tx.select({ disabledAt: tenantMembers.disabledAt }).from(tenantMembers)
+        .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, target)));
+      const memberInvalid = !member || member.disabledAt !== null;
+      const synthetic = (reason: string) => ({
+        app: Object.fromEntries(appActions.map((action) => [action, { allowed: false, matched: [] as string[] }])),
+        record: Object.fromEntries(recordActions.map((action) => [action, { allowed: false, matched: [] as string[] }])),
+        fields: {},
+        indeterminate: [...appActions.map((action) => ({ scope: 'app', action, object: target, reason, nextStep: 'choose-an-active-member' })),
+          ...recordActions.map((action) => ({ scope: 'record', action, object: target, reason, nextStep: 'choose-an-active-member' }))],
+      });
+      const published = memberInvalid ? synthetic('member-inactive-or-missing')
+        : await this.authorization.preview(tx, context, appId, target,
+          { recordId: selection.recordId }, publishedFields);
+      const draft = memberInvalid ? synthetic('member-inactive-or-missing')
+        : await this.authorization.previewVersion(tx, context, appId, target,
+          { recordId: selection.recordId }, draftFields, draftVersion);
+      // Without a selected record — or with an id that is not a record of
+      // this app — record-level cells are indeterminate on BOTH sides; the
+      // engines' default "denied" must not be presented as a fact.
+      let recordProblem: { reason: string; nextStep: string } | undefined;
+      if (!selection.recordId) recordProblem = { reason: 'no-record-selected', nextStep: 'select-a-record' };
+      else {
+        const [exists] = await tx.select({ id: records.id }).from(records).where(and(
+          eq(records.tenantId, context.tenantId), eq(records.appId, appId),
+          eq(records.id, selection.recordId), isNull(records.deletedAt)));
+        if (!exists) recordProblem = { reason: 'record-not-found', nextStep: 'select-a-record' };
+      }
+      const publishedIndeterminate = [...((published as typeof draft).indeterminate ?? [])];
+      const draftIndeterminate = [...(draft.indeterminate ?? [])];
+      if (recordProblem) {
+        for (const action of recordActions) {
+          publishedIndeterminate.push({ scope: 'record', action, object: selection.recordId ?? 'record', ...recordProblem });
+          draftIndeterminate.push({ scope: 'record', action, object: selection.recordId ?? 'record', ...recordProblem });
+        }
+      }
+      const state = (side: typeof published | typeof draft, indeterminate: typeof draftIndeterminate,
+        scope: 'app' | 'record', action: string) => {
+        if (scope === 'record' && recordProblem) return 'indeterminate' as const;
+        const ind = indeterminate.some((item) => item.scope === scope && item.action === action);
         if (ind) return 'indeterminate' as const;
         return side[scope][action as keyof typeof side[typeof scope]].allowed ? 'allowed' as const : 'denied' as const;
       };
       const rows = [
         ...(['view', 'create', 'edit', 'delete'] as const).map((action) => ({
           key: `app.${action}`, scope: 'app' as const, action,
-          published: state(published, 'app', action), draft: state(draft, 'app', action),
+          published: state(published, publishedIndeterminate, 'app', action), draft: state(draft, draftIndeterminate, 'app', action),
           matchedPublished: published.app[action].matched, matchedDraft: draft.app[action].matched,
         })),
         ...(['view', 'edit', 'delete'] as const).map((action) => ({
           key: `record.${action}`, scope: 'record' as const, action,
-          published: state(published, 'record', action), draft: state(draft, 'record', action),
+          published: state(published, publishedIndeterminate, 'record', action), draft: state(draft, draftIndeterminate, 'record', action),
           matchedPublished: published.record[action].matched, matchedDraft: draft.record[action].matched,
         })),
       ].map((row) => ({ ...row, changed: row.published !== row.draft }));
+      // The raw engine payloads (full field decision maps) are NOT part of
+      // the comparison contract: callers receive rows, the summary and the
+      // indeterminate items only, so nothing beyond the comparison's own
+      // authorization boundary leaks through this surface.
       return {
         targetUserId: target, recordId: selection.recordId ?? null,
         publishedVersion: app.publishedSchemaVersion, draftVersion,
-        published, draft, rows,
-        indeterminate: { published: [] as unknown[], draft: draft.indeterminate },
+        rows,
+        indeterminate: { published: publishedIndeterminate, draft: draftIndeterminate },
         summary: {
-          canViewRecord: { published: state(published, 'record', 'view'), draft: state(draft, 'record', 'view') },
-          canCreate: { published: state(published, 'app', 'create'), draft: state(draft, 'app', 'create') },
+          canViewRecord: { published: state(published, publishedIndeterminate, 'record', 'view'), draft: state(draft, draftIndeterminate, 'record', 'view') },
+          canCreate: { published: state(published, publishedIndeterminate, 'app', 'create'), draft: state(draft, draftIndeterminate, 'app', 'create') },
           changedForTarget: rows.some(({ changed }) => changed),
         },
       };
     });
   }
 
+  /** R2 TRACK-B (B-M03): post-publish recheck. Success requires proof, not
+   * hope: the caller must name the comparison they made (target, record,
+   * draft version), that draft must BE the current published version, and
+   * a fresh comparison of the same target x record must show the published
+   * side equal to what the draft side promised, with at least one
+   * determinate comparable row. Anything else is a failed recheck. */
+  async recheckPermissions(context: TenantContext, appId: string, target: string,
+    claim: { recordId?: string; draftVersion?: number }) {
+    if (!claim.recordId) return { ok: false, reason: 'no-record-selected' as const };
+    const readApp = () => withTenantTransaction(context, async (tx) => this.managedApp(tx, context, appId));
+    const before = await readApp();
+    if (claim.draftVersion === undefined || claim.draftVersion !== before.publishedSchemaVersion) {
+      return { ok: false, reason: 'draft-not-published' as const, publishedVersion: before.publishedSchemaVersion };
+    }
+    const fresh = await this.comparePermissions(context, appId, target, { recordId: claim.recordId });
+    const after = await readApp();
+    if (after.publishedSchemaVersion !== before.publishedSchemaVersion || fresh.publishedVersion !== before.publishedSchemaVersion) {
+      return { ok: false, reason: 'published-differs-from-compared-draft' as const, compare: fresh };
+    }
+    const comparable = fresh.rows.filter((row) => row.published !== 'indeterminate' && row.draft !== 'indeterminate');
+    if (!comparable.length) return { ok: false, reason: 'no-comparable-items' as const, compare: fresh };
+    const mismatch = comparable.some((row) => row.published !== row.draft);
+    return mismatch
+      ? { ok: false, reason: 'published-differs-from-compared-draft' as const, compare: fresh }
+      : { ok: true, reason: 'published-matches-compared-draft' as const, publishedVersion: before.publishedSchemaVersion, compare: fresh };
+  }
+
   /** Track C (A3): publish impact statement, computed from draft vs published. */
-  async publishImpact(context: TenantContext, appId: string) {
+  async publishImpact(context: TenantContext, appId: string, shareWithColleagues = false) {
     return withTenantTransaction(context, async (tx) => {
       const app = await this.managedApp(tx, context, appId);
-      return this.computeImpact(tx, context, app);
+      return this.computeImpact(tx, context, app, { shareWithColleagues });
     });
   }
 
-  async computeImpact(tx: TenantTransaction, context: TenantContext, app: typeof apps.$inferSelect) {
+  /** R2-A (A-M05): persist a colleague-sharing intent onto the OPEN draft's
+   * ACL (used by the designer entry when the audience was chosen but no
+   * sample-data publish follows). The intent becomes part of the draft and
+   * is published — or discarded — with it; it is never silently dropped. */
+  async shareDraftWithColleagues(context: TenantContext, appId: string, transaction?: TenantTransaction) {
+    return this.inTransaction(context, transaction, async (tx) => {
+      const app = await this.managedApp(tx, context, appId);
+      const version = await this.beginDraft(tx, context, app);
+      const snapshot = await this.getVersion(tx, context, appId, version);
+      const acl = aclWithColleagueShare(snapshot.aclConfiguration);
+      await tx.update(appVersions).set({ aclConfiguration: acl }).where(this.versionScope(context, appId, version));
+      return acl;
+    });
+  }
+
+  async computeImpact(tx: TenantTransaction, context: TenantContext, app: typeof apps.$inferSelect,
+    opts: { shareWithColleagues?: boolean } = {}) {
     const appId = app.id;
     const baseVersion = app.publishedSchemaVersion;
     const [{ count: totalRecords }] = await tx.select({ count: sql<string>`count(*)::text` }).from(records)
       .where(and(eq(records.tenantId, context.tenantId), eq(records.appId, appId), isNull(records.deletedAt)));
     const recordsTotal = Number(totalRecords);
     const empty = {
-      baseVersion, hasDraft: false, changes: [] as unknown[], permissionChanged: false,
+      baseVersion, draftVersion: null as number | null, impactDigest: null as string | null,
+      hasDraft: false, changes: [] as unknown[], permissionChanged: false,
       affected: { recordsTotal, removedOptionUsage: [] as unknown[], removedFieldValues: [] as unknown[],
-        referencedOnly: [] as unknown[], losingAccessCount: 0, losingAccessUserIds: [] as string[] },
+        referencedOnly: [] as unknown[], losingAccessCount: 0, losingAccessUserIds: [] as string[], dataMigration: false },
       unchanged: ['existing-records'], unknowns: [] as unknown[], hasBlockingUnknowns: false, noImpact: true,
     };
     if (app.draftSchemaVersion === null) return empty;
@@ -2063,6 +2243,15 @@ export class AppSchemaService {
     const draftFields = await this.getFields(tx, context, appId, draftVersion);
     const pubSnap = await this.getVersion(tx, context, appId, baseVersion);
     const draftSnap = await this.getVersion(tx, context, appId, draftVersion);
+    // R2 TRACK-B (B-M01): a pending colleagues-sharing grant is part of the
+    // snapshot the user confirms, so impact and digest are computed against
+    // the ACL as it will be published, not the pre-share draft ACL.
+    const effectiveAcl = opts.shareWithColleagues
+      ? aclWithColleagueShare(draftSnap.aclConfiguration) : draftSnap.aclConfiguration;
+    const impactDigest = draftContentDigest({
+      baseVersion, draftVersion, fields: draftFields, snapshot: draftSnap,
+      acl: effectiveAcl, shareWithColleagues: Boolean(opts.shareWithColleagues),
+    });
     const pubMap = new Map(pubFields.map((field) => [field.fieldId, field]));
     const draftMap = new Map(draftFields.map((field) => [field.fieldId, field]));
     const formulaRefs = formulaReferences(draftFields);
@@ -2075,6 +2264,28 @@ export class AppSchemaService {
       }
       return [...new Set(users)];
     };
+    // R2 TRACK-B (B-M02): dependencies are named by their real business
+    // objects (view names, permission-rule descriptors), never placeholders.
+    const viewNamesFor = (fieldId: string) => (draftSnap.viewConfiguration.views ?? [])
+      .filter((view) => JSON.stringify(view).includes(fieldId)).map((view) => view.name);
+    const aclRuleNamesFor = (fieldId: string) => {
+      const names: string[] = [];
+      for (const rule of draftSnap.aclConfiguration.record) {
+        const subject = rule.subject as { kind: string; id?: string };
+        if (subject.id === fieldId || rule.conditions.some((condition) => condition.fieldId === fieldId)) {
+          names.push(`record permission rule (${rule.action} / ${subject.kind})`);
+        }
+      }
+      for (const rule of draftSnap.aclConfiguration.field) {
+        if (rule.fieldId === fieldId) names.push(`field permission rule (${rule.action})`);
+      }
+      return names;
+    };
+    const dependencyNames = (fieldId: string) => [...new Set([
+      ...referencedBy(fieldId).map((id) => draftMap.get(id)?.name ?? pubMap.get(id)?.name ?? id),
+      ...viewNamesFor(fieldId).map((name) => `view "${name}"`),
+      ...aclRuleNamesFor(fieldId),
+    ])];
     const inViews = (fieldId: string) => JSON.stringify(draftSnap.viewConfiguration).includes(fieldId);
     const inAclConditions = (fieldId: string) => JSON.stringify(draftSnap.aclConfiguration).includes(fieldId);
     const changes: Record<string, unknown>[] = [];
@@ -2093,19 +2304,38 @@ export class AppSchemaService {
         changes.push({ kind: 'field-removed', fieldId: field.fieldId, name: field.name });
         const withValue = await countWhere(sql`(${records.data} ->> ${field.fieldId}::text) IS NOT NULL AND (${records.data} ->> ${field.fieldId}::text) <> ''`);
         if (withValue) removedFieldValues.push({ fieldId: field.fieldId, name: field.name, recordCount: withValue });
-        const refs = referencedBy(field.fieldId);
-        if (refs.length) referencedOnly.push({ fieldId: field.fieldId, name: field.name,
-          referencedBy: refs.map((id) => draftMap.get(id)?.name ?? pubMap.get(id)?.name ?? id), note: 'referenced-not-modified' });
+        const deps = dependencyNames(field.fieldId);
+        if (deps.length) referencedOnly.push({ fieldId: field.fieldId, name: field.name,
+          referencedBy: deps, note: 'referenced-not-modified' });
         continue;
       }
+      const changesBeforeField = changes.length;
       const removedOptions = field.options.filter((option) => !next.options.some((candidate) => candidate.value === option.value));
       for (const option of removedOptions) {
         changes.push({ kind: 'option-removed', fieldId: field.fieldId, name: field.name, optionValue: option.value, optionLabel: option.label });
-        const used = await countWhere(sql`(${records.data} ->> ${field.fieldId}::text) = ${option.value}`);
+        // R2 TRACK-B (B-M02): multi-select values are stored as JSON arrays,
+        // so usage is a containment test, not string equality.
+        const used = multiOptionFieldTypes.has(field.type)
+          ? await countWhere(sql`(CASE WHEN (${records.data} ->> ${field.fieldId}::text) LIKE '[%' THEN (${records.data} ->> ${field.fieldId}::text)::jsonb @> ${JSON.stringify([option.value])}::jsonb ELSE false END) OR (${records.data} ->> ${field.fieldId}::text) = ${option.value}`)
+          : await countWhere(sql`(${records.data} ->> ${field.fieldId}::text) = ${option.value}`);
         if (used) removedOptionUsage.push({ fieldId: field.fieldId, name: field.name, optionValue: option.value, optionLabel: option.label, recordCount: used });
       }
       const addedOptions = next.options.filter((option) => !field.options.some((candidate) => candidate.value === option.value));
       for (const option of addedOptions) changes.push({ kind: 'option-added', fieldId: field.fieldId, name: field.name, optionValue: option.value, optionLabel: option.label });
+      // Option availability and label edits are real changes too: a
+      // deactivated option stops new selections (existing values stay),
+      // and a relabelled option changes what users see and search for.
+      for (const option of field.options) {
+        const candidate = next.options.find((entry) => entry.value === option.value);
+        if (!candidate) continue;
+        if (Boolean(option.disabled) !== Boolean(candidate.disabled)) {
+          changes.push({ kind: candidate.disabled ? 'option-disabled' : 'option-enabled',
+            fieldId: field.fieldId, name: field.name, optionValue: option.value, optionLabel: option.label });
+        } else if (option.label !== candidate.label) {
+          changes.push({ kind: 'option-renamed', fieldId: field.fieldId, name: field.name,
+            optionValue: option.value, optionLabel: candidate.label, previousLabel: option.label });
+        }
+      }
       if (field.name !== next.name) {
         const refs = referencedBy(field.fieldId);
         const labelOnly = !refs.length && !inViews(field.fieldId) && !inAclConditions(field.fieldId)
@@ -2116,11 +2346,75 @@ export class AppSchemaService {
       }
       if (field.required !== next.required) changes.push({ kind: 'required-changed', fieldId: field.fieldId, name: next.name, required: next.required });
       if (field.type !== next.type) changes.push({ kind: 'type-changed', fieldId: field.fieldId, name: next.name, fromType: field.type, toType: next.type });
+      // R2 TRACK-B (B-M02): formula, Lookup, related, table and attribute
+      // changes alter business behaviour and must be itemised, not silent.
+      if (JSON.stringify(field.formula) !== JSON.stringify(next.formula)) {
+        changes.push({ kind: 'formula-changed', fieldId: field.fieldId, name: next.name });
+      }
+      if (JSON.stringify(field.lookup) !== JSON.stringify(next.lookup)) {
+        changes.push({ kind: 'lookup-changed', fieldId: field.fieldId, name: next.name });
+      }
+      if (JSON.stringify(field.related) !== JSON.stringify(next.related)) {
+        changes.push({ kind: 'related-changed', fieldId: field.fieldId, name: next.name });
+      }
+      if (JSON.stringify(field.table) !== JSON.stringify(next.table)) {
+        changes.push({ kind: 'table-changed', fieldId: field.fieldId, name: next.name });
+      }
+      if (JSON.stringify(field.attributes ?? null) !== JSON.stringify(next.attributes ?? null)) {
+        changes.push({ kind: 'attributes-changed', fieldId: field.fieldId, name: next.name });
+      }
+      if (field.uniqueValue !== next.uniqueValue) {
+        changes.push({ kind: 'unique-changed', fieldId: field.fieldId, name: next.name, uniqueValue: next.uniqueValue });
+      }
+      // Catch-all: a field whose definition differs in a way none of the
+      // specific classifiers above names is still a classified change
+      // (its full definition is in the compared snapshots), never silence
+      // that would trip the unanalyzed-change fallback.
+      if (changes.length === changesBeforeField && JSON.stringify(field) !== JSON.stringify(next)) {
+        changes.push({ kind: 'field-updated', fieldId: field.fieldId, name: next.name });
+      }
     }
     for (const field of draftFields) if (!pubMap.has(field.fieldId)) changes.push({ kind: 'field-added', fieldId: field.fieldId, name: field.name });
-    const permissionChanged = JSON.stringify(pubSnap.aclConfiguration) !== JSON.stringify(draftSnap.aclConfiguration);
+    const permissionChanged = JSON.stringify(pubSnap.aclConfiguration) !== JSON.stringify(effectiveAcl);
     if (permissionChanged) changes.push({ kind: 'acl-changed' });
-    if (JSON.stringify(pubSnap.formLayout) !== JSON.stringify(draftSnap.formLayout)) changes.push({ kind: 'layout-changed' });
+    if (opts.shareWithColleagues) changes.push({ kind: 'share-colleagues' });
+    if (JSON.stringify(pubSnap.formLayout) !== JSON.stringify(draftSnap.formLayout)) changes.push({ kind: 'layout-changed', labelOnly: true });
+    // R2 TRACK-B (B-M02): every remaining configuration layer is compared
+    // explicitly; a layer that changed is a change, never silence.
+    if (JSON.stringify(pubSnap.viewConfiguration) !== JSON.stringify(draftSnap.viewConfiguration)) changes.push({ kind: 'views-changed' });
+    if (JSON.stringify(pubSnap.notificationRules) !== JSON.stringify(draftSnap.notificationRules)) changes.push({ kind: 'notifications-changed' });
+    if (JSON.stringify(pubSnap.actions) !== JSON.stringify(draftSnap.actions)) changes.push({ kind: 'actions-changed' });
+    if (JSON.stringify(pubSnap.categoryConfiguration) !== JSON.stringify(draftSnap.categoryConfiguration)) changes.push({ kind: 'categories-changed' });
+    if (JSON.stringify(pubSnap.chartConfiguration) !== JSON.stringify(draftSnap.chartConfiguration)) changes.push({ kind: 'charts-changed' });
+    // Automation drafts live outside the app version snapshot: when a draft
+    // automation version references a field this publish removes or
+    // retypes, its behaviour after publish cannot be verified from here.
+    const changedFieldIds = new Set<string>([
+      ...pubFields.filter((field) => !draftMap.has(field.fieldId)).map(({ fieldId }) => fieldId),
+      ...pubFields.filter((field) => {
+        const next = draftMap.get(field.fieldId);
+        return next && (next.type !== field.type || JSON.stringify(next.lookup) !== JSON.stringify(field.lookup));
+      }).map(({ fieldId }) => fieldId),
+    ]);
+    const draftAutomation = await tx.select({
+      ruleId: automationRuleVersions.ruleId, name: automationRules.name,
+      actions: automationRuleVersions.actions, conditions: automationRuleVersions.conditions,
+    }).from(automationRuleVersions).innerJoin(automationRules, and(
+      eq(automationRules.tenantId, automationRuleVersions.tenantId),
+      eq(automationRules.appId, automationRuleVersions.appId),
+      eq(automationRules.id, automationRuleVersions.ruleId),
+    )).where(and(
+      eq(automationRuleVersions.tenantId, context.tenantId), eq(automationRuleVersions.appId, appId),
+      eq(automationRuleVersions.status, 'draft'),
+    ));
+    for (const rule of draftAutomation) {
+      const referenced = [...changedFieldIds].filter((fieldId) =>
+        JSON.stringify(rule.actions).includes(fieldId) || JSON.stringify(rule.conditions).includes(fieldId));
+      if (referenced.length) {
+        unknowns.push({ id: `automation-reference:${rule.ruleId}`, level: 'blocking', category: 'automation',
+          object: rule.ruleId, message: `Draft automation "${rule.name}" references a field changed by this publish (${referenced.join(', ')}); its behaviour after publish cannot be verified` });
+      }
+    }
     // Access unknowns: draft record rules keyed on a record field whose value
     // is empty on some records cannot be fully determined -> blocking.
     const draftTypes = new Map(draftFields.map((field) => [field.fieldId, field]));
@@ -2137,16 +2431,20 @@ export class AppSchemaService {
         }
       }
     }
-    // Cross-app unknowns: another app referencing a removed field of this app
-    // cannot be verified for write-back behaviour from here.
+    // Cross-app unknowns (B-M02): another app referencing a removed,
+    // retyped, re-keyed or remapped field of this app cannot be verified
+    // for write-back behaviour from here — not only for deletions.
     const removedIds = pubFields.filter((field) => !draftMap.has(field.fieldId)).map(({ fieldId }) => fieldId);
-    if (removedIds.length) {
+    if (changedFieldIds.size) {
       const inbound = await inboundReferences(tx, context, this, this.authorization, appId, pubFields, draftFields);
-      for (const problem of inbound as { fieldId?: string; dependentAppId?: string }[]) {
-        if (problem.fieldId && removedIds.includes(problem.fieldId)) {
-          unknowns.push({ id: `cross-app:${problem.fieldId}`, level: 'blocking', category: 'cross-app',
-            object: problem.fieldId, dependentAppId: problem.dependentAppId,
-            message: 'Another application references the removed field; whether it would write back incorrectly cannot be verified from this application' });
+      for (const problem of inbound as { fieldId?: string; dependentAppId?: string; dependentFieldId?: string; reason?: string }[]) {
+        if (problem.fieldId && changedFieldIds.has(problem.fieldId)) {
+          unknowns.push({ id: `cross-app:${problem.fieldId}:${problem.dependentAppId ?? 'unknown'}`, level: 'blocking', category: 'cross-app',
+            object: problem.fieldId, dependentAppId: problem.dependentAppId, dependentFieldId: problem.dependentFieldId,
+            message: `Another application references the changed field ${pubMap.get(problem.fieldId)?.name ?? problem.fieldId} (${problem.reason ?? 'inbound reference'}); whether it would write back incorrectly cannot be verified from this application` });
+        } else if (!problem.fieldId) {
+          unknowns.push({ id: 'cross-app:unverifiable', level: 'blocking', category: 'cross-app',
+            object: appId, message: 'An incoming cross-application reference requires review by an authorized application administrator and cannot be verified from this application' });
         }
       }
     }
@@ -2166,20 +2464,51 @@ export class AppSchemaService {
       for (const member of members) {
         if (member.isAdmin) continue;
         const before = await visibleCount(member.userId, baseVersion, pubFields, pubSnap.aclConfiguration);
-        const after = await visibleCount(member.userId, draftVersion, draftFields, draftSnap.aclConfiguration);
-        if (after < before) losingAccessUserIds.push(member.userId);
+        const after = await visibleCount(member.userId, draftVersion, draftFields, effectiveAcl);
+        if (after < before) { losingAccessUserIds.push(member.userId); continue; }
+        // R2 TRACK-B (B-M02): record counts alone miss losses at the app
+        // gate, in field permissions and through the space boundary; the
+        // version preview (same engine as the permission comparison)
+        // decides those for both versions.
+        try {
+          const beforePreview = await this.authorization.previewVersion(tx, context, appId, member.userId, {}, pubFields, baseVersion);
+          const afterPreview = await this.authorization.previewVersion(tx, context, appId, member.userId, {}, draftFields, draftVersion);
+          const appLost = beforePreview.app.view.allowed && !afterPreview.app.view.allowed;
+          const fieldLost = Object.keys(beforePreview.fields).some((fieldId) =>
+            beforePreview.fields[fieldId]?.view?.allowed && !afterPreview.fields[fieldId]?.view?.allowed);
+          if (appLost || fieldLost) losingAccessUserIds.push(member.userId);
+        } catch { /* member vanished mid-check: the record count already ran */ }
       }
     }
-    const unchanged: string[] = ['existing-records'];
+    // R2 TRACK-B (B-M02): existing records are only "unchanged" when this
+    // publish cannot migrate, clear or reinterpret their values.
+    const dataMigration = removedFieldValues.length > 0 || removedOptionUsage.length > 0
+      || changes.some((change) => ['type-changed', 'formula-changed', 'lookup-changed'].includes(change.kind as string));
+    const unchanged: string[] = [];
+    if (!dataMigration) unchanged.push('existing-records');
     if (JSON.stringify(pubSnap.chartConfiguration) === JSON.stringify(draftSnap.chartConfiguration)) unchanged.push('charts');
     if (JSON.stringify(pubSnap.categoryConfiguration) === JSON.stringify(draftSnap.categoryConfiguration)) unchanged.push('categories');
+    // Honest three-state rule: if the snapshots differ but no change was
+    // itemised above, the analyser missed a category — that is a blocking
+    // unknown, never a silent "no impact".
+    const snapshotDiffers = draftContentDigest({
+      baseVersion, draftVersion: baseVersion, fields: pubFields, snapshot: pubSnap,
+      acl: pubSnap.aclConfiguration, shareWithColleagues: false,
+    }) !== draftContentDigest({
+      baseVersion, draftVersion: baseVersion, fields: draftFields, snapshot: draftSnap,
+      acl: effectiveAcl, shareWithColleagues: false,
+    });
+    if (snapshotDiffers && !changes.length && !unknowns.length) {
+      unknowns.push({ id: 'unanalyzed-change', level: 'blocking', category: 'other',
+        object: appId, message: 'The draft differs from the published version but the difference could not be classified; impact cannot be verified' });
+    }
     const hasBlockingUnknowns = unknowns.some(({ level }) => level === 'blocking');
-    const noImpact = changes.every((change) => change.labelOnly === true)
+    const noImpact = changes.length > 0 && changes.every((change) => change.labelOnly === true)
       && !removedOptionUsage.length && !removedFieldValues.length && !unknowns.length && !permissionChanged;
     return {
-      baseVersion, hasDraft: true, changes, permissionChanged,
+      baseVersion, draftVersion, impactDigest, hasDraft: true, changes, permissionChanged,
       affected: { recordsTotal, removedOptionUsage, removedFieldValues, referencedOnly,
-        losingAccessCount: losingAccessUserIds.length, losingAccessUserIds },
+        losingAccessCount: losingAccessUserIds.length, losingAccessUserIds, dataMigration },
       unchanged, unknowns, hasBlockingUnknowns, noImpact,
     };
   }
@@ -2204,10 +2533,42 @@ export class AppSchemaService {
         }
         if (other.related?.displayFieldIds?.includes(input.fieldId)) affected.push({ kind: 'related', name: other.name, fieldId: other.fieldId });
       }
-      if (JSON.stringify(snapshot.viewConfiguration).includes(input.fieldId)) affected.push({ kind: 'view', name: 'view' });
-      if (JSON.stringify(snapshot.aclConfiguration).includes(input.fieldId)) affected.push({ kind: 'permission', name: 'permission-rule' });
+      // R2 TRACK-B (B-M02): name the real business objects — the views and
+      // permission rules that actually reference the field, automation
+      // rules that use it, and cross-application dependents.
+      for (const view of snapshot.viewConfiguration.views ?? []) {
+        if (JSON.stringify(view).includes(input.fieldId)) affected.push({ kind: 'view', name: view.name, viewId: view.id });
+      }
+      for (const rule of snapshot.aclConfiguration.record) {
+        const subject = rule.subject as { kind: string; id?: string };
+        if (subject.id === input.fieldId || rule.conditions.some((condition) => condition.fieldId === input.fieldId)) {
+          affected.push({ kind: 'permission', name: `record permission rule (${rule.action} / ${subject.kind})`, ruleId: rule.id });
+        }
+      }
+      for (const rule of snapshot.aclConfiguration.field) {
+        if (rule.fieldId === input.fieldId) affected.push({ kind: 'permission', name: `field permission rule (${rule.action})`, ruleId: rule.id });
+      }
+      const automationRefs = await tx.select({
+        ruleId: automationRuleVersions.ruleId, name: automationRules.name,
+        actions: automationRuleVersions.actions, conditions: automationRuleVersions.conditions,
+        trigger: automationRuleVersions.trigger,
+      }).from(automationRuleVersions).innerJoin(automationRules, and(
+        eq(automationRules.tenantId, automationRuleVersions.tenantId),
+        eq(automationRules.appId, automationRuleVersions.appId),
+        eq(automationRules.id, automationRuleVersions.ruleId),
+      )).where(and(eq(automationRuleVersions.tenantId, context.tenantId), eq(automationRuleVersions.appId, appId)));
+      const latestAutomation = new Map<string, typeof automationRefs[number]>();
+      for (const row of automationRefs) latestAutomation.set(row.ruleId, row);
+      for (const rule of latestAutomation.values()) {
+        if (JSON.stringify(rule.actions).includes(input.fieldId) || JSON.stringify(rule.conditions).includes(input.fieldId)
+          || JSON.stringify(rule.trigger).includes(input.fieldId)) {
+          affected.push({ kind: 'automation', name: rule.name, ruleId: rule.ruleId });
+        }
+      }
       const clause = input.optionValue
-        ? sql`(${records.data} ->> ${input.fieldId}::text) = ${input.optionValue}`
+        ? (multiOptionFieldTypes.has(field.type)
+          ? sql`(CASE WHEN (${records.data} ->> ${input.fieldId}::text) LIKE '[%' THEN (${records.data} ->> ${input.fieldId}::text)::jsonb @> ${JSON.stringify([input.optionValue])}::jsonb ELSE false END) OR (${records.data} ->> ${input.fieldId}::text) = ${input.optionValue}`
+          : sql`(${records.data} ->> ${input.fieldId}::text) = ${input.optionValue}`)
         : sql`(${records.data} ->> ${input.fieldId}::text) IS NOT NULL AND (${records.data} ->> ${input.fieldId}::text) <> ''`;
       const [{ count }] = await tx.select({ count: sql<string>`count(*)::text` }).from(records).where(and(
         eq(records.tenantId, context.tenantId), eq(records.appId, appId), isNull(records.deletedAt), clause));
@@ -2254,12 +2615,17 @@ export class AppSchemaService {
 
 }
 
-/** TRACK-S: parse the x-draft-base-revision header; absent/invalid = no check. */
+
+/** TRACK-S / R2-A (A-M03): parse the x-draft-base-revision header. Absent =
+ * legacy no-check compatibility; a PRESENT but invalid value is rejected
+ * outright — it must never silently degrade into an unchecked blind write. */
 function baseRevisionHeader(headers: Record<string, string | undefined>): number | undefined {
   const raw = headers['x-draft-base-revision'];
   if (raw === undefined) return undefined;
-  const value = Number(raw);
-  return Number.isInteger(value) && value >= 0 ? value : undefined;
+  if (!/^\d+$/.test(raw.trim())) {
+    throw new BadRequestException('Invalid x-draft-base-revision header');
+  }
+  return Number(raw.trim());
 }
 
 @ApiTags('app schema')
@@ -2506,10 +2872,17 @@ export class AppSchemaController {
     return this.schemas.comparePermissions(context, parseInput(identifier, id), userId, { recordId });
   }
 
+  @Post(':appId/permissions/compare/recheck')
+  recheck(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown) {
+    const { userId, recordId, draftVersion } = parseInput(recheckInput, body);
+    return this.schemas.recheckPermissions(context, parseInput(identifier, id), userId, { recordId, draftVersion });
+  }
+
   @Post(':appId/publish/impact')
   @AllowApiToken('manage')
-  publishImpact(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string) {
-    return this.schemas.publishImpact(context, parseInput(identifier, id));
+  publishImpact(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown) {
+    const { shareWithColleagues } = parseInput(impactInput, body ?? {});
+    return this.schemas.publishImpact(context, parseInput(identifier, id), shareWithColleagues ?? false);
   }
 
   @Post(':appId/draft/dependencies')
@@ -2521,8 +2894,8 @@ export class AppSchemaController {
   @Post(':appId/publish')
   @AllowApiToken('manage')
   publish(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown) {
-    const { migration, expectedBaseVersion, acknowledgeLowRiskUnknowns, shareWithColleagues } = parseInput(publishInput, body ?? {});
+    const { migration, expectedBaseVersion, expectedImpactDigest, acknowledgeLowRiskUnknowns, shareWithColleagues } = parseInput(publishInput, body ?? {});
     return this.schemas.publish(context, parseInput(identifier, id), migration, undefined,
-      { expectedBaseVersion, acknowledgeLowRiskUnknowns, shareWithColleagues });
+      { expectedBaseVersion, expectedImpactDigest, acknowledgeLowRiskUnknowns, shareWithColleagues });
   }
 }

@@ -196,7 +196,7 @@ function BulkOptionsEditor({ options, savedValues, onApply }: {
 }
 
 function SelectedFieldEditor({
-  field, fields, layout, views, app, token, busy, onSave, onDelete,
+  field, fields, layout, views, app, token, busy, onSave, onDelete, onLocalEdit, onLocalClean,
 }: {
   field: Field;
   fields: Field[];
@@ -207,6 +207,8 @@ function SelectedFieldEditor({
   busy: boolean;
   onSave: (patch: Record<string, unknown>, listVisible?: boolean) => Promise<void>;
   onDelete: () => Promise<void>;
+  onLocalEdit?: (oldKey: string | undefined, newKey: string, invalid: boolean) => void;
+  onLocalClean?: (key: string) => void;
 }) {
   const { t, language } = useLanguage();
   const path = appPath(app.id);
@@ -215,6 +217,24 @@ function SelectedFieldEditor({
   const [editedType, setEditedType] = useState<FieldType>(field.type);
   const [required, setRequired] = useState(field.required);
   const [showInList, setShowInList] = useState(() => isFieldInDefaultListView(field, views));
+  // R2 merge fix: the list-visibility baseline for the autosave patch must be
+  // the last SERVER-CONFIRMED visibility, captured at mount and advanced only
+  // when a save carrying listVisible confirms. Deriving it from the live
+  // field/views props on every collect made the collected key flip shape the
+  // moment refreshDraft absorbed a confirmed visibility change (listVisible
+  // dropped out of the patch), so the post-render effect re-registered a
+  // phantom local edit after every such save — and if the panel unmounted
+  // before the next poller tick, that registration leaked into the shared
+  // save service forever (settleSaves then spun its full timeout on every
+  // field switch, and the publish barrier timed out outright).
+  const confirmedListRef = useRef<boolean | null>(null);
+  // NOTE (R2 merge fix review): the unmount flush below intentionally
+  // keeps re-collecting from the form at cleanup time. A cached-build
+  // flush was tried and reverted: on a load-latest resync (editorEpoch
+  // remount, A-M03) the retiring editor must NOT re-send its dropped
+  // edits, and the tracked A-M03 contract relies on the retiring editor
+  // going silent. Genuine field switches are covered by the settleSaves
+  // barrier + autosave poller, which flush while the editor is mounted.
   const [options, setOptions] = useState<FieldOption[]>(() => field.options);
   const serverOptionMap = new Map(field.options.map((opt) => [opt.value, opt]));
   const [layoutText, setLayoutText] = useState(field.layoutElement?.text ?? field.name);
@@ -337,7 +357,8 @@ function SelectedFieldEditor({
         }),
         ...(editedType === 'text' && searchMode && { searchMode }),
       };
-    const initialInList = isFieldInDefaultListView(field, views);
+    if (confirmedListRef.current === null) confirmedListRef.current = isFieldInDefaultListView(field, views);
+    const initialInList = confirmedListRef.current;
     return { patch, listVisible: canShowInList && showInList !== initialInList ? showInList : undefined };
   }
 
@@ -346,8 +367,30 @@ function SelectedFieldEditor({
   // designer save channel (draft-save.ts) owns the visible save status.
   const formRef = useRef<HTMLFormElement>(null);
   const lastSentRef = useRef<string | null>(null);
+  // Set by the A-M04 props-sync effect when it adopts a server-confirmed
+  // value into untouched local state: the next collected build IS the
+  // server state, so the post-render effect rebases lastSentRef to it
+  // instead of registering a phantom edit (which would re-send the change
+  // and block the designer's revision adoption with a stale base).
+  const rebaseRef = useRef(false);
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
+  const onLocalEditRef = useRef(onLocalEdit);
+  onLocalEditRef.current = onLocalEdit;
+  const onLocalCleanRef = useRef(onLocalClean);
+  onLocalCleanRef.current = onLocalClean;
+  const [localInvalid, setLocalInvalid] = useState(false);
+  // R2-A (A-M02): every input registers a local-dirty entry IMMEDIATELY
+  // (stable per-field key), long before the 700ms autosave poller runs.
+  // Invalid input (empty name, unbuildable patch) registers as invalid so
+  // the global status can never read 'saved' while it is on screen.
+  function noteLocalEdit() {
+    if (!onLocalEditRef.current) return;
+    let invalid = !nameRef.current.trim();
+    if (!invalid && !collectRef.current()) invalid = true;
+    setLocalInvalid(invalid);
+    onLocalEditRef.current('panel:' + field.fieldId, 'panel:' + field.fieldId, invalid);
+  }
   const nameRef = useRef(name);
   nameRef.current = name;
   const savingRef = useRef(false);
@@ -356,7 +399,13 @@ function SelectedFieldEditor({
     if (!formRef.current) return null;
     try {
       const built = buildPatch(new FormData(formRef.current));
-      return { key: JSON.stringify(built), ...built };
+      // The change key covers the PATCH only. listVisible is a transient
+      // side-write: once confirmed it drops out of the built patch (the
+      // baseline in buildPatch advances), so folding it into the key made
+      // every visibility save look unsent forever after — the poller then
+      // re-sent the patch with a stale base revision, the resulting 409
+      // paused the whole fields channel, and later saves were never sent.
+      return { key: JSON.stringify(built.patch), ...built };
     } catch (err) {
       setError(message(err));
       return null;
@@ -378,20 +427,56 @@ function SelectedFieldEditor({
       if (savingRef.current) return;
       if (!nameRef.current.trim()) return; // invalid input stays local, unsent and unlost
       const current = collectRef.current();
-      if (!current || current.key === lastSentRef.current) return;
+      if (!current || (current.key === lastSentRef.current && current.listVisible === undefined)) return;
       savingRef.current = true;
       void onSaveRef.current(current.patch, current.listVisible)
-        .then(() => { lastSentRef.current = current.key; setError(''); })
+        .then(() => {
+          lastSentRef.current = current.key;
+          if (current.listVisible !== undefined) confirmedListRef.current = current.listVisible;
+          setError('');
+        })
         .catch((err) => setError(message(err)))
         .finally(() => { savingRef.current = false; });
     }, 700);
     return () => clearInterval(timer);
   }, []);
 
+  // R2-A (A-M02): post-render registration — the form onChange handler can
+  // run before React state settles, so re-check after every render: any
+  // collected patch that differs from the last server-confirmed snapshot
+  // (or cannot be built at all) is a live local edit, and an empty name is
+  // a live INVALID local edit. Neither may ever read as 'saved'.
+  useEffect(() => {
+    if (!onLocalEditRef.current) return;
+    if (lastSentRef.current === null) return;
+    const built = collectRef.current();
+    if (built && rebaseRef.current) {
+      rebaseRef.current = false;
+      lastSentRef.current = built.key;
+    }
+    if (!built) {
+      setLocalInvalid(true);
+      onLocalEditRef.current('panel:' + field.fieldId, 'panel:' + field.fieldId, true);
+      return;
+    }
+    const invalid = !(typeof built.patch.name === 'string' && built.patch.name.trim().length > 0);
+    setLocalInvalid(invalid);
+    if (built.key === lastSentRef.current && built.listVisible === undefined && !invalid) {
+      // The collected patch IS the last server-confirmed snapshot: any
+      // registration made while the save/refresh was still in flight is
+      // now stale and must be cleared, or the status would stick at
+      // 'unsaved' forever even though the server confirmed the edit.
+      onLocalCleanRef.current?.('panel:' + field.fieldId);
+      return;
+    }
+    onLocalEditRef.current('panel:' + field.fieldId, 'panel:' + field.fieldId, invalid);
+  });
+
   // Flush on unmount (field switch): a pending edit for THIS field still saves.
   useEffect(() => () => {
     const current = collectRef.current();
-    if (!current || lastSentRef.current === null || current.key === lastSentRef.current) return;
+    if (!current || lastSentRef.current === null
+      || (current.key === lastSentRef.current && current.listVisible === undefined)) return;
     if (typeof current.patch.name === 'string' && !current.patch.name.trim()) return;
     void onSaveRef.current(current.patch, current.listVisible).catch(() => undefined);
   }, []);
@@ -408,11 +493,31 @@ function SelectedFieldEditor({
     }
   }
 
+  // R2-A (A-M04): the canvas and this panel share ONE field state. When
+  // the field prop changes (e.g. a confirmed canvas inline rename) and the
+  // corresponding local state still equals the previous server value
+  // (untouched here), adopt the new server value — a later full patch from
+  // this panel must never resurrect the old name/options/required.
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  const requiredRef = useRef(required);
+  requiredRef.current = required;
+  const serverPrevRef = useRef({ name: field.name, required: field.required, options: JSON.stringify(field.options) });
+  useEffect(() => {
+    const prev = serverPrevRef.current;
+    if (field.name !== prev.name && nameRef.current === prev.name) { rebaseRef.current = true; setName(field.name); }
+    if (field.required !== prev.required && requiredRef.current === prev.required) { rebaseRef.current = true; setRequired(field.required); }
+    const nextOptions = JSON.stringify(field.options);
+    if (nextOptions !== prev.options && JSON.stringify(optionsRef.current) === prev.options) { rebaseRef.current = true; setOptions(field.options); }
+    serverPrevRef.current = { name: field.name, required: field.required, options: nextOptions };
+  }, [field.name, field.required, field.options]);
+
   const impact = computeFieldImpact(field, fields, layout, views);
   const initialInList = isFieldInDefaultListView(field, views);
 
   return <div className="stack property-editor">
-    <form ref={formRef} className="stack" onSubmit={(event) => event.preventDefault()}>
+    <form ref={formRef} className="stack" onChange={() => noteLocalEdit()} onSubmit={(event) => event.preventDefault()}>
+      {localInvalid && <p role="alert" className="error" data-testid="draft-invalid-input">{t('draftInvalidInput')}</p>}
       {/* Tier 1: 基本設定 */}
       <section className="property-tier property-tier-basic stack" aria-label={t('tierBasic')}>
         <h4>{t('tierBasic')}</h4>
@@ -703,6 +808,7 @@ function PendingFieldConfigurator({
 export function PropertyPanel({
   app, token, fields, layout, views, selectedField, pendingItem, busy,
   onSaveField, onDeleteField, onCompletePending, onDiscardPending,
+  editorEpoch = 0, onLocalEdit, onLocalClean,
 }: {
   app: App;
   token: string;
@@ -712,10 +818,13 @@ export function PropertyPanel({
   selectedField?: Field;
   pendingItem?: ComponentDefinition;
   busy: boolean;
-  onSaveField: (fieldId: string, patch: Record<string, unknown>, listVisible?: boolean) => Promise<void>;
+  onSaveField: (fieldId: string, patch: Record<string, unknown>, listVisible?: boolean, editKey?: string) => Promise<void>;
   onDeleteField: (fieldId: string) => Promise<void>;
   onCompletePending: (payload: Record<string, unknown>) => Promise<void>;
   onDiscardPending: () => void;
+  editorEpoch?: number;
+  onLocalEdit?: (oldKey: string | undefined, newKey: string, invalid: boolean) => void;
+  onLocalClean?: (key: string) => void;
 }) {
   const { t, language } = useLanguage();
 
@@ -726,7 +835,7 @@ export function PropertyPanel({
         busy={busy} onComplete={onCompletePending} onDiscard={onDiscardPending} />
     ) : selectedField ? (
       <SelectedFieldEditor
-        key={selectedField.fieldId + (selectedField.attributes?.labels ? language : '')}
+        key={selectedField.fieldId + (selectedField.attributes?.labels ? language : '') + ':' + editorEpoch}
         field={selectedField}
         fields={fields}
         layout={layout}
@@ -734,7 +843,9 @@ export function PropertyPanel({
         app={app}
         token={token}
         busy={busy}
-        onSave={(patch, listVisible) => onSaveField(selectedField.fieldId, patch, listVisible)}
+        onSave={(patch, listVisible) => onSaveField(selectedField.fieldId, patch, listVisible, 'panel:' + selectedField.fieldId)}
+        onLocalEdit={onLocalEdit}
+        onLocalClean={onLocalClean}
         onDelete={() => onDeleteField(selectedField.fieldId)}
       />
     ) : (

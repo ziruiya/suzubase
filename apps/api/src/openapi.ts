@@ -554,6 +554,9 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
       rows: z.array(z.looseObject({ key: text, published: text, draft: text, changed: flag })),
       summary: z.looseObject({ changedForTarget: flag }) }),
     description: 'Track C: compare one identity x record between the published ACL and the draft ACL using the existing preview engine. Indeterminate items are reported as their own state, never as allowed.' } },
+  [applications + '/permissions/compare/recheck']: { post: { body: appHttp.recheckInput,
+    reply: z.looseObject({ ok: flag, reason: text }),
+    description: 'R2 Track B (B-M03): server-verified recheck that the compared draft is exactly what is now published for the same target x record. Never returns success for an unpublished draft, a mismatched snapshot, or a comparison with no decidable items.' } },
   [applications + '/publish/impact']: { post: {
     reply: z.looseObject({ baseVersion: integer, hasDraft: flag, permissionChanged: flag, hasBlockingUnknowns: flag, noImpact: flag,
       changes: z.array(z.looseObject({})), unknowns: z.array(z.looseObject({})) }),
