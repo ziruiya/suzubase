@@ -11,6 +11,7 @@ import { canvasCollision, FormCanvas, type FormCanvasHandle } from './form-canva
 import { completeLayout } from './form-layout';
 import { LanguageSwitcher, useLanguage } from './i18n';
 import { PropertyPanel } from './property-panel';
+import { TestrunView } from './testrun';
 import './form-designer.css';
 
 type DragPayload = CanvasSource | { kind: 'palette'; item: ComponentDefinition };
@@ -55,6 +56,7 @@ export function FormDesigner({
   const [migrationRequired, setMigrationRequired] = useState(false);
   const [migration, setMigration] = useState('');
   const [workflowFallback, setWorkflowFallback] = useState(false);
+  const [testrunOpen, setTestrunOpen] = useState(false);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor));
   const selectedField = definitions.find((field) => field.fieldId === selectedFieldId);
@@ -237,7 +239,8 @@ export function FormDesigner({
         setMigration('');
         await refreshDraft();
         await reload();
-        setNotice(t('publishedNotice'));
+        setNotice(t('publishedNotice') + ' 試し用の記録は公開しても正式データにはなりません');
+        await api(path + '/testrun/session', token, json('DELETE')).catch(() => undefined);
       } catch (err) {
         if (err instanceof ApiError && err.status === 409) {
           const body = err.body as { problems?: { reason?: string; message?: string }[]; migrationRequired?: boolean };
@@ -251,6 +254,8 @@ export function FormDesigner({
       }
     });
   }
+
+  if (testrunOpen) return <TestrunView app={app} session={session} definitions={definitions} layout={layout} onClose={() => setTestrunOpen(false)} />;
 
   return <section className="form-designer stack" lang={language} aria-label={t('designerTitle')}>
     <header className="designer-topbar inline spread">
@@ -290,6 +295,7 @@ export function FormDesigner({
         {hasUnpublished && <button type="button" className="primary" disabled={busy} onClick={() => void handlePublish()}>
           {t('publishApp')}
         </button>}
+        <button type="button" disabled={busy} onClick={() => setTestrunOpen(true)}>試してみる</button>
         <button type="button" onClick={() => void flushCanvas().then(onClose).catch(() => setError(t('failed')))}>
           {t('backToRecords')}
         </button>

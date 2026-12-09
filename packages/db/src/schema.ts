@@ -1951,6 +1951,62 @@ export const appFavorites = pgTable('app_favorites', {
   index('app_favorites_app_idx').on(t.tenantId, t.appId),
 ]);
 
+// TRACK-T: preset-role test run (試してみる) shadow space. These tables are
+// the ONLY persistence of a test run; nothing here ever promotes into the
+// formal records/notifications/outbox tables (see apps/api/src/testrun.ts).
+export const testrunSessions = pgTable('testrun_sessions', {
+  id: uuid().notNull().defaultRandom(),
+  tenantId: tenantId(),
+  appId: uuid('app_id').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  role: text().$type<'submitter' | 'approver'>().notNull().default('submitter'),
+  status: text().$type<'active' | 'closed'>().notNull().default('active'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.id] }),
+  foreignKey({ name: 'testrun_sessions_member_fk', columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }).onDelete('cascade'),
+  foreignKey({ name: 'testrun_sessions_app_fk', columns: [t.tenantId, t.appId], foreignColumns: [apps.tenantId, apps.id] }).onDelete('cascade'),
+  check('testrun_sessions_role_check', sql`${t.role} IN ('submitter','approver')`),
+  check('testrun_sessions_status_check', sql`${t.status} IN ('active','closed')`),
+]);
+
+export const testrunRecords = pgTable('testrun_records', {
+  id: uuid().notNull().defaultRandom(),
+  tenantId: tenantId(),
+  sessionId: uuid('session_id').notNull(),
+  appId: uuid('app_id').notNull(),
+  data: jsonb().$type<Record<string, unknown>>().notNull(),
+  status: text().$type<'draft' | 'submitted' | 'approved' | 'completed'>().notNull().default('draft'),
+  createdByRole: text('created_by_role').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.id] }),
+  foreignKey({ name: 'testrun_records_session_fk', columns: [t.sessionId], foreignColumns: [testrunSessions.id] }).onDelete('cascade'),
+  foreignKey({ name: 'testrun_records_app_fk', columns: [t.tenantId, t.appId], foreignColumns: [apps.tenantId, apps.id] }).onDelete('cascade'),
+  index('testrun_records_session_idx').on(t.tenantId, t.sessionId),
+  check('testrun_records_status_check', sql`${t.status} IN ('draft','submitted','approved','completed')`),
+]);
+
+export const testrunActions = pgTable('testrun_actions', {
+  id: uuid().notNull().defaultRandom(),
+  tenantId: tenantId(),
+  sessionId: uuid('session_id').notNull(),
+  recordId: uuid('record_id'),
+  kind: text().$type<'create_record' | 'notify' | 'webhook' | 'update_fields' | 'advance_workflow' | 'workflow' | 'other'>().notNull(),
+  summary: jsonb().$type<Record<string, unknown>>().notNull(),
+  executed: boolean().notNull().default(false),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.id] }),
+  foreignKey({ name: 'testrun_actions_session_fk', columns: [t.sessionId], foreignColumns: [testrunSessions.id] }).onDelete('cascade'),
+  foreignKey({ name: 'testrun_actions_record_fk', columns: [t.recordId], foreignColumns: [testrunRecords.id] }).onDelete('cascade'),
+  index('testrun_actions_session_idx').on(t.tenantId, t.sessionId),
+  check('testrun_actions_kind_check', sql`${t.kind} IN ('create_record','notify','webhook','update_fields','advance_workflow','workflow','other')`),
+]);
+
+
 // R6B: bulk delete tasks (F4) -- the record set is frozen at creation.
 export const bulkDeleteTasks = pgTable('bulk_delete_tasks', {
   tenantId: tenantId(),
