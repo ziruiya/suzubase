@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   calculationDisplayFormats, fieldContract, isRecordInput, multiOptionFieldTypes, optionFieldTypes,
   type FieldAttributes, type FieldOption, type FieldType, type FormLayout, type Formula, type ViewConfiguration,
@@ -141,7 +141,6 @@ function SelectedFieldEditor({
   const [thumbnailSize, setThumbnailSize] = useState(initialAttrs.thumbnailSize ? String(initialAttrs.thumbnailSize) : '');
 
   const [error, setError] = useState('');
-  const [savedNotice, setSavedNotice] = useState(false);
 
   // Delete confirmation & impact state
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -199,12 +198,7 @@ function SelectedFieldEditor({
     return Object.keys(attrs).length ? attrs : null;
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError('');
-    setSavedNotice(false);
-    const values = new FormData(event.currentTarget);
-    try {
+  function buildPatch(values: FormData): { patch: Record<string, unknown>; listVisible?: boolean } {
       const formula = editedType === 'calculation' || (editedType === 'text' && values.has('formula'))
         ? readFormula(values, 'formula', t('invalidFormula'))
         : undefined;
@@ -240,14 +234,64 @@ function SelectedFieldEditor({
         }),
         ...(editedType === 'text' && searchMode && { searchMode }),
       };
-      const initialInList = isFieldInDefaultListView(field, views);
-      await onSave(patch, canShowInList && showInList !== initialInList ? showInList : undefined);
-      setSavedNotice(true);
-    } catch (err) {
-      setError(message(err));
-    }
+    const initialInList = isFieldInDefaultListView(field, views);
+    return { patch, listVisible: canShowInList && showInList !== initialInList ? showInList : undefined };
   }
 
+  // TRACK-S: field settings autosave. Local state is never reset from props
+  // after mount, so a failed save can never lose the user's input; the shared
+  // designer save channel (draft-save.ts) owns the visible save status.
+  const formRef = useRef<HTMLFormElement>(null);
+  const lastSentRef = useRef<string | null>(null);
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
+  const nameRef = useRef(name);
+  nameRef.current = name;
+  const savingRef = useRef(false);
+
+  function collect() {
+    if (!formRef.current) return null;
+    try {
+      const built = buildPatch(new FormData(formRef.current));
+      return { key: JSON.stringify(built), ...built };
+    } catch (err) {
+      setError(message(err));
+      return null;
+    }
+  }
+  const collectRef = useRef(collect);
+  collectRef.current = collect;
+
+  // Autosave poller: some sub-editors (formula, table, lookup) keep their own
+  // internal state and do not re-render this component or fire form change
+  // events, so change detection polls the collected patch instead of relying
+  // on renders. The pristine snapshot (baseline) is never sent.
+  useEffect(() => {
+    if (lastSentRef.current === null) {
+      const baseline = collectRef.current();
+      if (baseline) lastSentRef.current = baseline.key;
+    }
+    const timer = setInterval(() => {
+      if (savingRef.current) return;
+      if (!nameRef.current.trim()) return; // invalid input stays local, unsent and unlost
+      const current = collectRef.current();
+      if (!current || current.key === lastSentRef.current) return;
+      savingRef.current = true;
+      void onSaveRef.current(current.patch, current.listVisible)
+        .then(() => { lastSentRef.current = current.key; setError(''); })
+        .catch((err) => setError(message(err)))
+        .finally(() => { savingRef.current = false; });
+    }, 700);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Flush on unmount (field switch): a pending edit for THIS field still saves.
+  useEffect(() => () => {
+    const current = collectRef.current();
+    if (!current || lastSentRef.current === null || current.key === lastSentRef.current) return;
+    if (typeof current.patch.name === 'string' && !current.patch.name.trim()) return;
+    void onSaveRef.current(current.patch, current.listVisible).catch(() => undefined);
+  }, []);
   async function startDelete() {
     setConfirmDelete(true);
     setCheckingImpact(true);
@@ -265,26 +309,23 @@ function SelectedFieldEditor({
   const initialInList = isFieldInDefaultListView(field, views);
 
   return <div className="stack property-editor">
-    <form className="stack" onSubmit={(event) => void handleSubmit(event)}>
+    <form ref={formRef} className="stack" onSubmit={(event) => event.preventDefault()}>
       {/* Tier 1: 基本設定 */}
       <section className="property-tier property-tier-basic stack" aria-label={t('tierBasic')}>
         <h4>{t('tierBasic')}</h4>
         <label>{t('fieldNameLabel')}
           <input required maxLength={120} value={name} onChange={(event) => {
             setName(event.target.value);
-            setSavedNotice(false);
           }} />
         </label>
         {canRequire && <label className="option">
           <input type="checkbox" checked={required} onChange={(event) => {
             setRequired(event.target.checked);
-            setSavedNotice(false);
           }} /> {t('requiredLabel')}
         </label>}
         {canShowInList && <label className="option">
           <input type="checkbox" checked={showInList} onChange={(event) => {
             setShowInList(event.target.checked);
-            setSavedNotice(false);
           }} /> {t('showInListLabel')}
         </label>}
 
@@ -292,7 +333,6 @@ function SelectedFieldEditor({
           <label>{t('presentationLabel')}
             <select value={editedType} onChange={(event) => {
               setEditedType(event.target.value as FieldType);
-              setSavedNotice(false);
             }}>
               <option value="select">{language === 'ja' ? '選択肢（単一）' : '下拉单选'}</option>
               <option value="radio">{language === 'ja' ? '選択肢（ボタン）' : '单选按钮'}</option>
@@ -311,17 +351,14 @@ function SelectedFieldEditor({
                   placeholder={t('optionLabelPlaceholder')}
                   onChange={(event) => {
                     setOptions((prev) => prev.map((entry, pos) => pos === index ? { ...entry, label: event.target.value } : entry));
-                    setSavedNotice(false);
                   }} />
                 {serverOption ? <label className="option">
                   <input type="checkbox" checked={option.disabled} disabled={lockedDisabled}
                     onChange={(event) => {
                       setOptions((prev) => prev.map((entry, pos) => pos === index ? { ...entry, disabled: event.target.checked } : entry));
-                      setSavedNotice(false);
                     }} /> {t('deactivateOption')}
                 </label> : options.length > 1 && <button type="button" onClick={() => {
                   setOptions((prev) => prev.filter((_, pos) => pos !== index));
-                  setSavedNotice(false);
                 }}>{t('removeNewOption')}</button>}
               </div>;
             })}
@@ -332,7 +369,6 @@ function SelectedFieldEditor({
                 label: `${language === 'ja' ? '選択肢' : '选项'}${prev.length + 1}`,
                 disabled: false,
               }]);
-              setSavedNotice(false);
             }}>{t('addOptionBtn')}</button>
           </div>
         </>}
@@ -340,7 +376,6 @@ function SelectedFieldEditor({
         {(editedType === 'number' || editedType === 'calculation') && <label>{t('decimalPlacesLabel')}
           <input type="number" min={0} max={10} value={decimalPlaces} onChange={(event) => {
             setDecimalPlaces(event.target.value);
-            setSavedNotice(false);
           }} />
         </label>}
 
@@ -351,7 +386,6 @@ function SelectedFieldEditor({
           <label>{t('displayTextLabel')}
             <input maxLength={120} value={layoutText} onChange={(event) => {
               setLayoutText(event.target.value);
-              setSavedNotice(false);
             }} />
           </label>}
 
@@ -483,10 +517,6 @@ function SelectedFieldEditor({
       </details>
 
       {error && <p role="alert" className="error">{error}</p>}
-      {savedNotice && !error && <p role="status" className="notice">{t('savedFieldNotice')}</p>}
-      <div className="inline">
-        <button type="submit" className="primary" disabled={busy}>{t('saveFieldBtn')}</button>
-      </div>
     </form>
 
     {/* Tier 3: 削除 */}

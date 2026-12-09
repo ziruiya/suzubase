@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors,
 } from '@dnd-kit/core';
@@ -11,6 +11,7 @@ import { canvasCollision, FormCanvas, type FormCanvasHandle } from './form-canva
 import { completeLayout } from './form-layout';
 import { LanguageSwitcher, useLanguage } from './i18n';
 import { PropertyPanel } from './property-panel';
+import { createDraftSaveService, useDraftSaveStatus, type DraftSaveService } from './draft-save';
 import './form-designer.css';
 
 type DragPayload = CanvasSource | { kind: 'palette'; item: ComponentDefinition };
@@ -24,6 +25,8 @@ export function FormDesigner({
   hasUnpublished,
   narrow,
   refreshDraft,
+  draftRevision,
+  draftLayoutRevision,
   reload,
   onClose,
 }: {
@@ -34,7 +37,9 @@ export function FormDesigner({
   views: ViewConfiguration;
   hasUnpublished: boolean;
   narrow: boolean;
-  refreshDraft: () => Promise<void>;
+  refreshDraft: () => Promise<{ revision: number; layoutRevision: number } | void>;
+  draftRevision: number;
+  draftLayoutRevision: number;
   reload: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -58,6 +63,40 @@ export function FormDesigner({
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor));
   const selectedField = definitions.find((field) => field.fieldId === selectedFieldId);
+
+  // TRACK-S: one shared autosave channel for field edits AND layout saves.
+  const saveService: DraftSaveService = useMemo(() => createDraftSaveService({ fields: draftRevision, layout: draftLayoutRevision }), [app.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saveStatus = useDraftSaveStatus(saveService);
+
+  // Adopt the server revision after external draft reloads (add/delete field,
+  // publish, conflict load-latest) — never while local work is unconfirmed.
+  useEffect(() => {
+    if (!saveService.isDirty()) saveService.adoptRevisions({ fields: draftRevision, layout: draftLayoutRevision });
+  }, [draftRevision, draftLayoutRevision, saveService]);
+
+  useEffect(() => {
+    const guard = (event: BeforeUnloadEvent) => {
+      if (saveService.isDirty()) event.preventDefault();
+    };
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [saveService]);
+
+  /** Resolves once every queued save has finished (barrier task, sends nothing). */
+  async function waitForSaves() {
+    await saveService.save('fields', async (base) => ({ revision: base ?? saveService.getRevision('fields') })).catch(() => undefined);
+  }
+
+  async function loadLatest() {
+    const next = await refreshDraft();
+    if (next) saveService.adoptRevisions({ fields: next.revision, layout: next.layoutRevision });
+  }
+
+  async function overwriteConflict() {
+    if (!window.confirm(t('draftOverwriteConfirm'))) return;
+    await saveService.forceRetry().catch(() => undefined);
+    await refreshDraft();
+  }
 
   async function flushCanvas() {
     await canvasRef.current?.flush().catch(() => {
@@ -197,19 +236,22 @@ export function FormDesigner({
   }
 
   async function handleSaveField(fieldId: string, patch: Record<string, unknown>, listVisible?: boolean) {
-    setBusy(true);
     setError('');
     setNotice('');
-    try {
-      await flushCanvas();
-      await api(path + '/draft/fields/' + fieldId, token, json('PATCH', patch));
+    await flushCanvas().catch(() => undefined);
+    // Autosave via the shared channel: the PATCH carries the base revision and
+    // the status only becomes 'saved' after the server confirms (see draft-save.ts).
+    await saveService.save('fields', async (baseRevision) => {
+      const result = await api<{ revision: number }>(path + '/draft/fields/' + fieldId, token, {
+        ...json('PATCH', patch),
+        headers: baseRevision !== undefined ? { 'x-draft-base-revision': String(baseRevision) } : {},
+      });
       if (listVisible !== undefined) {
         await updateListVisibility(fieldId, listVisible);
       }
-      await refreshDraft();
-    } finally {
-      setBusy(false);
-    }
+      return result;
+    });
+    await refreshDraft();
   }
 
   async function handleDeleteField(fieldId: string) {
@@ -226,6 +268,8 @@ export function FormDesigner({
     setMigrationRequired(false);
     await runAction(async () => {
       await flushCanvas();
+      await waitForSaves();
+      if (saveService.isDirty()) throw new Error(t('failed'));
       try {
         await api(path + '/publish', token, json('POST', migration || workflowFallback ? {
           migration: {
@@ -278,6 +322,16 @@ export function FormDesigner({
         <span className="designer-state-pill">
           {hasUnpublished ? t('unpublishedNotice') : t('allPublishedNotice')}
         </span>
+        <span className="draft-save-status" data-testid="draft-save-status" data-status={saveStatus} role="status">
+          {saveStatus === 'saving' ? t('saving')
+            : saveStatus === 'saved' ? t('saved')
+            : saveStatus === 'unsaved' ? t('unsaved')
+            : saveStatus === 'error' ? t('failed')
+            : t('draftConflictNotice')}
+        </span>
+        {saveStatus === 'error' && <button type="button" data-testid="draft-save-retry" aria-label={t('draftSaveRetryLabel')} onClick={() => {
+          void saveService.retry().then(() => refreshDraft()).catch(() => undefined);
+        }}>{t('retry')}</button>}
       </div>
       <div className="inline">
         <LanguageSwitcher />
@@ -290,7 +344,12 @@ export function FormDesigner({
         {hasUnpublished && <button type="button" className="primary" disabled={busy} onClick={() => void handlePublish()}>
           {t('publishApp')}
         </button>}
-        <button type="button" onClick={() => void flushCanvas().then(onClose).catch(() => setError(t('failed')))}>
+        <button type="button" onClick={() => void (async () => {
+          await flushCanvas().catch(() => undefined);
+          await waitForSaves();
+          if (saveService.isDirty() && !window.confirm(t('leaveUnsavedConfirm'))) return;
+          onClose();
+        })()}>
           {t('backToRecords')}
         </button>
       </div>
@@ -312,6 +371,11 @@ export function FormDesigner({
 
     {notice && <p role="status" className="notice">{notice}</p>}
     {error && <p role="alert" className="error">{error}</p>}
+    {saveStatus === 'conflict' && <div className="draft-conflict inline" role="alert" data-testid="draft-conflict">
+      <span>{t('draftConflictNotice')}</span>
+      <button type="button" data-testid="draft-conflict-load-latest" onClick={() => void loadLatest()}>{t('draftLoadLatest')}</button>
+      <button type="button" data-testid="draft-conflict-overwrite" onClick={() => void overwriteConflict()}>{t('draftOverwrite')}</button>
+    </div>}
     {publishProblems && publishProblems.length > 0 && <details open className="notice">
       <summary>{t('publishReportSummary')}</summary>
       <ul className="plain">
@@ -366,7 +430,11 @@ export function FormDesigner({
             session={session}
             busy={busy}
             save={async (value) => {
-              await api(path + '/draft/layout', token, json('PUT', value));
+              await saveService.save('layout', async (baseRevision) =>
+                api<{ revision: number }>(path + '/draft/layout', token, {
+                  ...json('PUT', value),
+                  headers: baseRevision !== undefined ? { 'x-draft-base-revision': String(baseRevision) } : {},
+                }));
               await refreshDraft();
             }}
           />
