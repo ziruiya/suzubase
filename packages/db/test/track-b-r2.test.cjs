@@ -698,3 +698,266 @@ test('B-M06 database enforces composite tenant/session references and executed=f
     await sql.end();
   }
 });
+
+// ---------- B-M03 supplement: guest comparison (evidence gap closure) ----------
+// support.cjs provision() cannot mint a guest, but the product's real guest
+// mechanism can: a space guest invitation -> accept creates a tenant member
+// with member_kind 'guest' plus an active guest_memberships row (R7 sub-gate
+// B; see r7-guests.test.cjs). That identity is a legal target for
+// POST /permissions/compare, so the guest comparison IS covered at API level
+// here — no downgrade to a previewVersion-only case was needed.
+// Engine semantics asserted below (authorization.ts):
+//  - 'everyone' subjects match member principals only, never guests;
+//  - a guest enters a space only when the space has guest access enabled
+//    AND the guest holds an active guest membership (spaceAccess /
+//    guestBoundary); outside that boundary every app action is closed on
+//    BOTH engines (published preview via appScope, draft previewVersion),
+//    so the comparison must report denied/denied — a definite answer that
+//    comes from the space boundary, not from any ACL rule — and must never
+//    dress the guest up as allowed.
+
+const COMPARE_GUEST_PASSWORD = 'Guest-Compare-9x-long';
+
+async function inviteGuest(token, spaceId, email) {
+  const invitation = await expectRequest(201, '/spaces/' + spaceId + '/guests/invitations', {
+    method: 'POST', token, body: { email },
+  });
+  const accepted = await expectRequest(201, '/guest-invitations/accept', {
+    method: 'POST', body: { token: invitation.token, displayName: 'Compare Guest', password: COMPARE_GUEST_PASSWORD },
+  });
+  return accepted.userId;
+}
+
+test('B-M03 guest: guest outside the space boundary is denied on both sides; inside it, explicit grants are allowed', async () => {
+  const owner = await provision({ isAdmin: true });
+  const token = await login(owner);
+
+  // Two spaces: one the guest is invited into (guest access on), one the
+  // guest has no membership in (guest access off).
+  const openSpace = await expectRequest(201, '/spaces', {
+    method: 'POST', token, body: { name: 'Guest compare open', visibility: 'members-only' },
+  });
+  await expectRequest(200, '/spaces/' + openSpace.id + '/guests/access', {
+    method: 'PATCH', token, body: { enabled: true },
+  });
+  const closedSpace = await expectRequest(201, '/spaces', {
+    method: 'POST', token, body: { name: 'Guest compare closed', visibility: 'members-only' },
+  });
+  // The owner enters both spaces as a regular space member so they can
+  // create the sample records (tenant admin alone does not grant data
+  // entry). This changes nothing for the guest: guests never use
+  // space_members — their only entry ticket is the guest_memberships row
+  // in the open space created by the invitation above.
+  for (const space of [openSpace, closedSpace]) {
+    await expectRequest(201, '/spaces/' + space.id + '/members', {
+      method: 'POST', token, body: { subjectKind: 'user', subjectId: owner.userId, role: 'admin' },
+    });
+  }
+
+  const guestEmail = 'guest-compare-' + randomUUID() + '@example.test';
+  const guestId = await inviteGuest(token, openSpace.id, guestEmail);
+  const guestToken = await login({ email: guestEmail, password: COMPARE_GUEST_PASSWORD });
+
+  // Ground truth: the target really is a guest, with an active membership
+  // in the open space only.
+  const sql = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
+  await sql.connect();
+  try {
+    const member = (await sql.query(
+      'SELECT member_kind, disabled_at FROM tenant_members WHERE tenant_id = $1 AND user_id = $2',
+      [owner.tenantId, guestId])).rows[0];
+    assert.equal(member.member_kind, 'guest');
+    assert.equal(member.disabled_at, null);
+    const memberships = (await sql.query(
+      'SELECT space_id, status FROM guest_memberships WHERE tenant_id = $1 AND user_id = $2',
+      [owner.tenantId, guestId])).rows;
+    assert.deepEqual(memberships, [{ space_id: openSpace.id, status: 'active' }]);
+  } finally {
+    await sql.end();
+  }
+
+  // Both apps carry the SAME explicit ACL grant for the guest user, so the
+  // only difference between the two comparisons is the space boundary.
+  // The owner is granted alongside the guest so the owner can plant the
+  // sample record (record creation requires the creator to be able to view
+  // the created record); the guest's own grants are identical in both apps.
+  const guestAcl = (guestUserId) => ({
+    app: [
+      { action: 'view', subject: { kind: 'user', id: guestUserId } },
+      { action: 'create', subject: { kind: 'user', id: guestUserId } },
+      { action: 'view', subject: { kind: 'user', id: owner.userId } },
+      { action: 'create', subject: { kind: 'user', id: owner.userId } },
+    ],
+    record: [
+      { action: 'view', subject: { kind: 'user', id: guestUserId }, conditions: [] },
+      { action: 'view', subject: { kind: 'user', id: owner.userId }, conditions: [] },
+    ],
+    field: [],
+  });
+  async function guestApp(code, spaceId) {
+    const created = await expectRequest(201, '/apps', {
+      method: 'POST', token, body: { code, name: code, spaceId },
+    });
+    await addField(token, created.id, 'title', 'text');
+    await setAcl(token, created.id, guestAcl(guestId));
+    await publish(token, created.id);
+    const record = await expectRequest(201, '/apps/' + created.id + '/records', {
+      method: 'POST', token, body: { data: {} },
+    });
+    return { app: created, record };
+  }
+  const inside = await guestApp('bm03-g-open', openSpace.id);
+  const outside = await guestApp('bm03-g-closed', closedSpace.id);
+
+  // Real-login ground truth aligns with what the comparison must say
+  // (guests read data through the records surface, as in r7-guests).
+  const seenInside = await expectRequest(200, '/apps/' + inside.app.id + '/records', { token: guestToken });
+  assert.ok(seenInside.items.some(({ id }) => id === inside.record.id), JSON.stringify(seenInside.items));
+  const seenOutside = await request('/apps/' + outside.app.id + '/records', { token: guestToken });
+  assert.equal(seenOutside.status, 404);
+
+  // Inside the boundary: the explicit grants hold on both sides.
+  const openCompare = await expectRequest(201, '/apps/' + inside.app.id + '/permissions/compare', {
+    method: 'POST', token, body: { userId: guestId, recordId: inside.record.id },
+  });
+  for (const key of ['app.view', 'app.create', 'record.view']) {
+    const row = openCompare.rows.find(({ key: k }) => k === key);
+    assert.equal(row.published, 'allowed', key + ' published: ' + JSON.stringify(openCompare.rows));
+    assert.equal(row.draft, 'allowed', key + ' draft: ' + JSON.stringify(openCompare.rows));
+  }
+  assert.equal(openCompare.summary.canViewRecord.published, 'allowed');
+  assert.equal(openCompare.summary.canCreate.draft, 'allowed');
+
+  // Outside the boundary: despite the identical ACL grant, the guest cannot
+  // enter the space, so EVERY cell is denied on both sides (the engines'
+  // space-boundary semantics) — never allowed, and never upgraded to a
+  // fabricated conclusion beyond what the boundary decides.
+  const closedCompare = await expectRequest(201, '/apps/' + outside.app.id + '/permissions/compare', {
+    method: 'POST', token, body: { userId: guestId, recordId: outside.record.id },
+  });
+  assert.ok(closedCompare.rows.length >= 7, JSON.stringify(closedCompare.rows));
+  for (const row of closedCompare.rows) {
+    assert.equal(row.published, 'denied', row.key + ' published: ' + JSON.stringify(closedCompare.rows));
+    assert.equal(row.draft, 'denied', row.key + ' draft: ' + JSON.stringify(closedCompare.rows));
+    assert.equal(row.changed, false, row.key);
+  }
+  assert.equal(closedCompare.summary.canViewRecord.published, 'denied');
+  assert.equal(closedCompare.summary.canViewRecord.draft, 'denied');
+  assert.equal(closedCompare.summary.canCreate.published, 'denied');
+  assert.equal(closedCompare.summary.changedForTarget, false);
+
+  // Without a record selection the app cells stay denied while the record
+  // cells honestly degrade to indeterminate (no-record-selected) on both
+  // sides — the boundary denial is not inflated into a record verdict.
+  const noRecord = await expectRequest(201, '/apps/' + outside.app.id + '/permissions/compare', {
+    method: 'POST', token, body: { userId: guestId },
+  });
+  for (const row of noRecord.rows.filter(({ scope }) => scope === 'app')) {
+    assert.equal(row.published, 'denied', row.key);
+    assert.equal(row.draft, 'denied', row.key);
+  }
+  for (const row of noRecord.rows.filter(({ scope }) => scope === 'record')) {
+    assert.equal(row.published, 'indeterminate', row.key);
+    assert.equal(row.draft, 'indeterminate', row.key);
+  }
+  assert.ok(noRecord.indeterminate.published.some(({ reason }) => reason === 'no-record-selected'));
+  assert.ok(noRecord.indeterminate.draft.some(({ reason }) => reason === 'no-record-selected'));
+});
+
+// ---------- B-M05 supplement: fidelity 'potential' for draft-only rule versions ----------
+// The test-run engine picks, per enabled rule, the newest PUBLISHED version;
+// when a newer version exists only as an unpublished draft, the draft is
+// what gets shadow-evaluated and every resulting action is downgraded to
+// fidelity 'potential' (testrun.ts shadowAutomationActions). A rule that was
+// never published at all is not enabled (enable requires a published
+// version), so it must contribute nothing. This case asserts 'potential'
+// independently of the 'simulated' cases above.
+
+test('B-M05 draft-only automation version: test run reports fidelity potential, not simulated, and writes no formal data', async () => {
+  const owner = await provision({ isAdmin: true });
+  const token = await login(owner);
+  const { app, title, amount } = await automationApp(token, 'bm05-potential', []);
+  const base = '/apps/' + app.id + '/automation';
+  const post = (path, body, status = 201) => expectRequest(status, path, { token, method: 'POST', body });
+  const notifyConfig = (text) => ruleConfig({ eventType: 'record.created' }, [
+    { actionId: randomUUID(), type: 'NOTIFY', notify: { recipientUserIds: [owner.userId], title: text, body: text } },
+  ]);
+
+  // v1: published + enabled, so the rule is live in the formal engine.
+  const saved = await post(base + '/rules', { name: 'evolving rule', config: notifyConfig('published-v1') });
+  const ruleId = saved.rule.id;
+  const v1 = saved.version.version;
+  await post(`${base}/rules/${ruleId}/grants`, {
+    version: v1, sourceAppId: app.id, readableFieldIds: [title.fieldId, amount.fieldId],
+    targetAppIds: [], writableFieldIds: [amount.fieldId, title.fieldId], allowedOperations: ['NOTIFY'],
+  });
+  const preflight = await post(`${base}/rules/${ruleId}/preflight`, { version: v1 });
+  assert.equal(preflight.publishable, true, JSON.stringify(preflight.findings));
+  await post(`${base}/rules/${ruleId}/publish`, { version: v1 });
+  await post(`${base}/rules/${ruleId}/enable`, { enabled: true });
+
+  // v2: saved as a draft ONLY — never granted, preflighted or published.
+  const draft = await expectRequest(200, `${base}/rules/${ruleId}/draft`, {
+    method: 'PUT', token, body: { config: notifyConfig('draft-v2-unpublished') },
+  });
+  assert.equal(draft.version, v1 + 1, JSON.stringify(draft));
+
+  // A second rule that exists only as a never-published draft.
+  await post(base + '/rules', { name: 'never published rule', config: notifyConfig('never-published') });
+
+  const sql = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
+  await sql.connect();
+  try {
+    const versions = (await sql.query(
+      'SELECT version, status FROM automation_rule_versions WHERE tenant_id = $1 AND rule_id = $2 ORDER BY version',
+      [owner.tenantId, ruleId])).rows;
+    assert.deepEqual(versions, [
+      { version: v1, status: 'published' },
+      { version: v1 + 1, status: 'draft' },
+    ]);
+    const rule = (await sql.query(
+      'SELECT current_version, enabled FROM automation_rules WHERE tenant_id = $1 AND id = $2',
+      [owner.tenantId, ruleId])).rows[0];
+    assert.equal(rule.current_version, v1, 'the draft must not become the current version');
+    assert.equal(rule.enabled, true);
+    const formalBefore = (await sql.query(
+      'SELECT count(*) AS n FROM records WHERE tenant_id = $1 AND app_id = $2',
+      [owner.tenantId, app.id])).rows[0];
+    assert.equal(Number(formalBefore.n), 0);
+  } finally {
+    await sql.end();
+  }
+
+  const tr = '/apps/' + app.id + '/testrun';
+  await expectRequest(201, tr + '/session', { token, method: 'POST', body: {} });
+  const created = await expectRequest(201, tr + '/records', {
+    token, method: 'POST', body: { data: { [title.fieldId]: 'X', [amount.fieldId]: '1' } },
+  });
+  const notifies = created.actions.filter(({ kind }) => kind === 'notify');
+  assert.equal(notifies.length, 1, JSON.stringify(created.actions));
+  // The single notification comes from the UNPUBLISHED draft config (its
+  // title exists nowhere else), and its fidelity is exactly 'potential'.
+  assert.equal(notifies[0].summary.title, 'draft-v2-unpublished');
+  assert.equal(notifies[0].fidelity, 'potential');
+  assert.equal(notifies[0].summary.fidelity, 'potential');
+  assert.notEqual(notifies[0].fidelity, 'simulated');
+  assert.equal(notifies[0].executed, false);
+  assert.ok(!created.actions.some(({ fidelity }) => fidelity === 'simulated'),
+    'no action may claim simulated fidelity here: ' + JSON.stringify(created.actions));
+  assert.ok(!JSON.stringify(created.actions).includes('never-published'),
+    'a never-published, never-enabled draft rule must not fire: ' + JSON.stringify(created.actions));
+
+  // Zero formal writes: the app still has no formal records after the run.
+  const formalList = await expectRequest(200, '/apps/' + app.id + '/records', { token });
+  assert.equal(formalList.items.length, 0, JSON.stringify(formalList.items));
+  const sqlAfter = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
+  await sqlAfter.connect();
+  try {
+    const formalAfter = (await sqlAfter.query(
+      'SELECT count(*) AS n FROM records WHERE tenant_id = $1 AND app_id = $2',
+      [owner.tenantId, app.id])).rows[0];
+    assert.equal(Number(formalAfter.n), 0);
+  } finally {
+    await sqlAfter.end();
+  }
+});
