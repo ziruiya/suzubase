@@ -132,6 +132,14 @@ export interface BuildVersionRowInput {
 }
 
 export function buildVersionRow(input: BuildVersionRowInput): CompleteVersionRow {
+  // T-COL-9: a non-null migrationReport arriving in builder input (the
+  // classic accident: copied wholesale from a baseline row that carries
+  // a publish report) is rejected outright -- a derived row must never
+  // inherit or fabricate a migration report.
+  const suppliedReport = (input as { migrationReport?: unknown }).migrationReport;
+  if (suppliedReport !== undefined && suppliedReport !== null) {
+    throw new Error("buildVersionRow: migrationReport must not be supplied (reports are publish output, never carried)");
+  }
   const resolved = {} as Record<CarriedComponent, unknown>;
   for (const component of CARRIED_COMPONENTS) {
     if (input.overrides && component in input.overrides) {
