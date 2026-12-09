@@ -18,6 +18,33 @@ type Preview = {
 const empty: DraftAcl = { app: [], record: [], field: [] };
 const subjects = ['user', 'organization', 'group', 'everyone'] as const;
 
+/** R2 TRACK-B (B-M07): the colleagues preset as a pure incremental merge.
+ * It only ever ADDS the three everyone rules that are missing; existing
+ * app/record/field rules (department rules, record restrictions, …) are
+ * preserved verbatim. `everyone` here is the ACL subject kind — the actual
+ * audience is still verified against the real ACL at publish time. */
+export const colleaguePresetRules: { app: Rule<'app'>[]; record: Rule<'record'>[] } = {
+  app: [
+    { action: 'view', subject: { kind: 'everyone' } },
+    { action: 'create', subject: { kind: 'everyone' } },
+  ],
+  record: [{ action: 'view', subject: { kind: 'everyone' }, conditions: [] }],
+};
+
+export function colleaguePresetAdditions(acl: DraftAcl): { app: Rule<'app'>[]; record: Rule<'record'>[] } {
+  const same = (a: { action: string; subject: { kind: string } }, b: { action: string; subject: { kind: string } }) =>
+    a.action === b.action && a.subject.kind === b.subject.kind;
+  return {
+    app: colleaguePresetRules.app.filter((rule) => !acl.app.some((existing) => same(existing, rule))),
+    record: colleaguePresetRules.record.filter((rule) => !acl.record.some((existing) => same(existing, rule))),
+  };
+}
+
+export function mergeColleaguePreset(acl: DraftAcl): DraftAcl {
+  const additions = colleaguePresetAdditions(acl);
+  return { ...acl, app: [...acl.app, ...additions.app], record: [...acl.record, ...additions.record] };
+}
+
 function subjectForKind(kind: RecordSubject['kind']): RecordSubject {
   if (kind === 'creator' || kind === 'everyone') return { kind };
   return { kind, id: '' };
@@ -81,6 +108,7 @@ export function PermissionsSettings({ app, fields, session, refresh }: {
   const [compareUser, setCompareUser] = useState('');
   const [compareRecord, setCompareRecord] = useState('');
   const [recheckStatus, setRecheckStatus] = useState('');
+  const [presetDiff, setPresetDiff] = useState<{ app: Rule<'app'>[]; record: Rule<'record'>[] }>();
 
   useEffect(() => {
     void api<AclConfiguration>(root + '/draft/acl', session.token).then((result) => {
@@ -170,19 +198,43 @@ export function PermissionsSettings({ app, fields, session, refresh }: {
       </fieldset>
       <button type="submit" disabled={busy}>{t('f1SavePermissionsDraft')}</button>
     </form>}
-    <div className="inline">
-      <button type="button" disabled={!acl} onClick={() => {
-        const base = acl ?? empty;
-        setAcl({
-          ...base,
-          app: [
-            { action: 'view', subject: { kind: 'everyone' } },
-            { action: 'create', subject: { kind: 'everyone' } },
-          ],
-          record: [{ action: 'view', subject: { kind: 'everyone' }, conditions: [] }],
-        });
-        setStatus(t('tcPresetApplied'));
-      }}>{t('tcPresetColleagues')}</button>
+    <div className="stack">
+      <div className="inline">
+        <button type="button" disabled={!acl} onClick={() => {
+          // R2 TRACK-B (B-M07): the colleagues preset is an incremental
+          // merge, never a replacement. On a blank ACL it initialises
+          // directly; on an ACL that already carries rules the additions
+          // are shown first and applied only after explicit confirmation.
+          const base = acl ?? empty;
+          const additions = colleaguePresetAdditions(base);
+          if (!additions.app.length && !additions.record.length) {
+            setStatus(t('tcPresetNoAdditions'));
+            return;
+          }
+          const isBlank = !base.app.length && !base.record.length && !base.field.length;
+          if (isBlank) {
+            setAcl(mergeColleaguePreset(base));
+            setStatus(t('tcPresetApplied'));
+            return;
+          }
+          setPresetDiff(additions);
+        }}>{t('tcPresetColleagues')}</button>
+      </div>
+      {presetDiff && <div className="warning" role="alert" data-testid="preset-diff">
+        <p><strong>{t('tcPresetDiffTitle')}</strong></p>
+        <ul className="plain">
+          {presetDiff.app.map((rule, index) => <li key={'a' + index}>app: {rule.action} / everyone</li>)}
+          {presetDiff.record.map((rule, index) => <li key={'r' + index}>record: {rule.action} / everyone</li>)}
+        </ul>
+        <div className="inline">
+          <button type="button" disabled={busy} onClick={() => {
+            setAcl((current) => mergeColleaguePreset(current ?? empty));
+            setPresetDiff(undefined);
+            setStatus(t('tcPresetApplied'));
+          }}>{t('tcPresetConfirm')}</button>
+          <button type="button" disabled={busy} onClick={() => setPresetDiff(undefined)}>{t('entryCancel')}</button>
+        </div>
+      </div>}
     </div>
     <form className="stack" onSubmit={(event) => {
       event.preventDefault();
@@ -206,13 +258,18 @@ export function PermissionsSettings({ app, fields, session, refresh }: {
         targetLabel={directory?.members.find(({ id }) => id === compare.targetUserId)?.label ?? compare.targetUserId} />
       <div className="inline">
         <button type="button" disabled={busy} onClick={() => void run(async () => {
-          const again = await api<CompareResult>(root + '/permissions/compare', session.token, json('POST', {
-            userId: compare.targetUserId, ...(compare.recordId && { recordId: compare.recordId }),
-          }));
-          const mismatch = compare.rows.some((row) => row.draft !== 'indeterminate'
-            && again.rows.find(({ key }) => key === row.key)?.published !== row.draft);
-          setCompare(again);
-          setRecheckStatus(mismatch ? t('tcRecheckMismatch') : t('tcRecheckOk'));
+          // R2 TRACK-B (B-M03): recheck is a server-verified claim, not a
+          // second optimistic comparison. The server binds it to the
+          // compared draft version and the same target x record, and only
+          // reports success when that draft is exactly what is published.
+          const result = await api<{ ok: boolean; reason: string; compare?: CompareResult }>(
+            root + '/permissions/compare/recheck', session.token, json('POST', {
+              userId: compare.targetUserId, ...(compare.recordId && { recordId: compare.recordId }),
+              ...(compare.draftVersion !== undefined && { draftVersion: compare.draftVersion }),
+            }));
+          if (result.compare) setCompare(result.compare);
+          setRecheckStatus(!result.ok && result.reason === 'draft-not-published' ? t('tcRecheckNotPublished')
+            : result.ok ? t('tcRecheckOk') : t('tcRecheckMismatch'));
         })}>{t('tcRecheck')}</button>
         {recheckStatus && <p role="status">{recheckStatus}</p>}
       </div>

@@ -6,10 +6,12 @@ import { useLanguage } from './i18n';
 // never folded away. Blocking unknowns disable the confirm button.
 export type ImpactUnknown = { id: string; level: 'blocking' | 'low'; category: string; message: string; object?: string };
 export type PublishImpactData = {
-  baseVersion: number; hasDraft: boolean; permissionChanged: boolean;
+  baseVersion: number; draftVersion?: number | null; impactDigest?: string | null;
+  hasDraft: boolean; permissionChanged: boolean;
   changes: { kind: string; name?: string; previousName?: string; optionLabel?: string; labelOnly?: boolean }[];
   affected: {
     recordsTotal: number;
+    dataMigration?: boolean;
     removedOptionUsage: { name: string; optionLabel: string; recordCount: number }[];
     removedFieldValues: { name: string; recordCount: number }[];
     referencedOnly: { name: string; referencedBy: string[] }[];
@@ -49,6 +51,7 @@ export function PublishImpactPanel({ impact, shareColleagues, onShareChange, onC
         {impact.affected.removedFieldValues.map((item, index) => <li key={'f' + index}>{item.name}：{item.recordCount}</li>)}
         {impact.affected.referencedOnly.map((item, index) => <li key={'r' + index}>{item.name} ← {item.referencedBy.join(', ')}</li>)}
         {impact.affected.losingAccessCount > 0 && <li>{t('tcImpactLosingAccess', { count: impact.affected.losingAccessCount })}</li>}
+        {impact.affected.dataMigration && <li data-testid="impact-data-migration">{t('tcImpactDataMigration')}</li>}
       </ul>
     </section>
     <section>
@@ -58,8 +61,8 @@ export function PublishImpactPanel({ impact, shareColleagues, onShareChange, onC
     <section className="impact-unknowns">
       <h4>{t('tcImpactUnknowns')}</h4>
       {impact.unknowns.length === 0 ? <p>{t('tcImpactNone')}</p>
-        : <ul className="plain">{impact.unknowns.map((unknown) => <li key={unknown.id}>
-          {unknown.message}
+        : <ul className="plain">{impact.unknowns.map((unknown) => <li key={unknown.id} data-unknown-level={unknown.level}>
+          {unknown.object ? <strong>{unknown.object}</strong> : null} {unknown.message}
           {unknown.level === 'low' && <label className="option">
             <input type="checkbox" checked={acknowledged.includes(unknown.id)}
               onChange={(event) => setAcknowledged((current) => event.target.checked
