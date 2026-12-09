@@ -111,6 +111,60 @@ test('B-M01 sharing is inside the confirmed snapshot and a failed publish leaves
   assert.equal(seen.id, app.id);
 });
 
+test('B-M01 share-only publish: sharing intent alone is a change (no other draft edits)', async () => {
+  const owner = await provision({ isAdmin: true });
+  const colleague = await provision({ tenantId: owner.tenantId });
+  const token = await login(owner);
+  const app = await createApp(token, 'bm01-share-only');
+  const base = '/apps/' + app.id;
+  await addField(token, app.id, 'title', 'text');
+  // The ACL exactly as it will be published (fetched from the live draft).
+  const publishedAcl = await expectRequest(200, base + '/draft/acl', { token });
+  await publish(token, app.id);
+  // Before sharing, the colleague cannot see the app.
+  const colleagueToken = await login(colleague);
+  const before = await request(base, { token: colleagueToken });
+  assert.notEqual(before.status, 200, 'colleague must not see the app before sharing');
+  // Open a draft whose content is identical to the published version:
+  // writing the published ACL back verbatim changes nothing in any layer
+  // the publish gate compares.
+  await setAcl(token, app.id, publishedAcl);
+  const plainImpact = await expectRequest(201, base + '/publish/impact', { method: 'POST', token, body: {} });
+  assert.deepEqual(plainImpact.changes, [], 'zero-change draft must report no changes: ' + JSON.stringify(plainImpact.changes));
+  assert.equal(plainImpact.permissionChanged, false);
+  // A no-share publish of that draft is a true no-change publish and must
+  // still be refused as such (the gate is not weakened).
+  const noShare = await request(base + '/publish', { method: 'POST', token, body: {} });
+  // A refused publish returns the failure report (its message field), not a
+  // published app object.
+  assert.equal(noShare.body.failure?.message ?? noShare.body.message, 'Draft has no changes', JSON.stringify(noShare.body));
+  assert.equal(noShare.body.publishedSchemaVersion, undefined, JSON.stringify(noShare.body));
+  // The impact statement prices the sharing intent into changes/digest.
+  const impact = await expectRequest(201, base + '/publish/impact', { method: 'POST', token, body: { shareWithColleagues: true } });
+  assert.equal(impact.permissionChanged, true, JSON.stringify(impact));
+  assert.ok(impact.changes.some(({ kind }) => kind === 'share-colleagues'), JSON.stringify(impact.changes));
+  // Publishing with ONLY the sharing intent must go through: the changes
+  // gate judges the draft as it will be published (effective ACL), exactly
+  // like the digest does.
+  const published = await expectRequest(201, base + '/publish', {
+    method: 'POST', token,
+    body: { expectedBaseVersion: impact.baseVersion, expectedImpactDigest: impact.impactDigest, shareWithColleagues: true },
+  });
+  assert.equal(published.failure, undefined, JSON.stringify(published));
+  assert.equal(published.publishedSchemaVersion, impact.baseVersion + 1);
+  const seen = await expectRequest(200, base, { token: colleagueToken });
+  assert.equal(seen.id, app.id);
+  // Sharing is now live in the published ACL.
+  const sharedAcl = await expectRequest(200, base + '/draft/acl', { token });
+  assert.ok(JSON.stringify(sharedAcl).includes('"everyone"'), JSON.stringify(sharedAcl));
+  // NOTE: a second share-only attempt on an identical draft cannot be
+  // constructed through the API — rewriting the ACL assigns fresh rule ids,
+  // and the established raw comparison (same as computeImpact's
+  // permissionChanged) counts that churn as a change for every layer.
+  // Idempotence of the share helper itself (no duplicate everyone rules
+  // when they already exist) is guarded by its has() checks.
+});
+
 // ---------- B-M02: impact coverage ----------
 
 test('B-M02 multi-select option usage is counted by containment, and data migration is not claimed unchanged', async () => {

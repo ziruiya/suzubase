@@ -1538,7 +1538,16 @@ export class AppSchemaService {
       };
       const disclosedIssues = await disclose(issues);
       const disclosedRepairs = await disclose(repaired);
-      const changes = JSON.stringify([draftFields, draft.formLayout, draft.viewConfiguration, draft.aclConfiguration, draft.notificationRules, draft.categoryConfiguration, draft.actions, draft.chartConfiguration]) !==
+      // R2 merge fix: the no-changes gate must judge the draft AS IT WILL BE
+      // PUBLISHED — the same effective ACL computeImpact prices into the
+      // impact digest (B-M01). Comparing the pre-share draft ACL here made a
+      // share-only publish (no other draft change) read as 'Draft has no
+      // changes' and refuse, even though the confirmed impact reported the
+      // sharing change. aclWithColleagueShare is idempotent, so an already
+      // shared draft still compares equal and a true no-change publish is
+      // still refused.
+      const effectiveDraftAcl = guard?.shareWithColleagues ? aclWithColleagueShare(draft.aclConfiguration) : draft.aclConfiguration;
+      const changes = JSON.stringify([draftFields, draft.formLayout, draft.viewConfiguration, effectiveDraftAcl, draft.notificationRules, draft.categoryConfiguration, draft.actions, draft.chartConfiguration]) !==
         JSON.stringify([currentFields, previous.formLayout, previous.viewConfiguration, previous.aclConfiguration, previous.notificationRules, previous.categoryConfiguration, previous.actions, previous.chartConfiguration]);
       const scope = and(eq(apps.tenantId, context.tenantId), eq(apps.id, appId));
       const needsMigration = destructive && plan.length > 0 && !migration;
