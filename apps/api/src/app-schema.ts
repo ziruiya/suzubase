@@ -3090,6 +3090,12 @@ export class AppSchemaService {
       const snapshot = await this.getVersion(tx, context, appId, version);
       const acl = aclWithColleagueShare(snapshot.aclConfiguration);
       await tx.update(appVersions).set({ aclConfiguration: acl }).where(this.versionScope(context, appId, version));
+      // Cross-batch adaptation: like every other draft component write,
+      // the sharing intent must be recorded in the draft's edit chain --
+      // an unrecorded write fails the publish-time snapshot completeness
+      // check (final value matches neither last recorded edit nor the
+      // birth manifest baseline).
+      await this.recordComponentEdit(tx, context, app, version, 'aclConfiguration', snapshot.aclConfiguration, acl);
       return acl;
     });
   }
