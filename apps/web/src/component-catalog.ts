@@ -313,6 +313,7 @@ export function defaultOptionsForItem(item: ComponentDefinition, language: Langu
   return [
     { value: 'opt_1', label: language === 'ja' ? '選択肢1' : '选项1' },
     { value: 'opt_2', label: language === 'ja' ? '選択肢2' : '选项2' },
+    { value: 'opt_3', label: language === 'ja' ? '選択肢3' : '选项3' },
   ];
 }
 
