@@ -52,7 +52,7 @@ test('all Drizzle migrations run from an empty PostgreSQL database and can be re
       'record_search_values', 'record_table_rows', 'record_unique_values', 'record_workflow_state', 'records', 'runtime_indexes',
       'sample_site', 'search_documents', 'search_index_outbox', 'search_index_state', 'search_reprojection_tasks', 'space_audit_events', 'space_covers', 'space_file_cleanup_tasks', 'space_files',
       'space_members', 'space_post_attachments', 'space_templates', 'space_topic_posts', 'space_topic_reactions', 'space_topics', 'spaces', 'table_file_references',
-      'tenant_announcements', 'tenant_audit_events', 'tenant_ip_policies', 'tenant_ip_rules', 'tenant_members', 'tenants', 'users', 'worker_health', 'workflow_actions',
+      'tenant_announcements', 'tenant_audit_events', 'tenant_ip_policies', 'tenant_ip_rules', 'tenant_members', 'tenants', 'testrun_actions', 'testrun_records', 'testrun_sessions', 'users', 'worker_health', 'workflow_actions',
       'workflow_assignments', 'workflow_countersign_decisions', 'workflow_countersign_instances', 'workflow_definitions', 'workflow_events', 'workflow_states',
     ]);
     assert.ok(rows.every(({ relrowsecurity, owner }) => relrowsecurity && owner === 'suzubase_migration'));
