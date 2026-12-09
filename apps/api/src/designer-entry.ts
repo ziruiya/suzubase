@@ -92,7 +92,14 @@ export class DesignerEntryController {
         if (cells.length) layout.push({ id: randomUUID(), cells });
       }
       const { version } = await this.schemas.saveLayout(context, app.id, layout, tx);
-      if (!sampleData) return { ...app, draftSchemaVersion: version, draftStatus: 'editing' as const };
+      if (!sampleData) {
+        // R2-A (A-M05): an explicit colleagues audience is a real sharing
+        // intent. Persist it onto the open draft's ACL so the later
+        // publish carries it; previously it was silently dropped whenever
+        // no sample data was requested.
+        if (audience === 'colleagues') await this.schemas.shareDraftWithColleagues(context, app.id, tx);
+        return { ...app, draftSchemaVersion: version, draftStatus: 'editing' as const };
+      }
 
       // Records are written against a published schema through the same funnel as user entries.
       const published = await this.schemas.publish(context, app.id, undefined, tx, { shareWithColleagues: audience === 'colleagues' });

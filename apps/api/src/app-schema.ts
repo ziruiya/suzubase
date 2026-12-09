@@ -250,6 +250,10 @@ const publishInput = z.strictObject({
   acknowledgeLowRiskUnknowns: z.array(z.string().min(1).max(200)).max(50).optional(),
   shareWithColleagues: z.boolean().optional(),
 });
+
+export const publishImpactInput = z.strictObject({
+  shareWithColleagues: z.boolean().optional(),
+});
 const compareInput = z.strictObject({
   userId: identifier, recordId: identifier.optional(),
 });
@@ -1326,7 +1330,12 @@ export class AppSchemaService {
         fieldEdits, formLayout: patch ? formLayout : withoutLayoutField(formLayout, fieldId),
       }).where(this.versionScope(context, appId, version));
       const revision = await this.bumpDraftRevision(tx, context, appId);
-      return edited ? { ...edited, revision } : { fieldId, deleted: true, revision };
+      if (edited) return { ...edited, revision };
+      // R2-A (A-M04): deleting a field also rewrites the layout, so the
+      // layout channel revision must advance too — a stale layout save from
+      // another window is then rejected instead of resurrecting the field.
+      const layoutRevision = await this.bumpDraftRevision(tx, context, appId, 'layout');
+      return { fieldId, deleted: true, revision, layoutRevision };
     });
   }
 
@@ -1384,6 +1393,14 @@ export class AppSchemaService {
       const app = await this.managedApp(tx, context, appId);
       const version = app.draftSchemaVersion;
       if (version === null) throw new ConflictException('No draft to publish');
+      // R2-A (A-M05): sharing is a real ACL change. It is appended to the
+      // draft BEFORE the guard's impact computation so the impact the user
+      // confirmed is computed over the ACL that will actually be published.
+      if (guard?.shareWithColleagues) {
+        const draftSnapshot = await this.getVersion(tx, context, appId, version);
+        const acl = withColleagueShare(draftSnapshot.aclConfiguration);
+        await tx.update(appVersions).set({ aclConfiguration: acl }).where(this.versionScope(context, appId, version));
+      }
       if (guard?.expectedBaseVersion !== undefined) {
         const impact = await this.computeImpact(tx, context, app);
         if (guard.expectedBaseVersion !== app.publishedSchemaVersion) {
@@ -1399,16 +1416,6 @@ export class AppSchemaService {
         if (unacknowledged.length) {
           throw new ConflictException({ message: 'Unverified low-risk items require confirmation before publishing', unacknowledgedUnknowns: unacknowledged, impact });
         }
-      }
-      if (guard?.shareWithColleagues) {
-        const draftSnapshot = await this.getVersion(tx, context, appId, version);
-        const acl = draftSnapshot.aclConfiguration;
-        const has = (layer: 'app' | 'record', action: string) => acl[layer].some((rule) =>
-          rule.action === action && rule.subject.kind === 'everyone');
-        if (!has('app', 'view')) acl.app.push({ id: randomUUID(), action: 'view', subject: { kind: 'everyone' } } as typeof acl.app[number]);
-        if (!has('record', 'view')) acl.record.push({ id: randomUUID(), action: 'view', subject: { kind: 'everyone' }, conditions: [] } as typeof acl.record[number]);
-        if (!has('app', 'create')) acl.app.push({ id: randomUUID(), action: 'create', subject: { kind: 'everyone' } } as typeof acl.app[number]);
-        await tx.update(appVersions).set({ aclConfiguration: acl }).where(this.versionScope(context, appId, version));
       }
       const previous = await this.getVersion(tx, context, appId, app.publishedSchemaVersion);
       const draft = await this.getVersion(tx, context, appId, version);
@@ -1496,7 +1503,12 @@ export class AppSchemaService {
       }
       await tx.update(apps).set({ draftStatus: 'publishable' }).where(scope);
       const [published] = await tx.update(apps).set({
-        publishedSchemaVersion: version, draftSchemaVersion: null, draftStatus: null, draftRevision: 0, draftLayoutRevision: 0,
+        // R2-A (A-M03): revisions are monotonic across draft lifecycles —
+        // publishing ADVANCES both counters instead of resetting them to
+        // 0, so a stale window from the previous draft cycle can never
+        // present a base revision that aliases the next cycle (no ABA).
+        publishedSchemaVersion: version, draftSchemaVersion: null, draftStatus: null,
+        draftRevision: sql`${apps.draftRevision} + 1`, draftLayoutRevision: sql`${apps.draftLayoutRevision} + 1`,
       }).where(scope).returning();
       const confirmation = { ...published, skippedDependencies: [], resolvedDependencies: workflow.resolved };
       const report = plan.length ? await this.applyMigration(tx, context, appId, version, draftFields, plan, disclosedRepairs, migration!) : undefined;
@@ -2038,14 +2050,29 @@ export class AppSchemaService {
   }
 
   /** Track C (A3): publish impact statement, computed from draft vs published. */
-  async publishImpact(context: TenantContext, appId: string) {
+  async publishImpact(context: TenantContext, appId: string, shareWithColleagues = false) {
     return withTenantTransaction(context, async (tx) => {
       const app = await this.managedApp(tx, context, appId);
-      return this.computeImpact(tx, context, app);
+      return this.computeImpact(tx, context, app, shareWithColleagues);
     });
   }
 
-  async computeImpact(tx: TenantTransaction, context: TenantContext, app: typeof apps.$inferSelect) {
+  /** R2-A (A-M05): persist a colleague-sharing intent onto the OPEN draft's
+   * ACL (used by the designer entry when the audience was chosen but no
+   * sample-data publish follows). The intent becomes part of the draft and
+   * is published — or discarded — with it; it is never silently dropped. */
+  async shareDraftWithColleagues(context: TenantContext, appId: string, transaction?: TenantTransaction) {
+    return this.inTransaction(context, transaction, async (tx) => {
+      const app = await this.managedApp(tx, context, appId);
+      const version = await this.beginDraft(tx, context, app);
+      const snapshot = await this.getVersion(tx, context, appId, version);
+      const acl = withColleagueShare(snapshot.aclConfiguration);
+      await tx.update(appVersions).set({ aclConfiguration: acl }).where(this.versionScope(context, appId, version));
+      return acl;
+    });
+  }
+
+  async computeImpact(tx: TenantTransaction, context: TenantContext, app: typeof apps.$inferSelect, sharePreview = false) {
     const appId = app.id;
     const baseVersion = app.publishedSchemaVersion;
     const [{ count: totalRecords }] = await tx.select({ count: sql<string>`count(*)::text` }).from(records)
@@ -2062,7 +2089,13 @@ export class AppSchemaService {
     const pubFields = await this.getFields(tx, context, appId, baseVersion);
     const draftFields = await this.getFields(tx, context, appId, draftVersion);
     const pubSnap = await this.getVersion(tx, context, appId, baseVersion);
-    const draftSnap = await this.getVersion(tx, context, appId, draftVersion);
+    const rawDraftSnap = await this.getVersion(tx, context, appId, draftVersion);
+    // R2-A (A-M05): when the user is about to confirm colleague sharing,
+    // the impact is computed over the ACL as it will be AFTER the share is
+    // appended, so the confirmation shows the real authorization scope.
+    const draftSnap = sharePreview
+      ? { ...rawDraftSnap, aclConfiguration: withColleagueShare(rawDraftSnap.aclConfiguration) }
+      : rawDraftSnap;
     const pubMap = new Map(pubFields.map((field) => [field.fieldId, field]));
     const draftMap = new Map(draftFields.map((field) => [field.fieldId, field]));
     const formulaRefs = formulaReferences(draftFields);
@@ -2254,12 +2287,32 @@ export class AppSchemaService {
 
 }
 
-/** TRACK-S: parse the x-draft-base-revision header; absent/invalid = no check. */
+/** R2-A (A-M05): the colleague-share ACL append, shared by publish, the
+ * impact preview and the designer entry. 'everyone' in this codebase means
+ * an authenticated TENANT MEMBER (authorization.ts: principalKind ===
+ * 'member'); guests and anonymous visitors are NOT included. Grants app
+ * view + app create + record view, incrementally \u2014 existing rules are
+ * never removed or replaced. */
+export function withColleagueShare(acl: AclConfiguration): AclConfiguration {
+  const next: AclConfiguration = { ...acl, app: [...acl.app], record: [...acl.record], field: [...acl.field] };
+  const has = (layer: 'app' | 'record', action: string) => next[layer].some((rule) =>
+    rule.action === action && rule.subject.kind === 'everyone');
+  if (!has('app', 'view')) next.app.push({ id: randomUUID(), action: 'view', subject: { kind: 'everyone' } } as typeof next.app[number]);
+  if (!has('record', 'view')) next.record.push({ id: randomUUID(), action: 'view', subject: { kind: 'everyone' }, conditions: [] } as typeof next.record[number]);
+  if (!has('app', 'create')) next.app.push({ id: randomUUID(), action: 'create', subject: { kind: 'everyone' } } as typeof next.app[number]);
+  return next;
+}
+
+/** TRACK-S / R2-A (A-M03): parse the x-draft-base-revision header. Absent =
+ * legacy no-check compatibility; a PRESENT but invalid value is rejected
+ * outright — it must never silently degrade into an unchecked blind write. */
 function baseRevisionHeader(headers: Record<string, string | undefined>): number | undefined {
   const raw = headers['x-draft-base-revision'];
   if (raw === undefined) return undefined;
-  const value = Number(raw);
-  return Number.isInteger(value) && value >= 0 ? value : undefined;
+  if (!/^\d+$/.test(raw.trim())) {
+    throw new BadRequestException('Invalid x-draft-base-revision header');
+  }
+  return Number(raw.trim());
 }
 
 @ApiTags('app schema')
@@ -2508,8 +2561,9 @@ export class AppSchemaController {
 
   @Post(':appId/publish/impact')
   @AllowApiToken('manage')
-  publishImpact(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string) {
-    return this.schemas.publishImpact(context, parseInput(identifier, id));
+  publishImpact(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown) {
+    const { shareWithColleagues } = parseInput(publishImpactInput, body ?? {});
+    return this.schemas.publishImpact(context, parseInput(identifier, id), shareWithColleagues ?? false);
   }
 
   @Post(':appId/draft/dependencies')
