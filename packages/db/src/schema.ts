@@ -231,6 +231,8 @@ export const apps = pgTable('apps', {
   publishedSchemaVersion: integer('published_schema_version').notNull().default(1),
   draftSchemaVersion: integer('draft_schema_version'),
   draftStatus: draftStatus('draft_status'),
+  draftRevision: integer('draft_revision').notNull().default(0),
+  draftLayoutRevision: integer('draft_layout_revision').notNull().default(0),
   groupId: uuid('group_id'),
   bulkDeleteEnabled: boolean('bulk_delete_enabled').notNull().default(false),
 }, (t) => [
