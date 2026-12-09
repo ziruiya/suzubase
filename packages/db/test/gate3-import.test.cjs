@@ -664,3 +664,112 @@ test('M-02 R2-A an imported row\'s post-birth dependency backfill is verified an
       'no completeness proof may cover an imported row\'s final state');
   }
 });
+
+test('M-02 R2-A a Related-carrying import package receives the same final-state proof for its post-birth dependency backfill', async () => {
+  const { componentHashes: fxHashes } = require('./hotfix-fixture.cjs');
+  const owner = await provision({ isAdmin: true });
+  const token = await login(owner);
+  const source = await createApp(token, 'gate3-m02r-source');
+  const match = await addField(token, source.id, 'match-key', 'text');
+  const label = await addField(token, source.id, 'label', 'text');
+  await publish(token, source.id);
+  await expectRequest(201, '/apps/' + source.id + '/records', { token, method: 'POST',
+    body: { data: { [match.fieldId]: 'K-001', [label.fieldId]: 'Acme' } } });
+  const main = await createApp(token, 'gate3-m02r-main');
+  const local = await addField(token, main.id, 'local-key', 'text');
+  const related = await expectRequest(201, '/apps/' + main.id + '/fields', { token, method: 'POST', body: {
+    code: 'related', name: 'Related', type: 'related',
+    related: { appId: source.id, localFieldId: local.fieldId, matchFieldId: match.fieldId,
+      displayFieldIds: [label.fieldId], pageSize: 10 },
+  } });
+  await publish(token, main.id);
+  const sourceArchive = await exportApp(token, source.id);
+  const mainArchive = await exportApp(token, main.id);
+
+  const admin = await provision({ isAdmin: true });
+  const adminToken = await login(admin);
+  const sourceImport = await stageImport(adminToken, sourceArchive, {});
+  const { token: sourceMigToken } = sourceImport.issued;
+  const sourceRun = await expectRequest(201, `/imports/${sourceImport.job.id}/run`,
+    { token: sourceMigToken, method: 'POST' });
+  assert.equal(sourceRun.completion, 'complete', JSON.stringify(sourceRun.pending));
+  await expectRequest(201, `/imports/${sourceImport.job.id}/activate`, { token: adminToken, method: 'POST' });
+  const targetSource = await expectRequest(200, '/apps/' + sourceRun.targetAppId, { token: adminToken });
+  const targetMatch = targetSource.fields.find((field) => field.code === 'match-key');
+  const targetLabel = targetSource.fields.find((field) => field.code === 'label');
+
+  const mainImport = await stageImport(adminToken, mainArchive, {});
+  const { token: mainMigToken } = mainImport.issued;
+  const mainRun = await expectRequest(201, `/imports/${mainImport.job.id}/run`,
+    { token: mainMigToken, method: 'POST' });
+  assert.equal(mainRun.completion, 'pending', JSON.stringify(mainRun.pending));
+  const targetAppId = mainRun.targetAppId;
+
+  // 出生时点：导入行经统一通道出生，fieldEdits 里的 related 尚未映射
+  //（依赖未决时被置空），出生 manifest 记录的是这个出生状态。
+  const births = await dbQuery(
+    `SELECT details FROM space_audit_events WHERE tenant_id = $1 AND app_id = $2 AND action = 'app-version.imported'`,
+    [admin.tenantId, targetAppId]);
+  assert.ok(births.length >= 1, 'the import wrote a birth event per imported version');
+
+  const resolved = await expectRequest(201, `/imports/${mainImport.job.id}/resolve-dependencies`, {
+    token: mainMigToken, method: 'POST', body: { decisions: {
+      [related.fieldId]: { action: 'map', targetAppId: sourceRun.targetAppId,
+        fieldMappings: { [match.fieldId]: targetMatch.fieldId, [label.fieldId]: targetLabel.fieldId } },
+    } },
+  });
+  assert.equal(resolved.completion, 'complete', JSON.stringify(resolved.pending));
+  await expectRequest(201, `/imports/${mainImport.job.id}/activate`, { token: adminToken, method: 'POST' });
+  const targetMain = await expectRequest(200, '/apps/' + targetAppId, { token: adminToken });
+  const targetLocal = targetMain.fields.find((field) => field.code === 'local-key');
+
+  // 最终状态：版本行 fieldEdits 已被回填为映射后的 related（appId 指向恢复
+  // 后的 source 应用、match/表示字段指向恢复后的字段、local 指向导入后的
+  // 本应用字段），且与出生状态不同。
+  const rows = await dbQuery(
+    'SELECT * FROM app_versions WHERE tenant_id = $1 AND app_id = $2 ORDER BY version',
+    [admin.tenantId, targetAppId]);
+  assert.ok(rows.length >= 1);
+  const finalRow = rows.at(-1);
+  const finalHashes = fxHashes(finalRow);
+  const birth = births.find((event) => event.details.version === finalRow.version);
+  assert.ok(birth, 'a birth event exists for the final imported version');
+  const birthHashes = birth.details.componentHashes;
+  assert.ok(birthHashes?.fieldEdits, 'birth manifest carries component hashes');
+  const relatedEntry = Object.values(finalRow.field_edits).find((def) => def && def.related);
+  assert.ok(relatedEntry, 'final fieldEdits carry the remapped related');
+  assert.equal(relatedEntry.related.appId, sourceRun.targetAppId);
+  assert.equal(relatedEntry.related.matchFieldId, targetMatch.fieldId);
+  assert.deepEqual(relatedEntry.related.displayFieldIds, [targetLabel.fieldId]);
+  assert.equal(relatedEntry.related.localFieldId, targetLocal.fieldId);
+  assert.notEqual(finalHashes.fieldEdits, birthHashes.fieldEdits,
+    'the backfill changed fieldEdits after birth -- the birth manifest alone no longer describes the final state');
+
+  // 最终状态证明：与 Lookup 用例同一口径——import-finalized 事件记录最终
+  // 八组件哈希（与落库行逐项一致）、出生哈希（与出生 manifest 一致）与
+  // 变更原因，两者可区分。
+  const finals = await dbQuery(
+    `SELECT details FROM space_audit_events WHERE tenant_id = $1 AND app_id = $2 AND action = 'app-version.import-finalized'`,
+    [admin.tenantId, targetAppId]);
+  const proofsForRow = finals.filter((event) => event.details.version === finalRow.version);
+  assert.equal(proofsForRow.length, 1, 'exactly one final-state proof for the backfilled row');
+  const proof = proofsForRow[0].details;
+  assert.equal(proof.version, finalRow.version);
+  assert.equal(proof.kind, 'import-final-state');
+  assert.equal(proof.reason, 'dependency-resolution');
+  assert.deepEqual(proof.componentHashes, finalHashes,
+    'the proof certifies the FINAL stored eight components');
+  assert.deepEqual(proof.birthComponentHashes, birthHashes,
+    'the proof keeps the birth state alongside, distinct from the final state');
+  assert.deepEqual(proof.changedComponents, ['fieldEdits']);
+
+  // 分类不被最终状态证明升级：导入行保持 legacy-unverifiable——没有任何
+  // built/validated 证明事件覆盖最终行哈希。
+  const upgrades = await dbQuery(
+    `SELECT details FROM space_audit_events WHERE tenant_id = $1 AND app_id = $2 AND action IN ('app-version.built', 'app-version.validated')`,
+    [admin.tenantId, targetAppId]);
+  for (const event of upgrades) {
+    assert.notDeepEqual(event.details.componentHashes, finalHashes,
+      'no completeness proof may cover an imported row\'s final state');
+  }
+});

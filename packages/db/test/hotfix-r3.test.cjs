@@ -5,6 +5,7 @@
  *   M-01-R2-B canonical JSON 键排序跨层等价（混合 Unicode 键夹具）；
  *   M-03-R2-A 合法入参下无可信谱系的 execute 服务层 409；
  *   M-04-R2-A 回退最终候选图表类型/聚合语义检查（SUM 字段改型反例）。
+ * R3 预修（Claude 预审后）：M-04 子表列解析与运行时对齐（M04-R3-C/D）。
  * 构造手法沿 hotfix-l3.test.cjs（API 流程＋DB 直改历史状态＋原生 SQL）。
  */
 const assert = require('node:assert/strict');
@@ -276,4 +277,69 @@ test('M04-R3-B the same incompatible target chart kept current is judged on the 
   const row = await readVersionRow(owner.tenantId, app.id, res.body.publishedSchemaVersion);
   const current = await readVersionRow(owner.tenantId, app.id, 3);
   assert.deepEqual(row.chart_configuration, current.chart_configuration);
+});
+
+/* ==================== M-04 预修：子表列解析与运行时对齐 ==================== */
+/** v2: 子表列图表（item 列分组＋qty 列 SUM，保存校验与运行时都合法）发布；
+ * v3: 删图表＋view V3 发布。amount 为顶层 number 字段（供混用反例篡改）。 */
+async function subtableApp() {
+  const owner = await provision({ isAdmin: true });
+  const token = await login(owner);
+  const app = await createApp(token, 'r3-subtable');
+  const amount = await addField(token, app.id, 'amount', 'number');
+  const itemId = randomUUID();
+  const qtyId = randomUUID();
+  await expectRequest(201, `/apps/${app.id}/fields`, { token, method: 'POST', body: {
+    code: 'lines', name: 'Lines', type: 'table',
+    table: { fields: [
+      { fieldId: itemId, code: 'item', name: 'Item', type: 'text' },
+      { fieldId: qtyId, code: 'qty', name: 'Qty', type: 'number' },
+    ], minRows: 0, maxRows: 10, addRows: true, deleteRows: true, reorderRows: true },
+  } });
+  const chartBody = await expectRequest(201, `/apps/${app.id}/draft/charts`, {
+    method: 'POST', token,
+    body: { name: 'SUBC', type: 'bar', groupBy: [{ fieldId: itemId }], measures: [{ kind: 'sum', fieldId: qtyId }] },
+  });
+  const chart = chartBody.charts.at(-1);
+  await addView(token, app.id, 'V2', amount.fieldId);
+  const p2 = await publish(token, app.id);
+  assert.equal(p2.publishedSchemaVersion, 2);
+  await expectRequest(200, `/apps/${app.id}/draft/charts/${chart.id}`, { method: 'DELETE', token });
+  await addView(token, app.id, 'V3', amount.fieldId);
+  const p3 = await publish(token, app.id);
+  assert.equal(p3.publishedSchemaVersion, 3);
+  return { owner, token, app, amount, itemId, qtyId };
+}
+
+test('M04-R3-C a target chart over subtable columns (group + SUM) is runtime-legal and must not block the rollback', async () => {
+  const { owner, token, app } = await subtableApp();
+  const res = await rollback(token, app.id, { expectedCurrentVersion: 3, expectedTargetVersion: 2 });
+  assert.equal(res.status, 201, `legal subtable-column chart must pass: ${JSON.stringify(res.body)}`);
+  const row = await readVersionRow(owner.tenantId, app.id, res.body.publishedSchemaVersion);
+  const target = await readVersionRow(owner.tenantId, app.id, 2);
+  assert.deepEqual(row.chart_configuration, target.chart_configuration);
+});
+
+test('M04-R3-D a target chart mixing a subtable column with a top-level value measure blocks the rollback as chart-measure', async () => {
+  const { owner, token, app, amount } = await subtableApp();
+  // DB 篡改目标 v2 图表：分组仍用子表列 item，measure 换成顶层字段 amount
+  // 的 SUM——保存校验与运行时都拒绝的混用结构，只可能以历史快照形态出现。
+  await withDb(async (db) => {
+    const { rows } = await db.query(
+      'SELECT chart_configuration FROM app_versions WHERE tenant_id = $1 AND app_id = $2 AND version = 2',
+      [owner.tenantId, app.id]);
+    const cc = rows[0].chart_configuration;
+    cc.charts[0].measures = [{ kind: 'sum', fieldId: amount.fieldId }];
+    await db.query(
+      'UPDATE app_versions SET chart_configuration = $3::jsonb WHERE tenant_id = $1 AND app_id = $2 AND version = 2',
+      [owner.tenantId, app.id, JSON.stringify(cc)]);
+  });
+  const res = await rollback(token, app.id, { expectedCurrentVersion: 3, expectedTargetVersion: 2 });
+  assert.equal(res.status, 409, `mixed subtable/top-level chart must block: ${JSON.stringify(res.body)}`);
+  const bodyText = JSON.stringify(res.body);
+  assert.match(bodyText, /chart-measure/, 'the mixing problem must be reported as a measure problem');
+  assert.doesNotMatch(bodyText, /no longer exists/, 'the subtable column must resolve, not be reported missing');
+  const after = await readAppRow(owner.tenantId, app.id);
+  assert.equal(after.published_schema_version, 3, 'pointer must not move');
+  assert.equal(await readVersionRow(owner.tenantId, app.id, 4), null, 'no new version row may land');
 });
