@@ -341,6 +341,21 @@ const portalDraftReply = z.looseObject({
   evaluations: z.array(z.looseObject({ instanceId: text, status: text, reason: text.optional() })),
 });
 const widgetOutcomeReply = z.looseObject({ state: text, data: z.unknown().optional() });
+const testrunRole = z.enum(['submitter', 'approver']);
+const testrunRecord = z.object({
+  id, appId: id, data: z.record(text, z.unknown()),
+  status: z.enum(['draft', 'submitted', 'approved', 'completed']), createdByRole: text,
+});
+const testrunAction = z.object({
+  id, recordId: nullableId,
+  kind: z.enum(['create_record', 'notify', 'webhook', 'update_fields', 'advance_workflow', 'workflow', 'other']),
+  summary: z.record(text, z.unknown()), executed: flag,
+});
+const testrunSession = z.object({
+  session: z.object({ id, appId: id, role: testrunRole, status: z.enum(['active', 'closed']) }),
+  records: z.array(testrunRecord), actions: z.array(testrunAction),
+});
+
 const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   '/health': { get: { reply: z.object({ status: z.literal('ok'), database: z.literal('connected') }) } },
   '/apps/{appId}/customization/resources': {
@@ -544,6 +559,26 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
       changes: z.array(z.looseObject({})), unknowns: z.array(z.looseObject({})) }),
     conflict: errorSchema,
     description: 'Track C: publish impact statement (changes, affected people/records, what stays, what could not be verified) computed from the current draft against the published version.' } },
+  [applications + '/testrun/session']: {
+    post: { body: z.strictObject({ role: testrunRole.optional() }), optionalBody: true, reply: testrunSession,
+      description: 'Track T: open (or resume) the preset-role test run for the current draft. Test-run data lives only in the test-run tables; formal records, notifications and webhooks are never written.' },
+    get: { reply: testrunSession,
+      description: 'Track T: read the active test-run session with its shadow records and shadow action results (every action is reported with executed=false).' },
+    delete: { reply: z.object({ closed: flag }),
+      description: 'Track T: close the active test-run session; its shadow records and actions are deleted with it and never promoted to formal data.' },
+  },
+  [applications + '/testrun/session/role']: { put: { body: z.strictObject({ role: testrunRole }), reply: testrunSession,
+    description: 'Track T: switch the simulated role (submitter/approver) of the active test-run session. The role is a label on the session, never another identity.' } },
+  [applications + '/testrun/records']: { post: { body: z.strictObject({ data: z.record(text, z.unknown()) }),
+    reply: z.object({ record: testrunRecord, actions: z.array(testrunAction) }),
+    description: 'Track T: create a shadow record inside the test run and compute the shadow automation results for it; nothing is executed against formal data.' } },
+  [applications + '/testrun/records/{recordId}/transition']: { post: {
+    body: z.strictObject({ to: z.enum(['submitted', 'approved', 'completed']) }),
+    reply: z.object({ record: testrunRecord }),
+    description: 'Track T: advance a shadow record through the simulated workflow (draft to submitted to approved to completed), gated by the session role.' } },
+  [applications + '/testrun/lookup-refs']: { get: { query: z.object({ fieldId: id }),
+    reply: z.object({ fieldId: id, targetAppId: id, readOnly: z.literal(true), items: z.array(z.object({ id, label: text })) }),
+    description: 'Track T: read-only master-data reference for a draft lookup field; returns only the id and display label of formal records in the referenced app.' } },
   [applications + '/draft/dependencies']: { post: { body: appHttp.dependencyInput,
     reply: z.looseObject({ fieldId: id, recordCount: integer, hasDependencies: flag, affected: z.array(z.looseObject({})) }),
     description: 'Track C: named dependencies of a field or option, evaluated at the moment a deletion is initiated in the designer.' } },
