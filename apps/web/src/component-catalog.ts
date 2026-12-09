@@ -299,6 +299,62 @@ export function generateUniqueName(base: string, existingNames: Iterable<string>
   return `${base} ${counter}`;
 }
 
+export function parseOptionLines(text: string): { labels: string[]; duplicates: string[]; skippedEmpty: number } {
+  const labels: string[] = [];
+  const seen = new Set<string>();
+  const duplicates: string[] = [];
+  let skippedEmpty = 0;
+  for (const raw of text.replace(/\r\n/g, '\n').replace(/\n+$/, '').split('\n')) {
+    const label = raw.trim();
+    if (!label) { skippedEmpty += 1; continue; }
+    if (seen.has(label)) {
+      if (!duplicates.includes(label)) duplicates.push(label);
+      continue;
+    }
+    seen.add(label);
+    labels.push(label);
+  }
+  return { labels, duplicates, skippedEmpty };
+}
+
+const quickAddTypeIds = [
+  'common-text', 'common-multiline', 'common-number', 'common-date',
+  'input-time', 'input-datetime', 'common-select', 'selection-radio',
+  'selection-checkbox', 'selection-multiselect', 'common-check', 'common-user',
+  'input-phone', 'input-email', 'input-url', 'input-money', 'input-address',
+  'common-attachment',
+] as const;
+
+export const quickAddTypes: readonly ComponentDefinition[] = quickAddTypeIds
+  .map((id) => componentCatalog.find((item) => item.id === id))
+  .filter((item): item is ComponentDefinition => !!item);
+
+const quickAddSuggestions: readonly (readonly [RegExp, string])[] = [
+  [/日時/, 'input-datetime'],
+  [/日付|締切|期限/, 'common-date'],
+  [/時刻|時間/, 'input-time'],
+  [/担当/, 'common-user'],
+  [/電話/, 'input-phone'],
+  [/メール/, 'input-email'],
+  [/住所/, 'input-address'],
+  [/金額|料金|単価|価格|費用|売上/, 'input-money'],
+  [/数量|個数|件数/, 'common-number'],
+  [/備考|メモ|内容|詳細/, 'common-multiline'],
+  [/メニュー|種類|区分|種別|カテゴリ|分類/, 'common-select'],
+];
+
+/** Visible-before-submit type suggestion for the quick-add bar: the caller
+ * shows the suggested type in the type selector, and the user can override
+ * it before pressing Enter. Returns undefined when no keyword matches. */
+export function suggestQuickAddType(name: string): string | undefined {
+  const trimmed = name.trim();
+  if (!trimmed) return undefined;
+  for (const [pattern, id] of quickAddSuggestions) {
+    if (pattern.test(trimmed)) return id;
+  }
+  return undefined;
+}
+
 export function generateOptionValue(existingValues: Iterable<string>): string {
   const taken = new Set(existingValues);
   let counter = 1;
@@ -313,6 +369,7 @@ export function defaultOptionsForItem(item: ComponentDefinition, language: Langu
   return [
     { value: 'opt_1', label: language === 'ja' ? '選択肢1' : '选项1' },
     { value: 'opt_2', label: language === 'ja' ? '選択肢2' : '选项2' },
+    { value: 'opt_3', label: language === 'ja' ? '選択肢3' : '选项3' },
   ];
 }
 

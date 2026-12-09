@@ -189,7 +189,7 @@ test('M-05 T06: a genuine external layout update is adopted, not mistaken for an
   await canvas.getByRole('button', { name: 'Notes', exact: true }).click();
   await h.page.getByLabel('項目名', { exact: true }).fill('NotesX');
   const patched = h.page.waitForResponse((res) => res.request().method() === 'PATCH' && res.url().includes('/draft/fields/') && res.ok());
-  await h.page.getByRole('button', { name: '設定を保存', exact: true }).click();
+  // TRACK-S: field settings autosave — no manual save button; the PATCH above is the autosave.
   await patched;
   await h.waitRows(X);
 });

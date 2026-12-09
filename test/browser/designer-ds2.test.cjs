@@ -152,7 +152,7 @@ test('DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-t
     await props.getByLabel('項目名', { exact: true }).fill('請求先住所');
     await props.getByLabel('一覧に表示する', { exact: true }).uncheck();
     const patchAddress = page.waitForResponse((res) => res.request().method() === 'PATCH' && res.url().endsWith('/draft/fields/' + addressField.fieldId) && res.ok());
-    await props.getByRole('button', { name: '設定を保存', exact: true }).click();
+    // TRACK-S: field settings autosave — no manual save button; the PATCH above is the autosave.
     assert.equal((await patchAddress).request().postDataJSON().name, '請求先住所');
 
     // Click-add layout separator and system autoNumber
@@ -212,7 +212,7 @@ test('DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-t
     await props.getByLabel('入力を必須にする').check();
     await props.getByLabel('表示形式').selectOption('radio');
     const patchSelect = page.waitForResponse((res) => res.request().method() === 'PATCH' && res.url().endsWith('/draft/fields/' + selectField.fieldId) && res.ok());
-    await props.getByRole('button', { name: '設定を保存', exact: true }).click();
+    // TRACK-S: field settings autosave — no manual save button; the PATCH above is the autosave.
     const patchedBody = (await patchSelect).request().postDataJSON();
     assert.equal(patchedBody.required, true);
     assert.equal(patchedBody.type, 'radio');

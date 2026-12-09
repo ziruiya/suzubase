@@ -1,6 +1,22 @@
 .form-canvas { --canvas-blue: #2463cb; }
 .canvas-row, .canvas-card { border: 1px solid #ccd3df; border-radius: .45rem; padding: .55rem; }
-.canvas-row-header { margin-bottom: .4rem; }
+.canvas-row-header { margin-bottom: .4rem; opacity: 0; transition: opacity 120ms ease; }
+.canvas-row:hover .canvas-row-header, .canvas-row:focus-within .canvas-row-header,
+.canvas-row.has-selected .canvas-row-header, .form-canvas.is-dragging .canvas-row-header { opacity: 1; }
+.canvas-inline-text { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: text; text-align: left; }
+.canvas-inline-text:hover { text-decoration: underline dotted; }
+.canvas-inline-input { font: inherit; width: 100%; min-width: 6rem; padding: .1rem .3rem; }
+.canvas-inline-options { list-style: none; margin: .35rem 0 0; padding: .35rem .5rem; border-top: 1px dashed #ccd3df; display: flex; flex-wrap: wrap; gap: .35rem .9rem; }
+.canvas-width-badge { position: absolute; left: .4rem; bottom: .25rem; background: #eaf2ff; color: #194d99; padding: .15rem .4rem; border-radius: .25rem; font-size: .8rem; opacity: 0; pointer-events: none; transition: opacity 120ms ease; }
+.canvas-cell:hover .canvas-width-badge, .canvas-cell.is-selected .canvas-width-badge, .canvas-cell.is-resizing .canvas-width-badge { opacity: 1; }
+.canvas-drag-hint { visibility: hidden; position: sticky; top: 0; z-index: 3; background: #eaf2ff; color: #194d99; border: 1px solid #9db9e8; border-radius: .3rem; padding: .3rem .6rem; margin: 0; }
+.form-canvas.is-dragging .canvas-drag-hint { visibility: visible; }
+.form-canvas.is-dragging .canvas-gap { border-color: #9db9e8; background: #f2f7ff; }
+.form-canvas.is-dragging .canvas-gap > span { visibility: visible; color: #42566c; }
+.form-canvas.is-dragging .canvas-half { background: rgba(36, 99, 203, .07); outline: 1px dashed #9db9e8; outline-offset: -1px; }
+.form-canvas.is-dragging .canvas-edge { border-inline-start: 2px dashed #9db9e8; }
+.form-canvas.is-dragging .canvas-row-edge { background: #c9dbf7; }
+.form-canvas .layout-preview.phone { max-width: 390px; overflow-x: hidden; }
 .canvas-card { height: 100%; touch-action: none; cursor: grab; background: var(--surface, white); transition: translate 120ms ease; }
 .canvas-card.selected { outline: 2px solid var(--canvas-blue); outline-offset: -2px; }
 .canvas-card.lifting { opacity: .35; }

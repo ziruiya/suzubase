@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, appPath, json, message, type App, type Field, type Session } from './api';
 import type { DirectoryData } from './directory';
 import { Conditions } from './conditions';
+import { PermissionCompare, type CompareResult } from './permission-compare';
 
 type Layer = keyof AclConfiguration;
 type Rule<L extends Layer> = Omit<AclConfiguration[L][number], 'id'>;
@@ -16,6 +17,33 @@ type Preview = {
 };
 const empty: DraftAcl = { app: [], record: [], field: [] };
 const subjects = ['user', 'organization', 'group', 'everyone'] as const;
+
+/** R2 TRACK-B (B-M07): the colleagues preset as a pure incremental merge.
+ * It only ever ADDS the three everyone rules that are missing; existing
+ * app/record/field rules (department rules, record restrictions, …) are
+ * preserved verbatim. `everyone` here is the ACL subject kind — the actual
+ * audience is still verified against the real ACL at publish time. */
+export const colleaguePresetRules: { app: Rule<'app'>[]; record: Rule<'record'>[] } = {
+  app: [
+    { action: 'view', subject: { kind: 'everyone' } },
+    { action: 'create', subject: { kind: 'everyone' } },
+  ],
+  record: [{ action: 'view', subject: { kind: 'everyone' }, conditions: [] }],
+};
+
+export function colleaguePresetAdditions(acl: DraftAcl): { app: Rule<'app'>[]; record: Rule<'record'>[] } {
+  const same = (a: { action: string; subject: { kind: string } }, b: { action: string; subject: { kind: string } }) =>
+    a.action === b.action && a.subject.kind === b.subject.kind;
+  return {
+    app: colleaguePresetRules.app.filter((rule) => !acl.app.some((existing) => same(existing, rule))),
+    record: colleaguePresetRules.record.filter((rule) => !acl.record.some((existing) => same(existing, rule))),
+  };
+}
+
+export function mergeColleaguePreset(acl: DraftAcl): DraftAcl {
+  const additions = colleaguePresetAdditions(acl);
+  return { ...acl, app: [...acl.app, ...additions.app], record: [...acl.record, ...additions.record] };
+}
 
 function subjectForKind(kind: RecordSubject['kind']): RecordSubject {
   if (kind === 'creator' || kind === 'everyone') return { kind };
@@ -36,7 +64,7 @@ function Subject({ subject, fields, directory, allowField, onChange }: {
   return <>
     <label>{t('f1PermissionSubjectType')} <select value={subject.kind} onChange={(event) =>
       onChange(subjectForKind(event.target.value as RecordSubject['kind']))}>
-      {choices.map((kind) => <option key={kind} value={kind}>{kind}</option>)}
+      {choices.map((kind) => <option key={kind} value={kind}>{t(subjectLabelKeys[kind as keyof typeof subjectLabelKeys] ?? 'tcSubjectUser')}</option>)}
     </select></label>
     {!needsId ? null : directoryOptions ? <label>{t('f1PermissionSubject')} <select aria-label={t('f1PermissionSubject')} value={'id' in subject ? subject.id : ''} required onChange={(event) => onChange({ ...subject, id: event.target.value } as RecordSubject)}>
       <option value="">{t('f1SelectSubject')}</option>
@@ -46,10 +74,20 @@ function Subject({ subject, fields, directory, allowField, onChange }: {
   </>;
 }
 
+const actionLabelKeys = {
+  view: 'tcActionView', create: 'tcActionCreate', edit: 'tcActionEdit', delete: 'tcActionDelete',
+  import: 'tcActionImport', export: 'tcActionExport', manage: 'tcActionManage', 'workflow-repair': 'tcActionWorkflowRepair',
+} as const;
+const subjectLabelKeys = {
+  user: 'tcSubjectUser', organization: 'tcSubjectOrganization', group: 'tcSubjectGroup', everyone: 'tcSubjectEveryone',
+  creator: 'tcSubjectCreator', 'user-field': 'tcSubjectUserField', 'organization-field': 'tcSubjectOrganizationField',
+  'group-field': 'tcSubjectGroupField',
+} as const;
+
 function Actions<T extends string>({ actions, value, onChange }: { actions: readonly T[]; value: T; onChange: (value: T) => void }) {
   const { t } = useLanguage();
   return <label>{t('f1WorkflowAction')} <select value={value} onChange={(event) => onChange(event.target.value as T)}>
-    {actions.map((action) => <option key={action} value={action}>{action}</option>)}
+    {actions.map((action) => <option key={action} value={action}>{t(actionLabelKeys[action as keyof typeof actionLabelKeys] ?? 'tcActionView')}</option>)}
   </select></label>;
 }
 
@@ -66,6 +104,11 @@ export function PermissionsSettings({ app, fields, session, refresh }: {
   const [preview, setPreview] = useState<Preview>();
   const [mode, setMode] = useState<'app' | 'record' | 'conditions'>('record');
   const [conditions, setConditions] = useState<ViewCondition[]>([]);
+  const [compare, setCompare] = useState<CompareResult>();
+  const [compareUser, setCompareUser] = useState('');
+  const [compareRecord, setCompareRecord] = useState('');
+  const [recheckStatus, setRecheckStatus] = useState('');
+  const [presetDiff, setPresetDiff] = useState<{ app: Rule<'app'>[]; record: Rule<'record'>[] }>();
 
   useEffect(() => {
     void api<AclConfiguration>(root + '/draft/acl', session.token).then((result) => {
@@ -155,6 +198,82 @@ export function PermissionsSettings({ app, fields, session, refresh }: {
       </fieldset>
       <button type="submit" disabled={busy}>{t('f1SavePermissionsDraft')}</button>
     </form>}
+    <div className="stack">
+      <div className="inline">
+        <button type="button" disabled={!acl} onClick={() => {
+          // R2 TRACK-B (B-M07): the colleagues preset is an incremental
+          // merge, never a replacement. On a blank ACL it initialises
+          // directly; on an ACL that already carries rules the additions
+          // are shown first and applied only after explicit confirmation.
+          const base = acl ?? empty;
+          const additions = colleaguePresetAdditions(base);
+          if (!additions.app.length && !additions.record.length) {
+            setStatus(t('tcPresetNoAdditions'));
+            return;
+          }
+          const isBlank = !base.app.length && !base.record.length && !base.field.length;
+          if (isBlank) {
+            setAcl(mergeColleaguePreset(base));
+            setStatus(t('tcPresetApplied'));
+            return;
+          }
+          setPresetDiff(additions);
+        }}>{t('tcPresetColleagues')}</button>
+      </div>
+      {presetDiff && <div className="warning" role="alert" data-testid="preset-diff">
+        <p><strong>{t('tcPresetDiffTitle')}</strong></p>
+        <ul className="plain">
+          {presetDiff.app.map((rule, index) => <li key={'a' + index}>app: {rule.action} / everyone</li>)}
+          {presetDiff.record.map((rule, index) => <li key={'r' + index}>record: {rule.action} / everyone</li>)}
+        </ul>
+        <div className="inline">
+          <button type="button" disabled={busy} onClick={() => {
+            setAcl((current) => mergeColleaguePreset(current ?? empty));
+            setPresetDiff(undefined);
+            setStatus(t('tcPresetApplied'));
+          }}>{t('tcPresetConfirm')}</button>
+          <button type="button" disabled={busy} onClick={() => setPresetDiff(undefined)}>{t('entryCancel')}</button>
+        </div>
+      </div>}
+    </div>
+    <form className="stack" onSubmit={(event) => {
+      event.preventDefault();
+      void run(async () => {
+        setRecheckStatus('');
+        setCompare(await api<CompareResult>(root + '/permissions/compare', session.token, json('POST', {
+          userId: compareUser, ...(compareRecord && { recordId: compareRecord }),
+        })));
+      });
+    }}>
+      <h3>{t('tcCompareTitle')}</h3>
+      {directory ? <label>{t('f1TargetUser')} <select value={compareUser} required onChange={(event) => setCompareUser(event.target.value)}>
+        <option value="">{t('f1SelectUser')}</option>
+        {directory.members.filter(({ disabledAt }) => !disabledAt).map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+      </select></label> : <label>{t('f1TargetUserId')} <input value={compareUser} required onChange={(event) => setCompareUser(event.target.value)} /></label>}
+      <label>{t('f1RecordId')} <input value={compareRecord} onChange={(event) => setCompareRecord(event.target.value)} /></label>
+      <button disabled={busy}>{t('tcCompareTitle')}</button>
+    </form>
+    {compare && <>
+      <PermissionCompare result={compare} isManager={Boolean(session.profile.isAdmin)}
+        targetLabel={directory?.members.find(({ id }) => id === compare.targetUserId)?.label ?? compare.targetUserId} />
+      <div className="inline">
+        <button type="button" disabled={busy} onClick={() => void run(async () => {
+          // R2 TRACK-B (B-M03): recheck is a server-verified claim, not a
+          // second optimistic comparison. The server binds it to the
+          // compared draft version and the same target x record, and only
+          // reports success when that draft is exactly what is published.
+          const result = await api<{ ok: boolean; reason: string; compare?: CompareResult }>(
+            root + '/permissions/compare/recheck', session.token, json('POST', {
+              userId: compare.targetUserId, ...(compare.recordId && { recordId: compare.recordId }),
+              ...(compare.draftVersion !== undefined && { draftVersion: compare.draftVersion }),
+            }));
+          if (result.compare) setCompare(result.compare);
+          setRecheckStatus(!result.ok && result.reason === 'draft-not-published' ? t('tcRecheckNotPublished')
+            : result.ok ? t('tcRecheckOk') : t('tcRecheckMismatch'));
+        })}>{t('tcRecheck')}</button>
+        {recheckStatus && <p role="status">{recheckStatus}</p>}
+      </div>
+    </>}
     <form className="stack" onSubmit={evaluate}>
       <h3>{t('f1PreviewPermissions')}</h3>
       {directory ? <label>{t('f1TargetUser')} <select name="user" required><option value="">{t('f1SelectUser')}</option>

@@ -1,7 +1,96 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useDraggable } from '@dnd-kit/core';
-import { categoryOrder, componentCatalog, type CategoryKey, type ComponentDefinition } from './component-catalog';
+import {
+  categoryOrder, componentCatalog, parseOptionLines, quickAddTypes, suggestQuickAddType,
+  type CategoryKey, type ComponentDefinition,
+} from './component-catalog';
 import { componentCategories, useLanguage } from './i18n';
+
+export type QuickAddHandler = (name: string, item: ComponentDefinition, optionLabels: string[]) => Promise<boolean>;
+
+const optionBearingTypes = new Set(['select', 'radio', 'checkbox', 'multiselect']);
+
+function QuickAddBar({ busy, onQuickAdd }: { busy: boolean; onQuickAdd: QuickAddHandler }) {
+  const { language, t } = useLanguage();
+  const [name, setName] = useState('');
+  const [itemId, setItemId] = useState<string>('common-text');
+  const [optionsText, setOptionsText] = useState('');
+  const [nameError, setNameError] = useState(false);
+  const manualTypeRef = useRef(false);
+  const composingRef = useRef(false);
+  const submittingRef = useRef(false);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+
+  const item = quickAddTypes.find((entry) => entry.id === itemId) ?? quickAddTypes[0];
+  const showOptions = optionBearingTypes.has(item.type) && item.preset !== 'single-check';
+
+  function changeName(value: string) {
+    setName(value);
+    setNameError(false);
+    if (!manualTypeRef.current) {
+      const suggested = suggestQuickAddType(value);
+      if (suggested && suggested !== itemId) setItemId(suggested);
+    }
+  }
+
+  async function submit() {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setNameError(true);
+      nameInputRef.current?.focus();
+      return;
+    }
+    if (submittingRef.current || busy) return;
+    submittingRef.current = true;
+    try {
+      const optionLabels = showOptions ? parseOptionLines(optionsText).labels : [];
+      const added = await onQuickAdd(trimmed, item, optionLabels);
+      if (added) {
+        setName('');
+        setOptionsText('');
+        manualTypeRef.current = false;
+        nameInputRef.current?.focus();
+      }
+    } finally {
+      submittingRef.current = false;
+    }
+  }
+
+  const composing = (event: { nativeEvent: { isComposing: boolean }; keyCode: number }) =>
+    composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229;
+
+  return <section className="quick-add" aria-label={t('quickAddTitle')}>
+    <input ref={nameInputRef} value={name} maxLength={128} aria-label={t('quickAddNameLabel')} aria-invalid={nameError || undefined}
+      placeholder={t('quickAddNamePlaceholder')}
+      onChange={(event) => changeName(event.target.value)}
+      onCompositionStart={() => { composingRef.current = true; }}
+      onCompositionEnd={() => { composingRef.current = false; }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          if (composing(event)) return;
+          event.preventDefault();
+          void submit();
+        }
+      }} />
+    <select value={itemId} aria-label={t('quickAddTypeLabel')} onChange={(event) => { manualTypeRef.current = true; setItemId(event.target.value); }}>
+      {quickAddTypes.map((entry) => <option key={entry.id} value={entry.id}>{entry.name[language]}</option>)}
+    </select>
+    <button type="button" className="primary" disabled={busy} onClick={() => void submit()}>{t('quickAddBtn')}</button>
+    {showOptions && <textarea value={optionsText} rows={4} aria-label={t('quickAddOptionsLabel')} placeholder={t('quickAddOptionsHint')}
+      onChange={(event) => setOptionsText(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+          event.preventDefault();
+          void submit();
+        }
+      }} />}
+    {showOptions && <div className="quick-add-options-actions">
+      <button type="button" className="primary" disabled={busy} onClick={() => void submit()}>{t('quickAddOptionsConfirm')}</button>
+      <small className="muted">{t('quickAddOptionsShortcutHint')}</small>
+    </div>}
+    {nameError && <p className="error" role="alert">{t('quickAddNameRequired')}</p>}
+  </section>;
+}
 
 function PaletteItem({ item, busy, onAdd }: {
   item: ComponentDefinition; busy: boolean; onAdd: (item: ComponentDefinition) => void;
@@ -28,8 +117,8 @@ function PaletteItem({ item, busy, onAdd }: {
   </button>;
 }
 
-export function ComponentPanel({ busy, onAdd }: {
-  busy: boolean; onAdd: (item: ComponentDefinition) => void;
+export function ComponentPanel({ busy, onAdd, onQuickAdd }: {
+  busy: boolean; onAdd: (item: ComponentDefinition) => void; onQuickAdd: QuickAddHandler;
 }) {
   const { language, t } = useLanguage();
   const [query, setQuery] = useState('');
@@ -58,6 +147,7 @@ export function ComponentPanel({ busy, onAdd }: {
   return <aside className="component-panel stack" aria-label={t('componentPanelTitle')}>
     <div className="stack component-panel-header">
       <h3>{t('componentPanelTitle')}</h3>
+      <QuickAddBar busy={busy} onQuickAdd={onQuickAdd} />
       <label className="component-search">
         <span className="sr-only">{t('componentSearchLabel')}</span>
         <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}

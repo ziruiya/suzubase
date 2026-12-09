@@ -353,6 +353,125 @@ export class AuthorizationService {
     if (!target) throw new BadRequestException('Unknown permission subject');
   }
 
+  /**
+   * Track C: evaluate one identity x record against an arbitrary schema
+   * version's ACL (used for the draft side of the permission comparison).
+   * App decisions are computed from the version's rules in memory (the SQL
+   * appScope path is bound to the published version); record and field
+   * decisions reuse the same recordScope/fieldDecision machinery as the
+   * published preview, so both sides share one evaluation engine.
+   * Field-based subjects whose value is empty/missing on the sample record
+   * are reported as indeterminate instead of a definite answer.
+   */
+  async previewVersion(tx: TenantTransaction, actor: TenantContext, appId: string, targetId: string,
+    selection: { recordId?: string; conditions?: ViewCondition[] }, fields: FieldDefinition[], version: number) {
+    const { recordId, conditions } = selection;
+    const types = new Map(fields.map(({ fieldId, type }) => [fieldId, type]));
+    const formulaRefs = formulaReferences(fields);
+    const [app] = await tx.select().from(apps).where(and(
+      eq(apps.tenantId, actor.tenantId), eq(apps.id, appId)));
+    if (!app) throw new NotFoundException('無権限');
+    const target = { tenantId: actor.tenantId, userId: targetId };
+    const principal = await this.principal(tx, target);
+    const acl = await this.configuration(tx, target, appId, version);
+    const access = { principal, acl, types, formulaRefs };
+    const [member] = await tx.select({ isAdmin: tenantMembers.isAdmin }).from(tenantMembers)
+      .where(this.membership(target));
+    const privileged = Boolean(member?.isAdmin) || (app as { createdBy?: string }).createdBy === targetId;
+    // R2 TRACK-B (B-M03): the draft side must honour the same space boundary
+    // as the published appScope path (Contract II): a members-only space the
+    // target cannot enter closes every app action, for admins and the app
+    // creator too; guests enter only through an active guest membership.
+    let spaceClosed = false;
+    if (app.spaceId) {
+      try {
+        const entry = await this.spaceAccess(tx, target, app.spaceId);
+        spaceClosed = !entry.canEnter;
+      } catch { spaceClosed = true; }
+    }
+    const appDecisions = {} as Record<AppAction, PermissionDecision>;
+    for (const action of appActions) {
+      const matched = acl.app.filter((rule) => rule.action === action && this.matches(principal, rule.subject) === true).map(({ id }) => id);
+      // The published appScope path grants workflow-repair only through an
+      // explicit rule (no creator/admin bypass); mirror that here.
+      const bypass = action === 'workflow-repair' ? false : privileged;
+      appDecisions[action] = { allowed: !spaceClosed && (bypass || matched.length > 0),
+        matched: spaceClosed ? [] : bypass && !matched.length ? ['app-owner-or-tenant-admin'] : matched };
+    }
+    let candidates = and(eq(records.tenantId, target.tenantId), eq(records.appId, appId), isNull(records.deletedAt));
+    if (recordId) candidates = and(candidates, eq(records.id, recordId));
+    let matchedRecords: string | undefined;
+    if (conditions) {
+      candidates = and(candidates, this.recordScope(access, 'view'),
+        ...conditions.map((condition) => this.condition(target, condition, types.get(condition.fieldId))));
+      const [{ count }] = await tx.select({ count: sql<string>`count(*)::text` }).from(records).where(candidates);
+      matchedRecords = count;
+    }
+    const recordDecisions = {} as Record<RecordAction, PermissionDecision & { allowedRecords?: string }>;
+    for (const action of recordActions) {
+      const gates = action === 'view' ? ['view'] as const : ['view', action] as const;
+      const decision: PermissionDecision & { allowedRecords?: string } = {
+        allowed: false, matched: [], ...(conditions && { allowedRecords: '0' }),
+      };
+      recordDecisions[action] = decision;
+      if (!gates.every((gate) => appDecisions[gate].allowed) || (!recordId && !conditions)) continue;
+      const where = and(candidates, ...gates.map((gate) => this.recordScope(access, gate)));
+      if (conditions) {
+        const [{ count }] = await tx.select({ count: sql<string>`count(*)::text` }).from(records).where(where);
+        decision.allowedRecords = count;
+        decision.allowed = count !== '0';
+      } else {
+        const [record] = await tx.select({ id: records.id }).from(records).where(where).limit(1);
+        decision.allowed = Boolean(record);
+      }
+      if (!decision.allowed) continue;
+      const rules = this.recordRules(principal, acl, action, types);
+      if (!rules.length) decision.matched.push('default-record-access');
+      for (const rule of rules) {
+        const [matched] = await tx.select({ id: records.id }).from(records).where(and(where, rule.predicate)).limit(1);
+        if (matched) decision.matched.push(rule.id);
+      }
+    }
+    const fieldDecisions = Object.fromEntries([...types.keys()].map((id) => [id, Object.fromEntries(
+      fieldActions.map((action) => {
+        const decision = this.fieldDecision(access, id, action);
+        const recordGate = (!recordId && !conditions) || recordDecisions[action === 'view' ? 'view' : 'edit'].allowed;
+        const enabled = recordGate && (action === 'view' ? appDecisions.view.allowed :
+          appDecisions.edit.allowed && this.editable(access, id));
+        return [action, enabled ? decision : { allowed: false, matched: [] }];
+      }),
+    )]));
+    const indeterminate: { scope: string; action?: string; object: string; reason: string; nextStep: string }[] = [];
+    if (recordId) {
+      const [record] = await tx.select({ data: records.data }).from(records).where(and(
+        eq(records.tenantId, target.tenantId), eq(records.appId, appId), eq(records.id, recordId)));
+      const data = (record?.data ?? {}) as Record<string, unknown>;
+      for (const rule of acl.record) {
+        const subject = rule.subject as { kind: string; id?: string };
+        if (['user-field', 'organization-field', 'group-field'].includes(subject.kind) && subject.id) {
+          if (!types.has(subject.id)) {
+            indeterminate.push({ scope: 'record', action: rule.action, object: subject.id,
+              reason: 'subject-field-missing', nextStep: 'recalculate-or-verify-with-test-identity' });
+          } else {
+            const value = data[subject.id];
+            if (value === undefined || value === null || value === '') {
+              indeterminate.push({ scope: 'record', action: rule.action, object: subject.id,
+                reason: 'subject-field-value-empty', nextStep: 'recalculate-or-verify-with-test-identity' });
+            }
+          }
+        }
+        for (const condition of rule.conditions) {
+          if (!types.has(condition.fieldId)) {
+            indeterminate.push({ scope: 'record', action: rule.action, object: condition.fieldId,
+              reason: 'condition-field-missing', nextStep: 'recalculate-or-verify-with-test-identity' });
+          }
+        }
+      }
+    }
+    return { app: appDecisions, record: recordDecisions, fields: fieldDecisions,
+      indeterminate, ...(conditions && { matchedRecords }) };
+  }
+
   async preview(tx: TenantTransaction, actor: TenantContext, appId: string, targetId: string,
     selection: { recordId?: string; conditions?: ViewCondition[] }, fields: FieldDefinition[]) {
     const { recordId, conditions } = selection;
@@ -442,12 +561,43 @@ export class AuthorizationService {
         };
       }
     }
+    // R2 TRACK-B (B-M03): the published side reports indeterminate items with
+    // the same semantics as previewVersion, so the permission comparison is
+    // symmetric: a field-based subject whose deciding value is empty/missing
+    // on the sample record is never a definite allowed/denied on either side.
+    const indeterminate: { scope: string; action?: string; object: string; reason: string; nextStep: string }[] = [];
+    if (recordId) {
+      const [record] = await tx.select({ data: records.data }).from(records).where(and(
+        eq(records.tenantId, target.tenantId), eq(records.appId, appId), eq(records.id, recordId)));
+      const data = (record?.data ?? {}) as Record<string, unknown>;
+      for (const rule of acl.record) {
+        const subject = rule.subject as { kind: string; id?: string };
+        if (['user-field', 'organization-field', 'group-field'].includes(subject.kind) && subject.id) {
+          if (!types.has(subject.id)) {
+            indeterminate.push({ scope: 'record', action: rule.action, object: subject.id,
+              reason: 'subject-field-missing', nextStep: 'recalculate-or-verify-with-test-identity' });
+          } else {
+            const value = data[subject.id];
+            if (value === undefined || value === null || value === '') {
+              indeterminate.push({ scope: 'record', action: rule.action, object: subject.id,
+                reason: 'subject-field-value-empty', nextStep: 'recalculate-or-verify-with-test-identity' });
+            }
+          }
+        }
+        for (const condition of rule.conditions) {
+          if (!types.has(condition.fieldId)) {
+            indeterminate.push({ scope: 'record', action: rule.action, object: condition.fieldId,
+              reason: 'condition-field-missing', nextStep: 'recalculate-or-verify-with-test-identity' });
+          }
+        }
+      }
+    }
     await tx.insert(permissionAudit).values({
       tenantId: actor.tenantId, appId, actorId: actor.userId, targetUserId: targetId, recordId, recordConditions: conditions,
     });
     return {
       app: appDecisions, record: recordDecisions, fields: fieldDecisions,
-      space: spaceSection, ...(conditions && { matchedRecords }),
+      space: spaceSection, indeterminate, ...(conditions && { matchedRecords }),
     };
   }
 }

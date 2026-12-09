@@ -45,18 +45,98 @@ export const canvasCollision: CollisionDetection = (args) => {
 };
 const noChange = () => undefined;
 
-function CanvasField({ field, app, session }: { field: Field; app: App; session: Session }) {
+export type InlinePatch = (fieldId: string, patch: Record<string, unknown>) => Promise<void> | void;
+
+function InlineText({ value, hint, autoEdit, onCommit, onDraftChange, onDraftDiscard }: {
+  value: string; hint: string; autoEdit?: boolean; onCommit: (next: string) => void;
+  onDraftChange?: (draft: string) => void;
+  onDraftDiscard?: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const autoEditDone = useRef(false);
+  // One editing session commits at most once: Enter commits and unmounts
+  // the input, and the resulting blur must not commit a second time — the
+  // duplicate save is a full extra base-revision PATCH racing whatever the
+  // user does next.
+  const finishedRef = useRef(false);
+  useEffect(() => {
+    if (autoEdit && !autoEditDone.current) {
+      autoEditDone.current = true;
+      finishedRef.current = false;
+      setDraft(value);
+      setEditing(true);
+    }
+  }, [autoEdit, value]);
+  if (!editing) {
+    // Plain span, not a button: the canvas card itself is the role=button
+    // draggable, and a nested button with the same accessible name breaks
+    // both assistive tooling and name-based queries. Keyboard users rename
+    // via the property panel's name input.
+    return <span className="canvas-inline-text" title={hint}
+      onClick={(event) => { event.stopPropagation(); finishedRef.current = false; setDraft(value); setEditing(true); }}>{value}</span>;
+  }
+  const commit = () => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    setEditing(false);
+    const next = draft.trim();
+    if (next && next !== value) onCommit(next);
+    else onDraftDiscard?.();
+  };
+  return <input className="canvas-inline-input" value={draft} autoFocus aria-label={hint}
+    onFocus={(event) => event.currentTarget.select()}
+    onChange={(event) => { setDraft(event.target.value); onDraftChange?.(event.target.value); }}
+    onPointerDown={(event) => event.stopPropagation()}
+    onMouseDown={(event) => event.stopPropagation()}
+    onClick={(event) => event.stopPropagation()}
+    onKeyDown={(event) => {
+      event.stopPropagation();
+      if (event.key === 'Enter') { event.preventDefault(); commit(); }
+      if (event.key === 'Escape') { event.preventDefault(); finishedRef.current = true; setDraft(value); setEditing(false); onDraftDiscard?.(); }
+    }}
+    onBlur={commit} />;
+}
+
+function CanvasField({ field, app, session, onInlinePatch, onInlineDraft, onInlineDiscard, autoEditName, selected }: {
+  field: Field; app: App; session: Session;
+  onInlinePatch?: InlinePatch;
+  onInlineDraft?: (fieldId: string, draft: string) => void;
+  onInlineDiscard?: (fieldId: string) => void;
+  autoEditName?: boolean; selected?: boolean;
+}) {
   const id = useId();
   const { t } = useLanguage();
   if (field.type === 'layout') return <LayoutField field={field} />;
-  return <div inert className="form-field">
-    <label htmlFor={id} id={id + '-label'}>{field.attributes?.hideName ? '' : field.name}{field.required ? ' *' : ''}</label>
-    {field.table ? <Subtable field={field} value="" app={app} session={session} disabled emptyLabel={t('emptyTable')} />
-      : field.lookup ? <LookupPreview path={appPath(app.id) + '/records/lookup-preview'} token={session.token}
-        fieldId={field.fieldId} value="" disabled actionLabel={t('fetchLookup')} />
-      : field.related ? <output id={id}>—</output>
-      : <RuntimeField controlId={id} field={field} value="" session={session} app={app} disabled
-        translate={t} onChange={noChange} onPending={noChange} />}
+  const canInlineEdit = !!onInlinePatch;
+  const nameNode = field.attributes?.hideName ? '' : canInlineEdit
+    ? <InlineText value={field.name} hint={t('renameFieldHint')} autoEdit={autoEditName}
+      onDraftChange={(draft) => onInlineDraft?.(field.fieldId, draft)}
+      onDraftDiscard={() => onInlineDiscard?.(field.fieldId)}
+      onCommit={(name) => { void onInlinePatch(field.fieldId, { name }); }} />
+    : field.name;
+  return <div className="form-field">
+    <label htmlFor={id} id={id + '-label'}>{nameNode}{field.required ? ' *' : ''}</label>
+    <div inert>
+      {field.table ? <Subtable field={field} value="" app={app} session={session} disabled emptyLabel={t('emptyTable')} />
+        : field.lookup ? <LookupPreview path={appPath(app.id) + '/records/lookup-preview'} token={session.token}
+          fieldId={field.fieldId} value="" disabled actionLabel={t('fetchLookup')} />
+        : field.related ? <output id={id}>—</output>
+        : <RuntimeField controlId={id} field={field} value="" session={session} app={app} disabled
+          translate={t} onChange={noChange} onPending={noChange} />}
+    </div>
+    {selected && canInlineEdit && field.options && field.options.length > 0 && <ul className="canvas-inline-options">
+      {field.options.map((option) => <li key={option.value}>
+        <InlineText value={option.label} hint={t('editOptionHint')}
+          onDraftChange={(draft) => onInlineDraft?.(field.fieldId, draft)}
+          onDraftDiscard={() => onInlineDiscard?.(field.fieldId)}
+          onCommit={(label) => {
+            void onInlinePatch(field.fieldId, {
+              options: field.options!.map((opt) => opt.value === option.value ? { ...opt, label } : opt),
+            });
+          }} />
+      </li>)}
+    </ul>}
   </div>;
 }
 
@@ -93,7 +173,7 @@ function CanvasCard({ children, cell, row, name, selected, flashing, select, res
     setPreview(cell.width);
   }
 
-  return <div className="layout-cell canvas-cell" style={{ '--field-width': width } as CSSProperties}>
+  return <div className={'layout-cell canvas-cell' + (selected ? ' is-selected' : '') + (preview !== undefined ? ' is-resizing' : '')} style={{ '--field-width': width } as CSSProperties}>
     <div ref={setNodeRef} {...attributes} {...listeners} aria-label={name} aria-pressed={selected}
       className={'canvas-card' + (selected ? ' selected' : '') + (isDragging ? ' lifting' : '') + (flashing ? ' canvas-flash' : '')}
       data-field={cell.fieldId} data-width={width}
@@ -114,7 +194,7 @@ function CanvasCard({ children, cell, row, name, selected, flashing, select, res
       </Fragment>;
     })}
     {selected && <button type="button" className="canvas-resize" role="slider" aria-label={t('resize') + ' · ' + name}
-      aria-valuemin={layoutWidths[0]} aria-valuemax={12} aria-valuenow={width} aria-valuetext={t(`width${width}`)}
+      aria-valuemin={layoutWidths[0]} aria-valuemax={12} aria-valuenow={width} aria-valuetext={t(`width${width}`) + ' ' + width + '/12'}
       onPointerDown={start} onPointerMove={(event) => {
         const drag = gesture.current;
         if (!drag) return;
@@ -139,6 +219,7 @@ function CanvasCard({ children, cell, row, name, selected, flashing, select, res
         if (next) resize(next);
       }}>⋮</button>}
     {preview !== undefined && <output className="canvas-width">{t(`width${preview}`)}</output>}
+    <output className="canvas-width-badge" data-width-badge={width} aria-hidden="true">{t('widthBadge')} {width}/12</output>
   </div>;
 }
 
@@ -155,22 +236,29 @@ export interface FormCanvasHandle {
 export function FormCanvas({
   fields, saved, save, app, session, busy, ref,
   selected: controlledSelected, onSelect,
-  justAddedFieldId, onFlashDone,
+  justAddedFieldId, autoEditFieldId, onFlashDone,
   pendingPreview,
   wrapDnd = true,
   externalDragging,
   onStatusChange,
+  onInlinePatch,
+  onInlineDraft,
+  onInlineDiscard,
 }: {
   fields: Field[]; saved: FormLayout; save: (value: FormLayout) => Promise<void>; app: App; session: Session; busy?: boolean;
   ref?: Ref<FormCanvasHandle>;
   selected?: string;
   onSelect?: (fieldId?: string) => void;
   justAddedFieldId?: string;
+  autoEditFieldId?: string;
   onFlashDone?: () => void;
   pendingPreview?: { icon: string; name: string };
   wrapDnd?: boolean;
   externalDragging?: CanvasSource;
   onStatusChange?: (status: SaveState) => void;
+  onInlinePatch?: InlinePatch;
+  onInlineDraft?: (fieldId: string, draft: string) => void;
+  onInlineDiscard?: (fieldId: string) => void;
 }) {
   const { t, language } = useLanguage();
   const [history, setHistory] = useState<History>(() => ({ past: [], current: completeLayout(fields, saved), future: [] }));
@@ -310,7 +398,9 @@ export function FormCanvas({
   const lookupTargets = new Set(fields.flatMap(({ lookup }) => lookup?.copies.map(({ targetFieldId }) => targetFieldId) ?? []));
   const fieldContent = (field: Field) => <CanvasField
     field={{ ...field, editable: isRecordInput(field.type) && !field.formula && !lookupTargets.has(field.fieldId) }}
-    app={app} session={session} />;
+    app={app} session={session} onInlinePatch={preview ? undefined : onInlinePatch}
+    onInlineDraft={preview ? undefined : onInlineDraft} onInlineDiscard={preview ? undefined : onInlineDiscard}
+    autoEditName={!preview && (autoEditFieldId ?? justAddedFieldId) === field.fieldId} selected={!preview && selected === field.fieldId} />;
 
   function renderOverlay(source: CanvasSource) {
     const overlayRow = source.kind === 'row' ? current.find(({ id }) => id === source.id)
@@ -358,7 +448,7 @@ export function FormCanvas({
             selectField(standaloneGroup.fieldId);
           }}>{t('group')} · {standaloneGroup.layoutElement?.text || standaloneGroup.name}</span>}
         </DropZone>}
-        <section className="canvas-row" data-row={row.id} aria-label={t('row') + ' ' + (index + 1)}>
+        <section className={'canvas-row' + (row.cells.some(({ fieldId }) => fieldId === selected) ? ' has-selected' : '')} data-row={row.id} aria-label={t('row') + ' ' + (index + 1)}>
           <div className="canvas-row-header inline">
             <DragHandle label={t('dragRow')} source={{ kind: 'row', id: row.id }} />
             <button type="button" aria-label={t('up') + ' · ' + t('row')} disabled={index === 0} onClick={() =>
@@ -398,7 +488,7 @@ export function FormCanvas({
     </DropZone>
   </>;
 
-  return <section ref={rootRef} className="form-canvas stack" inert={busy} lang={language} tabIndex={0} aria-label={t('layout')}
+  return <section ref={rootRef} className={'form-canvas stack' + (dragging ? ' is-dragging' : '')} data-dragging={dragging ? 'true' : undefined} inert={busy} lang={language} tabIndex={0} aria-label={t('layout')}
     onClick={(event) => {
       if (event.target === event.currentTarget ||
         (event.target instanceof HTMLElement && !event.target.closest('.canvas-card, .canvas-group, .canvas-actions, button, input, select, textarea, label, a'))) {
@@ -423,6 +513,7 @@ export function FormCanvas({
       {status === 'failed' && <button type="button" onClick={() => void flush().catch(noChange)}>{t('retry')}</button>}
     </div>
     {notice && <p className="notice" role={notice === 'spill' ? 'status' : 'alert'}>{t(notice)}</p>}
+    <p className="canvas-drag-hint" role="status">{t('dragScrollHint')}</p>
     {preview ? <div className={'layout-preview' + (preview === 'mobile' ? ' phone' : '')} aria-label={t(preview)}>
       <FormGrid fields={fields} layout={current} render={fieldContent} />
     </div> : <>

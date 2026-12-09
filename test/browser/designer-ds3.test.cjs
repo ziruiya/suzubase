@@ -203,7 +203,19 @@ test('DS-3 bilingual entry, eight layouts, sample opt-in, and customer and invoi
     }
     async function publishInDesigner() {
       await designer.getByRole('button', { name: '公開する', exact: true }).click();
-      await designer.getByText('変更を公開しました。', { exact: true }).waitFor();
+      // Track C two-step publish: the impact panel opens first; acknowledge
+      // any low-level unknowns it lists, then confirm. The share-colleagues
+      // checkbox is deliberately left untouched.
+      const panel = designer.locator('.publish-impact');
+      await panel.waitFor();
+      for (const box of await panel.locator('.impact-unknowns input[type="checkbox"]').all()) {
+        if (!(await box.isChecked())) await box.check();
+      }
+      await panel.getByRole('button', { name: 'この内容で公開する', exact: true }).click();
+      // The integrated publish notice appends the test-run note to
+      // '変更を公開しました。', so the completion signal is a substring
+      // match (same as test/track-p/journey-integrated.cjs).
+      await designer.getByText('変更を公開しました。').waitFor();
       await designer.getByRole('button', { name: 'レコード一覧に戻る', exact: true }).click();
       await button('レコードを追加').first().click();
     }

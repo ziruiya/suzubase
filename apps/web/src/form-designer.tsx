@@ -1,16 +1,22 @@
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors,
 } from '@dnd-kit/core';
 import type { FormLayout, ViewConfiguration } from '@suzubase/shared-types';
 import { api, ApiError, appPath, json, message, type App, type Field, type Session } from './api';
 import { insertCanvasField, type CanvasSource, type CanvasTarget } from './canvas-layout';
-import { buildNewFieldPayload, generateUniqueCode, type ComponentDefinition } from './component-catalog';
+import {
+  buildNewFieldPayload, generateOptionValue, generateUniqueCode, generateUniqueName,
+  type ComponentDefinition,
+} from './component-catalog';
 import { ComponentPanel } from './component-panel';
 import { canvasCollision, FormCanvas, type FormCanvasHandle } from './form-canvas';
 import { completeLayout } from './form-layout';
 import { LanguageSwitcher, useLanguage } from './i18n';
 import { PropertyPanel } from './property-panel';
+import { PublishImpactPanel, type PublishImpactData } from './publish-impact';
+import { TestrunView } from './testrun';
+import { createDraftSaveService, useDraftSaveStatus, type DraftSaveService } from './draft-save';
 import './form-designer.css';
 
 type DragPayload = CanvasSource | { kind: 'palette'; item: ComponentDefinition };
@@ -24,6 +30,8 @@ export function FormDesigner({
   hasUnpublished,
   narrow,
   refreshDraft,
+  draftRevision,
+  draftLayoutRevision,
   reload,
   onClose,
 }: {
@@ -34,7 +42,9 @@ export function FormDesigner({
   views: ViewConfiguration;
   hasUnpublished: boolean;
   narrow: boolean;
-  refreshDraft: () => Promise<void>;
+  refreshDraft: () => Promise<{ revision: number; layoutRevision: number } | void>;
+  draftRevision: number;
+  draftLayoutRevision: number;
   reload: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -45,6 +55,8 @@ export function FormDesigner({
 
   const [selectedFieldId, setSelectedFieldId] = useState<string>();
   const [justAddedFieldId, setJustAddedFieldId] = useState<string>();
+  const [autoEditFieldId, setAutoEditFieldId] = useState<string>();
+  const [lastQuickAdd, setLastQuickAdd] = useState<{ fieldId: string; name: string }>();
   const [pendingAdd, setPendingAdd] = useState<{ item: ComponentDefinition; target: CanvasTarget }>();
   const [dragging, setDragging] = useState<DragPayload>();
   const [busy, setBusy] = useState(false);
@@ -55,9 +67,78 @@ export function FormDesigner({
   const [migrationRequired, setMigrationRequired] = useState(false);
   const [migration, setMigration] = useState('');
   const [workflowFallback, setWorkflowFallback] = useState(false);
+  const [impact, setImpact] = useState<PublishImpactData>();
+  const [shareColleagues, setShareColleagues] = useState(false);
+  const [publishedWho, setPublishedWho] = useState('');
+  const [deleteWarning, setDeleteWarning] = useState<{ fieldId: string; names: string[]; recordCount: number }>();
+  const [testrunOpen, setTestrunOpen] = useState(false);
+  const [editorEpoch, setEditorEpoch] = useState(0);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor));
   const selectedField = definitions.find((field) => field.fieldId === selectedFieldId);
+
+  // TRACK-S: one shared autosave channel for field edits AND layout saves.
+  const saveService: DraftSaveService = useMemo(() => createDraftSaveService({ fields: draftRevision, layout: draftLayoutRevision }), [app.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saveStatus = useDraftSaveStatus(saveService);
+
+  // Adopt the server revision after external draft reloads (add/delete field,
+  // publish, conflict load-latest) — never while local work is unconfirmed.
+  useEffect(() => {
+    if (!saveService.isDirty()) saveService.adoptRevisions({ fields: draftRevision, layout: draftLayoutRevision });
+  }, [draftRevision, draftLayoutRevision, saveService]);
+
+  useEffect(() => {
+    const guard = (event: BeforeUnloadEvent) => {
+      if (saveService.isDirty()) event.preventDefault();
+    };
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [saveService]);
+
+  /** R2-A (A-M01): pure queue barrier — waits for outstanding saves only.
+   * It enqueues nothing and mutates no save state, so a retained failure
+   * can never be cleared by waiting. */
+  async function waitForSaves() {
+    await saveService.waitForSaves();
+  }
+
+  /** R2-A (A-M02): unified unsaved-state barrier for publish / field
+   * switch / testrun / leave. Local edits register as dirty immediately,
+   * but the autosave poller may not have enqueued them yet — so wait for
+   * the queue AND give the poller a bounded grace period to flush local
+   * edits. Returns false when unconfirmed work remains (failure, conflict
+   * or invalid input), true when everything is server-confirmed. */
+  async function settleSaves(timeoutMs = 12000): Promise<boolean> {
+    const start = Date.now();
+    for (;;) {
+      await waitForSaves();
+      if (!saveService.isDirty()) return true;
+      const status = saveService.getStatus();
+      if (status === 'error' || status === 'conflict' || saveService.hasInvalidLocalEdit()) return false;
+      if (Date.now() - start > timeoutMs) return false;
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+  }
+
+  async function loadLatest() {
+    const next = await refreshDraft();
+    if (next) saveService.adoptRevisions({ fields: next.revision, layout: next.layoutRevision });
+    // R2-A (A-M03): adopting the latest state must also resynchronize the
+    // visible editor content; retained tasks were dropped by
+    // adoptRevisions, and the epoch remount makes the property panel
+    // re-baseline from the freshly loaded draft instead of resending
+    // stale local input.
+    setEditorEpoch((epoch) => epoch + 1);
+  }
+
+  async function overwriteConflict() {
+    if (!window.confirm(t('draftOverwriteConfirm'))) return;
+    // R2-A (A-M03): forceRetry binds the overwrite to the newest server
+    // revision from the 409 body — a third window's newer write is NOT
+    // blindly overwritten; the conflict simply remains if it moved.
+    await saveService.forceRetry().catch(() => undefined);
+    await refreshDraft();
+  }
 
   async function flushCanvas() {
     await canvasRef.current?.flush().catch(() => {
@@ -110,6 +191,10 @@ export function FormDesigner({
     setBusy(true);
     try {
       await flushCanvas();
+      // R2 merge fix: the POST/PUT below carry no base revision but advance
+      // the server draft revisions; they must run on the shared save queue
+      // (runExclusive) so they can never overlap an in-flight tracked save.
+      await saveService.runExclusive(async () => {
       const baseLayout = canvasRef.current?.currentLayout() ?? completeLayout(definitions, layout);
       const payload = buildNewFieldPayload(item, definitions, language);
       const created = await postFieldWithUniqueCode(payload, item.preset ?? item.layoutKind ?? item.type);
@@ -123,11 +208,64 @@ export function FormDesigner({
       setPendingAdd(undefined);
       setSelectedFieldId(created.fieldId);
       setJustAddedFieldId(created.fieldId);
+      setAutoEditFieldId(created.fieldId);
+      });
     } catch (err) {
       setError(message(err));
     } finally {
       setBusy(false);
     }
+  }
+
+  // Quick add (Dot -12 甲): the user writes the field NAME first and presses
+  // Enter; the type was visible in the bar (suggested from the name, always
+  // overridable) before anything was submitted. No inline rename afterwards —
+  // the name is already the one the user typed. The just-added field can be
+  // undone from the notice under the topbar.
+  async function handleQuickAdd(name: string, item: ComponentDefinition, optionLabels: string[]): Promise<boolean> {
+    setError('');
+    setNotice('');
+    try {
+      await flushCanvas();
+      return await saveService.runExclusive(async () => {
+      const baseLayout = canvasRef.current?.currentLayout() ?? completeLayout(definitions, layout);
+      const payload = buildNewFieldPayload(item, definitions, language);
+      payload.name = generateUniqueName(name, definitions.map((f) => f.name));
+      if (optionLabels.length > 0 && Array.isArray(payload.options)) {
+        const usedValues: string[] = [];
+        payload.options = optionLabels.map((label) => {
+          const value = generateOptionValue(usedValues);
+          usedValues.push(value);
+          return { value, label };
+        });
+      }
+      const created = await postFieldWithUniqueCode(payload, item.preset ?? item.layoutKind ?? item.type);
+      const nextGroupIds = new Set([
+        ...definitions.filter((f) => f.layoutElement?.kind === 'group').map((f) => f.fieldId),
+        ...(created.layoutElement?.kind === 'group' ? [created.fieldId] : []),
+      ]);
+      const inserted = insertCanvasField(baseLayout, created.fieldId, { kind: 'gap' }, nextGroupIds);
+      await api(path + '/draft/layout', token, json('PUT', inserted.rows));
+      await refreshDraft();
+      setSelectedFieldId(created.fieldId);
+      setJustAddedFieldId(created.fieldId);
+      // '' (not undefined): FormCanvas falls back to justAddedFieldId when the
+      // prop is undefined, which would wrongly reopen inline rename here.
+      setAutoEditFieldId('');
+      setLastQuickAdd({ fieldId: created.fieldId, name: created.name });
+      return true;
+      });
+    } catch (err) {
+      setError(message(err));
+      return false;
+    }
+  }
+
+  async function undoQuickAdd() {
+    if (!lastQuickAdd) return;
+    const target = lastQuickAdd;
+    setLastQuickAdd(undefined);
+    await runAction(async () => { await performDeleteField(target.fieldId); });
   }
 
   async function handleCompletePending(payload: Record<string, unknown>) {
@@ -137,6 +275,7 @@ export function FormDesigner({
     setBusy(true);
     try {
       await flushCanvas();
+      await saveService.runExclusive(async () => {
       const baseLayout = canvasRef.current?.currentLayout() ?? completeLayout(definitions, layout);
       const created = await postFieldWithUniqueCode(payload, pendingAdd.item.type);
       const groupIds = new Set(definitions.filter((f) => f.layoutElement?.kind === 'group').map((f) => f.fieldId));
@@ -146,6 +285,8 @@ export function FormDesigner({
       setPendingAdd(undefined);
       setSelectedFieldId(created.fieldId);
       setJustAddedFieldId(created.fieldId);
+      setAutoEditFieldId(created.fieldId);
+      });
     } finally {
       setBusy(false);
     }
@@ -196,61 +337,147 @@ export function FormDesigner({
     }
   }
 
-  async function handleSaveField(fieldId: string, patch: Record<string, unknown>, listVisible?: boolean) {
-    setBusy(true);
+  async function handleSaveField(fieldId: string, patch: Record<string, unknown>, listVisible?: boolean, editKey?: string) {
     setError('');
     setNotice('');
-    try {
-      await flushCanvas();
-      await api(path + '/draft/fields/' + fieldId, token, json('PATCH', patch));
-      if (listVisible !== undefined) {
+    // R2 TRACK-B (B-M01): any edit after the impact panel opened makes the
+    // shown statement stale — the panel closes and publish must recompute.
+    if (impact) setImpact(undefined);
+    await flushCanvas().catch(() => undefined);
+    // Autosave via the shared channel: the PATCH carries the base revision and
+    // the status only becomes 'saved' after the server confirms (see draft-save.ts).
+    await saveService.save('fields', async (baseRevision) => {
+      return api<{ revision: number }>(path + '/draft/fields/' + fieldId, token, {
+        ...json('PATCH', patch),
+        headers: baseRevision !== undefined ? { 'x-draft-base-revision': String(baseRevision) } : {},
+      });
+    }, { editKey });
+    if (listVisible !== undefined) {
+      // R2-A (A-M04): list visibility is a SEPARATE confirmed write with its
+      // own retained task. If the field PATCH succeeded but this write
+      // fails, retrying re-runs only this task — the already-confirmed
+      // PATCH is never replayed and cannot be misread as a conflict.
+      await saveService.save('fields', async () => {
         await updateListVisibility(fieldId, listVisible);
-      }
-      await refreshDraft();
-    } finally {
-      setBusy(false);
+        return { revision: saveService.getRevision('fields') };
+      }, { editKey: editKey ? editKey + ':list' : undefined });
     }
+    await refreshDraft();
   }
 
-  async function handleDeleteField(fieldId: string) {
-    await runAction(async () => {
-      await flushCanvas();
+  async function performDeleteField(fieldId: string) {
+    await flushCanvas();
+    await saveService.runExclusive(async () => {
       await api(path + '/draft/fields/' + fieldId, token, json('DELETE'));
       if (selectedFieldId === fieldId) setSelectedFieldId(undefined);
+      setDeleteWarning(undefined);
       await refreshDraft();
     });
   }
 
+  // Track C: deleting a field names its dependencies at the moment the
+  // deletion is initiated — not later at publish time. A field with no
+  // dependencies and no values is deleted without any extra warning.
+  async function handleDeleteField(fieldId: string) {
+    await runAction(async () => {
+      await flushCanvas();
+      const deps = await api<{ affected: { kind: string; name: string }[]; recordCount: number; hasDependencies: boolean }>(
+        path + '/draft/dependencies', token, json('POST', { fieldId }));
+      if (deps.hasDependencies) {
+        setDeleteWarning({ fieldId, names: deps.affected.map(({ name }) => name), recordCount: deps.recordCount });
+        return;
+      }
+      await performDeleteField(fieldId);
+    });
+  }
+
+  async function doPublish(current: PublishImpactData, acknowledged: string[]) {
+    try {
+      await api(path + '/publish', token, json('POST', {
+        expectedBaseVersion: current.baseVersion,
+        ...(current.impactDigest ? { expectedImpactDigest: current.impactDigest } : {}),
+        acknowledgeLowRiskUnknowns: acknowledged,
+        shareWithColleagues: shareColleagues,
+        ...(migration || workflowFallback ? {
+          migration: {
+            incompatible: migration || 'reject',
+            ...(workflowFallback && { workflowAssignees: 'administrator-pool' }),
+          },
+        } : {}),
+      }));
+      setWorkflowFallback(false);
+      setMigration('');
+      setImpact(undefined);
+      setShareColleagues(false);
+      await refreshDraft();
+      await reload();
+      // Answer the sharing question at the moment of completion: who can
+      // use this app now, read back from the published ACL.
+      try {
+        const acl = await api<{ app: { action: string; subject: { kind: string; id?: string } }[] }>(path + '/draft/acl', token);
+        const viewers = acl.app.filter(({ action }) => action === 'view');
+        // R2-A (A-M05): never derive a headcount from the number of view
+        // RULES. 'everyone' means every tenant member; a count is shown
+        // only when every view rule names an individual user (distinct
+        // user subjects); anything else is reported as unconfirmable.
+        if (viewers.some(({ subject }) => subject.kind === 'everyone')) setPublishedWho(t('tcWhoEveryone'));
+        else if (viewers.length === 0) setPublishedWho(t('tcWhoSelf'));
+        else if (viewers.every(({ subject }) => subject.kind === 'user')) {
+          setPublishedWho(t('tcWhoSome', { count: new Set(viewers.map(({ subject }) => subject.id)).size }));
+        } else setPublishedWho(t('tcWhoUnknown'));
+      } catch { setPublishedWho(t('tcWhoUnknown')); }
+      setNotice(t('publishedNotice') + ' \u8a66\u3057\u7528\u306e\u8a18\u9332\u306f\u516c\u958b\u3057\u3066\u3082\u6b63\u5f0f\u30c7\u30fc\u30bf\u306b\u306f\u306a\u308a\u307e\u305b\u3093');
+      await api(path + '/testrun/session', token, json('DELETE')).catch(() => undefined);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        const body = err.body as { problems?: { reason?: string; message?: string }[]; migrationRequired?: boolean;
+          staleImpact?: boolean; impact?: PublishImpactData; blockingUnknowns?: unknown[]; unacknowledgedUnknowns?: unknown[] };
+        if (body.impact && (body.staleImpact || body.blockingUnknowns || body.unacknowledgedUnknowns)) {
+          setImpact(body.impact);
+          setError(body.staleImpact ? t('tcImpactStale') : t('publishConflictNotice'));
+          await refreshDraft();
+          return;
+        }
+        setPublishProblems(body.problems);
+        setMigrationRequired(!!body.migrationRequired);
+        await refreshDraft();
+        setError(t('publishConflictNotice'));
+        return;
+      }
+      throw err;
+    }
+  }
+
+  // Track C (A3): clicking publish first shows the impact statement; a
+  // change with no impact and nothing unverified publishes in one confirm.
   async function handlePublish() {
     setPublishProblems(undefined);
     setMigrationRequired(false);
     await runAction(async () => {
       await flushCanvas();
-      try {
-        await api(path + '/publish', token, json('POST', migration || workflowFallback ? {
-          migration: {
-            incompatible: migration || 'reject',
-            ...(workflowFallback && { workflowAssignees: 'administrator-pool' }),
-          },
-        } : undefined));
-        setWorkflowFallback(false);
-        setMigration('');
-        await refreshDraft();
-        await reload();
-        setNotice(t('publishedNotice'));
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 409) {
-          const body = err.body as { problems?: { reason?: string; message?: string }[]; migrationRequired?: boolean };
-          setPublishProblems(body.problems);
-          setMigrationRequired(!!body.migrationRequired);
-          await refreshDraft();
-          setError(t('publishConflictNotice'));
-          return;
-        }
-        throw err;
+      if (!await settleSaves()) throw new Error(t('failed'));
+      const current = await api<PublishImpactData>(path + '/publish/impact', token, json('POST', { shareWithColleagues: shareColleagues }));
+      if (current.noImpact && !current.permissionChanged) {
+        await doPublish(current, []);
+        return;
       }
+      setImpact(current);
     });
   }
+
+  // R2 TRACK-B (B-M01): toggling the sharing option changes what will be
+  // published, so the impact statement (and its digest) is recomputed with
+  // the sharing grant included before the user can confirm.
+  async function handleShareChange(value: boolean) {
+    setShareColleagues(value);
+    if (!impact) return;
+    await runAction(async () => {
+      const current = await api<PublishImpactData>(path + '/publish/impact', token, json('POST', { shareWithColleagues: value }));
+      setImpact(current);
+    });
+  }
+
+  if (testrunOpen) return <TestrunView app={app} session={session} definitions={definitions} layout={layout} onClose={() => setTestrunOpen(false)} />;
 
   return <section className="form-designer stack" lang={language} aria-label={t('designerTitle')}>
     <header className="designer-topbar inline spread">
@@ -278,6 +505,17 @@ export function FormDesigner({
         <span className="designer-state-pill">
           {hasUnpublished ? t('unpublishedNotice') : t('allPublishedNotice')}
         </span>
+        <span className="draft-save-status" data-testid="draft-save-status" data-status={saveStatus}
+          data-unresolved={saveService.getUnresolvedCount()} role="status">
+          {saveStatus === 'saving' ? t('saving')
+            : saveStatus === 'saved' ? t('saved')
+            : saveStatus === 'unsaved' ? t('unsaved')
+            : saveStatus === 'error' ? t('failed')
+            : t('draftConflictNotice')}
+        </span>
+        {saveStatus === 'error' && <button type="button" data-testid="draft-save-retry" aria-label={t('draftSaveRetryLabel')} onClick={() => {
+          void saveService.retry().then(() => refreshDraft()).catch(() => undefined);
+        }}>{t('retry')}</button>}
       </div>
       <div className="inline">
         <LanguageSwitcher />
@@ -299,7 +537,16 @@ export function FormDesigner({
         {hasUnpublished && <button type="button" className="primary" disabled={busy} onClick={() => void handlePublish()}>
           {t('publishApp')}
         </button>}
-        <button type="button" onClick={() => void flushCanvas().then(onClose).catch(() => setError(t('failed')))}>
+        <button type="button" disabled={busy} onClick={() => void (async () => {
+          await flushCanvas().catch(() => undefined);
+          if (!await settleSaves() && !window.confirm(t('leaveUnsavedConfirm'))) return;
+          setTestrunOpen(true);
+        })()}>試してみる</button>
+        <button type="button" onClick={() => void (async () => {
+          await flushCanvas().catch(() => undefined);
+          if (!await settleSaves() && !window.confirm(t('leaveUnsavedConfirm'))) return;
+          onClose();
+        })()}>
           {t('backToRecords')}
         </button>
       </div>
@@ -320,13 +567,36 @@ export function FormDesigner({
     </div>}
 
     {notice && <p role="status" className="notice">{notice}</p>}
+    {lastQuickAdd && <p role="status" className="notice quick-add-notice">
+      {t('quickAddedNotice', { name: lastQuickAdd.name })}
+      <button type="button" disabled={busy} onClick={() => void undoQuickAdd()}>{t('quickAddUndo')}</button>
+      <button type="button" disabled={busy} onClick={() => setLastQuickAdd(undefined)}>{t('quickAddDismiss')}</button>
+    </p>}
     {error && <p role="alert" className="error">{error}</p>}
+    {saveStatus === 'conflict' && <div className="draft-conflict inline" role="alert" data-testid="draft-conflict">
+      <span>{t('draftConflictNotice')}</span>
+      <button type="button" data-testid="draft-conflict-load-latest" onClick={() => void loadLatest()}>{t('draftLoadLatest')}</button>
+      <button type="button" data-testid="draft-conflict-overwrite" onClick={() => void overwriteConflict()}>{t('draftOverwrite')}</button>
+    </div>}
     {publishProblems && publishProblems.length > 0 && <details open className="notice">
       <summary>{t('publishReportSummary')}</summary>
       <ul className="plain">
         {publishProblems.map((problem, index) => <li key={index}>{problem.reason || problem.message}</li>)}
       </ul>
     </details>}
+    {impact && <PublishImpactPanel impact={impact} shareColleagues={shareColleagues} onShareChange={(value) => void handleShareChange(value)}
+      busy={busy} onCancel={() => { setImpact(undefined); setShareColleagues(false); }}
+      onConfirm={(acknowledged) => void runAction(async () => { await doPublish(impact, acknowledged); })} />}
+    {publishedWho && <p role="status" className="notice">{t('tcPublishedUsers', { who: publishedWho })}</p>}
+    {deleteWarning && <div className="warning" role="alert">
+      <p><strong>{t('tcDeleteWarningTitle')}</strong></p>
+      {deleteWarning.names.length > 0 && <p>{t('tcDeleteAffected', { names: deleteWarning.names.join(', ') })}</p>}
+      {deleteWarning.recordCount > 0 && <p>{t('tcDeleteRecords', { count: deleteWarning.recordCount })}</p>}
+      <div className="inline">
+        <button type="button" disabled={busy} onClick={() => void runAction(async () => { await performDeleteField(deleteWarning.fieldId); })}>{t('tcDeleteProceed')}</button>
+        <button type="button" disabled={busy} onClick={() => setDeleteWarning(undefined)}>{t('entryCancel')}</button>
+      </div>
+    </div>}
 
     <DndContext
       sensors={sensors}
@@ -354,7 +624,7 @@ export function FormDesigner({
         }
       }}>
       <div className="designer-columns">
-        <ComponentPanel busy={busy} onAdd={(item) => void handleAdd(item, { kind: 'gap' })} />
+        <ComponentPanel busy={busy} onAdd={(item) => void handleAdd(item, { kind: 'gap' })} onQuickAdd={handleQuickAdd} />
         <div className="designer-canvas-pane">
           <FormCanvas
             ref={canvasRef}
@@ -363,24 +633,50 @@ export function FormDesigner({
             externalDragging={dragging?.kind === 'palette' ? undefined : dragging}
             selected={selectedFieldId}
             onSelect={(id) => {
-              setPendingAdd(undefined);
-              setSelectedFieldId(id);
+              void (async () => {
+                // R2-A (A-M02): switching fields goes through the same
+                // unsaved-state barrier as publish/leave: wait for the
+                // queue, and if edits are still unconfirmed ask before
+                // switching away from them.
+                // R2-A (A-M01/A-M02): switching fields never loses work —
+                // every edit is retained in the save service (failed tasks
+                // and local edits alike) and the panel flushes on unmount,
+                // so after a best-effort settle the switch always proceeds.
+                // A blocking confirm here would strand the user on a field
+                // whose save is failing.
+                await settleSaves(1200);
+                setPendingAdd(undefined);
+                setSelectedFieldId(id);
+              })();
             }}
             justAddedFieldId={justAddedFieldId}
+            autoEditFieldId={autoEditFieldId}
             onFlashDone={() => setJustAddedFieldId(undefined)}
             pendingPreview={pendingAdd ? { icon: pendingAdd.item.icon, name: pendingAdd.item.name[language] } : undefined}
             fields={definitions}
+            onInlinePatch={(fieldId, patch) => handleSaveField(fieldId, patch, undefined, 'inline:' + fieldId)}
+            onInlineDraft={(fieldId, draft) => saveService.replaceLocalEdit('fields',
+              'inline:' + fieldId, 'inline:' + fieldId, !draft.trim())}
+            onInlineDiscard={(fieldId) => saveService.discardLocalEdit('inline:' + fieldId)}
             saved={layout}
             app={app}
             session={session}
             busy={busy}
             save={async (value) => {
-              await api(path + '/draft/layout', token, json('PUT', value));
+              if (impact) setImpact(undefined);
+              await saveService.save('layout', async (baseRevision) =>
+                api<{ revision: number }>(path + '/draft/layout', token, {
+                  ...json('PUT', value),
+                  headers: baseRevision !== undefined ? { 'x-draft-base-revision': String(baseRevision) } : {},
+                }));
               await refreshDraft();
             }}
           />
         </div>
         <PropertyPanel
+          editorEpoch={editorEpoch}
+          onLocalEdit={(oldKey, newKey, invalid) => saveService.replaceLocalEdit('fields', oldKey, newKey, invalid)}
+          onLocalClean={(key) => saveService.discardLocalEdit(key)}
           app={app}
           token={token}
           fields={definitions}
