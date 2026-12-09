@@ -10,10 +10,12 @@ export type CompareRow = {
   published: CompareState; draft: CompareState; changed: boolean;
   matchedPublished: string[]; matchedDraft: string[];
 };
+export type IndeterminateItem = { scope: string; action?: string; object: string; reason: string; nextStep: string };
 export type CompareResult = {
   targetUserId: string; recordId: string | null;
+  publishedVersion?: number; draftVersion?: number;
   rows: CompareRow[];
-  indeterminate: { draft: { scope: string; action?: string; object: string; reason: string; nextStep: string }[] };
+  indeterminate: { published?: IndeterminateItem[]; draft: IndeterminateItem[] };
   summary: {
     canViewRecord: { published: CompareState; draft: CompareState };
     canCreate: { published: CompareState; draft: CompareState };
@@ -56,7 +58,8 @@ export function PermissionCompare({ result, targetLabel, isManager }: {
         </tr>)}</tbody>
       </table>
     </div>
-    {result.indeterminate.draft.map((item, index) => <div key={index} className="warning" role="alert">
+    {[...(result.indeterminate.published ?? []).map((item) => ({ ...item, side: 'published' as const })),
+      ...result.indeterminate.draft.map((item) => ({ ...item, side: 'draft' as const }))].map((item, index) => <div key={index} className="warning" role="alert" data-testid="compare-indeterminate" data-state="indeterminate">
       <p><strong>{t('tcIndeterminate')}</strong>：{item.object}（{item.reason}）</p>
       <p>{t('tcIndeterminateNext')}</p>
     </div>)}

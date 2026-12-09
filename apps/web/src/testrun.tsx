@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { FormLayout } from '@suzubase/shared-types';
+import { isRecordInput, type FormLayout } from '@suzubase/shared-types';
 import { api, appPath, json, message, type App, type Field, type Session } from './api';
 import { RuntimeField } from './forms';
 import { useLanguage } from './i18n';
@@ -16,6 +16,7 @@ interface TestrunRecord {
 }
 interface TestrunAction {
   id: string; recordId: string | null; kind: string; summary: Record<string, any>; executed: boolean;
+  fidelity?: 'simulated' | 'potential' | 'indeterminate';
 }
 interface TestrunPayload {
   session: { id: string; appId: string; role: TestrunRole; status: string };
@@ -30,6 +31,16 @@ const KIND_LABEL: Record<string, string> = {
   create_record: '他のアプリに記録を追加', notify: '通知を送る', webhook: 'Webhookを呼ぶ',
   update_fields: '項目を更新', advance_workflow: 'フローを進める', workflow: 'フローの担当', other: 'その他の動作',
 };
+// R2 TRACK-B (B-M05): the three honesty states of a shadow result.
+const FIDELITY_LABEL: Record<string, string> = {
+  simulated: '実際のルールで模擬しました',
+  potential: '潜在的な動作の表示のみ（未検証）',
+  indeterminate: '判定できません（未検証）',
+};
+// R2 TRACK-B (B-M06): field types whose real runtime component can reach
+// formal services (file upload, subtable editing, rich text, live related
+// records) are never mounted in the test run; they render inert instead.
+const ISOLATED_TYPES = new Set(['attachment', 'table', 'related', 'richText']);
 
 export function TestrunView({ app, session, definitions, layout, onClose }: {
   app: App; session: Session; definitions: Field[]; layout: FormLayout; onClose: () => void;
@@ -39,7 +50,7 @@ export function TestrunView({ app, session, definitions, layout, onClose }: {
   const path = appPath(app.id) + '/testrun';
   const [payload, setPayload] = useState<TestrunPayload>();
   const [values, setValues] = useState<Record<string, string>>({});
-  const [lookupRefs, setLookupRefs] = useState<Record<string, { id: string; label: string }[]>>({});
+  const [lookupRefs, setLookupRefs] = useState<Record<string, { id: string; label: string | null }[]>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -58,6 +69,10 @@ export function TestrunView({ app, session, definitions, layout, onClose }: {
     return [...ordered, ...byId.values()];
   }, [definitions, layout]);
 
+  const lookupCopyTargets = useMemo(
+    () => new Set(definitions.flatMap(({ lookup }) => lookup?.copies.map(({ targetFieldId }) => targetFieldId) ?? [])),
+    [definitions]);
+
   async function load(next?: TestrunPayload) {
     const data = next ?? await api(path + '/session', token, json('POST', { role: 'submitter' })) as TestrunPayload;
     setPayload(data);
@@ -68,11 +83,11 @@ export function TestrunView({ app, session, definitions, layout, onClose }: {
     void (async () => {
       try {
         const data = await load();
-        const refs: Record<string, { id: string; label: string }[]> = {};
+        const refs: Record<string, { id: string; label: string | null }[]> = {};
         for (const field of definitions) {
           if (field.type !== 'lookup' || !field.lookup) continue;
           try {
-            const result = await api(path + '/lookup-refs?fieldId=' + field.fieldId, token) as { items: { id: string; label: string }[] };
+            const result = await api(path + '/lookup-refs?fieldId=' + field.fieldId, token) as { items: { id: string; label: string | null }[] };
             refs[field.fieldId] = result.items;
           } catch { refs[field.fieldId] = []; }
         }
@@ -139,12 +154,25 @@ export function TestrunView({ app, session, definitions, layout, onClose }: {
             <select value={values[field.fieldId] ?? ''} disabled={busy}
               onChange={(event) => setValues((prev) => ({ ...prev, [field.fieldId]: event.target.value }))}>
               <option value="">選んでください</option>
-              {(lookupRefs[field.fieldId] ?? []).map((item) => <option key={item.id} value={item.label}>{item.label}</option>)}
+              {(lookupRefs[field.fieldId] ?? []).map((item) => <option key={item.id} value={item.id}>{item.label ?? '（表示名は権限のため非表示）'}</option>)}
             </select>
-            <small>正式データは見る・選ぶだけです。ここでは変えられません。</small>
+            <small>正式データは見る・選ぶだけです。ここでは変えられません。選択は記録そのものを指します（同名でも区別できます）。</small>
           </label>;
         }
-        return <RuntimeField key={field.fieldId} field={field} session={session} app={app}
+        if (ISOLATED_TYPES.has(field.type)) {
+          return <div key={field.fieldId} className="stack" data-testid="testrun-isolated-field">
+            <span>{field.name}</span>
+            <output>試し用では操作できません（正式データに触れないため無効化しています）</output>
+          </div>;
+        }
+        // R2 TRACK-B (B-M06): designer definitions carry no `editable`
+        // flag (the draft endpoint returns raw field definitions), so
+        // RuntimeField would render every input as a read-only <output>
+        // and the test-run form could never be filled in. Compute the
+        // flag exactly like the form canvas does; the value only ever
+        // reaches shadow records, never formal data.
+        return <RuntimeField key={field.fieldId} session={session} app={app}
+          field={{ ...field, editable: isRecordInput(field.type) && !field.formula && !lookupCopyTargets.has(field.fieldId) }}
           value={values[field.fieldId] ?? ''} disabled={busy} onPending={() => undefined}
           onChange={(value) => setValues((prev) => ({ ...prev, [field.fieldId]: value }))} />;
       })}
@@ -166,10 +194,11 @@ export function TestrunView({ app, session, definitions, layout, onClose }: {
       {!ownRecords.length && <li>まだ試し用の記録はありません。</li>}
     </ul>
 
-    <h3>本来起きるはずだった動作</h3>
+    <h3>試し用で確認できた動作（模擬）</h3>
     <ul className="stack">
       {(payload?.actions ?? []).map((action) => <li key={action.id}>
         <strong>{KIND_LABEL[action.kind] ?? action.kind}</strong>
+        <span data-fidelity={action.fidelity ?? action.summary.fidelity ?? 'potential'}> — {FIDELITY_LABEL[action.fidelity ?? action.summary.fidelity ?? 'potential']}</span>
         {action.kind === 'create_record' && <span> — 書く先のアプリ：{String(action.summary.targetAppId ?? '')}（試し用スペースの中でだけ作成しました）</span>}
         {action.kind === 'notify' && <span> — 宛先：{(action.summary.recipients ?? []).map((r: { name?: string }) => r.name ?? '').join('、')}
           ／件名：{String(action.summary.title ?? '')}／内容：{String(action.summary.body ?? '')}</span>}

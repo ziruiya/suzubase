@@ -245,6 +245,9 @@ export function FormDesigner({
   async function handleSaveField(fieldId: string, patch: Record<string, unknown>, listVisible?: boolean) {
     setError('');
     setNotice('');
+    // R2 TRACK-B (B-M01): any edit after the impact panel opened makes the
+    // shown statement stale — the panel closes and publish must recompute.
+    if (impact) setImpact(undefined);
     await flushCanvas().catch(() => undefined);
     // Autosave via the shared channel: the PATCH carries the base revision and
     // the status only becomes 'saved' after the server confirms (see draft-save.ts).
@@ -289,6 +292,7 @@ export function FormDesigner({
     try {
       await api(path + '/publish', token, json('POST', {
         expectedBaseVersion: current.baseVersion,
+        ...(current.impactDigest ? { expectedImpactDigest: current.impactDigest } : {}),
         acknowledgeLowRiskUnknowns: acknowledged,
         shareWithColleagues: shareColleagues,
         ...(migration || workflowFallback ? {
@@ -342,11 +346,23 @@ export function FormDesigner({
       await flushCanvas();
       await waitForSaves();
       if (saveService.isDirty()) throw new Error(t('failed'));
-      const current = await api<PublishImpactData>(path + '/publish/impact', token, json('POST', {}));
+      const current = await api<PublishImpactData>(path + '/publish/impact', token, json('POST', { shareWithColleagues: shareColleagues }));
       if (current.noImpact && !current.permissionChanged) {
         await doPublish(current, []);
         return;
       }
+      setImpact(current);
+    });
+  }
+
+  // R2 TRACK-B (B-M01): toggling the sharing option changes what will be
+  // published, so the impact statement (and its digest) is recomputed with
+  // the sharing grant included before the user can confirm.
+  async function handleShareChange(value: boolean) {
+    setShareColleagues(value);
+    if (!impact) return;
+    await runAction(async () => {
+      const current = await api<PublishImpactData>(path + '/publish/impact', token, json('POST', { shareWithColleagues: value }));
       setImpact(current);
     });
   }
@@ -440,7 +456,7 @@ export function FormDesigner({
         {publishProblems.map((problem, index) => <li key={index}>{problem.reason || problem.message}</li>)}
       </ul>
     </details>}
-    {impact && <PublishImpactPanel impact={impact} shareColleagues={shareColleagues} onShareChange={setShareColleagues}
+    {impact && <PublishImpactPanel impact={impact} shareColleagues={shareColleagues} onShareChange={(value) => void handleShareChange(value)}
       busy={busy} onCancel={() => setImpact(undefined)}
       onConfirm={(acknowledged) => void runAction(async () => { await doPublish(impact, acknowledged); })} />}
     {publishedWho && <p role="status" className="notice">{t('tcPublishedUsers', { who: publishedWho })}</p>}
@@ -502,6 +518,7 @@ export function FormDesigner({
             session={session}
             busy={busy}
             save={async (value) => {
+              if (impact) setImpact(undefined);
               await saveService.save('layout', async (baseRevision) =>
                 api<{ revision: number }>(path + '/draft/layout', token, {
                   ...json('PUT', value),
