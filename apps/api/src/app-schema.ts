@@ -294,30 +294,57 @@ export function aclWithColleagueShare(acl: AclConfiguration): AclConfiguration {
 
 /** Deterministic digest over everything a publish would make live: field
  * definitions plus every configuration layer of the draft snapshot, with
- * the sharing intent folded in. Rule ids inside the ACL are excluded so a
- * re-generated share rule does not churn the digest. */
+ * the sharing intent folded in. Only each rule object's OWN id is
+ * excluded (a re-generated share rule must not churn the digest); nested
+ * identity ids -- an ACL rule's subject, notification recipients -- are
+ * content and stay in the digest, so swapping WHO a rule names always
+ * moves the digest and a reviewed confirmation cannot be replayed
+ * against a different grantee. */
 export function draftContentDigest(input: {
   baseVersion: number; draftVersion: number; fields: unknown; snapshot: AppVersionRow;
   acl: AclConfiguration; shareWithColleagues: boolean;
 }): string {
-  const stripIds = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(stripIds);
+  // Canonical form: object keys sorted recursively, every value kept.
+  const canonical = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(canonical);
     if (value && typeof value === 'object') {
       return Object.fromEntries(Object.entries(value as Record<string, unknown>)
-        .filter(([key]) => key !== 'id').sort(([a], [b]) => a.localeCompare(b))
-        .map(([key, entry]) => [key, stripIds(entry)]));
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, entry]) => [key, canonical(entry)]));
+    }
+    return value;
+  };
+  // Remove only each rule object's OWN id; everything nested below a
+  // rule (subject, recipients, option identities) keeps its ids.
+  const stripRuleIds = (value: unknown): unknown => {
+    if (Array.isArray(value)) {
+      return value.map((element) => {
+        if (element && typeof element === 'object' && !Array.isArray(element)) {
+          const copy = { ...(element as Record<string, unknown>) };
+          delete copy.id;
+          return canonical(copy);
+        }
+        return canonical(element);
+      });
+    }
+    if (value && typeof value === 'object') {
+      const copy = { ...(value as Record<string, unknown>) };
+      delete copy.id;
+      return Object.fromEntries(Object.entries(copy)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, entry]) => [key, Array.isArray(entry) ? stripRuleIds(entry) : canonical(entry)]));
     }
     return value;
   };
   const payload = {
     baseVersion: input.baseVersion, draftVersion: input.draftVersion, shareWithColleagues: input.shareWithColleagues,
-    fields: stripIds(input.fields),
-    acl: stripIds(input.acl),
-    formLayout: stripIds(input.snapshot.formLayout), viewConfiguration: stripIds(input.snapshot.viewConfiguration),
-    notificationRules: stripIds(input.snapshot.notificationRules),
-    categoryConfiguration: stripIds(input.snapshot.categoryConfiguration),
-    actions: stripIds(input.snapshot.actions), chartConfiguration: stripIds(input.snapshot.chartConfiguration),
-    fieldEdits: stripIds(input.snapshot.fieldEdits),
+    fields: stripRuleIds(input.fields),
+    acl: stripRuleIds(input.acl),
+    formLayout: stripRuleIds(input.snapshot.formLayout), viewConfiguration: stripRuleIds(input.snapshot.viewConfiguration),
+    notificationRules: stripRuleIds(input.snapshot.notificationRules),
+    categoryConfiguration: stripRuleIds(input.snapshot.categoryConfiguration),
+    actions: stripRuleIds(input.snapshot.actions), chartConfiguration: stripRuleIds(input.snapshot.chartConfiguration),
+    fieldEdits: stripRuleIds(input.snapshot.fieldEdits),
   };
   return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }

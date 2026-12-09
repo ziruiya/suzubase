@@ -71,7 +71,8 @@ export class DraftSaveService {
   private queue: Promise<void> = Promise.resolve();
   private inFlight = 0;
   private retained = new Map<string, RetainedTask>();
-  private localEdits = new Map<string, { channel: DraftSaveChannel; invalid: boolean }>();
+  private localEdits = new Map<string, { channel: DraftSaveChannel; invalid: boolean; seq: number }>();
+  private localEditSeq = 0;
   private conflictChannels = new Set<DraftSaveChannel>();
   private conflictRevisions = new Map<DraftSaveChannel, number>();
   private lastError: unknown;
@@ -137,14 +138,14 @@ export class DraftSaveService {
 
   /** Register a local edit the moment it happens (before any autosave). */
   registerLocalEdit(channel: DraftSaveChannel, key: string, invalid = false) {
-    this.localEdits.set(key, { channel, invalid });
+    this.localEdits.set(key, { channel, invalid, seq: ++this.localEditSeq });
     this.recompute();
   }
 
   /** Replace a previously registered local edit key (input changed again). */
   replaceLocalEdit(channel: DraftSaveChannel, oldKey: string | undefined, newKey: string, invalid = false) {
     if (oldKey && oldKey !== newKey) this.localEdits.delete(oldKey);
-    this.localEdits.set(newKey, { channel, invalid });
+    this.localEdits.set(newKey, { channel, invalid, seq: ++this.localEditSeq });
     this.recompute();
   }
 
@@ -180,6 +181,12 @@ export class DraftSaveService {
     bypassConflictPause?: boolean;
   } = {}): Promise<void> {
     const retainedKey = options.editKey ?? `task-${++this.sequence}`;
+    // A-M02 race guard: remember WHICH registration of the edit key this
+    // save is confirming. If the user keeps typing under the same key
+    // while the save is in flight, the registration is re-issued with a
+    // newer sequence and must survive this save's success callback --
+    // the newer input is still unconfirmed and must keep status dirty.
+    const editSeq = options.editKey ? this.localEdits.get(options.editKey)?.seq : undefined;
     const run = async () => {
       if (this.conflictChannels.has(channel) && !options.bypassConflictPause) {
         // Conflict pause: retain the task unsent instead of writing over
@@ -194,7 +201,10 @@ export class DraftSaveService {
         const base = options.forceBaseRevision ?? this.revisions[channel];
         const result = await task(base);
         this.revisions[channel] = result.revision;
-        if (options.editKey) this.localEdits.delete(options.editKey);
+        if (options.editKey) {
+          const current = this.localEdits.get(options.editKey);
+          if (current && current.seq === editSeq) this.localEdits.delete(options.editKey);
+        }
         this.retained.delete(retainedKey);
         if (options.bypassConflictPause) {
           this.conflictChannels.delete(channel);

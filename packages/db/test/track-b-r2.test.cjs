@@ -1015,3 +1015,45 @@ test('B-M05 draft-only automation version: test run reports fidelity potential, 
     await sqlAfter.end();
   }
 });
+
+test('B-M01 subject-only ACL change moves the digest: a confirmation reviewed against subject A cannot publish subject B', async () => {
+  const owner = await provision({ isAdmin: true });
+  const colleagueA = await provision({ tenantId: owner.tenantId });
+  const colleagueB = await provision({ tenantId: owner.tenantId });
+  const token = await login(owner);
+  const app = await createApp(token, 'bm01-subject');
+  const base = '/apps/' + app.id;
+  const aclFor = (userId) => ({
+    app: [{ action: 'view', subject: { kind: 'user', id: userId } }],
+    record: [{ action: 'view', subject: { kind: 'user', id: userId }, conditions: [] }],
+    field: [],
+  });
+  // v1 goes live granting subject A.
+  await setAcl(token, app.id, aclFor(colleagueA.userId));
+  await publish(token, app.id);
+  // A fresh draft whose ACL still names A: this is the reviewed state.
+  await setAcl(token, app.id, aclFor(colleagueA.userId));
+  const impact = await expectRequest(201, base + '/publish/impact', { method: 'POST', token, body: {} });
+  assert.ok(impact.impactDigest, 'impact must carry a digest');
+  // Change ONLY who the rules name: identical structure, subject A -> B.
+  // If nested subject ids were stripped from the digest, nothing would
+  // move and the A-reviewed confirmation would silently publish B.
+  await setAcl(token, app.id, aclFor(colleagueB.userId));
+  const stale = await request(base + '/publish', {
+    method: 'POST', token,
+    body: { expectedBaseVersion: impact.baseVersion, expectedImpactDigest: impact.impactDigest },
+  });
+  assert.equal(stale.status, 409, JSON.stringify(stale.body));
+  assert.equal(stale.body.staleImpact, true);
+  assert.notEqual(stale.body.impact.impactDigest, impact.impactDigest,
+    'swapping the ACL subject must change the digest');
+  // The fresh confirmation publishes, and the grant really moved to B.
+  await expectRequest(201, base + '/publish', {
+    method: 'POST', token,
+    body: { expectedBaseVersion: stale.body.impact.baseVersion, expectedImpactDigest: stale.body.impact.impactDigest },
+  });
+  const seenB = await expectRequest(200, base, { token: await login(colleagueB) });
+  assert.equal(seenB.id, app.id);
+  const seenA = await request(base, { token: await login(colleagueA) });
+  assert.notEqual(seenA.status, 200, 'subject A must no longer have access after the swap');
+});

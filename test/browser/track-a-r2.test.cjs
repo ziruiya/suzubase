@@ -256,3 +256,83 @@ test('A-M05: sharing publish shows everyone as the audience, resets the share to
     await browser.close();
   }
 });
+
+test('A-M02 race: publish clicked during an in-flight save cannot slip through with the older value while newer input is unconfirmed', async () => {
+  const { owner, token, app, first } = await fixture();
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1200 } });
+    page.setDefaultTimeout(10000);
+    await openDesigner(page, owner);
+    await fieldCard(page, first.fieldId).click();
+
+    // Warm-up edit that LANDS before the gate is installed: a field PATCH
+    // is what begins the draft, and the publish button only exists while a
+    // draft does (hasUnpublished = !!draft.version, draftSchemaVersion is
+    // null right after publish). Without this, clicking publish during the
+    // gated v1 save is impossible - the button is not rendered yet.
+    await nameInput(page).fill('Race v0');
+    await waitDraft(token, app.id, first.fieldId, (f) => f.name === 'Race v0');
+
+    // Gate this field's first two PATCHes: v1's save, then v2's save.
+    let releaseFirst; let releaseSecond;
+    const gateFirst = new Promise((resolve) => { releaseFirst = resolve; });
+    const gateSecond = new Promise((resolve) => { releaseSecond = resolve; });
+    let seenFirst; let seenSecond;
+    const firstArrived = new Promise((resolve) => { seenFirst = resolve; });
+    const secondArrived = new Promise((resolve) => { seenSecond = resolve; });
+    let patches = 0;
+    await page.route('**/draft/fields/' + first.fieldId, async (route) => {
+      patches += 1;
+      if (patches === 1) { seenFirst(); await gateFirst; }
+      else if (patches === 2) { seenSecond(); await gateSecond; }
+      await route.continue();
+    });
+    const arrived = async (promise, label) => {
+      await Promise.race([promise, page.waitForTimeout(20000).then(() => {
+        throw new Error(label + ' save never went out');
+      })]);
+    };
+
+    // v1 is typed; its save goes out and is held in flight.
+    await nameInput(page).fill('Race v1');
+    await arrived(firstArrived, 'v1');
+    // The user keeps typing under the SAME panel key while v1 is in flight,
+    // then clicks publish BEFORE anything else is confirmed: the publish
+    // path parks inside settleSaves until every input is server-confirmed.
+    await nameInput(page).fill('Race v2');
+    await page.getByRole('button', { name: '公開する' }).click();
+    // v1 lands now. v2 is still only local (its own save is gated below).
+    releaseFirst();
+    await waitDraft(token, app.id, first.fieldId, (f) => f.name === 'Race v1');
+    await arrived(secondArrived, 'v2');
+    // v1's success must NOT have collapsed the status to 'saved': v2's
+    // registration (same key, newer sequence) survives it.
+    assert.notEqual(await statusEl(page).getAttribute('data-status'), 'saved',
+      'v2 is unconfirmed: status must not read saved after v1 lands');
+    // And the parked publish must not have gone through with v1.
+    const draftMid = await expectRequest(200, '/apps/' + app.id + '/draft', { token });
+    assert.equal(draftMid.publishedFields.find((f) => f.fieldId === first.fieldId)?.name, 'First',
+      'publish must not slip through with v1 while v2 is unconfirmed');
+    assert.equal(await page.locator('.publish-impact').count(), 0,
+      'impact panel must not open before every input is confirmed');
+    // Let v2 land: the parked publish now proceeds, against v2.
+    releaseSecond();
+    const impactPanel = page.locator('.publish-impact');
+    await impactPanel.waitFor({ timeout: 20000 }).catch(() => undefined);
+    if (await impactPanel.count()) {
+      await impactPanel.getByRole('button', { name: 'この内容で公開する' }).click();
+    }
+    let published;
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      const draft = await expectRequest(200, '/apps/' + app.id + '/draft', { token });
+      published = draft.publishedFields.find((f) => f.fieldId === first.fieldId);
+      if (published?.name === 'Race v2') break;
+      await page.waitForTimeout(300);
+    }
+    assert.equal(published?.name, 'Race v2', 'the eventual publish must carry v2, not v1');
+  } finally {
+    await browser.close();
+  }
+});
