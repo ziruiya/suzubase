@@ -489,7 +489,7 @@ export function FormCanvas({
       {status === 'failed' && <button type="button" onClick={() => void flush().catch(noChange)}>{t('retry')}</button>}
     </div>
     {notice && <p className="notice" role={notice === 'spill' ? 'status' : 'alert'}>{t(notice)}</p>}
-    {dragging && <p className="canvas-drag-hint" role="status">{t('dragScrollHint')}</p>}
+    <p className="canvas-drag-hint" role="status">{t('dragScrollHint')}</p>
     {preview ? <div className={'layout-preview' + (preview === 'mobile' ? ' phone' : '')} aria-label={t(preview)}>
       <FormGrid fields={fields} layout={current} render={fieldContent} />
     </div> : <>
