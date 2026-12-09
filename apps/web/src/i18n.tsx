@@ -1306,6 +1306,8 @@ const messages = {
   tcImpactShareColleagues: ['同僚も使えるようにする（見て、入力できる）', '让同事也能使用（可查看、可录入）'],
   tcPublishedUsers: ['公開しました。今このアプリを使えるのは：{who}', '已发布。现在可以使用这个应用的是：{who}'],
   tcWhoEveryone: ['同僚全員', '全体同事'],
+  tcWhoUnknown: ['確認できませんでした', '无法确认'],
+  draftInvalidInput: ['入力内容が正しくないため、まだ保存されていません', '输入内容不正确，尚未保存'],
   tcWhoSelf: ['あなただけ', '只有你'],
   tcWhoSome: ['{count} 人の同僚', '{count} 位同事'],
   tcInviteColleagues: ['同僚を招待する', '邀请同事'],

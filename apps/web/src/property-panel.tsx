@@ -93,7 +93,7 @@ function isFieldInDefaultListView(field: Field, views: ViewConfiguration): boole
 }
 
 function SelectedFieldEditor({
-  field, fields, layout, views, app, token, busy, onSave, onDelete,
+  field, fields, layout, views, app, token, busy, onSave, onDelete, onLocalEdit, onLocalClean,
 }: {
   field: Field;
   fields: Field[];
@@ -104,6 +104,8 @@ function SelectedFieldEditor({
   busy: boolean;
   onSave: (patch: Record<string, unknown>, listVisible?: boolean) => Promise<void>;
   onDelete: () => Promise<void>;
+  onLocalEdit?: (oldKey: string | undefined, newKey: string, invalid: boolean) => void;
+  onLocalClean?: (key: string) => void;
 }) {
   const { t, language } = useLanguage();
   const path = appPath(app.id);
@@ -245,6 +247,22 @@ function SelectedFieldEditor({
   const lastSentRef = useRef<string | null>(null);
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
+  const onLocalEditRef = useRef(onLocalEdit);
+  onLocalEditRef.current = onLocalEdit;
+  const onLocalCleanRef = useRef(onLocalClean);
+  onLocalCleanRef.current = onLocalClean;
+  const [localInvalid, setLocalInvalid] = useState(false);
+  // R2-A (A-M02): every input registers a local-dirty entry IMMEDIATELY
+  // (stable per-field key), long before the 700ms autosave poller runs.
+  // Invalid input (empty name, unbuildable patch) registers as invalid so
+  // the global status can never read 'saved' while it is on screen.
+  function noteLocalEdit() {
+    if (!onLocalEditRef.current) return;
+    let invalid = !nameRef.current.trim();
+    if (!invalid && !collectRef.current()) invalid = true;
+    setLocalInvalid(invalid);
+    onLocalEditRef.current('panel:' + field.fieldId, 'panel:' + field.fieldId, invalid);
+  }
   const nameRef = useRef(name);
   nameRef.current = name;
   const savingRef = useRef(false);
@@ -285,6 +303,33 @@ function SelectedFieldEditor({
     return () => clearInterval(timer);
   }, []);
 
+  // R2-A (A-M02): post-render registration — the form onChange handler can
+  // run before React state settles, so re-check after every render: any
+  // collected patch that differs from the last server-confirmed snapshot
+  // (or cannot be built at all) is a live local edit, and an empty name is
+  // a live INVALID local edit. Neither may ever read as 'saved'.
+  useEffect(() => {
+    if (!onLocalEditRef.current) return;
+    if (lastSentRef.current === null) return;
+    const built = collectRef.current();
+    if (!built) {
+      setLocalInvalid(true);
+      onLocalEditRef.current('panel:' + field.fieldId, 'panel:' + field.fieldId, true);
+      return;
+    }
+    const invalid = !(typeof built.patch.name === 'string' && built.patch.name.trim().length > 0);
+    setLocalInvalid(invalid);
+    if (built.key === lastSentRef.current && !invalid) {
+      // The collected patch IS the last server-confirmed snapshot: any
+      // registration made while the save/refresh was still in flight is
+      // now stale and must be cleared, or the status would stick at
+      // 'unsaved' forever even though the server confirmed the edit.
+      onLocalCleanRef.current?.('panel:' + field.fieldId);
+      return;
+    }
+    onLocalEditRef.current('panel:' + field.fieldId, 'panel:' + field.fieldId, invalid);
+  });
+
   // Flush on unmount (field switch): a pending edit for THIS field still saves.
   useEffect(() => () => {
     const current = collectRef.current();
@@ -305,11 +350,31 @@ function SelectedFieldEditor({
     }
   }
 
+  // R2-A (A-M04): the canvas and this panel share ONE field state. When
+  // the field prop changes (e.g. a confirmed canvas inline rename) and the
+  // corresponding local state still equals the previous server value
+  // (untouched here), adopt the new server value — a later full patch from
+  // this panel must never resurrect the old name/options/required.
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  const requiredRef = useRef(required);
+  requiredRef.current = required;
+  const serverPrevRef = useRef({ name: field.name, required: field.required, options: JSON.stringify(field.options) });
+  useEffect(() => {
+    const prev = serverPrevRef.current;
+    if (field.name !== prev.name && nameRef.current === prev.name) setName(field.name);
+    if (field.required !== prev.required && requiredRef.current === prev.required) setRequired(field.required);
+    const nextOptions = JSON.stringify(field.options);
+    if (nextOptions !== prev.options && JSON.stringify(optionsRef.current) === prev.options) setOptions(field.options);
+    serverPrevRef.current = { name: field.name, required: field.required, options: nextOptions };
+  }, [field.name, field.required, field.options]);
+
   const impact = computeFieldImpact(field, fields, layout, views);
   const initialInList = isFieldInDefaultListView(field, views);
 
   return <div className="stack property-editor">
-    <form ref={formRef} className="stack" onSubmit={(event) => event.preventDefault()}>
+    <form ref={formRef} className="stack" onChange={() => noteLocalEdit()} onSubmit={(event) => event.preventDefault()}>
+      {localInvalid && <p role="alert" className="error" data-testid="draft-invalid-input">{t('draftInvalidInput')}</p>}
       {/* Tier 1: 基本設定 */}
       <section className="property-tier property-tier-basic stack" aria-label={t('tierBasic')}>
         <h4>{t('tierBasic')}</h4>
@@ -598,6 +663,7 @@ function PendingFieldConfigurator({
 export function PropertyPanel({
   app, token, fields, layout, views, selectedField, pendingItem, busy,
   onSaveField, onDeleteField, onCompletePending, onDiscardPending,
+  editorEpoch = 0, onLocalEdit, onLocalClean,
 }: {
   app: App;
   token: string;
@@ -607,10 +673,13 @@ export function PropertyPanel({
   selectedField?: Field;
   pendingItem?: ComponentDefinition;
   busy: boolean;
-  onSaveField: (fieldId: string, patch: Record<string, unknown>, listVisible?: boolean) => Promise<void>;
+  onSaveField: (fieldId: string, patch: Record<string, unknown>, listVisible?: boolean, editKey?: string) => Promise<void>;
   onDeleteField: (fieldId: string) => Promise<void>;
   onCompletePending: (payload: Record<string, unknown>) => Promise<void>;
   onDiscardPending: () => void;
+  editorEpoch?: number;
+  onLocalEdit?: (oldKey: string | undefined, newKey: string, invalid: boolean) => void;
+  onLocalClean?: (key: string) => void;
 }) {
   const { t, language } = useLanguage();
 
@@ -621,7 +690,7 @@ export function PropertyPanel({
         busy={busy} onComplete={onCompletePending} onDiscard={onDiscardPending} />
     ) : selectedField ? (
       <SelectedFieldEditor
-        key={selectedField.fieldId + (selectedField.attributes?.labels ? language : '')}
+        key={selectedField.fieldId + (selectedField.attributes?.labels ? language : '') + ':' + editorEpoch}
         field={selectedField}
         fields={fields}
         layout={layout}
@@ -629,7 +698,9 @@ export function PropertyPanel({
         app={app}
         token={token}
         busy={busy}
-        onSave={(patch, listVisible) => onSaveField(selectedField.fieldId, patch, listVisible)}
+        onSave={(patch, listVisible) => onSaveField(selectedField.fieldId, patch, listVisible, 'panel:' + selectedField.fieldId)}
+        onLocalEdit={onLocalEdit}
+        onLocalClean={onLocalClean}
         onDelete={() => onDeleteField(selectedField.fieldId)}
       />
     ) : (
