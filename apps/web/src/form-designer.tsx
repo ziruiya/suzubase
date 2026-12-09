@@ -432,6 +432,7 @@ export function FormDesigner({
             onFlashDone={() => setJustAddedFieldId(undefined)}
             pendingPreview={pendingAdd ? { icon: pendingAdd.item.icon, name: pendingAdd.item.name[language] } : undefined}
             fields={definitions}
+            onInlinePatch={(fieldId, patch) => handleSaveField(fieldId, patch)}
             saved={layout}
             app={app}
             session={session}
