@@ -5,7 +5,10 @@ import {
 import type { FormLayout, ViewConfiguration } from '@suzubase/shared-types';
 import { api, ApiError, appPath, json, message, type App, type Field, type Session } from './api';
 import { insertCanvasField, type CanvasSource, type CanvasTarget } from './canvas-layout';
-import { buildNewFieldPayload, generateUniqueCode, type ComponentDefinition } from './component-catalog';
+import {
+  buildNewFieldPayload, generateOptionValue, generateUniqueCode, generateUniqueName,
+  type ComponentDefinition,
+} from './component-catalog';
 import { ComponentPanel } from './component-panel';
 import { canvasCollision, FormCanvas, type FormCanvasHandle } from './form-canvas';
 import { completeLayout } from './form-layout';
@@ -52,6 +55,8 @@ export function FormDesigner({
 
   const [selectedFieldId, setSelectedFieldId] = useState<string>();
   const [justAddedFieldId, setJustAddedFieldId] = useState<string>();
+  const [autoEditFieldId, setAutoEditFieldId] = useState<string>();
+  const [lastQuickAdd, setLastQuickAdd] = useState<{ fieldId: string; name: string }>();
   const [pendingAdd, setPendingAdd] = useState<{ item: ComponentDefinition; target: CanvasTarget }>();
   const [dragging, setDragging] = useState<DragPayload>();
   const [busy, setBusy] = useState(false);
@@ -169,11 +174,61 @@ export function FormDesigner({
       setPendingAdd(undefined);
       setSelectedFieldId(created.fieldId);
       setJustAddedFieldId(created.fieldId);
+      setAutoEditFieldId(created.fieldId);
     } catch (err) {
       setError(message(err));
     } finally {
       setBusy(false);
     }
+  }
+
+  // Quick add (Dot -12 甲): the user writes the field NAME first and presses
+  // Enter; the type was visible in the bar (suggested from the name, always
+  // overridable) before anything was submitted. No inline rename afterwards —
+  // the name is already the one the user typed. The just-added field can be
+  // undone from the notice under the topbar.
+  async function handleQuickAdd(name: string, item: ComponentDefinition, optionLabels: string[]): Promise<boolean> {
+    setError('');
+    setNotice('');
+    try {
+      await flushCanvas();
+      const baseLayout = canvasRef.current?.currentLayout() ?? completeLayout(definitions, layout);
+      const payload = buildNewFieldPayload(item, definitions, language);
+      payload.name = generateUniqueName(name, definitions.map((f) => f.name));
+      if (optionLabels.length > 0 && Array.isArray(payload.options)) {
+        const usedValues: string[] = [];
+        payload.options = optionLabels.map((label) => {
+          const value = generateOptionValue(usedValues);
+          usedValues.push(value);
+          return { value, label };
+        });
+      }
+      const created = await postFieldWithUniqueCode(payload, item.preset ?? item.layoutKind ?? item.type);
+      const nextGroupIds = new Set([
+        ...definitions.filter((f) => f.layoutElement?.kind === 'group').map((f) => f.fieldId),
+        ...(created.layoutElement?.kind === 'group' ? [created.fieldId] : []),
+      ]);
+      const inserted = insertCanvasField(baseLayout, created.fieldId, { kind: 'gap' }, nextGroupIds);
+      await api(path + '/draft/layout', token, json('PUT', inserted.rows));
+      await refreshDraft();
+      setSelectedFieldId(created.fieldId);
+      setJustAddedFieldId(created.fieldId);
+      // '' (not undefined): FormCanvas falls back to justAddedFieldId when the
+      // prop is undefined, which would wrongly reopen inline rename here.
+      setAutoEditFieldId('');
+      setLastQuickAdd({ fieldId: created.fieldId, name: created.name });
+      return true;
+    } catch (err) {
+      setError(message(err));
+      return false;
+    }
+  }
+
+  async function undoQuickAdd() {
+    if (!lastQuickAdd) return;
+    const target = lastQuickAdd;
+    setLastQuickAdd(undefined);
+    await runAction(async () => { await performDeleteField(target.fieldId); });
   }
 
   async function handleCompletePending(payload: Record<string, unknown>) {
@@ -192,6 +247,7 @@ export function FormDesigner({
       setPendingAdd(undefined);
       setSelectedFieldId(created.fieldId);
       setJustAddedFieldId(created.fieldId);
+      setAutoEditFieldId(created.fieldId);
     } finally {
       setBusy(false);
     }
@@ -428,6 +484,11 @@ export function FormDesigner({
     </div>}
 
     {notice && <p role="status" className="notice">{notice}</p>}
+    {lastQuickAdd && <p role="status" className="notice quick-add-notice">
+      {t('quickAddedNotice', { name: lastQuickAdd.name })}
+      <button type="button" disabled={busy} onClick={() => void undoQuickAdd()}>{t('quickAddUndo')}</button>
+      <button type="button" disabled={busy} onClick={() => setLastQuickAdd(undefined)}>{t('quickAddDismiss')}</button>
+    </p>}
     {error && <p role="alert" className="error">{error}</p>}
     {saveStatus === 'conflict' && <div className="draft-conflict inline" role="alert" data-testid="draft-conflict">
       <span>{t('draftConflictNotice')}</span>
@@ -480,7 +541,7 @@ export function FormDesigner({
         }
       }}>
       <div className="designer-columns">
-        <ComponentPanel busy={busy} onAdd={(item) => void handleAdd(item, { kind: 'gap' })} />
+        <ComponentPanel busy={busy} onAdd={(item) => void handleAdd(item, { kind: 'gap' })} onQuickAdd={handleQuickAdd} />
         <div className="designer-canvas-pane">
           <FormCanvas
             ref={canvasRef}
@@ -493,6 +554,7 @@ export function FormDesigner({
               setSelectedFieldId(id);
             }}
             justAddedFieldId={justAddedFieldId}
+            autoEditFieldId={autoEditFieldId}
             onFlashDone={() => setJustAddedFieldId(undefined)}
             pendingPreview={pendingAdd ? { icon: pendingAdd.item.icon, name: pendingAdd.item.name[language] } : undefined}
             fields={definitions}

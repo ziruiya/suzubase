@@ -4,7 +4,9 @@ import {
   type FieldAttributes, type FieldOption, type FieldType, type FormLayout, type Formula, type ViewConfiguration,
 } from '@suzubase/shared-types';
 import { api, appPath, message, type App, type Field } from './api';
-import { generateUniqueCode, generateUniqueName, generateOptionValue, type ComponentDefinition } from './component-catalog';
+import {
+  generateUniqueCode, generateUniqueName, generateOptionValue, parseOptionLines, type ComponentDefinition,
+} from './component-catalog';
 import { FormulaEditor, readFormula } from './formula-editor';
 import { useLanguage, type MessageKey } from './i18n';
 import { LookupSettings } from './lookup';
@@ -90,6 +92,107 @@ function isFieldInDefaultListView(field: Field, views: ViewConfiguration): boole
   const defaultView = views.views.find((view) => view.id === views.defaultId);
   if (!defaultView || defaultView.columns.length === 0) return true;
   return defaultView.columns.some((col) => col.fieldId === field.fieldId);
+}
+
+/** Bulk option editing (Dot -12 乙): paste one option per line. Two explicit
+ * modes — append (existing options stay) and replace (only the pasted lines
+ * stay selectable). Replace never silently drops a saved option: an option
+ * that falls out of the pasted set is deactivated (its value stays on the
+ * option, so existing records keep their stored value untouched) and is
+ * listed in the preview before the user confirms. Options that were added
+ * in this session and never saved are the only ones actually removed, and
+ * they are listed too. */
+function BulkOptionsEditor({ options, savedValues, onApply }: {
+  options: FieldOption[];
+  savedValues: Set<string>;
+  onApply: (next: FieldOption[]) => void;
+}) {
+  const { t } = useLanguage();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const [mode, setMode] = useState<'append' | 'replace'>('append');
+  const [confirmed, setConfirmed] = useState(false);
+
+  if (!open) {
+    return <button type="button" onClick={() => { setText(''); setMode('append'); setConfirmed(false); setOpen(true); }}>
+      {t('bulkEditBtn')}
+    </button>;
+  }
+
+  const parsed = parseOptionLines(text);
+  const existingLabels = new Set(options.map((opt) => opt.label.trim()));
+  const addedLabels = parsed.labels.filter((label) => !existingLabels.has(label));
+  const deactivated = mode === 'replace'
+    ? options.filter((opt) => savedValues.has(opt.value) && !parsed.labels.includes(opt.label.trim()) && !opt.disabled)
+    : [];
+  const droppedNew = mode === 'replace'
+    ? options.filter((opt) => !savedValues.has(opt.value) && !parsed.labels.includes(opt.label.trim()))
+    : [];
+  const needsConfirm = deactivated.length > 0 || droppedNew.length > 0;
+  const canApply = parsed.labels.length > 0 && (mode === 'append' ? addedLabels.length > 0 : true) && (!needsConfirm || confirmed);
+
+  function apply() {
+    const usedValues = options.map((opt) => opt.value);
+    const freshOption = (label: string): FieldOption => {
+      const value = generateOptionValue(usedValues);
+      usedValues.push(value);
+      return { value, label, disabled: false };
+    };
+    if (mode === 'append') {
+      onApply([...options, ...addedLabels.map(freshOption)]);
+    } else {
+      const byLabel = new Map<string, FieldOption[]>();
+      for (const opt of options) {
+        const key = opt.label.trim();
+        byLabel.set(key, [...(byLabel.get(key) ?? []), opt]);
+      }
+      const next: FieldOption[] = parsed.labels.map((label) => {
+        const match = (byLabel.get(label) ?? []).shift();
+        return match ? { ...match, disabled: false } : freshOption(label);
+      });
+      for (const opt of options) {
+        if (!savedValues.has(opt.value)) continue;
+        if (parsed.labels.includes(opt.label.trim())) continue;
+        next.push({ ...opt, disabled: true });
+      }
+      onApply(next);
+    }
+    setOpen(false);
+    setText('');
+    setConfirmed(false);
+  }
+
+  return <div className="bulk-options stack">
+    <label>{t('bulkEditModeLabel')}
+      <select aria-label={t('bulkEditModeLabel')} value={mode} onChange={(event) => { setMode(event.target.value as 'append' | 'replace'); setConfirmed(false); }}>
+        <option value="append">{t('bulkEditAppend')}</option>
+        <option value="replace">{t('bulkEditReplace')}</option>
+      </select>
+    </label>
+    <label>{t('bulkEditTextLabel')}
+      <textarea aria-label={t('bulkEditTextLabel')} rows={5} value={text}
+        placeholder={t('bulkEditTextHint')} onChange={(event) => setText(event.target.value)} />
+    </label>
+    {parsed.duplicates.length > 0 && <p className="muted">{t('bulkDuplicatesNote', { labels: parsed.duplicates.join('、') })}</p>}
+    {parsed.skippedEmpty > 0 && <p className="muted">{t('bulkEmptyNote', { count: parsed.skippedEmpty })}</p>}
+    {parsed.labels.length > 0 && <div className="bulk-preview stack">
+      <p>{t('bulkPreviewResult', { count: mode === 'append' ? options.filter((o) => !o.disabled).length + addedLabels.length : parsed.labels.length })}</p>
+      {addedLabels.length > 0 && <p>{t('bulkPreviewAdded', { labels: addedLabels.join('、') })}</p>}
+      {deactivated.length > 0 && <p>{t('bulkPreviewDeactivated', { labels: deactivated.map((opt) => opt.label).join('、') })}</p>}
+      {droppedNew.length > 0 && <p>{t('bulkPreviewDropped', { labels: droppedNew.map((opt) => opt.label).join('、') })}</p>}
+      {mode === 'replace' && <p className="muted">{t('bulkRecordsNote')}</p>}
+      {needsConfirm && <label className="option">
+        <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
+        {t('bulkConfirmLabel')}
+      </label>}
+    </div>}
+    <div className="inline">
+      <button type="button" className="primary" disabled={!canApply} onClick={apply}>
+        {mode === 'replace' ? t('bulkEditReplaceApply') : t('bulkEditApply')}
+      </button>
+      <button type="button" onClick={() => setOpen(false)}>{t('entryCancel')}</button>
+    </div>
+  </div>;
 }
 
 function SelectedFieldEditor({
@@ -370,6 +473,8 @@ function SelectedFieldEditor({
                 disabled: false,
               }]);
             }}>{t('addOptionBtn')}</button>
+            <BulkOptionsEditor options={options} savedValues={new Set(field.options.map((opt) => opt.value))}
+              onApply={(next) => setOptions(next)} />
           </div>
         </>}
 

@@ -218,7 +218,7 @@ export interface FormCanvasHandle {
 export function FormCanvas({
   fields, saved, save, app, session, busy, ref,
   selected: controlledSelected, onSelect,
-  justAddedFieldId, onFlashDone,
+  justAddedFieldId, autoEditFieldId, onFlashDone,
   pendingPreview,
   wrapDnd = true,
   externalDragging,
@@ -230,6 +230,7 @@ export function FormCanvas({
   selected?: string;
   onSelect?: (fieldId?: string) => void;
   justAddedFieldId?: string;
+  autoEditFieldId?: string;
   onFlashDone?: () => void;
   pendingPreview?: { icon: string; name: string };
   wrapDnd?: boolean;
@@ -376,7 +377,7 @@ export function FormCanvas({
   const fieldContent = (field: Field) => <CanvasField
     field={{ ...field, editable: isRecordInput(field.type) && !field.formula && !lookupTargets.has(field.fieldId) }}
     app={app} session={session} onInlinePatch={preview ? undefined : onInlinePatch}
-    autoEditName={!preview && justAddedFieldId === field.fieldId} selected={!preview && selected === field.fieldId} />;
+    autoEditName={!preview && (autoEditFieldId ?? justAddedFieldId) === field.fieldId} selected={!preview && selected === field.fieldId} />;
 
   function renderOverlay(source: CanvasSource) {
     const overlayRow = source.kind === 'row' ? current.find(({ id }) => id === source.id)
