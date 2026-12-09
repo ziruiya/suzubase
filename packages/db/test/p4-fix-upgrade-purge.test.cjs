@@ -29,12 +29,12 @@ function withDatabase(connectionString, name) {
 // Part A: upgrade path. A database built at the pre-0050 shape (the
 // first 50 journal entries applied by hand, drizzle bookkeeping rows
 // inserted exactly as the migrator would) and seeded with old business
-// data must survive the real migrate.js run to all 88 migrations with
+// data must survive the real migrate.js run to all 89 migrations with
 // every record, file, reference and subtable row intact.
 // ---------------------------------------------------------------------
-test('P4-fix C4: pre-0050 database with business data upgrades to 88 migrations without loss', async () => {
+test('P4-fix C4: pre-0050 database with business data upgrades to 89 migrations without loss', async () => {
   const journal = JSON.parse(await readFile(join(migrationsDir, 'meta/_journal.json'), 'utf8'));
-  assert.equal(journal.entries.length, 88);
+  assert.equal(journal.entries.length, 89);
   const scratch = 'suzubase_p4fix_' + randomUUID().replaceAll('-', '').slice(0, 12);
   const adminUrl = withDatabase(process.env.ADMIN_DATABASE_URL, scratch);
   const migrationUrl = withDatabase(process.env.MIGRATION_DATABASE_URL, scratch);

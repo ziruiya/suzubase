@@ -425,7 +425,17 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     delete: { reply: z.object({ fieldId: id, deleted: z.literal(true) }) },
   },
   [applications + '/draft/layout']: { put: { body: appHttp.formLayoutInput, reply: z.object({ version: integer, formLayout: appHttp.formLayoutInput }) } },
-  [applications + '/rollback-display']: { post: { reply: app, conflict: errorSchema } },
+  [applications + '/rollback-display']: { post: { body: appHttp.rollbackDisplayInput, reply: app, conflict: errorSchema } },
+  [applications + '/rollback-display/preflight']: { get: { reply: z.object({
+    targetVersion: integer, currentVersion: integer,
+    classification: z.enum(['proven-complete', 'legacy-unverifiable']),
+    requiresDispositions: flag,
+    components: z.array(z.object({
+      component: z.enum(['formLayout', 'viewConfiguration', 'chartConfiguration', 'categoryConfiguration', 'notificationRules']),
+      targetEmpty: flag, currentEmpty: flag,
+      disposition: z.enum(['from-target', 'blocked']),
+    })),
+  }), conflict: errorSchema } },
   [views]: { post: { body: appHttp.viewInput, reply: versionedViews } },
   [views + '/default']: { put: { body: appHttp.defaultViewInput, reply: versionedViews } },
   [views + '/{viewId}']: { put: { body: appHttp.viewInput, reply: versionedViews }, delete: { reply: versionedViews } },

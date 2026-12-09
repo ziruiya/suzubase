@@ -1030,9 +1030,9 @@ export class ImportExecutionService {
       if (sourceReport === null) {
         migrationDeclaration = { state: 'none' };
       } else {
-        const [hashRow] = await tx.execute(
+        const { rows: [hashRow] } = await tx.execute(
           sql`SELECT md5(${JSON.stringify(sourceReport)}::jsonb::text) AS hash`,
-        ) as unknown as [{ hash: string }];
+        ) as unknown as { rows: { hash: string }[] };
         migrationDeclaration = { state: 'source', hash: hashRow.hash };
       }
       await tx.insert(spaceAuditEvents).values({
