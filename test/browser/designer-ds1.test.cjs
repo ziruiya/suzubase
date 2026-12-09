@@ -148,7 +148,7 @@ test('DS-1 edits a published grouped form, persists draft layout and edits formu
     await formula.getByRole('button', { name: 'Quantity', exact: true }).click();
     const patch = page.waitForResponse((response) => response.request().method() === 'PATCH' &&
       response.url().endsWith('/draft/fields/' + total.fieldId) && response.ok());
-    await page.locator('.property-panel').getByRole('button', { name: '保存设置', exact: true }).click();
+    // TRACK-S: field settings autosave — no manual save button; the PATCH above is the autosave.
     assert.deepEqual((await patch).request().postDataJSON().formula,
       [{ kind: 'function', name: 'SUM', args: [[{ kind: 'field', fieldId: qty.fieldId }]] }]);
     await card(table).click();
@@ -160,7 +160,7 @@ test('DS-1 edits a published grouped form, persists draft layout and edits formu
     await childFormula.getByRole('button', { name: 'Units', exact: true }).click();
     const childPatch = page.waitForResponse((response) => response.request().method() === 'PATCH' &&
       response.url().endsWith('/draft/fields/' + table.fieldId) && response.ok());
-    await page.locator('.property-panel').getByRole('button', { name: '保存设置', exact: true }).click();
+    // TRACK-S: field settings autosave — no manual save button; the PATCH above is the autosave.
     const [units, lineTotal] = (await childPatch).request().postDataJSON().table.fields;
     assert.deepEqual(lineTotal.formula, [{ kind: 'function', name: 'ABS', args: [[{ kind: 'field', fieldId: units.fieldId }]] }]);
   } finally {
