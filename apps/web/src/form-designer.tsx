@@ -401,7 +401,7 @@ export function FormDesigner({
         {hasUnpublished && <button type="button" className="primary" disabled={busy} onClick={() => void handlePublish()}>
           {t('publishApp')}
         </button>}
-        <button type="button" disabled={busy} onClick={() => setTestrunOpen(true)}>
+        <button type="button" disabled={busy} onClick={() => setTestrunOpen(true)}>試してみる</button>
         <button type="button" onClick={() => void (async () => {
           await flushCanvas().catch(() => undefined);
           await waitForSaves();
