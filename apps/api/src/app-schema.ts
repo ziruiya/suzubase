@@ -1,7 +1,7 @@
 import { validateListView } from './list-view';
 import { randomUUID } from 'node:crypto';
 import {
-  BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Injectable, NotFoundException,
+  BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Headers, Injectable, NotFoundException,
   Delete, Param, Patch, Post, Put, Query, ServiceUnavailableException, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -1174,7 +1174,8 @@ export class AppSchemaService {
         if (input.related) await this.validateRelated(tx, context, input.related, definitions);
         if (input.table) this.validateTable(input.table);
         const [field] = await tx.insert(fields).values({ ...identity, ...input, introducedIn: version }).returning();
-        return field;
+        const revision = await this.bumpDraftRevision(tx, context, appId);
+        return { ...field, revision };
       });
     } catch (error) {
       if (postgresErrorCode(error) === '23505') throw new ConflictException('Field code already in use');
@@ -1225,12 +1226,39 @@ export class AppSchemaService {
     }
   }
 
+  // TRACK-S: monotonic per-draft revisions, one per save channel (fields /
+  // layout). Every mutation of a channel increments that channel's revision;
+  // clients send the revision they based an edit on (header
+  // x-draft-base-revision) and the server rejects stale writes on that channel
+  // instead of silently overwriting newer work from another window.
+  private async bumpDraftRevision(tx: TenantTransaction, context: TenantContext, appId: string,
+    channel: 'fields' | 'layout' = 'fields'): Promise<number> {
+    if (channel === 'layout') {
+      const [row] = await tx.update(apps).set({ draftLayoutRevision: sql`${apps.draftLayoutRevision} + 1` })
+        .where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, appId)))
+        .returning({ draftLayoutRevision: apps.draftLayoutRevision });
+      return row.draftLayoutRevision;
+    }
+    const [row] = await tx.update(apps).set({ draftRevision: sql`${apps.draftRevision} + 1` })
+      .where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, appId)))
+      .returning({ draftRevision: apps.draftRevision });
+    return row.draftRevision;
+  }
+
+  private assertBaseRevision(current: number, baseRevision?: number) {
+    if (baseRevision !== undefined && baseRevision !== current) {
+      throw new ConflictException({
+        message: 'Draft changed in another window', code: 'DRAFT_CONFLICT', revision: current,
+      });
+    }
+  }
+
   async getDraft(context: TenantContext, appId: string) {
     return withTenantTransaction(context, async (tx) => {
       const app = await this.managedApp(tx, context, appId);
       const version = app.draftSchemaVersion;
       return {
-        version, status: app.draftStatus, autoNumberHelp,
+        version, status: app.draftStatus, revision: app.draftRevision, layoutRevision: app.draftLayoutRevision, autoNumberHelp,
         publishedFields: await this.getFields(tx, context, appId, app.publishedSchemaVersion),
         fields: version === null ? [] : await this.getFields(tx, context, appId, version),
         formLayout: (await this.getVersion(tx, context, appId, version ?? app.publishedSchemaVersion)).formLayout,
@@ -1241,9 +1269,10 @@ export class AppSchemaService {
     });
   }
 
-  async editField(context: TenantContext, appId: string, fieldId: string, patch: z.infer<typeof fieldPatch> | null) {
+  async editField(context: TenantContext, appId: string, fieldId: string, patch: z.infer<typeof fieldPatch> | null, baseRevision?: number) {
     return withTenantTransaction(context, async (tx) => {
       const app = await this.managedApp(tx, context, appId);
+      this.assertBaseRevision(app.draftRevision, baseRevision);
       const current = app.draftSchemaVersion ?? app.publishedSchemaVersion;
       const definitions = await this.getFields(tx, context, appId, current);
       const field = definitions.find((entry) => entry.fieldId === fieldId);
@@ -1296,19 +1325,22 @@ export class AppSchemaService {
       await tx.update(appVersions).set({
         fieldEdits, formLayout: patch ? formLayout : withoutLayoutField(formLayout, fieldId),
       }).where(this.versionScope(context, appId, version));
-      return edited ?? { fieldId, deleted: true };
+      const revision = await this.bumpDraftRevision(tx, context, appId);
+      return edited ? { ...edited, revision } : { fieldId, deleted: true, revision };
     });
   }
 
-  async saveLayout(context: TenantContext, appId: string, formLayout: FormLayout, transaction?: TenantTransaction) {
+  async saveLayout(context: TenantContext, appId: string, formLayout: FormLayout, transaction?: TenantTransaction, baseRevision?: number) {
     return this.inTransaction(context, transaction, async (tx) => {
       const app = await this.managedApp(tx, context, appId);
+      this.assertBaseRevision(app.draftLayoutRevision, baseRevision);
       const version = await this.beginDraft(tx, context, app);
       if (!validLayout(formLayout, await this.getFields(tx, context, appId, version))) {
         throw new BadRequestException('Layout contains an unknown field, duplicate references or an overfilled row');
       }
       await tx.update(appVersions).set({ formLayout }).where(this.versionScope(context, appId, version));
-      return { version, formLayout };
+      const revision = await this.bumpDraftRevision(tx, context, appId, 'layout');
+      return { version, formLayout, revision };
     });
   }
 
@@ -1464,7 +1496,7 @@ export class AppSchemaService {
       }
       await tx.update(apps).set({ draftStatus: 'publishable' }).where(scope);
       const [published] = await tx.update(apps).set({
-        publishedSchemaVersion: version, draftSchemaVersion: null, draftStatus: null,
+        publishedSchemaVersion: version, draftSchemaVersion: null, draftStatus: null, draftRevision: 0, draftLayoutRevision: 0,
       }).where(scope).returning();
       const confirmation = { ...published, skippedDependencies: [], resolvedDependencies: workflow.resolved };
       const report = plan.length ? await this.applyMigration(tx, context, appId, version, draftFields, plan, disclosedRepairs, migration!) : undefined;
@@ -2222,6 +2254,14 @@ export class AppSchemaService {
 
 }
 
+/** TRACK-S: parse the x-draft-base-revision header; absent/invalid = no check. */
+function baseRevisionHeader(headers: Record<string, string | undefined>): number | undefined {
+  const raw = headers['x-draft-base-revision'];
+  if (raw === undefined) return undefined;
+  const value = Number(raw);
+  return Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
 @ApiTags('app schema')
 @ApiBearerAuth()
 @UseGuards(SessionGuard)
@@ -2320,8 +2360,10 @@ export class AppSchemaController {
   @Patch(':appId/draft/fields/:fieldId')
   @AllowApiToken('manage')
   editDraft(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string,
-    @Param('fieldId') fieldId: string, @Body() body: unknown) {
-    return this.schemas.editField(context, parseInput(identifier, id), parseInput(identifier, fieldId), parseInput(fieldPatch, body));
+    @Param('fieldId') fieldId: string, @Body() body: unknown, @Headers() headers: Record<string, string | undefined>) {
+    const baseRevision = baseRevisionHeader(headers);
+    return this.schemas.editField(context, parseInput(identifier, id), parseInput(identifier, fieldId),
+      parseInput(fieldPatch, body), baseRevision);
   }
 
   @Delete(':appId/draft/fields/:fieldId')
@@ -2332,8 +2374,12 @@ export class AppSchemaController {
 
   @Put(':appId/draft/layout')
   @AllowApiToken('manage')
-  layout(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown) {
-    return this.schemas.saveLayout(context, parseInput(identifier, id), parseInput(formLayoutInput, body));
+  layout(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown,
+    @Headers() headers: Record<string, string | undefined>) {
+    // TRACK-S: body stays the bare layout array; the base revision travels in
+    // the x-draft-base-revision header so the wire format is unchanged.
+    return this.schemas.saveLayout(context, parseInput(identifier, id), parseInput(formLayoutInput, body),
+      undefined, baseRevisionHeader(headers));
   }
 
   @Post(':appId/rollback-display')

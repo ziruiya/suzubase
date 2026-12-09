@@ -18,7 +18,7 @@ import { ActionsSettings } from './actions-settings';
 import { IntegrationsPanel } from './integrations';
 import { ChartSettings } from './charts';
 
-type Draft = ViewConfiguration & { version: number | null; status: string | null; fields: Field[]; publishedFields: Field[]; formLayout: FormLayout };
+type Draft = ViewConfiguration & { version: number | null; status: string | null; revision: number; layoutRevision: number; fields: Field[]; publishedFields: Field[]; formLayout: FormLayout };
 
 const attributeLengthTypes = new Set(['text', 'multiline', 'url', 'phone', 'email']);
 const attributeDefaultTypes = new Set(['text', 'multiline', 'url', 'phone', 'email', 'number', 'radio', 'select', 'checkbox', 'multiselect', 'date', 'time', 'datetime', 'user', 'organization', 'group']);
@@ -329,7 +329,9 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
     views: draft ? draft.views : app.views,
   };
   async function refreshDraft() {
-    setDraft(await api<Draft>(path + '/draft', token));
+    const next = await api<Draft>(path + '/draft', token);
+    setDraft(next);
+    return next;
   }
   useEffect(() => { void refreshDraft().catch((error) => setError(message(error))); }, [app.id]);
 
@@ -357,17 +359,19 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
       hasUnpublished={!!draft.version}
       narrow={narrow}
       refreshDraft={refreshDraft}
+      draftRevision={draft.revision ?? 0}
+      draftLayoutRevision={draft.layoutRevision ?? 0}
       reload={reload}
       onClose={onClose}
     />}
     {active === 'Views' && <ViewSettings app={app} configuration={views} fields={definitions} path={path}
-      session={session} refresh={refreshDraft} onPending={setViewPending} onLegacy={setLegacyViews} />}
-    {active === 'Charts' && <ChartSettings app={app} token={token} fields={definitions} path={path} refresh={refreshDraft} />}
+      session={session} refresh={async () => { await refreshDraft(); }} onPending={setViewPending} onLegacy={setLegacyViews} />}
+    {active === 'Charts' && <ChartSettings app={app} token={token} fields={definitions} path={path} refresh={async () => { await refreshDraft(); }} />}
     {active === 'Categories' && <CategorySettings app={app} token={token} />}
     {active === 'Workflow' && <WorkflowSettings app={app} token={token} fields={definitions} />}
     {active === 'Automation' && <AutomationSettings app={app} token={token} />}
-    {active === 'Notifications' && <NotificationSettings appId={app.id} token={token} fields={definitions} onSaved={refreshDraft} />}
-    {active === 'Permissions' && <PermissionsSettings app={app} fields={definitions} session={session} refresh={refreshDraft} />}
+    {active === 'Notifications' && <NotificationSettings appId={app.id} token={token} fields={definitions} onSaved={async () => { await refreshDraft(); }} />}
+    {active === 'Permissions' && <PermissionsSettings app={app} fields={definitions} session={session} refresh={async () => { await refreshDraft(); }} />}
     {active === 'Customization' && <CustomizationSettings app={app} session={session} />}
     {active === 'General' && <form className="stack" onSubmit={(event) => {
       event.preventDefault(); const data = new FormData(event.currentTarget);
