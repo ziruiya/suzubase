@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { appCounters, apps, appVersions, eq, and, fields, TenantContext, TenantTransaction } from '@suzubase/db';
+import { appCounters, apps, eq, and, fields, TenantContext, TenantTransaction } from '@suzubase/db';
 import type { FieldAttributes, FieldOption, FieldType, TextSearchMode } from '@suzubase/shared-types';
+import { buildVersionRow, insertVersionRow } from './version-row';
 
 /**
  * R1-09 built-in template catalog. Templates are plain repository data +
@@ -76,7 +77,11 @@ export async function buildCrmTemplate(
     code: `${input.code}-customers`.slice(0, 64), name: '顧客管理', description: '案件管理から Lookup で参照される顧客マスタ',
   }).returning();
   const customerIdentity = { tenantId: context.tenantId, appId: customers.id };
-  await tx.insert(appVersions).values({ ...customerIdentity, version: 1 });
+  await insertVersionRow(tx, {
+    tenantId: context.tenantId, spaceId: customers.spaceId ?? null, appId: customers.id, actorId: context.userId,
+  }, buildVersionRow({
+    tenantId: context.tenantId, appId: customers.id, version: 1, kind: 'initial',
+  }), { kind: 'initial' });
   await tx.insert(appCounters).values(customerIdentity);
   const customerIds = await insertFields(tx, customerIdentity, customerFields);
   await setTitle(tx, context, customers.id, customerIds.get('name')!);

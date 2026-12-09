@@ -8,7 +8,12 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   and, appFavorites, appGroups, appPurgeTasks, apps, appCounters, appVersions, eq, records, fields, isNull, lte, memberGroups, organizations, or, recordReferences, recordUniqueValues, spaceAuditEvents, spaces, sql, tenantMembers, users, workflowDefinitions, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
-import { AclConfiguration, AppAction, autoNumberHelp, calculationDisplayFormats, defaultNowSentinel, fieldContract, fieldTypes, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, optionFieldTypes, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, SavedView, type AssigneeSource, type WorkflowAction, type WorkflowState, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
+import { AclConfiguration, AppAction, autoNumberHelp, calculationDisplayFormats, defaultNowSentinel, fieldContract, fieldTypes, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, notificationPlaceholders, optionFieldTypes, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, type NotificationRule, SavedView, type AssigneeSource, type WorkflowAction, type WorkflowState, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
+import {
+  buildVersionRow, CARRIED_COMPONENTS, classifyVersionCompleteness, componentDigest, componentHash,
+  componentHashesOf, insertVersionRow, isEmptyComponent, lockVersionRow, readDraftChain,
+  writeVersionAuditEvent, type CarriedComponent, type DraftChain,
+} from './version-row';
 import { z } from 'zod';
 import { AuthorizationService, formulaReferences, RecordAccess } from './authorization';
 import { AllowApiToken, AllowOAuth, AuthenticatedTenant, SessionGuard } from './identity';
@@ -252,10 +257,24 @@ const takeoverInput = z.strictObject({
   disableSchedule: z.boolean().optional(),
 });
 
+/** The components a layout rollback restores from the target version;
+ * fieldEdits / aclConfiguration / actions always stay at the current
+ * version. This is a DISPLAY rollback, never a whole-app restore. */
+const DISPLAY_COMPONENTS = [
+  'formLayout', 'viewConfiguration', 'chartConfiguration', 'categoryConfiguration', 'notificationRules',
+] as const satisfies readonly CarriedComponent[];
+
+const rollbackDisplayInput = z.strictObject({
+  componentDispositions: z.array(z.strictObject({
+    component: z.enum(DISPLAY_COMPONENTS),
+    disposition: z.enum(['keep-current', 'from-target']),
+  })).max(5).optional(),
+});
+
 export const appHttp = {
   createAppInput, appInput, settingsInput, lifecycleInput, fieldInput, fieldPatch, layoutInput, option, numbering, lookupInput, relatedInput, tableInput,
   formLayoutInput, viewInput, defaultViewInput, aclInput, previewInput, publishInput, binQuery, fieldAttributes, actionsInput,
-  takeoverInput,
+  takeoverInput, rollbackDisplayInput,
 };
 
 
@@ -263,6 +282,7 @@ type AppVersionRow = typeof appVersions.$inferSelect;
 
 export interface AppStructureSnapshot {
   sourceAppId: string;
+  sourceVersion: number;
   code: string;
   name: string;
   titleFieldId: string | null;
@@ -272,7 +292,16 @@ export interface AppStructureSnapshot {
   formLayout: AppVersionRow['formLayout'];
   categories: AppVersionRow['categoryConfiguration'];
   actions: AppVersionRow['actions'];
+  charts: AppVersionRow['chartConfiguration'];
+  notifications: AppVersionRow['notificationRules'];
   workflow: { states: WorkflowState[]; actions: WorkflowAction[] } | null;
+}
+
+export interface ComponentCarryEntry {
+  appCode?: string;
+  component: CarriedComponent;
+  item: string;
+  reason: string;
 }
 
 export interface SpaceTemplateBuildOutcome {
@@ -280,11 +309,247 @@ export interface SpaceTemplateBuildOutcome {
   convertedFields: { appCode: string; fieldCode: string; fieldName: string; reason: string }[];
   droppedActions: { appCode: string; actionName: string; reason: string }[];
   strippedAssignees: { appCode: string; count: number }[];
+  /** Hotfix §7.4: components/items that could not be carried, itemised --
+   * nothing is dropped silently any more. */
+  notCarried: ComponentCarryEntry[];
+  /** Carried but deliberately neutralised (disabled notification rules,
+   * disabled chart schedules, unbound chart views). */
+  carriedDisabled: ComponentCarryEntry[];
+}
+
+export interface CopyOutcome {
+  notCarried: ComponentCarryEntry[];
+  carriedDisabled: ComponentCarryEntry[];
+  crossAppActionsKept: { actionName: string; targetAppId: string }[];
+}
+
+interface CarryReport {
+  notCarried: ComponentCarryEntry[];
+  carriedDisabled: ComponentCarryEntry[];
+}
+
+/**
+ * Hotfix §7.2: rebase a chart configuration onto a copied/instantiated
+ * app. Chart ids are regenerated, field references follow the field
+ * mapping, view bindings follow the view mapping (an unmapped view
+ * unbinds the chart instead of pointing at the source app), createdBy
+ * becomes the operator, and schedules are always carried disabled -- a
+ * scheduled snapshot executes as its creator, so silently inheriting the
+ * source creator plus an enabled schedule would smuggle a foreign
+ * execution identity into the new app.
+ */
+function remapChartsForCarry(
+  source: AppVersionRow['chartConfiguration'],
+  fieldMapping: ReadonlyMap<string, string>,
+  viewMapping: ReadonlyMap<string, string>,
+  operatorId: string,
+): { configuration: AppVersionRow['chartConfiguration'] } & CarryReport {
+  const notCarried: ComponentCarryEntry[] = [];
+  const carriedDisabled: ComponentCarryEntry[] = [];
+  const charts: AppVersionRow['chartConfiguration']['charts'] = [];
+  for (const chart of source.charts) {
+    const remapField = (fieldId: string) => fieldMapping.get(fieldId);
+    const groupBy = chart.groupBy.map((key) => ({ ...key, fieldId: remapField(key.fieldId) ?? '' }));
+    const measures = chart.measures.map((measure) => 'fieldId' in measure && measure.fieldId
+      ? { ...measure, fieldId: remapField((measure as { fieldId: string }).fieldId) ?? '' } : measure);
+    const conditions = chart.conditions?.map((condition) => ({ ...condition, fieldId: remapField(condition.fieldId) ?? '' }));
+    const sort = chart.sort && 'fieldId' in chart.sort && chart.sort.fieldId
+      ? { ...chart.sort, fieldId: remapField((chart.sort as { fieldId: string }).fieldId) ?? '' } : chart.sort;
+    const unmapped = [...groupBy, ...measures, ...(conditions ?? [])]
+      .some((entry) => 'fieldId' in entry && entry.fieldId === '') || (sort && 'fieldId' in sort && sort.fieldId === '');
+    if (unmapped) {
+      notCarried.push({
+        component: 'chartConfiguration', item: chart.name,
+        reason: 'Chart references a field that was not carried over',
+      });
+      continue;
+    }
+    let viewId = chart.viewId;
+    if (viewId) {
+      const mapped = viewMapping.get(viewId);
+      if (mapped) viewId = mapped;
+      else {
+        viewId = undefined;
+        carriedDisabled.push({
+          component: 'chartConfiguration', item: chart.name,
+          reason: 'Chart view binding dropped: the bound view was not carried over',
+        });
+      }
+    }
+    let schedule = chart.schedule;
+    if (schedule?.enabled) {
+      schedule = { ...schedule, enabled: false };
+      carriedDisabled.push({
+        component: 'chartConfiguration', item: chart.name,
+        reason: 'Chart schedule is carried disabled; the new app administrator re-enables it after review',
+      });
+    }
+    charts.push({
+      ...chart, id: randomUUID(), groupBy, measures, conditions, sort, viewId, schedule,
+      createdBy: operatorId,
+    });
+  }
+  return { configuration: { charts }, notCarried, carriedDisabled };
+}
+
+/**
+ * Hotfix §7.3: rebase notification rules onto a copied/instantiated app.
+ * Rules are carried disabled, concrete directory recipients (user /
+ * organization / group) are stripped and itemised, relative recipients
+ * (creator / assignees / comment-author) survive, user-field recipients
+ * and template placeholders follow the field mapping, and a rule whose
+ * placeholder, condition, or workflow reference cannot be resolved is
+ * not carried at all -- itemised, never silently dropped or silently
+ * inherited.
+ */
+function remapNotificationsForCarry(
+  source: NotificationRule[],
+  fieldMapping: ReadonlyMap<string, string>,
+  workflow: {
+    stateCodes: ReadonlySet<string>;
+    /** Copy path: workflow ids are preserved, membership is enough. */
+    actionIds?: ReadonlySet<string>;
+    /** Template path: workflow ids are regenerated, translate via the map. */
+    actionIdMap?: ReadonlyMap<string, string>;
+  } | null,
+): { rules: NotificationRule[] } & CarryReport {
+  const notCarried: ComponentCarryEntry[] = [];
+  const carriedDisabled: ComponentCarryEntry[] = [];
+  const rules: NotificationRule[] = [];
+  for (const rule of source) {
+    const item = rule.title;
+    let unresolved = false;
+    const remapText = (text: string) => text.replace(notificationPlaceholders, (match, fieldId: string) => {
+      const mapped = fieldMapping.get(fieldId) ?? fieldMapping.get(fieldId.toLowerCase());
+      if (!mapped) { unresolved = true; return match; }
+      return `{{${mapped}}}`;
+    });
+    const title = remapText(rule.title);
+    const body = remapText(rule.body);
+    const conditions = rule.conditions.map((condition) => ({
+      ...condition, fieldId: fieldMapping.get(condition.fieldId) ?? '',
+    }));
+    if (conditions.some(({ fieldId }) => fieldId === '')) unresolved = true;
+    if (unresolved) {
+      notCarried.push({
+        component: 'notificationRules', item,
+        reason: 'Rule references a field (placeholder or condition) that was not carried over',
+      });
+      continue;
+    }
+    let actionId = rule.actionId;
+    if (actionId) {
+      if (workflow?.actionIdMap) {
+        const mapped = workflow.actionIdMap.get(actionId);
+        if (!mapped) {
+          notCarried.push({
+            component: 'notificationRules', item,
+            reason: 'Rule is bound to a workflow action that was not carried over',
+          });
+          continue;
+        }
+        actionId = mapped;
+      } else if (!workflow?.actionIds?.has(actionId)) {
+        notCarried.push({
+          component: 'notificationRules', item,
+          reason: 'Rule is bound to a workflow action that was not carried over',
+        });
+        continue;
+      }
+    }
+    if (rule.stateCode && !workflow?.stateCodes.has(rule.stateCode)) {
+      notCarried.push({
+        component: 'notificationRules', item,
+        reason: 'Rule is bound to a workflow state that was not carried over',
+      });
+      continue;
+    }
+    const recipients: NotificationRule['recipients'] = [];
+    let stripped = 0;
+    let userFieldLost = false;
+    for (const recipient of rule.recipients) {
+      if (recipient.kind === 'user' || recipient.kind === 'organization' || recipient.kind === 'group') {
+        stripped += 1;
+        notCarried.push({
+          component: 'notificationRules', item,
+          reason: `Recipient (${recipient.kind}) is a concrete directory identity and is not carried over`,
+        });
+      } else if (recipient.kind === 'user-field') {
+        const mapped = fieldMapping.get(recipient.id);
+        if (mapped) recipients.push({ ...recipient, id: mapped });
+        else userFieldLost = true;
+      } else {
+        recipients.push(recipient);
+      }
+    }
+    if (userFieldLost || !recipients.length) {
+      notCarried.push({
+        component: 'notificationRules', item,
+        reason: userFieldLost ? 'Rule user-field recipient was not carried over' : 'All recipients were stripped; the rule is not carried',
+      });
+      continue;
+    }
+    void stripped;
+    rules.push({ ...rule, id: randomUUID(), enabled: false, title, body, conditions, recipients, actionId });
+    carriedDisabled.push({
+      component: 'notificationRules', item,
+      reason: 'Notification rules are carried disabled; the new app administrator reviews and re-enables them',
+    });
+  }
+  return { rules, notCarried, carriedDisabled };
 }
 
 @Injectable()
 export class AppSchemaService {
   constructor(private readonly authorization: AuthorizationService) {}
+
+  private auditRef(context: TenantContext, app: { id: string; spaceId?: string | null }) {
+    return {
+      tenantId: context.tenantId, spaceId: app.spaceId ?? null, appId: app.id, actorId: context.userId,
+    };
+  }
+
+  /**
+   * Hotfix §8.1 writer discipline: before writing a draft row, lock it and
+   * re-verify it is still the app's open draft. If the row was published
+   * while this transaction waited, the write aborts -- a published row is
+   * never edited as if it were still a draft.
+   */
+  async lockDraftRow(tx: TenantTransaction, context: TenantContext, appId: string, version: number) {
+    const row = await lockVersionRow(tx, context.tenantId, appId, version, 'update');
+    if (!row) throw new NotFoundException();
+    const [app] = await tx.select({ draftSchemaVersion: apps.draftSchemaVersion }).from(apps)
+      .where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, appId)));
+    if (!app || app.draftSchemaVersion !== version) {
+      throw new ConflictException('The draft was published while editing; reopen it on the new baseline');
+    }
+    return row;
+  }
+
+  /**
+   * Hotfix §6: record one component edit in the draft's revision chain.
+   * The caller must already hold the draft row lock (lockDraftRow); the
+   * revision is allocated here, under that lock, so chain order is total.
+   * Publish later accepts a component value only when its hash equals the
+   * afterHash of the component's last recorded edit (or the birth
+   * manifest's baseline hash when never edited) -- that final-revision
+   * match is what separates "user deliberately cleared this" from "a
+   * write path silently dropped it".
+   */
+  async recordComponentEdit(
+    tx: TenantTransaction, context: TenantContext, app: { id: string; spaceId?: string | null },
+    version: number, component: CarriedComponent, before: unknown, after: unknown,
+  ): Promise<number> {
+    await lockVersionRow(tx, context.tenantId, app.id, version, 'update');
+    const chain = await readDraftChain(tx, context.tenantId, app.id, version);
+    const revision = chain.headRevision + 1;
+    await writeVersionAuditEvent(tx, this.auditRef(context, app), 'app-config.set', {
+      draftVersion: version, component,
+      beforeDigest: componentDigest(component, before), afterDigest: componentDigest(component, after),
+      beforeHash: componentHash(before), afterHash: componentHash(after), revision,
+    });
+    return revision;
+  }
 
   private inTransaction<T>(context: TenantContext, transaction: TenantTransaction | undefined,
     operation: (tx: TenantTransaction) => Promise<T>,
@@ -313,7 +578,9 @@ export class AppSchemaService {
           });
         }
         const identity = { tenantId: context.tenantId, appId: app.id };
-        await tx.insert(appVersions).values({ ...identity, version: app.publishedSchemaVersion });
+        await insertVersionRow(tx, this.auditRef(context, app), buildVersionRow({
+          tenantId: context.tenantId, appId: app.id, version: app.publishedSchemaVersion, kind: 'initial',
+        }), { kind: 'initial' });
         await tx.insert(appCounters).values(identity);
         if (template === 'customers') {
           const [customer] = await tx.insert(fields).values([
@@ -592,7 +859,10 @@ export class AppSchemaService {
           tenantId: context.tenantId, createdBy: context.userId,
         }).returning();
         const identity = { tenantId: context.tenantId, appId: copy.id };
-        await tx.insert(appVersions).values({ ...identity, version: 1 });
+        // The version row is inserted ONCE, complete, at the end of the
+        // copy (insertVersionRow) -- the old "empty row + per-component
+        // UPDATE" assembly is exactly the pattern that silently dropped
+        // charts and notification rules.
         await tx.insert(appCounters).values(identity);
         const definitions = await this.getFields(tx, context, appId, source.publishedSchemaVersion);
         const fieldMapping = new Map(definitions.flatMap(({ fieldId, table }) =>
@@ -644,42 +914,72 @@ export class AppSchemaService {
           ...row, id: randomUUID(), cells: row.cells.map(remap),
           ...(row.groupFieldId && { groupFieldId: fieldMapping.get(row.groupFieldId)! }),
         }));
-        await tx.update(appVersions).set({ viewConfiguration, formLayout }).where(this.versionScope(context, copy.id, 1));
         // P4-T1: the category tree is copied with fresh node ids (records
-        // are not copied, so no assignment remapping is needed).
+        // are not copied, so no assignment remapping is needed). Written
+        // unconditionally through the builder -- the old "only when nodes
+        // exist" conditional update was another silent-drop surface.
         const sourceCategories = (await this.getVersion(tx, context, appId, source.publishedSchemaVersion)).categoryConfiguration;
-        if (sourceCategories.nodes.length) {
-          const categoryMapping = new Map(sourceCategories.nodes.map(({ id }) => [id, randomUUID()]));
-          await tx.update(appVersions).set({
-            categoryConfiguration: {
-              enabled: sourceCategories.enabled,
-              nodes: sourceCategories.nodes.map((node) => ({
-                ...node, id: categoryMapping.get(node.id)!,
-                parentId: node.parentId ? categoryMapping.get(node.parentId)! : null,
-              })),
-            },
-          }).where(this.versionScope(context, copy.id, 1));
-        }
+        const categoryMapping = new Map(sourceCategories.nodes.map(({ id }) => [id, randomUUID()]));
+        const categoryConfiguration: AppVersionRow['categoryConfiguration'] = {
+          enabled: sourceCategories.enabled,
+          nodes: sourceCategories.nodes.map((node) => ({
+            ...node, id: categoryMapping.get(node.id)!,
+            parentId: node.parentId ? categoryMapping.get(node.parentId)! : null,
+          })),
+        };
         // R1-06: record actions are copied too; self-targeting actions are
         // repointed at the copy, cross-app targets keep pointing at the
-        // original target application (same rule as Lookup).
+        // original target application (same rule as Lookup) and are
+        // itemised in the outcome.
         const sourceActions = (await this.getVersion(tx, context, appId, source.publishedSchemaVersion)).actions;
-        if (sourceActions.length) {
-          await tx.update(appVersions).set({
-            actions: sourceActions.map((action) => ({
-              ...action, id: randomUUID(),
-              targetAppId: action.targetAppId === appId ? copy.id : action.targetAppId,
-              mappings: action.mappings.map((mapping) => ({
-                targetFieldId: action.targetAppId === appId ? fieldMapping.get(mapping.targetFieldId)! : mapping.targetFieldId,
-                source: mapping.source.kind === 'field'
-                  ? { kind: 'field' as const, fieldId: fieldMapping.get(mapping.source.fieldId)! }
-                  : mapping.source,
-              })),
-            })),
-          }).where(this.versionScope(context, copy.id, 1));
-        }
+        const copiedActions = sourceActions.map((action) => ({
+          ...action, id: randomUUID(),
+          targetAppId: action.targetAppId === appId ? copy.id : action.targetAppId,
+          mappings: action.mappings.map((mapping) => ({
+            targetFieldId: action.targetAppId === appId ? fieldMapping.get(mapping.targetFieldId)! : mapping.targetFieldId,
+            source: mapping.source.kind === 'field'
+              ? { kind: 'field' as const, fieldId: fieldMapping.get(mapping.source.fieldId)! }
+              : mapping.source,
+          })),
+        }));
+        const crossAppActionsKept = sourceActions
+          .filter((action) => action.targetAppId !== appId)
+          .map((action) => ({ actionName: action.name, targetAppId: action.targetAppId }));
         await copyWorkflow(tx, { tenantId: context.tenantId, appId }, identity, fieldMapping);
-        return copy;
+        const sourceRow = await this.getVersion(tx, context, appId, source.publishedSchemaVersion);
+        const chartsCarry = remapChartsForCarry(sourceRow.chartConfiguration, fieldMapping, viewMapping, context.userId);
+        // copyWorkflow preserves workflow state/action ids, so workflow
+        // references in the source rules stay resolvable for the copy.
+        const workflowDefinition = await currentWorkflow(tx, { tenantId: context.tenantId, appId });
+        const workflowGraph = workflowDefinition ? await readWorkflowGraph(tx, workflowDefinition) : null;
+        const notificationsCarry = remapNotificationsForCarry(sourceRow.notificationRules, fieldMapping,
+          workflowGraph ? {
+            actionIds: new Set(workflowGraph.actions.map((action) => action.id)),
+            stateCodes: new Set(workflowGraph.states.map((state) => state.code)),
+          } : null);
+        const outcome: CopyOutcome = {
+          notCarried: [
+            {
+              component: 'aclConfiguration', item: 'ACL configuration',
+              reason: 'ACL is not copied; the copy starts with the default permissions',
+            },
+            ...chartsCarry.notCarried, ...notificationsCarry.notCarried,
+          ],
+          carriedDisabled: [...chartsCarry.carriedDisabled, ...notificationsCarry.carriedDisabled],
+          crossAppActionsKept,
+        };
+        await insertVersionRow(tx, this.auditRef(context, copy), buildVersionRow({
+          tenantId: context.tenantId, appId: copy.id, version: 1, kind: 'copy', baseline: sourceRow,
+          overrides: {
+            aclConfiguration: { app: [], record: [], field: [] },
+            fieldEdits: {},
+            formLayout, viewConfiguration, categoryConfiguration,
+            chartConfiguration: chartsCarry.configuration,
+            notificationRules: notificationsCarry.rules,
+            actions: copiedActions,
+          },
+        }), { kind: 'copy', baseline: { appId, version: source.publishedSchemaVersion } });
+        return { ...copy, outcome };
       });
     } catch (error) {
       if (postgresErrorCode(error) === '23505') throw new ConflictException('App code already in use');
@@ -691,7 +991,9 @@ export class AppSchemaService {
    * R7-E (B7): read one app's published structure as a self-contained
    * snapshot for a space template. Returns null when the app has never
    * been published (callers record it as skipped). Mirrors exactly what
-   * copy() reads: fields, views, layout, categories, actions, workflow.
+   * copy() reads: fields, views, layout, categories, actions, charts,
+   * notification rules, workflow. (Charts and notifications were missing
+   * from this snapshot shape entirely -- defect D3 at the type level.)
    */
   async readPublishedStructure(
     tx: TenantTransaction, context: TenantContext, appId: string,
@@ -711,7 +1013,7 @@ export class AppSchemaService {
       attachmentMaxBytes, attachmentMaxCount, attachmentTypes, localDrafts,
       commentsEnabled, inlineEditEnabled, thumbnailsEnabled, fiscalYearStartMonth, workflowEnabled } = app;
     return {
-      sourceAppId: appId, code: app.code, name: app.name, titleFieldId: app.titleFieldId,
+      sourceAppId: appId, sourceVersion: version, code: app.code, name: app.name, titleFieldId: app.titleFieldId,
       settings: {
         description, icon, themeColor, duplicateHint, numericPrecision, adminMemo,
         attachmentMaxBytes, attachmentMaxCount, attachmentTypes, localDrafts,
@@ -720,6 +1022,8 @@ export class AppSchemaService {
       fields, views, formLayout,
       categories: versionRow.categoryConfiguration,
       actions: versionRow.actions,
+      charts: versionRow.chartConfiguration,
+      notifications: versionRow.notificationRules,
       workflow: workflow ? { states: workflow.states, actions: workflow.actions } : null,
     };
   }
@@ -754,6 +1058,7 @@ export class AppSchemaService {
       .where(eq(apps.tenantId, context.tenantId))).map((row) => row.code));
     const outcome: SpaceTemplateBuildOutcome = {
       apps: [], convertedFields: [], droppedActions: [], strippedAssignees: [],
+      notCarried: [], carriedDisabled: [],
     };
     // Field ids are pre-generated, so every app's field mapping exists
     // before any row is written: cross-app references resolve at insert
@@ -787,7 +1092,8 @@ export class AppSchemaService {
         ...(structure.workflow ? { workflowEnabled: false } : {}),
       }).returning();
       const identity = { tenantId: context.tenantId, appId: created.id };
-      await tx.insert(appVersions).values({ ...identity, version: 1 });
+      // The version row is inserted once, complete, in the per-app pass
+      // below (insertVersionRow) -- not as an empty shell here.
       await tx.insert(appCounters).values(identity);
       appMapping.set(structure.sourceAppId, created.id);
       shells.set(structure.sourceAppId, { appId: created.id, code });
@@ -887,20 +1193,14 @@ export class AppSchemaService {
         ...row, id: randomUUID(), cells: row.cells.map(remap),
         ...(row.groupFieldId && { groupFieldId: fieldMapping.get(row.groupFieldId)! }),
       }));
-      await tx.update(appVersions).set({ viewConfiguration, formLayout })
-        .where(this.versionScope(context, created.id, 1));
-      if (structure.categories.nodes.length) {
-        const categoryMapping = new Map(structure.categories.nodes.map(({ id }) => [id, randomUUID()]));
-        await tx.update(appVersions).set({
-          categoryConfiguration: {
-            enabled: structure.categories.enabled,
-            nodes: structure.categories.nodes.map((node) => ({
-              ...node, id: categoryMapping.get(node.id)!,
-              parentId: node.parentId ? categoryMapping.get(node.parentId)! : null,
-            })),
-          },
-        }).where(this.versionScope(context, created.id, 1));
-      }
+      const categoryMapping = new Map(structure.categories.nodes.map(({ id }) => [id, randomUUID()]));
+      const categoryConfiguration: AppVersionRow['categoryConfiguration'] = {
+        enabled: structure.categories.enabled,
+        nodes: structure.categories.nodes.map((node) => ({
+          ...node, id: categoryMapping.get(node.id)!,
+          parentId: node.parentId ? categoryMapping.get(node.parentId)! : null,
+        })),
+      };
       const keptActions: typeof structure.actions = [];
       for (const action of structure.actions) {
         if (sourceIds.has(action.targetAppId)) {
@@ -921,10 +1221,44 @@ export class AppSchemaService {
           });
         }
       }
-      if (keptActions.length) {
-        await tx.update(appVersions).set({ actions: keptActions })
-          .where(this.versionScope(context, created.id, 1));
-      }
+      // Hotfix §7: charts and notification rules are part of the snapshot
+      // now and are rebased with the same rules as copy(). Workflow action
+      // ids are regenerated below, so the id map is created here and
+      // shared with the workflow build.
+      const workflowActionIdMap = new Map(
+        (structure.workflow?.actions ?? []).map((action) => [action.id, randomUUID()]),
+      );
+      const chartsCarry = remapChartsForCarry(structure.charts, fieldMapping, viewMapping, context.userId);
+      const notificationsCarry = remapNotificationsForCarry(structure.notifications, fieldMapping,
+        structure.workflow ? {
+          actionIdMap: workflowActionIdMap,
+          stateCodes: new Set(structure.workflow.states.map((state) => state.code)),
+        } : null);
+      outcome.notCarried.push(
+        {
+          appCode: code, component: 'aclConfiguration', item: 'ACL configuration',
+          reason: 'ACL is not carried by space templates; the new app starts with the default permissions',
+        },
+        ...chartsCarry.notCarried.map((entry) => ({ ...entry, appCode: code })),
+        ...notificationsCarry.notCarried.map((entry) => ({ ...entry, appCode: code })),
+      );
+      outcome.carriedDisabled.push(
+        ...chartsCarry.carriedDisabled.map((entry) => ({ ...entry, appCode: code })),
+        ...notificationsCarry.carriedDisabled.map((entry) => ({ ...entry, appCode: code })),
+      );
+      await insertVersionRow(tx, {
+        tenantId: context.tenantId, spaceId, appId: created.id, actorId: context.userId,
+      }, buildVersionRow({
+        tenantId: context.tenantId, appId: created.id, version: 1, kind: 'template',
+        overrides: {
+          aclConfiguration: { app: [], record: [], field: [] },
+          fieldEdits: {},
+          formLayout, viewConfiguration, categoryConfiguration,
+          chartConfiguration: chartsCarry.configuration,
+          notificationRules: notificationsCarry.rules,
+          actions: keptActions,
+        },
+      }), { kind: 'template', baseline: { appId: structure.sourceAppId, version: structure.sourceVersion } });
 
       if (structure.workflow) {
         let stripped = 0;
@@ -946,7 +1280,7 @@ export class AppSchemaService {
             ...state, id: stateIdMap.get(state.id)!, assignees: sources(state.assignees),
           })),
           actions: structure.workflow.actions.map((action) => ({
-            ...action, id: randomUUID(),
+            ...action, id: workflowActionIdMap.get(action.id)!,
             fromStateId: stateIdMap.get(action.fromStateId)!,
             toStateId: stateIdMap.get(action.toStateId)!,
             assignees: sources(action.assignees),
@@ -1137,8 +1471,20 @@ export class AppSchemaService {
     const appId = app.id;
     const version = app.draftSchemaVersion ?? app.publishedSchemaVersion + 1;
     if (app.draftSchemaVersion === null) {
-      const { aclConfiguration, viewConfiguration, fieldEdits, formLayout, notificationRules, categoryConfiguration, actions } = await this.getVersion(tx, context, appId, app.publishedSchemaVersion);
-      await tx.insert(appVersions).values({ tenantId: context.tenantId, appId, version, aclConfiguration, viewConfiguration, fieldEdits, formLayout, notificationRules, categoryConfiguration, actions });
+      // Hotfix: the draft row is built by the single construction entry
+      // from the pinned published baseline -- ALL carried components,
+      // chartConfiguration included (its omission here was defect D1:
+      // any structural publish silently deleted every chart).
+      const baseline = await this.getVersion(tx, context, appId, app.publishedSchemaVersion);
+      const row = buildVersionRow({
+        tenantId: context.tenantId, appId, version, kind: 'draft', baseline,
+      });
+      await insertVersionRow(tx, this.auditRef(context, app), row, {
+        kind: 'draft', baseline: { appId, version: app.publishedSchemaVersion },
+      });
+      await writeVersionAuditEvent(tx, this.auditRef(context, app), 'app-draft.begin', {
+        draftVersion: version, baselineVersion: app.publishedSchemaVersion,
+      });
     }
     await tx.update(apps).set({ draftSchemaVersion: version, draftStatus: 'editing' })
       .where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, appId)));
@@ -1280,11 +1626,17 @@ export class AppSchemaService {
           layoutElement: input.layoutElement ?? null, searchMode: input.searchMode ?? null, attributes: input.attributes ?? null };
       }
       const version = await this.beginDraft(tx, context, app);
-      const { fieldEdits, formLayout } = await this.getVersion(tx, context, appId, version);
+      const draftRow = await this.lockDraftRow(tx, context, appId, version);
+      const fieldEdits = { ...draftRow.fieldEdits };
       fieldEdits[fieldId] = edited;
+      const nextLayout = patch ? draftRow.formLayout : withoutLayoutField(draftRow.formLayout, fieldId);
       await tx.update(appVersions).set({
-        fieldEdits, formLayout: patch ? formLayout : withoutLayoutField(formLayout, fieldId),
+        fieldEdits, formLayout: nextLayout,
       }).where(this.versionScope(context, appId, version));
+      await this.recordComponentEdit(tx, context, app, version, 'fieldEdits', draftRow.fieldEdits, fieldEdits);
+      if (!patch) {
+        await this.recordComponentEdit(tx, context, app, version, 'formLayout', draftRow.formLayout, nextLayout);
+      }
       return edited ?? { fieldId, deleted: true };
     });
   }
@@ -1293,25 +1645,70 @@ export class AppSchemaService {
     return this.inTransaction(context, transaction, async (tx) => {
       const app = await this.managedApp(tx, context, appId);
       const version = await this.beginDraft(tx, context, app);
+      const draftRow = await this.lockDraftRow(tx, context, appId, version);
       if (!validLayout(formLayout, await this.getFields(tx, context, appId, version))) {
         throw new BadRequestException('Layout contains an unknown field, duplicate references or an overfilled row');
       }
       await tx.update(appVersions).set({ formLayout }).where(this.versionScope(context, appId, version));
+      await this.recordComponentEdit(tx, context, app, version, 'formLayout', draftRow.formLayout, formLayout);
       return { version, formLayout };
     });
   }
 
-  async rollbackDisplay(context: TenantContext, appId: string) {
-    const result = await withTenantTransaction(context, async (tx) => {
+  /**
+   * Hotfix §9.2 preflight for the layout rollback: classify the target
+   * (previous published) version and propose a per-component disposition
+   * BEFORE anything executes. A display component whose target value is
+   * empty, unverifiable, and would overwrite a non-empty current value
+   * defaults to "blocked": the administrator must explicitly choose
+   * "keep current value" for that component, or abandon the rollback.
+   * Nothing is ever switched first and explained afterwards.
+   */
+  async rollbackDisplayPreflight(context: TenantContext, appId: string) {
+    return withTenantTransaction(context, async (tx) => {
       const app = await this.managedApp(tx, context, appId);
       if (app.draftSchemaVersion !== null || app.publishedSchemaVersion < 2) {
         throw new ConflictException('Rollback requires a prior published version and no open draft');
       }
-      const previous = await this.getVersion(tx, context, appId, app.publishedSchemaVersion - 1);
+      const target = await this.getVersion(tx, context, appId, app.publishedSchemaVersion - 1);
       const current = await this.getVersion(tx, context, appId, app.publishedSchemaVersion);
-      if (JSON.stringify(previous.formLayout) === JSON.stringify(current.formLayout) &&
-          JSON.stringify(previous.viewConfiguration) === JSON.stringify(current.viewConfiguration) &&
-          JSON.stringify(previous.notificationRules) === JSON.stringify(current.notificationRules)) {
+      const classification = await classifyVersionCompleteness(tx, context.tenantId, appId, target);
+      const components = DISPLAY_COMPONENTS.map((component) => {
+        const targetEmpty = isEmptyComponent(component, target[component]);
+        const currentEmpty = isEmptyComponent(component, current[component]);
+        return {
+          component, targetEmpty, currentEmpty,
+          disposition: classification === 'proven-complete' || !targetEmpty || currentEmpty
+            ? 'from-target' as const : 'blocked' as const,
+        };
+      });
+      return {
+        targetVersion: target.version, currentVersion: current.version, classification,
+        requiresDispositions: components.some(({ disposition }) => disposition === 'blocked'),
+        components,
+      };
+    });
+  }
+
+  async rollbackDisplay(
+    context: TenantContext, appId: string,
+    dispositions?: { component: (typeof DISPLAY_COMPONENTS)[number]; disposition: 'keep-current' | 'from-target' }[],
+  ) {
+    const result = await withTenantTransaction(context, async (tx) => {
+      await lockSchemaChanges(tx, context);
+      const app = await this.managedApp(tx, context, appId);
+      if (app.draftSchemaVersion !== null || app.publishedSchemaVersion < 2) {
+        throw new ConflictException('Rollback requires a prior published version and no open draft');
+      }
+      // Hotfix §8.2: tenant lock first, then the current row FOR UPDATE
+      // and the target row FOR SHARE, and both rows are re-read under
+      // those locks -- the new version is never assembled from values
+      // read before locking.
+      const current = await lockVersionRow(tx, context.tenantId, appId, app.publishedSchemaVersion, 'update');
+      const previous = await lockVersionRow(tx, context.tenantId, appId, app.publishedSchemaVersion - 1, 'share');
+      if (!current || !previous) throw new NotFoundException();
+      if (DISPLAY_COMPONENTS.every((component) =>
+        JSON.stringify(previous[component]) === JSON.stringify(current[component]))) {
         throw new ConflictException('There are no previous layout, view or notification changes to restore');
       }
       const fields = await this.getFields(tx, context, appId, current.version);
@@ -1320,18 +1717,91 @@ export class AppSchemaService {
       if (problems.length || !validLayout(previous.formLayout, fields)) {
         throw new ConflictException({ message: 'Previous display configuration is incompatible', problems });
       }
+      // §9.2: per-component dispositions are settled before building.
+      const classification = await classifyVersionCompleteness(tx, context.tenantId, appId, previous);
+      const confirmed = new Map((dispositions ?? []).map((entry) => [entry.component, entry.disposition]));
+      const componentSources = {} as Record<CarriedComponent, AppVersionRow>;
+      const componentDispositions: { component: CarriedComponent; disposition: string; sourceVersion: number }[] = [];
+      for (const component of DISPLAY_COMPONENTS) {
+        const targetEmpty = isEmptyComponent(component, previous[component]);
+        const currentEmpty = isEmptyComponent(component, current[component]);
+        if (classification !== 'proven-complete' && targetEmpty && !currentEmpty) {
+          if (confirmed.get(component) !== 'keep-current') {
+            throw new ConflictException({
+              message: 'Layout rollback blocked: an unverifiable empty component would overwrite the current configuration',
+              component,
+            });
+          }
+          componentSources[component] = current;
+          componentDispositions.push({ component, disposition: 'keep-current', sourceVersion: current.version });
+        } else {
+          componentSources[component] = previous;
+          componentDispositions.push({
+            component,
+            disposition: classification === 'proven-complete' ? 'from-target'
+              : targetEmpty ? 'from-target (empty)' : 'from-target (unverifiable)',
+            sourceVersion: previous.version,
+          });
+        }
+      }
+      for (const component of ['fieldEdits', 'aclConfiguration', 'actions'] as const) {
+        componentSources[component] = current;
+        componentDispositions.push({ component, disposition: 'from-current', sourceVersion: current.version });
+      }
       const version = current.version + 1;
-      await tx.insert(appVersions).values({
-        tenantId: context.tenantId, appId, version, fieldEdits: current.fieldEdits, aclConfiguration: current.aclConfiguration,
-        formLayout: previous.formLayout, viewConfiguration: previous.viewConfiguration, notificationRules: previous.notificationRules,
-        actions: current.actions,
+      const sourceRefs = Object.fromEntries(Object.entries(componentSources)
+        .map(([component, row]) => [component, { appId, version: row.version }])) as
+        Partial<Record<CarriedComponent, { appId: string; version: number }>>;
+      await writeVersionAuditEvent(tx, this.auditRef(context, app), 'app-rollback.build', {
+        targetVersion: previous.version, componentSources: sourceRefs, componentDispositions,
+      });
+      const row = buildVersionRow({
+        tenantId: context.tenantId, appId, version, kind: 'rollback', componentSources,
+      });
+      await insertVersionRow(tx, this.auditRef(context, app), row, {
+        kind: 'rollback', componentSources: sourceRefs,
       });
       const [published] = await tx.update(apps).set({ publishedSchemaVersion: version }).where(and(
         eq(apps.tenantId, context.tenantId), eq(apps.id, appId),
+        eq(apps.publishedSchemaVersion, current.version),
       )).returning();
+      if (!published) {
+        throw new ConflictException('Layout rollback conflict: the baseline advanced while rolling back');
+      }
       return published;
     });
     return result;
+  }
+
+  /**
+   * Hotfix §5 rule 2 (final-revision match): a draft component value is
+   * publishable only when its hash equals the afterHash of its last
+   * recorded edit in this draft's revision chain -- or, when never
+   * edited, the birth manifest's baseline hash. A value produced by an
+   * unrecorded write (a construction path that dropped or rewrote a
+   * component) matches neither and is rejected, component by component.
+   * A deliberate clear passes precisely because the clearing edit is the
+   * last recorded edit and its afterHash is the empty value's hash.
+   */
+  private snapshotCompletenessProblems(draft: AppVersionRow, chain: DraftChain) {
+    const problems: { fieldId: string; dependency: string; reason: string }[] = [];
+    if (!chain.baselineHashes) {
+      problems.push({
+        fieldId: '', dependency: 'snapshot-completeness',
+        reason: 'Snapshot completeness check failed: the draft has no birth manifest',
+      });
+      return problems;
+    }
+    for (const component of CARRIED_COMPONENTS) {
+      const expected = chain.lastEditHash[component] ?? chain.baselineHashes[component];
+      if (componentHash(draft[component]) !== expected) {
+        problems.push({
+          fieldId: '', dependency: 'snapshot-completeness',
+          reason: `Snapshot completeness check failed: ${component} final value does not match its last recorded edit (or baseline)`,
+        });
+      }
+    }
+    return problems;
   }
 
   async publish(context: TenantContext, appId: string, migration?: MigrationStrategy, transaction?: TenantTransaction) {
@@ -1341,7 +1811,31 @@ export class AppSchemaService {
       const version = app.draftSchemaVersion;
       if (version === null) throw new ConflictException('No draft to publish');
       const previous = await this.getVersion(tx, context, appId, app.publishedSchemaVersion);
-      const draft = await this.getVersion(tx, context, appId, version);
+      // Hotfix §8.1: lock the draft row itself before reading the content
+      // that will be validated. A component save racing this publish now
+      // either committed before the lock (and is part of what gets
+      // validated) or waits until publish finishes -- there is no window
+      // where validated content X is replaced by unvalidated content Y.
+      const draft = await lockVersionRow(tx, context.tenantId, appId, version, 'update');
+      if (!draft) throw new NotFoundException();
+      const chain = await readDraftChain(tx, context.tenantId, appId, version);
+      const scope = and(eq(apps.tenantId, context.tenantId), eq(apps.id, appId));
+      if (chain.baselineVersion !== undefined && chain.baselineVersion !== app.publishedSchemaVersion) {
+        await tx.update(apps).set({ draftStatus: 'validation-failed' }).where(scope);
+        return { failure: {
+          appId, version,
+          message: `Draft is stale: based on v${chain.baselineVersion}, current published is v${app.publishedSchemaVersion}`,
+          problems: [], migrationRequired: false, skippedDependencies: [],
+        } };
+      }
+      const completenessProblems = this.snapshotCompletenessProblems(draft, chain);
+      if (completenessProblems.length) {
+        await tx.update(apps).set({ draftStatus: 'validation-failed' }).where(scope);
+        return { failure: {
+          appId, version, message: 'Snapshot completeness check failed',
+          problems: completenessProblems, migrationRequired: false, skippedDependencies: [],
+        } };
+      }
       const currentFields = await this.getFields(tx, context, appId, app.publishedSchemaVersion);
       const draftFields = await this.getFields(tx, context, appId, version);
       const dependencyProblems = await this.checkDependencies(tx, context, app, currentFields, draftFields, draft);
@@ -1405,7 +1899,6 @@ export class AppSchemaService {
       const disclosedRepairs = await disclose(repaired);
       const changes = JSON.stringify([draftFields, draft.formLayout, draft.viewConfiguration, draft.aclConfiguration, draft.notificationRules, draft.categoryConfiguration, draft.actions, draft.chartConfiguration]) !==
         JSON.stringify([currentFields, previous.formLayout, previous.viewConfiguration, previous.aclConfiguration, previous.notificationRules, previous.categoryConfiguration, previous.actions, previous.chartConfiguration]);
-      const scope = and(eq(apps.tenantId, context.tenantId), eq(apps.id, appId));
       const needsMigration = destructive && plan.length > 0 && !migration;
       if (version !== app.publishedSchemaVersion + 1 || !changes || issues.length || dependencyProblems.length || needsMigration) {
         await tx.update(apps).set({ draftStatus: 'validation-failed' }).where(scope);
@@ -1425,9 +1918,20 @@ export class AppSchemaService {
         } };
       }
       await tx.update(apps).set({ draftStatus: 'publishable' }).where(scope);
+      // Hotfix §8.1: the validation proof lands in this same transaction,
+      // bound to the exact content that was validated (the draft row has
+      // been locked since publish began), before the pointer moves.
+      await writeVersionAuditEvent(tx, this.auditRef(context, app), 'app-version.validated', {
+        draftVersion: version, headRevision: chain.headRevision,
+        componentHashes: componentHashesOf(draft),
+      });
       const [published] = await tx.update(apps).set({
         publishedSchemaVersion: version, draftSchemaVersion: null, draftStatus: null,
-      }).where(scope).returning();
+      }).where(and(scope, eq(apps.publishedSchemaVersion, app.publishedSchemaVersion),
+        eq(apps.draftSchemaVersion, version))).returning();
+      if (!published) {
+        throw new ConflictException('Publish conflict: the baseline advanced while publishing');
+      }
       const confirmation = { ...published, skippedDependencies: [], resolvedDependencies: workflow.resolved };
       const report = plan.length ? await this.applyMigration(tx, context, appId, version, draftFields, plan, disclosedRepairs, migration!) : undefined;
       await moveToAdministratorPool(tx, context, appId, workflow.pool);
@@ -1581,10 +2085,18 @@ export class AppSchemaService {
         const configuration = await this.getCharts(tx, context, appId, version);
         const chart = configuration.charts.find(({ id }) => id === chartId);
         if (!chart) continue;
+        const before = JSON.parse(JSON.stringify(configuration)) as typeof configuration;
+        if (version === app.draftSchemaVersion) await this.lockDraftRow(tx, context, appId, version);
         if (target) chart.createdBy = target;
         if (input.disableSchedule && chart.schedule) chart.schedule = { ...chart.schedule, enabled: false };
         await tx.update(appVersions).set({ chartConfiguration: configuration })
           .where(this.versionScope(context, appId, version));
+        if (version === app.draftSchemaVersion) {
+          // Takeover also writes the draft row: keep its revision chain
+          // sound so publish's final-revision match sees the change as a
+          // recorded edit rather than an unexplained rewrite.
+          await this.recordComponentEdit(tx, context, app, version, 'chartConfiguration', before, configuration);
+        }
         updated++;
       }
       const action = input.disableSchedule ? 'chart.schedule.disable' : 'chart.takeover';
@@ -1626,8 +2138,11 @@ export class AppSchemaService {
       const problems = await categoryRemovalProblems(tx, context, appId, published, configuration);
       if (problems.length) throw new BadRequestException(problems);
       const version = await this.beginDraft(tx, context, app);
+      const draftRow = await this.lockDraftRow(tx, context, appId, version);
       await tx.update(appVersions).set({ categoryConfiguration: configuration })
         .where(this.versionScope(context, appId, version));
+      await this.recordComponentEdit(tx, context, app, version, 'categoryConfiguration',
+        draftRow.categoryConfiguration, configuration);
       return configuration;
     });
   }
@@ -1667,7 +2182,9 @@ export class AppSchemaService {
         actions.push({ id: action.id ?? randomUUID(), name: action.name, targetAppId: action.targetAppId, mappings: action.mappings });
       }
       const version = await this.beginDraft(tx, context, app);
+      const draftRow = await this.lockDraftRow(tx, context, appId, version);
       await tx.update(appVersions).set({ actions }).where(this.versionScope(context, appId, version));
+      await this.recordComponentEdit(tx, context, app, version, 'actions', draftRow.actions, actions);
       return actions;
     });
   }
@@ -1746,7 +2263,10 @@ export class AppSchemaService {
         configuration.defaultId = change.id;
       }
       const version = await this.beginDraft(tx, context, app);
+      const draftRow = await this.lockDraftRow(tx, context, appId, version);
       await tx.update(appVersions).set({ viewConfiguration: configuration }).where(this.versionScope(context, appId, version));
+      await this.recordComponentEdit(tx, context, app, version, 'viewConfiguration',
+        draftRow.viewConfiguration, configuration);
       return { version, ...configuration };
     });
   }
@@ -1858,7 +2378,10 @@ export class AppSchemaService {
         configuration.charts = configuration.charts.filter(({ id }) => id !== change.id);
       }
       const version = await this.beginDraft(tx, context, app);
+      const draftRow = await this.lockDraftRow(tx, context, appId, version);
       await tx.update(appVersions).set({ chartConfiguration: configuration }).where(this.versionScope(context, appId, version));
+      await this.recordComponentEdit(tx, context, app, version, 'chartConfiguration',
+        draftRow.chartConfiguration, configuration);
       return { version, ...configuration };
     });
   }
@@ -1913,7 +2436,10 @@ export class AppSchemaService {
         })),
       };
       const version = await this.beginDraft(tx, context, app);
+      const draftRow = await this.lockDraftRow(tx, context, appId, version);
       await tx.update(appVersions).set({ aclConfiguration }).where(this.versionScope(context, appId, version));
+      await this.recordComponentEdit(tx, context, app, version, 'aclConfiguration',
+        draftRow.aclConfiguration, aclConfiguration);
       return aclConfiguration;
     });
   }
@@ -2070,10 +2596,17 @@ export class AppSchemaController {
     return this.schemas.saveLayout(context, parseInput(identifier, id), parseInput(formLayoutInput, body));
   }
 
+  @Get(':appId/rollback-display/preflight')
+  @AllowApiToken('manage')
+  rollbackDisplayPreflight(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string) {
+    return this.schemas.rollbackDisplayPreflight(context, parseInput(identifier, id));
+  }
+
   @Post(':appId/rollback-display')
   @AllowApiToken('manage')
-  rollbackDisplay(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string) {
-    return this.schemas.rollbackDisplay(context, parseInput(identifier, id));
+  rollbackDisplay(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown) {
+    const input = body === undefined || body === null ? undefined : parseInput(rollbackDisplayInput, body);
+    return this.schemas.rollbackDisplay(context, parseInput(identifier, id), input?.componentDispositions);
   }
 
   @Post(':appId/draft/views')

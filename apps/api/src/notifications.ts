@@ -124,9 +124,12 @@ export class NotificationService {
         }
       }
       const version = await this.schema.beginDraft(tx, context, app);
+      const draftRow = await this.schema.lockDraftRow(tx, context, appId, version);
       await tx.update(appVersions).set({ notificationRules: rules }).where(and(
         eq(appVersions.tenantId, context.tenantId), eq(appVersions.appId, appId), eq(appVersions.version, version),
       ));
+      await this.schema.recordComponentEdit(tx, context, app, version, 'notificationRules',
+        draftRow.notificationRules, rules);
       return { rules };
     });
   }

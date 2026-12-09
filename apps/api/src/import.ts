@@ -696,7 +696,7 @@ import {
   appCounters, appVersions, autoNumberCounters, automationRules, automationRuleVersions,
   automationWebhookEndpoints, commentMentions, fields as fieldRows, fileReferences, files,
   recordCategories, recordComments, recordEvents, recordReferences, recordTableRows, recordUniqueValues,
-  recordWorkflowState, records, tableFileReferences, workflowActions, workflowAssignments, workflowDefinitions, workflowEvents,
+  recordWorkflowState, records, spaceAuditEvents, tableFileReferences, workflowActions, workflowAssignments, workflowDefinitions, workflowEvents,
   workflowStates,
 } from '@suzubase/db';
 import {
@@ -1018,6 +1018,31 @@ export class ImportExecutionService {
       for (const [sourceId, edited] of Object.entries(version.fieldEdits ?? {})) {
         if (edited === null) fieldEdits[state.map.assign('field', sourceId)] = null;
       }
+      // Hotfix (FIX2 §3): imported rows do not pass through the builder,
+      // but the 0088 birth-certificate trigger still requires a
+      // same-transaction birth event declaring the migrationReport state.
+      // A carried source report is declared as source EVIDENCE (with the
+      // md5 of its Postgres text form, taken from the database itself) --
+      // it is not this version's own publish report and never upgrades
+      // the row's completeness classification.
+      const sourceReport = (version as { migrationReport?: unknown }).migrationReport ?? null;
+      let migrationDeclaration: { state: 'none' } | { state: 'source'; hash: string };
+      if (sourceReport === null) {
+        migrationDeclaration = { state: 'none' };
+      } else {
+        const [hashRow] = await tx.execute(
+          sql`SELECT md5(${JSON.stringify(sourceReport)}::jsonb::text) AS hash`,
+        ) as unknown as [{ hash: string }];
+        migrationDeclaration = { state: 'source', hash: hashRow.hash };
+      }
+      await tx.insert(spaceAuditEvents).values({
+        tenantId, appId: targetAppId, actorId: ctx.userId,
+        action: 'app-version.imported',
+        details: {
+          version: version.version, migrationReport: migrationDeclaration,
+          source: { appId: pkg.app.id },
+        },
+      });
       await tx.insert(appVersions).values({
         ...identity, version: version.version,
         aclConfiguration: remapAcl(version.aclConfiguration, job, state.map, state.droppedAcl),
