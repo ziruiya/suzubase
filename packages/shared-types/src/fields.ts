@@ -39,6 +39,40 @@ export const fieldContract = {
 export type FieldType = keyof typeof fieldContract;
 export const fieldTypes = Object.keys(fieldContract) as [FieldType, ...FieldType[]];
 
+/**
+ * Chart/aggregation field-type semantics -- the single source the
+ * aggregation planner (apps/api/src/aggregation.ts) enforces at runtime.
+ * Any other chart validation (notably the rollback final-candidate check,
+ * hotfix M-04 R2-A) must reuse these predicates rather than re-deriving
+ * type rules, so a chart the planner would refuse can never be waved
+ * through by a weaker existence-only check.
+ */
+export type AggregateMeasureKind = 'count' | 'sum' | 'avg' | 'max' | 'min';
+
+/** A field may serve as an aggregation group key. */
+export function groupableFieldType(type: FieldType): boolean {
+  return fieldContract[type].filter || type === 'calculation';
+}
+
+/** A field may serve as a measure of the given kind. */
+export function measureFieldTypeOk(kind: AggregateMeasureKind, type: FieldType): boolean {
+  if (kind === 'count') return true;
+  if (kind === 'sum' || kind === 'avg') return fieldContract[type].aggregate;
+  // max/min: numeric, calculation, date, datetime (Contract I §2)
+  return type === 'number' || type === 'calculation' || type === 'date' || type === 'datetime';
+}
+
+/** Date buckets (day/month/quarter/year/fiscalYear) apply only to
+ * date/datetime fields. */
+export function bucketFieldTypeOk(type: FieldType): boolean {
+  return type === 'date' || type === 'datetime';
+}
+
+/** A field may serve as an aggregation condition field. */
+export function conditionFieldTypeOk(type: FieldType): boolean {
+  return fieldContract[type].filter;
+}
+
 export interface FieldOption {
   value: string;
   label: string;

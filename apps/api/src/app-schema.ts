@@ -8,7 +8,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   and, appFavorites, appGroups, appPurgeTasks, apps, appCounters, appVersions, eq, records, fields, isNull, lte, memberGroups, organizations, or, recordReferences, recordUniqueValues, spaceAuditEvents, spaces, sql, tenantMembers, users, workflowDefinitions, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
-import { AclConfiguration, AppAction, autoNumberHelp, calculationDisplayFormats, defaultNowSentinel, fieldContract, fieldTypes, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, notificationPlaceholders, optionFieldTypes, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, type NotificationRule, SavedView, type AssigneeSource, type WorkflowAction, type WorkflowState, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
+import { AclConfiguration, AppAction, autoNumberHelp, bucketFieldTypeOk, calculationDisplayFormats, conditionFieldTypeOk, defaultNowSentinel, fieldContract, fieldTypes, groupableFieldType, measureFieldTypeOk, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, notificationPlaceholders, optionFieldTypes, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, type NotificationRule, SavedView, type AssigneeSource, type WorkflowAction, type WorkflowState, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
 import {
   buildVersionRow, CARRIED_COMPONENTS, classifyVersionCompleteness, componentDigest, componentHash,
   componentHashesOf, insertVersionRow, isEmptyComponent, lockVersionRow, readDraftChain,
@@ -321,6 +321,10 @@ export interface AppStructureSnapshot {
     /** Snapshot keys never recorded: 'chartConfiguration',
      * 'notificationRules' and/or 'sourceVersion'. */
     missingComponents: string[];
+    /** Snapshot keys recorded but uninterpretable (M-07-R2-A four-state
+     * disclosure): present-but-invalid is disclosed separately from
+     * missing and is never reclassified as an explicit empty value. */
+    invalidComponents: string[];
     sourceVersionUnknown: boolean;
   };
 }
@@ -351,6 +355,8 @@ export interface SpaceTemplateBuildOutcome {
     appCode: string;
     sourceAppId: string;
     missingComponents: string[];
+    /** Recorded but uninterpretable components (M-07-R2-A). */
+    invalidComponents: string[];
     sourceVersionUnknown: boolean;
   }[];
 }
@@ -1235,6 +1241,7 @@ export class AppSchemaService {
         outcome.legacyTemplateApps.push({
           appCode: code, sourceAppId: structure.sourceAppId,
           missingComponents: structure.templateProvenance.missingComponents,
+          invalidComponents: structure.templateProvenance.invalidComponents,
           sourceVersionUnknown: structure.templateProvenance.sourceVersionUnknown,
         });
       }
@@ -1275,6 +1282,7 @@ export class AppSchemaService {
           sourceAppId: structure.sourceAppId,
           baselineVersion: structure.sourceVersion,
           missingComponents: structure.templateProvenance.missingComponents,
+          invalidComponents: structure.templateProvenance.invalidComponents,
           sourceVersionUnknown: structure.templateProvenance.sourceVersionUnknown,
         });
       }
@@ -1798,18 +1806,25 @@ export class AppSchemaService {
     return target;
   }
 
-  /** M-04: chart references inside a rollback CANDIDATE snapshot --
-   * referencesPreflight has no chart/category parameters, so the final
-   * candidate's chartConfiguration is checked here (and its
-   * categoryConfiguration via categoryRemovalProblems at the call site)
-   * against the CURRENT field set and the candidate's own views. A chart
-   * pointing at a field that no longer exists, or at a view the candidate
-   * does not carry, blocks the rollback. */
+  /** M-04 (+ R2-A semantic upgrade): chart references inside a rollback
+   * CANDIDATE snapshot -- referencesPreflight has no chart/category
+   * parameters, so the final candidate's chartConfiguration is checked
+   * here (and its categoryConfiguration via categoryRemovalProblems at
+   * the call site) against the CURRENT field set and the candidate's own
+   * views. Existence alone is not compatibility: a field that still
+   * exists may have been re-typed by a later publish so the chart's
+   * aggregation no longer applies to it (the classic case: a SUM measure
+   * over a field that is text now). The type/aggregation semantics below
+   * are the shared predicates of @suzubase/shared-types
+   * (groupableFieldType / bucketFieldTypeOk / measureFieldTypeOk /
+   * conditionFieldTypeOk) -- the exact rules AggregationService enforces
+   * when the chart is executed, so a candidate the runtime planner would
+   * refuse is refused here, before anything is written. */
   private rollbackChartProblems(
     charts: AppVersionRow['chartConfiguration'], views: AppVersionRow['viewConfiguration'],
     fields: FieldDefinition[],
   ): { fieldId: string; dependency: string; reason: string }[] {
-    const fieldIds = new Set(fields.map((field) => field.fieldId));
+    const byId = new Map(fields.map((field) => [field.fieldId, field]));
     const viewIds = new Set(views.views.map((view) => view.id));
     const problems: { fieldId: string; dependency: string; reason: string }[] = [];
     for (const chart of charts.charts) {
@@ -1817,18 +1832,30 @@ export class AppSchemaService {
         problems.push({ fieldId: '', dependency: 'chart-view', reason: `Chart ${chart.id} references a view that is not part of the rollback result` });
       }
       for (const key of chart.groupBy) {
-        if (!fieldIds.has(key.fieldId)) {
+        const field = byId.get(key.fieldId);
+        if (!field) {
           problems.push({ fieldId: key.fieldId, dependency: 'chart-group', reason: `Chart ${chart.id} groups by a field that no longer exists` });
+        } else if (!groupableFieldType(field.type)) {
+          problems.push({ fieldId: key.fieldId, dependency: 'chart-group', reason: `Chart ${chart.id} groups by field ${key.fieldId} whose current type ${field.type} cannot be grouped` });
+        } else if (key.bucket && !bucketFieldTypeOk(field.type)) {
+          problems.push({ fieldId: key.fieldId, dependency: 'chart-group', reason: `Chart ${chart.id} applies a date bucket to field ${key.fieldId} whose current type ${field.type} is not date/datetime` });
         }
       }
       for (const measure of chart.measures) {
-        if (measure.kind !== 'count' && !fieldIds.has(measure.fieldId)) {
+        if (measure.kind === 'count') continue;
+        const field = byId.get(measure.fieldId);
+        if (!field) {
           problems.push({ fieldId: measure.fieldId, dependency: 'chart-measure', reason: `Chart ${chart.id} measures a field that no longer exists` });
+        } else if (!measureFieldTypeOk(measure.kind, field.type)) {
+          problems.push({ fieldId: measure.fieldId, dependency: 'chart-measure', reason: `Chart ${chart.id} measure ${measure.kind} is not supported for field ${measure.fieldId} whose current type is ${field.type}` });
         }
       }
       for (const condition of chart.conditions ?? []) {
-        if (!fieldIds.has(condition.fieldId)) {
+        const field = byId.get(condition.fieldId);
+        if (!field) {
           problems.push({ fieldId: condition.fieldId, dependency: 'chart-condition', reason: `Chart ${chart.id} filters on a field that no longer exists` });
+        } else if (!conditionFieldTypeOk(field.type)) {
+          problems.push({ fieldId: condition.fieldId, dependency: 'chart-condition', reason: `Chart ${chart.id} filters on field ${condition.fieldId} whose current type ${field.type} cannot be an aggregation condition` });
         }
       }
     }
@@ -1969,6 +1996,17 @@ export class AppSchemaService {
       // Nothing has been written yet, so a failure here leaves the
       // pointer, the version rows and all business data untouched.
       const fields = await this.getFields(tx, context, appId, current.version);
+      // referencesPreflight(published, draft) is called with the CURRENT
+      // field set in both positions on purpose (M-04 R2-A equivalence):
+      // a rollback never changes the field set itself -- the candidate's
+      // fieldEdits source is the current row -- so the before/after type
+      // comparison inside `changed()` degenerates to exactly the
+      // existence question this gate must answer for the candidate's
+      // views/ACL/notifications: does every referenced field still exist
+      // in the set the candidate will run against, with option values
+      // still valid? Type-change sensitivity is not lost by this: it is
+      // enforced where it can actually bite, by the chart semantic check
+      // (rollbackChartProblems) and the record-data migration gates.
       const problems = [
         ...referencesPreflight(fields, fields, row.viewConfiguration, row.aclConfiguration, app.titleFieldId, row.notificationRules),
         ...this.rollbackChartProblems(row.chartConfiguration, row.viewConfiguration, fields),

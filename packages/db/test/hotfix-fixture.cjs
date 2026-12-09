@@ -53,7 +53,11 @@ const COMPONENT_NAMES = COMPONENTS.map(({ component }) => component);
 function canonical(value) {
   if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-  const keys = Object.keys(value).filter((key) => value[key] !== undefined).sort();
+  // Key order = UTF-8 byte order, matching canonicalJson's
+  // compareCanonicalKeys (M-01-R2-B): JS default sort is UTF-16 code-unit
+  // order and disagrees on astral-plane vs U+E000..U+FFFF keys.
+  const keys = Object.keys(value).filter((key) => value[key] !== undefined)
+    .sort((a, b) => Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8')));
   return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`;
 }
 function componentHash(value) {

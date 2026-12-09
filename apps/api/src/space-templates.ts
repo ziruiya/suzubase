@@ -51,16 +51,23 @@ interface SpaceTemplateSnapshot {
 }
 
 /**
- * M-07 (hotfix R1 rework): legacy template snapshot disclosure for one app
- * structure. `missingComponents` names what the stored JSON never recorded
- * (snapshot keys: 'chartConfiguration' for charts, 'notificationRules' for
- * notifications, 'sourceVersion' for the source version). A component that
- * is present with an explicit empty value is NOT listed here.
+ * M-07 (hotfix R1 rework; four-state form from the R3 rework, M-07-R2-A):
+ * legacy template snapshot disclosure for one app structure.
+ * `missingComponents` names what the stored JSON never recorded;
+ * `invalidComponents` names what was recorded but is not interpretable
+ * (snapshot keys: 'chartConfiguration' for charts, 'notificationRules'
+ * for notifications, 'sourceVersion' for the source version). The two
+ * lists are disjoint by construction: a component is in exactly one of
+ * the four states -- valid non-empty, valid explicit empty, missing, or
+ * present-but-invalid -- and only the first two pass without disclosure.
+ * A component that is present with an explicit empty value is NOT listed
+ * in either.
  */
 export interface LegacyTemplateApp {
   sourceAppId: string;
   code: string;
   missingComponents: string[];
+  invalidComponents: string[];
   sourceVersionUnknown: boolean;
 }
 
@@ -84,8 +91,18 @@ export interface NormalizedTemplateSnapshot {
  *    the structure is stamped `templateProvenance` with classification
  *    'legacy-unverifiable' -- a missing component is unverifiable history,
  *    never evidence that the source app had an empty configuration;
- *  - an absent (or non-numeric) sourceVersion becomes null plus
- *    `sourceVersionUnknown` -- no version number is ever fabricated.
+ *  - PRESENT BUT INVALID charts/notifications (null, a non-object, a
+ *    `charts` that is not an array, notifications that are not an array)
+ *    are also filled with the safe empty shape so the build completes,
+ *    but are registered in `invalidComponents` (M-07-R2-A): a malformed
+ *    recorded value is not a historical statement that the configuration
+ *    was empty, and it must never be silently reclassified as one;
+ *  - sourceVersion is valid only as a positive integer (the platform's
+ *    version numbering starts at 1). An absent sourceVersion registers
+ *    in `missingComponents`; a present but invalid one (0, negative,
+ *    fractional, non-numeric) registers in `invalidComponents`. Either
+ *    way the value becomes null plus `sourceVersionUnknown` -- no
+ *    version number is ever fabricated.
  *
  * There is no other snapshot upgrade/adapter layer in the codebase (grep
  * for normalizeTemplate/TemplateSnapshot at the M-07 rework date found
@@ -102,14 +119,19 @@ export function normalizeTemplateSnapshot(raw: unknown): NormalizedTemplateSnaps
     const app = record(entry);
     const has = (key: string) => Object.prototype.hasOwnProperty.call(app, key);
     const missingComponents: string[] = [];
+    const invalidComponents: string[] = [];
 
     let charts = app.charts as AppStructureSnapshot['charts'];
     if (!has('charts')) {
       missingComponents.push('chartConfiguration');
       charts = { charts: [] };
-    } else if (!charts || typeof charts !== 'object' || !Array.isArray(charts.charts)) {
-      // Present but malformed: consume as the explicit empty shape without
-      // claiming the component was never recorded.
+    } else if (!charts || typeof charts !== 'object' || Array.isArray(charts)
+      || !Array.isArray(charts.charts)) {
+      // Present but invalid (M-07-R2-A): fill with the safe empty shape so
+      // the build completes, but disclose it as an uninterpretable
+      // recorded value -- never as an explicit empty configuration and
+      // never as a missing one.
+      invalidComponents.push('chartConfiguration');
       charts = { charts: [] };
     }
 
@@ -118,27 +140,35 @@ export function normalizeTemplateSnapshot(raw: unknown): NormalizedTemplateSnaps
       missingComponents.push('notificationRules');
       notifications = [];
     } else if (!Array.isArray(notifications)) {
+      invalidComponents.push('notificationRules');
       notifications = [];
     }
 
     const rawVersion = app.sourceVersion;
-    const sourceVersionUnknown = typeof rawVersion !== 'number' || !Number.isFinite(rawVersion);
-    if (sourceVersionUnknown) missingComponents.push('sourceVersion');
+    const versionValid = typeof rawVersion === 'number'
+      && Number.isInteger(rawVersion) && rawVersion >= 1;
+    const sourceVersionUnknown = !versionValid;
+    if (!has('sourceVersion')) {
+      missingComponents.push('sourceVersion');
+    } else if (!versionValid) {
+      invalidComponents.push('sourceVersion');
+    }
 
     const structure = {
       ...app,
       charts, notifications,
       sourceVersion: sourceVersionUnknown ? null : rawVersion,
     } as unknown as AppStructureSnapshot;
-    if (missingComponents.length > 0) {
+    if (missingComponents.length > 0 || invalidComponents.length > 0) {
       structure.templateProvenance = {
         classification: 'legacy-unverifiable',
         missingComponents,
+        invalidComponents,
         sourceVersionUnknown,
       };
       legacyApps.push({
         sourceAppId: structure.sourceAppId, code: structure.code,
-        missingComponents, sourceVersionUnknown,
+        missingComponents, invalidComponents, sourceVersionUnknown,
       });
     }
     return structure;

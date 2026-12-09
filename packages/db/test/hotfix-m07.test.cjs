@@ -242,3 +242,106 @@ test('M07-6 complete new-format snapshot carries charts, notifications and workf
   assert.equal(born.details.baseline.version, fx.publishedVersion);
   assert.equal(born.details.baseline.appId, fx.repairs.app.id);
 });
+
+/* ---------------- M07-7（R2-A）：charts 记录为 null —— 存在但无效 ---------------- */
+test('M07-7 (R2-A) charts recorded as null: disclosed as INVALID, never as missing or explicit empty', async () => {
+  const fx = await buildHotfixFixture();
+  const template = await createTemplate(fx);
+  await mutateSnapshot(fx, template.id, (snapshot) => {
+    for (const app of snapshot.apps) app.charts = null;
+  });
+  const built = await instantiate(fx, template.id);
+  const { app, row } = await repairsRow(fx, built);
+  assert.deepEqual(row.chart_configuration, { charts: [] }, 'invalid charts still build with the safe empty shape');
+  assert.equal(row.notification_rules.length, 2, 'valid notifications are still carried');
+  const entry = legacyEntryFor(built, fx);
+  assert.ok(entry, 'disclosure entry must exist for an invalid component');
+  sameSet(entry.invalidComponents, ['chartConfiguration']);
+  assert.deepEqual(entry.missingComponents, [], 'a recorded-but-invalid component is NOT missing');
+  const events = await provenanceEvents(fx, app.appId);
+  assert.equal(events.length, 1);
+  sameSet(events[0].details.invalidComponents, ['chartConfiguration']);
+  assert.deepEqual(events[0].details.missingComponents, []);
+  assert.equal(events[0].details.classification, 'legacy-unverifiable');
+});
+
+/* ---------------- M07-8（R2-A）：notifications 记录为非数组 —— 存在但无效 ---------------- */
+test('M07-8 (R2-A) notifications recorded as a non-array: disclosed as INVALID, never as missing', async () => {
+  const fx = await buildHotfixFixture();
+  const template = await createTemplate(fx);
+  await mutateSnapshot(fx, template.id, (snapshot) => {
+    for (const app of snapshot.apps) app.notifications = { rules: [] };
+  });
+  const built = await instantiate(fx, template.id);
+  const { app, row } = await repairsRow(fx, built);
+  assert.deepEqual(row.notification_rules, [], 'invalid notifications still build with the safe empty shape');
+  assert.equal(row.chart_configuration.charts.length, 2, 'valid charts are still carried');
+  const entry = legacyEntryFor(built, fx);
+  assert.ok(entry);
+  sameSet(entry.invalidComponents, ['notificationRules']);
+  assert.deepEqual(entry.missingComponents, []);
+  const events = await provenanceEvents(fx, app.appId);
+  assert.equal(events.length, 1);
+  sameSet(events[0].details.invalidComponents, ['notificationRules']);
+  assert.deepEqual(events[0].details.missingComponents, []);
+});
+
+/* ---------------- M07-9（R2-A）：charts.charts 非数组 —— 存在但无效 ---------------- */
+test('M07-9 (R2-A) charts recorded with a non-array charts member: disclosed as INVALID', async () => {
+  const fx = await buildHotfixFixture();
+  const template = await createTemplate(fx);
+  await mutateSnapshot(fx, template.id, (snapshot) => {
+    for (const app of snapshot.apps) app.charts = { charts: 'corrupted' };
+  });
+  const built = await instantiate(fx, template.id);
+  const { app, row } = await repairsRow(fx, built);
+  assert.deepEqual(row.chart_configuration, { charts: [] });
+  const entry = legacyEntryFor(built, fx);
+  assert.ok(entry);
+  sameSet(entry.invalidComponents, ['chartConfiguration']);
+  assert.deepEqual(entry.missingComponents, []);
+  const events = await provenanceEvents(fx, app.appId);
+  assert.equal(events.length, 1);
+  sameSet(events[0].details.invalidComponents, ['chartConfiguration']);
+});
+
+/* ---------------- M07-10（R2-A）：sourceVersion = 0 —— 非法版本号 ---------------- */
+test('M07-10 (R2-A) sourceVersion recorded as 0: unknown + INVALID, no fabricated baseline', async () => {
+  const fx = await buildHotfixFixture();
+  const template = await createTemplate(fx);
+  await mutateSnapshot(fx, template.id, (snapshot) => {
+    for (const app of snapshot.apps) app.sourceVersion = 0;
+  });
+  const built = await instantiate(fx, template.id);
+  const { app, row } = await repairsRow(fx, built);
+  assert.equal(row.chart_configuration.charts.length, 2, 'valid components are still carried');
+  const entry = legacyEntryFor(built, fx);
+  assert.ok(entry);
+  assert.equal(entry.sourceVersionUnknown, true, 'an illegal version number is unknown, never a baseline');
+  sameSet(entry.invalidComponents, ['sourceVersion']);
+  assert.deepEqual(entry.missingComponents, [], 'a recorded-but-invalid version is NOT missing');
+  const events = await provenanceEvents(fx, app.appId);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].details.baselineVersion, null);
+  assert.equal(events[0].details.sourceVersionUnknown, true);
+  const born = await builtEvent(fx, app.appId);
+  assert.equal(born.details.baseline, undefined, 'no baseline may be fabricated from an illegal source version');
+});
+
+/* ---------------- M07-11（R2-A）：sourceVersion = 2.5 —— 非法版本号（小数） ---------------- */
+test('M07-11 (R2-A) sourceVersion recorded as a fraction: unknown + INVALID, no fabricated baseline', async () => {
+  const fx = await buildHotfixFixture();
+  const template = await createTemplate(fx);
+  await mutateSnapshot(fx, template.id, (snapshot) => {
+    for (const app of snapshot.apps) app.sourceVersion = 2.5;
+  });
+  const built = await instantiate(fx, template.id);
+  const { app } = await repairsRow(fx, built);
+  const entry = legacyEntryFor(built, fx);
+  assert.ok(entry);
+  assert.equal(entry.sourceVersionUnknown, true);
+  sameSet(entry.invalidComponents, ['sourceVersion']);
+  assert.deepEqual(entry.missingComponents, []);
+  const born = await builtEvent(fx, app.appId);
+  assert.equal(born.details.baseline, undefined, 'a fractional source version must not become a baseline');
+});

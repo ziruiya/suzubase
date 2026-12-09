@@ -15,7 +15,8 @@ import {
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import {
-  buildImportedVersionRow, emptyComponent, insertImportedVersionRow, type CarriedComponent,
+  buildImportedVersionRow, emptyComponent, insertImportedVersionRow,
+  verifyAndRecordImportFinalState, type CarriedComponent,
 } from './version-row';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { clientIp } from './client-ip';
@@ -2498,6 +2499,19 @@ export class ImportOrchestrator {
               await tx.update(appVersions).set({ fieldEdits: edits }).where(and(
                 eq(appVersions.tenantId, mig.tenantId), eq(appVersions.appId, job.targetAppId),
                 eq(appVersions.version, version.version)));
+              // M-02 R2-A: this backfill rewrites a component of an
+              // already-born imported row, so the birth manifest no
+              // longer describes its final state. Verify the final
+              // stored state against the intended mapping and record
+              // the final-state proof (birth hashes kept alongside) in
+              // the same transaction -- see
+              // verifyAndRecordImportFinalState in version-row.ts.
+              await verifyAndRecordImportFinalState(tx, {
+                tenantId: mig.tenantId, spaceId: null, appId: job.targetAppId, actorId: mig.userId,
+              }, {
+                version: version.version, expectedFieldEdits: edits,
+                reason: 'dependency-resolution', changedFieldIds: [targetFieldId],
+              });
             }
           }
           await this.execution.batchReferences(tx, ctx, fresh, pkg, state, job.targetAppId);

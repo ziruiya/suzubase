@@ -7,6 +7,7 @@ import {
 } from '@suzubase/db';
 import {
   fieldContract, multiOptionFieldTypes, AggregateGroupKey, AggregateMeasure, AggregateQuerySpec,
+  groupableFieldType, measureFieldTypeOk, conditionFieldTypeOk, bucketFieldTypeOk,
   AggregateResult, AggregateResultRow, FieldDefinition,
 } from '@suzubase/shared-types';
 import { AppSchemaService } from './app-schema';
@@ -72,16 +73,17 @@ export class AggregationService {
     private readonly queries: RecordQueryService,
   ) {}
 
-  /** Types that may appear as a group key (display-only/storage-less types cannot). */
+  /** Types that may appear as a group key (display-only/storage-less types cannot).
+   * The semantics live in @suzubase/shared-types (groupableFieldType /
+   * measureFieldTypeOk / conditionFieldTypeOk) so every chart validator
+   * -- including the rollback final-candidate check -- enforces exactly
+   * what this planner enforces at runtime. */
   private groupable(field: ValueField) {
-    return fieldContract[field.type].filter || field.type === 'calculation';
+    return groupableFieldType(field.type);
   }
 
   private measureFieldOk(kind: AggregateMeasure['kind'], field: ValueField) {
-    if (kind === 'count') return true;
-    if (kind === 'sum' || kind === 'avg') return fieldContract[field.type].aggregate;
-    // max/min: numeric, calculation, date, datetime (Contract I §2)
-    return ['number', 'calculation', 'date', 'datetime'].includes(field.type);
+    return measureFieldTypeOk(kind, field.type);
   }
 
   private rawText(fieldId: string) {
@@ -385,7 +387,7 @@ export class AggregationService {
       deny(fieldId);
       const field = resolve(fieldId).def;
       if (!this.groupable(field)) throw new BadRequestException(`Field ${field.name} cannot be grouped`);
-      if (bucket && field.type !== 'date' && field.type !== 'datetime') {
+      if (bucket && !bucketFieldTypeOk(field.type)) {
         throw new BadRequestException('Date buckets apply only to date/datetime fields');
       }
     }
@@ -401,7 +403,7 @@ export class AggregationService {
       if (resolve(condition.fieldId).table) {
         throw new BadRequestException('Conditions on subtable columns are not supported in aggregation');
       }
-      if (!fieldContract[fields.get(condition.fieldId)!.type].filter) {
+      if (!conditionFieldTypeOk(fields.get(condition.fieldId)!.type)) {
         throw new BadRequestException('Unsupported aggregation condition field');
       }
     }

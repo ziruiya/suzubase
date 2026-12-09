@@ -110,7 +110,7 @@ test('M01-2 birth event committed by a PREVIOUS transaction -> trigger rejects',
   assert.equal(await readVersionRow(owner.tenantId, app.id, 992), null);
 });
 
-test('M01-3 current-transaction event without componentHashes / without birthTxid -> rejects', async () => {
+test('M01-3 current-transaction event without componentHashes -> rejects; declared birthTxid is ignored, the DB stamp binds (R3)', async () => {
   const { owner, app } = await freshAppRow();
   const values = sampleComponents();
   const noHashes = await rawTx(async (client) => {
@@ -120,14 +120,24 @@ test('M01-3 current-transaction event without componentHashes / without birthTxi
     await insertRow(client, { tenantId: owner.tenantId, appId: app.id, version: 993, values });
   });
   assert.ok(noHashes.error, 'missing componentHashes manifest must RAISE');
+  // R3 合同变更（M-01 R2-A）：birthTxid 不再取信事件 JSON 的自报值。
+  // 0088 的盖章触发器在出生事件写入时，用写入事务自己的 txid_current()
+  // 覆盖 details.birthTxid——未声明与谎报都无法影响绑定：同事务写入的
+  // 事件被 DB 盖章为本事务并据此绑定；跨事务伪造/重放的拒绝见 M01-2
+  // （先行事务事件）与 hotfix-r3 的 M01-R3-A（伪造事件被受害事务使用）。
   const noTxid = await rawTx(async (client) => {
     await insertBirth(client, {
       tenantId: owner.tenantId, appId: app.id, actorId: owner.userId, version: 994,
-      hashes: hashesOf(values), birthTxid: 'omit',
+      hashes: hashesOf(values), birthTxid: null,
     });
     await insertRow(client, { tenantId: owner.tenantId, appId: app.id, version: 994, values });
   });
-  assert.ok(noTxid.error, 'missing birthTxid must RAISE');
+  assert.equal(noTxid.error, null,
+    'an event written in this transaction binds via the DB stamp even with no declared txid');
+  const stamped994 = (await readAuditEvents(owner.tenantId, app.id, 'app-version.built'))
+    .find((e) => e.details.version === 994);
+  assert.match(String(stamped994.details.birthTxid), /^\d+$/,
+    'the stored event carries the DB stamp');
   const bogusTxid = await rawTx(async (client) => {
     await insertBirth(client, {
       tenantId: owner.tenantId, appId: app.id, actorId: owner.userId, version: 995,
@@ -135,7 +145,12 @@ test('M01-3 current-transaction event without componentHashes / without birthTxi
     });
     await insertRow(client, { tenantId: owner.tenantId, appId: app.id, version: 995, values });
   });
-  assert.ok(bogusTxid.error, 'a birthTxid from another transaction must RAISE');
+  assert.equal(bogusTxid.error, null,
+    'a declared txid is ignored: the DB stamp, not the declaration, binds the event');
+  const stamped995 = (await readAuditEvents(owner.tenantId, app.id, 'app-version.built'))
+    .find((e) => e.details.version === 995);
+  assert.notEqual(stamped995.details.birthTxid, '999999999',
+    'the declared bogus txid must be overwritten by the DB stamp');
 });
 
 test('M01-4 any one of the eight component hashes missing -> rejects (x8)', async () => {

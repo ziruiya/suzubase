@@ -282,7 +282,16 @@ export function FormDesigner({
       <div className="inline">
         <LanguageSwitcher />
         {!narrow && !hasUnpublished && app.schemaVersion > 1 && <button type="button" disabled={busy} onClick={() => void runAction(async () => {
-          await api(path + '/rollback-display', token, json('POST'));
+          // M-04 R2-B: the rollback endpoint requires the confirmation to
+          // be bound to the resolved current/target pair; read the
+          // preflight first and post its versions back (a body-less POST
+          // is refused as a stale confirmation).
+          const preflight = await api<{ currentVersion: number; targetVersion: number }>(
+            path + '/rollback-display/preflight', token);
+          await api(path + '/rollback-display', token, json('POST', {
+            expectedCurrentVersion: preflight.currentVersion,
+            expectedTargetVersion: preflight.targetVersion,
+          }));
           await reload();
           await refreshDraft();
           setNotice(t('restoredPreviousLayout'));
