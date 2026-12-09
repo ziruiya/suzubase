@@ -268,6 +268,9 @@ const rollbackDisplayInput = z.strictObject({
   componentDispositions: z.array(z.strictObject({
     component: z.enum(DISPLAY_COMPONENTS),
     disposition: z.enum(['keep-current', 'from-target']),
+    // The version the administrator saw when confirming (design section 9.2
+    // records sourceVersion per entry); the service rejects a stale one.
+    sourceVersion: z.number().int().positive().optional(),
   })).max(5).optional(),
 });
 
@@ -1701,7 +1704,7 @@ export class AppSchemaService {
 
   async rollbackDisplay(
     context: TenantContext, appId: string,
-    dispositions?: { component: (typeof DISPLAY_COMPONENTS)[number]; disposition: 'keep-current' | 'from-target' }[],
+    dispositions?: { component: (typeof DISPLAY_COMPONENTS)[number]; disposition: 'keep-current' | 'from-target'; sourceVersion?: number }[],
   ) {
     const result = await withTenantTransaction(context, async (tx) => {
       await lockSchemaChanges(tx, context);
@@ -1728,6 +1731,11 @@ export class AppSchemaService {
       }
       // §9.2: per-component dispositions are settled before building.
       const classification = await classifyVersionCompleteness(tx, context.tenantId, appId, previous);
+      for (const entry of dispositions ?? []) {
+        if (entry.sourceVersion !== undefined && entry.sourceVersion !== current.version) {
+          throw new ConflictException(`Stale disposition for ${entry.component}: it confirmed current version ${entry.sourceVersion} but the published version is now ${current.version}; re-run the rollback preflight.`);
+        }
+      }
       const confirmed = new Map((dispositions ?? []).map((entry) => [entry.component, entry.disposition]));
       const componentSources = {} as Record<CarriedComponent, AppVersionRow>;
       const componentDispositions: { component: CarriedComponent; disposition: string; sourceVersion: number }[] = [];

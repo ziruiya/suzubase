@@ -357,7 +357,18 @@ test('route 2c legacy target with empty charts blocks by default; keep-current d
   const events = await readAuditEvents(tenantId, appId, 'app-rollback.build');
   const ev = events.find((e) => Number(e.details.targetVersion) === vA);
   assert.ok(ev, 'app-rollback.build event must record the rollback');
-  assert.deepEqual(ev.details.componentDispositions, dispositions, 'the disposition table must be recorded verbatim');
+  // Main-track finalized shape (2026-12-09): the recorded table covers
+  // every carried component; the confirmed entry must appear verbatim.
+  const recorded = ev.details.componentDispositions;
+  assert.ok(Array.isArray(recorded), 'the disposition table must be recorded');
+  assert.deepEqual(
+    recorded.find((e) => e.component === 'chartConfiguration'), dispositions[0],
+    'the confirmed disposition must be recorded verbatim');
+  assert.equal(recorded.length, 8, 'the table covers every carried component');
+  for (const entry of recorded) {
+    assert.ok(entry.component && entry.disposition && Number.isInteger(entry.sourceVersion),
+      'every entry carries component/disposition/sourceVersion');
+  }
   assert.ok(!JSON.stringify(ev.details).includes('willLose'));
   assert.ok(!JSON.stringify(executed.body).includes('willLose'));
 });
