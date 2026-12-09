@@ -67,7 +67,7 @@ test('P4-fix C4: pre-0050 database with business data upgrades to 89 migrations 
       await mig.query(`CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (
         id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint)`);
       const files = (await readdir(migrationsDir)).filter((name) => name.endsWith('.sql')).sort();
-      assert.equal(files.length, 88);
+      assert.equal(files.length, 89);
       for (const entry of journal.entries.slice(0, 50)) {
         const file = files.find((name) => name.startsWith(entry.tag));
         assert.ok(file, entry.tag);
@@ -141,14 +141,14 @@ test('P4-fix C4: pre-0050 database with business data upgrades to 89 migrations 
         MIGRATION_DATABASE_URL: migrationUrl,
       },
     });
-    assert.match(stdout, /88 applied in total/);
+    assert.match(stdout, /89 applied in total/);
 
     const check = new Client({ connectionString: adminUrl });
     await check.connect();
     try {
       const [{ n: migrationCount }] = (await check.query(
         'SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations')).rows;
-      assert.equal(migrationCount, 88);
+      assert.equal(migrationCount, 89);
       const records = (await check.query(
         'SELECT id, data FROM records WHERE tenant_id = $1 ORDER BY record_no', [tenantId])).rows;
       assert.equal(records.length, 2);
