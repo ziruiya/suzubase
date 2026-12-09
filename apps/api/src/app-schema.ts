@@ -1481,7 +1481,14 @@ export class AppSchemaService {
 
   async beginDraft(tx: TenantTransaction, context: TenantContext, app: typeof apps.$inferSelect) {
     const appId = app.id;
-    const version = app.draftSchemaVersion ?? app.publishedSchemaVersion + 1;
+    // Allocate above every existing row, not just above the published
+    // pointer: an abandoned draft row keeps its number as history, and
+    // reusing it would collide on the PK and, worse, merge two drafts'
+    // revision chains under one draftVersion (section 6.5 scoping).
+    const [latest] = await tx.select({ version: appVersions.version }).from(appVersions)
+      .where(and(eq(appVersions.tenantId, context.tenantId), eq(appVersions.appId, appId)))
+      .orderBy(sql`${appVersions.version} desc`).limit(1);
+    const version = app.draftSchemaVersion ?? (latest ? latest.version + 1 : app.publishedSchemaVersion + 1);
     if (app.draftSchemaVersion === null) {
       // Hotfix: the draft row is built by the single construction entry
       // from the pinned published baseline -- ALL carried components,
@@ -1765,7 +1772,10 @@ export class AppSchemaService {
         componentSources[component] = current;
         componentDispositions.push({ component, disposition: 'from-current', sourceVersion: current.version });
       }
-      const version = current.version + 1;
+      const [latestRow] = await tx.select({ version: appVersions.version }).from(appVersions)
+        .where(and(eq(appVersions.tenantId, context.tenantId), eq(appVersions.appId, appId)))
+        .orderBy(sql`${appVersions.version} desc`).limit(1);
+      const version = (latestRow ? latestRow.version : current.version) + 1;
       const sourceRefs = Object.fromEntries(Object.entries(componentSources)
         .map(([component, row]) => [component, { appId, version: row.version }])) as
         Partial<Record<CarriedComponent, { appId: string; version: number }>>;
@@ -1917,7 +1927,7 @@ export class AppSchemaService {
       const changes = JSON.stringify([draftFields, draft.formLayout, draft.viewConfiguration, draft.aclConfiguration, draft.notificationRules, draft.categoryConfiguration, draft.actions, draft.chartConfiguration]) !==
         JSON.stringify([currentFields, previous.formLayout, previous.viewConfiguration, previous.aclConfiguration, previous.notificationRules, previous.categoryConfiguration, previous.actions, previous.chartConfiguration]);
       const needsMigration = destructive && plan.length > 0 && !migration;
-      if (version !== app.publishedSchemaVersion + 1 || !changes || issues.length || dependencyProblems.length || needsMigration) {
+      if (!changes || issues.length || dependencyProblems.length || needsMigration) {
         await tx.update(apps).set({ draftStatus: 'validation-failed' }).where(scope);
         return { failure: {
           appId, version,

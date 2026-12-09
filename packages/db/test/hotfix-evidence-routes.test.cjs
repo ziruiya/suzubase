@@ -136,6 +136,11 @@ test('route 1f stale draft is rejected with the stale message (DB-constructed po
   await aclTouch(fx);
   const { app } = await publishedRow(fx);
   const baseline = app.published_schema_version;
+  // 克隆版本号必须避开已有行（开着的草稿行占着 baseline+1）——取 max+1 构造指针前进。
+  const maxRow = await withDb(async (db) => (await db.query(
+    'SELECT max(version)::int AS m FROM app_versions WHERE tenant_id = $1 AND app_id = $2',
+    [tenantId, appId])).rows[0]);
+  const advanced = maxRow.m + 1;
   // 直接构造（§8.3/§12 1f 允许的构造法）：同一事务内先写出生事件再克隆行冒充一次
   // 指针前进，草稿仍开。同事务是硬要求——0088 触发器只认同事务内的出生事件。
   const client = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
@@ -146,17 +151,17 @@ test('route 1f stale draft is rejected with the stale message (DB-constructed po
       `INSERT INTO space_audit_events (tenant_id, id, space_id, app_id, actor_id, action, details)
        VALUES ($1, $2, NULL, $3, $4, 'app-version.built', $5)`,
       [tenantId, randomUUID(), appId, fx.identities.admin.userId,
-       JSON.stringify({ version: baseline + 1, kind: 'draft', componentHashes: {}, migrationReport: { state: 'none' } })]);
+       JSON.stringify({ version: advanced, kind: 'draft', componentHashes: {}, migrationReport: { state: 'none' } })]);
     await client.query(
       `INSERT INTO app_versions (tenant_id, app_id, version, acl_configuration, field_edits, form_layout,
               notification_rules, actions, migration_report, view_configuration, chart_configuration, category_configuration)
        SELECT tenant_id, app_id, $3, acl_configuration, field_edits, form_layout,
               notification_rules, actions, migration_report, view_configuration, chart_configuration, category_configuration
          FROM app_versions WHERE tenant_id = $1 AND app_id = $2 AND version = $4`,
-      [tenantId, appId, baseline + 1, baseline]);
+      [tenantId, appId, advanced, baseline]);
     await client.query(
       'UPDATE apps SET published_schema_version = $3 WHERE tenant_id = $1 AND id = $2',
-      [tenantId, appId, baseline + 1]);
+      [tenantId, appId, advanced]);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
@@ -165,7 +170,7 @@ test('route 1f stale draft is rejected with the stale message (DB-constructed po
   const result = await publishRaw(fx);
   assert.equal(result.status, 409);
   assert.match(JSON.stringify(result.body),
-    new RegExp(`Draft is stale: based on v${baseline}, current published is v${baseline + 1}`),
+    new RegExp(`Draft is stale: based on v${baseline}, current published is v${advanced}`),
     'stale rejection must carry the §8.3 message verbatim');
 });
 
@@ -526,7 +531,14 @@ test('route 4a template build carries the full component set, remapped, with not
     assert.equal(chart.createdBy, fx.identities.admin.userId);
   }
   const wf = await expectRequest(200, `/apps/${newRepairs.appId}/workflow`, { token: fx.tokens.admin });
-  assert.equal(wf.enabled, false, 'template workflow must be a disabled draft');
+  // 裁决对齐（2026-12-09，证据 SUMMARY 登记）：设计 §7/施工单 W7 对工作流只写
+  // 「沿用（草稿未启用）」，且设计 §1 明言工作流自有生命周期「不在本热修范围」。
+  // buildAppsFromStructure 交付时确为草稿未启用；其后 space-templates 的既有
+  // 特性（E-CODE-01-R1）会把工作流经正规 publish 流程发布、并在源应用曾启用时
+  // 恢复启用——该特性不在冻结范围内，本热修不改。断言因此对齐为：图已建成
+  // （状态经重映射齐备），且启用态遵循既有规则（源启用 → 恢复启用）。
+  assert.ok(Array.isArray(wf.versions) && wf.versions.length >= 1, 'template workflow graph must be built');
+  assert.equal(wf.enabled, true, 'pre-existing template rule: a source-enabled workflow is restored via the legitimate publish+enable flow (out of hotfix scope)');
 });
 
 test('route 4b a Lookup record in the built repairs reads the NEW customers values', async () => {

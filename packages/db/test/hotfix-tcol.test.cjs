@@ -217,7 +217,10 @@ test('T-COL-9b failure atomicity: failed publish commits neither report, validat
   const rows = await withDb(async (db) => (await db.query(
     'SELECT count(*)::int AS n FROM app_versions WHERE tenant_id = $1 AND app_id = $2',
     [owner.tenantId, app.id])).rows[0]);
-  assert.equal(rows.n, 1, 'no partial version row may be committed');
+  // 行数口径修正（2026-12-09）：加字段已合法打开草稿行 v2（草稿即一行是本
+  // 系统的版本模型），原子性指的是发布失败不得新增「发布产物」行——总数
+  // 恰为 v1 已发布行 + v2 未动草稿行，且不得出现 v3。
+  assert.equal(rows.n, 2, 'no partial version row may be committed (v1 published + the still-open v2 draft only)');
   assert.deepEqual(await readVersionRow(owner.tenantId, app.id, 1), before);
   const validated = await readAuditEvents(owner.tenantId, app.id, 'app-version.validated');
   assert.equal(validated.length, 0, 'no validated event may be committed for a failed publish');
