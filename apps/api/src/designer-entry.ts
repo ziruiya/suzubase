@@ -14,6 +14,7 @@ export const designerCreateInput = z.strictObject({
   language: z.enum(['ja', 'zh']),
   templateId: z.string().refine((id) => designerTemplates.some((template) => template.id === id)).optional(),
   sampleData: z.boolean().default(false),
+  audience: z.enum(['self', 'colleagues']).optional(),
 }).refine(({ templateId, sampleData }) => Boolean(templateId) || !sampleData);
 
 export const designerCatalog = designerTemplates.map(({ id, name, description, icon }) => ({ id, name, description, icon }));
@@ -34,7 +35,7 @@ export class DesignerEntryController {
 
   @Post()
   create(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
-    const { language, templateId, sampleData } = parseInput(designerCreateInput, body);
+    const { language, templateId, sampleData, audience } = parseInput(designerCreateInput, body);
     const template = designerTemplates.find(({ id }) => id === templateId);
     return withTenantTransaction(context, async (tx) => {
       const app = await this.schemas.createApp(context, {
@@ -94,7 +95,7 @@ export class DesignerEntryController {
       if (!sampleData) return { ...app, draftSchemaVersion: version, draftStatus: 'editing' as const };
 
       // Records are written against a published schema through the same funnel as user entries.
-      const published = await this.schemas.publish(context, app.id, undefined, tx);
+      const published = await this.schemas.publish(context, app.id, undefined, tx, { shareWithColleagues: audience === 'colleagues' });
       const grant = await this.schemas.writable(tx, context, app.id, 'create');
       const mapValues = (record: Record<string, string>): RecordData =>
         Object.fromEntries(Object.entries(record).map(([key, value]) => [ids.get(key)!, value]));

@@ -15,6 +15,7 @@ export function DesignerEntry({ token, onCreate, onCancel }: {
   const [templates, setTemplates] = useState<Template[]>();
   const [selected, setSelected] = useState<string>();
   const [samples, setSamples] = useState(false);
+  const [audience, setAudience] = useState<'self' | 'colleagues'>('self');
   const [loadFailed, setLoadFailed] = useState(false);
   const [createFailed, setCreateFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -42,7 +43,7 @@ export function DesignerEntry({ token, onCreate, onCancel }: {
     setCreateFailed(false);
     try {
       const app = await api<AppSummary>('/apps/designer', token, json('POST', {
-        language, templateId, sampleData: Boolean(templateId && samples),
+        language, templateId, sampleData: Boolean(templateId && samples), audience,
       }));
       onCreate(app.id);
     } catch {
@@ -72,6 +73,12 @@ export function DesignerEntry({ token, onCreate, onCancel }: {
     {selected && <footer className="inline spread designer-entry-actions">
       <label className="option"><input type="checkbox" checked={samples} disabled={busy}
         onChange={(event) => setSamples(event.target.checked)} /> {t('entrySamples')}</label>
+      <fieldset className="inline"><legend>{t('tcAudienceQuestion')}</legend>
+        <label className="option"><input type="radio" name="tc-audience" checked={audience === 'self'} disabled={busy}
+          onChange={() => setAudience('self')} /> {t('tcAudienceSelf')}</label>
+        <label className="option"><input type="radio" name="tc-audience" checked={audience === 'colleagues'} disabled={busy}
+          onChange={() => setAudience('colleagues')} /> {t('tcAudienceColleagues')}</label>
+      </fieldset>
       <button type="button" className="primary" disabled={busy} onClick={() => void create(selected)}>{t('entrySubmit')}</button>
     </footer>}
     {busy && <p role="status">{t('entryCreating')}</p>}

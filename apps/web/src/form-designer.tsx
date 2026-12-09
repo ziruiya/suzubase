@@ -11,6 +11,7 @@ import { canvasCollision, FormCanvas, type FormCanvasHandle } from './form-canva
 import { completeLayout } from './form-layout';
 import { LanguageSwitcher, useLanguage } from './i18n';
 import { PropertyPanel } from './property-panel';
+import { PublishImpactPanel, type PublishImpactData } from './publish-impact';
 import './form-designer.css';
 
 type DragPayload = CanvasSource | { kind: 'palette'; item: ComponentDefinition };
@@ -55,6 +56,10 @@ export function FormDesigner({
   const [migrationRequired, setMigrationRequired] = useState(false);
   const [migration, setMigration] = useState('');
   const [workflowFallback, setWorkflowFallback] = useState(false);
+  const [impact, setImpact] = useState<PublishImpactData>();
+  const [shareColleagues, setShareColleagues] = useState(false);
+  const [publishedWho, setPublishedWho] = useState('');
+  const [deleteWarning, setDeleteWarning] = useState<{ fieldId: string; names: string[]; recordCount: number }>();
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor));
   const selectedField = definitions.find((field) => field.fieldId === selectedFieldId);
@@ -212,43 +217,90 @@ export function FormDesigner({
     }
   }
 
+  async function performDeleteField(fieldId: string) {
+    await flushCanvas();
+    await api(path + '/draft/fields/' + fieldId, token, json('DELETE'));
+    if (selectedFieldId === fieldId) setSelectedFieldId(undefined);
+    setDeleteWarning(undefined);
+    await refreshDraft();
+  }
+
+  // Track C: deleting a field names its dependencies at the moment the
+  // deletion is initiated — not later at publish time. A field with no
+  // dependencies and no values is deleted without any extra warning.
   async function handleDeleteField(fieldId: string) {
     await runAction(async () => {
       await flushCanvas();
-      await api(path + '/draft/fields/' + fieldId, token, json('DELETE'));
-      if (selectedFieldId === fieldId) setSelectedFieldId(undefined);
-      await refreshDraft();
+      const deps = await api<{ affected: { kind: string; name: string }[]; recordCount: number; hasDependencies: boolean }>(
+        path + '/draft/dependencies', token, json('POST', { fieldId }));
+      if (deps.hasDependencies) {
+        setDeleteWarning({ fieldId, names: deps.affected.map(({ name }) => name), recordCount: deps.recordCount });
+        return;
+      }
+      await performDeleteField(fieldId);
     });
   }
 
+  async function doPublish(current: PublishImpactData, acknowledged: string[]) {
+    try {
+      await api(path + '/publish', token, json('POST', {
+        expectedBaseVersion: current.baseVersion,
+        acknowledgeLowRiskUnknowns: acknowledged,
+        shareWithColleagues: shareColleagues,
+        ...(migration || workflowFallback ? {
+          migration: {
+            incompatible: migration || 'reject',
+            ...(workflowFallback && { workflowAssignees: 'administrator-pool' }),
+          },
+        } : {}),
+      }));
+      setWorkflowFallback(false);
+      setMigration('');
+      setImpact(undefined);
+      await refreshDraft();
+      await reload();
+      // Answer the sharing question at the moment of completion: who can
+      // use this app now, read back from the published ACL.
+      try {
+        const acl = await api<{ app: { action: string; subject: { kind: string; id?: string } }[] }>(path + '/draft/acl', token);
+        const viewers = acl.app.filter(({ action }) => action === 'view');
+        setPublishedWho(viewers.some(({ subject }) => subject.kind === 'everyone') ? t('tcWhoEveryone')
+          : viewers.length ? t('tcWhoSome', { count: viewers.length }) : t('tcWhoSelf'));
+      } catch { setPublishedWho(t('tcWhoSelf')); }
+      setNotice(t('publishedNotice'));
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        const body = err.body as { problems?: { reason?: string; message?: string }[]; migrationRequired?: boolean;
+          staleImpact?: boolean; impact?: PublishImpactData; blockingUnknowns?: unknown[]; unacknowledgedUnknowns?: unknown[] };
+        if (body.impact && (body.staleImpact || body.blockingUnknowns || body.unacknowledgedUnknowns)) {
+          setImpact(body.impact);
+          setError(body.staleImpact ? t('tcImpactStale') : t('publishConflictNotice'));
+          await refreshDraft();
+          return;
+        }
+        setPublishProblems(body.problems);
+        setMigrationRequired(!!body.migrationRequired);
+        await refreshDraft();
+        setError(t('publishConflictNotice'));
+        return;
+      }
+      throw err;
+    }
+  }
+
+  // Track C (A3): clicking publish first shows the impact statement; a
+  // change with no impact and nothing unverified publishes in one confirm.
   async function handlePublish() {
     setPublishProblems(undefined);
     setMigrationRequired(false);
     await runAction(async () => {
       await flushCanvas();
-      try {
-        await api(path + '/publish', token, json('POST', migration || workflowFallback ? {
-          migration: {
-            incompatible: migration || 'reject',
-            ...(workflowFallback && { workflowAssignees: 'administrator-pool' }),
-          },
-        } : undefined));
-        setWorkflowFallback(false);
-        setMigration('');
-        await refreshDraft();
-        await reload();
-        setNotice(t('publishedNotice'));
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 409) {
-          const body = err.body as { problems?: { reason?: string; message?: string }[]; migrationRequired?: boolean };
-          setPublishProblems(body.problems);
-          setMigrationRequired(!!body.migrationRequired);
-          await refreshDraft();
-          setError(t('publishConflictNotice'));
-          return;
-        }
-        throw err;
+      const current = await api<PublishImpactData>(path + '/publish/impact', token, json('POST', {}));
+      if (current.noImpact && !current.permissionChanged) {
+        await doPublish(current, []);
+        return;
       }
+      setImpact(current);
     });
   }
 
@@ -318,6 +370,19 @@ export function FormDesigner({
         {publishProblems.map((problem, index) => <li key={index}>{problem.reason || problem.message}</li>)}
       </ul>
     </details>}
+    {impact && <PublishImpactPanel impact={impact} shareColleagues={shareColleagues} onShareChange={setShareColleagues}
+      busy={busy} onCancel={() => setImpact(undefined)}
+      onConfirm={(acknowledged) => void runAction(async () => { await doPublish(impact, acknowledged); })} />}
+    {publishedWho && <p role="status" className="notice">{t('tcPublishedUsers', { who: publishedWho })}</p>}
+    {deleteWarning && <div className="warning" role="alert">
+      <p><strong>{t('tcDeleteWarningTitle')}</strong></p>
+      {deleteWarning.names.length > 0 && <p>{t('tcDeleteAffected', { names: deleteWarning.names.join(', ') })}</p>}
+      {deleteWarning.recordCount > 0 && <p>{t('tcDeleteRecords', { count: deleteWarning.recordCount })}</p>}
+      <div className="inline">
+        <button type="button" disabled={busy} onClick={() => void runAction(async () => { await performDeleteField(deleteWarning.fieldId); })}>{t('tcDeleteProceed')}</button>
+        <button type="button" disabled={busy} onClick={() => setDeleteWarning(undefined)}>{t('entryCancel')}</button>
+      </div>
+    </div>}
 
     <DndContext
       sensors={sensors}

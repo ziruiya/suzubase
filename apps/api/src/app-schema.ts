@@ -244,7 +244,18 @@ const actionsInput = z.strictObject({
 const previewInput = z.strictObject({
   userId: identifier, recordId: identifier.optional(), conditions: conditions.min(1).optional(),
 }).refine((input) => !(input.recordId && input.conditions));
-const publishInput = z.strictObject({ migration: migrationInput.optional() });
+const publishInput = z.strictObject({
+  migration: migrationInput.optional(),
+  expectedBaseVersion: z.int().min(1).optional(),
+  acknowledgeLowRiskUnknowns: z.array(z.string().min(1).max(200)).max(50).optional(),
+  shareWithColleagues: z.boolean().optional(),
+});
+const compareInput = z.strictObject({
+  userId: identifier, recordId: identifier.optional(),
+});
+const dependencyInput = z.strictObject({
+  fieldId: identifier, optionValue: z.string().min(1).max(4000).optional(),
+});
 const binQuery = z.enum(['true', 'false']).optional();
 
 const takeoverInput = z.strictObject({
@@ -254,7 +265,7 @@ const takeoverInput = z.strictObject({
 
 export const appHttp = {
   createAppInput, appInput, settingsInput, lifecycleInput, fieldInput, fieldPatch, layoutInput, option, numbering, lookupInput, relatedInput, tableInput,
-  formLayoutInput, viewInput, defaultViewInput, aclInput, previewInput, publishInput, binQuery, fieldAttributes, actionsInput,
+  formLayoutInput, viewInput, defaultViewInput, aclInput, previewInput, publishInput, compareInput, dependencyInput, binQuery, fieldAttributes, actionsInput,
   takeoverInput,
 };
 
@@ -1334,12 +1345,39 @@ export class AppSchemaService {
     return result;
   }
 
-  async publish(context: TenantContext, appId: string, migration?: MigrationStrategy, transaction?: TenantTransaction) {
+  async publish(context: TenantContext, appId: string, migration?: MigrationStrategy, transaction?: TenantTransaction,
+    guard?: { expectedBaseVersion?: number; acknowledgeLowRiskUnknowns?: string[]; shareWithColleagues?: boolean }) {
     const result = await this.inTransaction(context, transaction, async (tx) => {
       await lockSchemaChanges(tx, context);
       const app = await this.managedApp(tx, context, appId);
       const version = app.draftSchemaVersion;
       if (version === null) throw new ConflictException('No draft to publish');
+      if (guard?.expectedBaseVersion !== undefined) {
+        const impact = await this.computeImpact(tx, context, app);
+        if (guard.expectedBaseVersion !== app.publishedSchemaVersion) {
+          throw new ConflictException({ message: 'Publish impact is stale and was recomputed against the current published version', staleImpact: true, impact });
+        }
+        const blocking = (impact.unknowns as { level: string }[]).filter(({ level }) => level === 'blocking');
+        if (blocking.length) {
+          throw new ConflictException({ message: 'Publish is blocked by unverified items', blockingUnknowns: blocking, impact });
+        }
+        const unacknowledged = (impact.unknowns as { id: string; level: string }[])
+          .filter(({ level }) => level === 'low')
+          .filter(({ id }) => !(guard.acknowledgeLowRiskUnknowns ?? []).includes(id));
+        if (unacknowledged.length) {
+          throw new ConflictException({ message: 'Unverified low-risk items require confirmation before publishing', unacknowledgedUnknowns: unacknowledged, impact });
+        }
+      }
+      if (guard?.shareWithColleagues) {
+        const draftSnapshot = await this.getVersion(tx, context, appId, version);
+        const acl = draftSnapshot.aclConfiguration;
+        const has = (layer: 'app' | 'record', action: string) => acl[layer].some((rule) =>
+          rule.action === action && rule.subject.kind === 'everyone');
+        if (!has('app', 'view')) acl.app.push({ id: randomUUID(), action: 'view', subject: { kind: 'everyone' } } as typeof acl.app[number]);
+        if (!has('record', 'view')) acl.record.push({ id: randomUUID(), action: 'view', subject: { kind: 'everyone' }, conditions: [] } as typeof acl.record[number]);
+        if (!has('app', 'create')) acl.app.push({ id: randomUUID(), action: 'create', subject: { kind: 'everyone' } } as typeof acl.app[number]);
+        await tx.update(appVersions).set({ aclConfiguration: acl }).where(this.versionScope(context, appId, version));
+      }
       const previous = await this.getVersion(tx, context, appId, app.publishedSchemaVersion);
       const draft = await this.getVersion(tx, context, appId, version);
       const currentFields = await this.getFields(tx, context, appId, app.publishedSchemaVersion);
@@ -1918,6 +1956,234 @@ export class AppSchemaService {
     });
   }
 
+  /**
+   * Track C (A2): permission comparison. The published side reuses the
+   * existing preview engine verbatim; the draft side evaluates the same
+   * identity x record against the draft ACL through previewVersion.
+   * Indeterminate items are surfaced as their own state, never as allowed.
+   */
+  async comparePermissions(context: TenantContext, appId: string, target: string,
+    selection: { recordId?: string }) {
+    return withTenantTransaction(context, async (tx) => {
+      const app = await this.managedApp(tx, context, appId);
+      const publishedFields = await this.getFields(tx, context, appId, app.publishedSchemaVersion);
+      const published = await this.authorization.preview(tx, context, appId, target,
+        { recordId: selection.recordId }, publishedFields);
+      const draftVersion = app.draftSchemaVersion ?? app.publishedSchemaVersion;
+      const draftFields = draftVersion === app.publishedSchemaVersion ? publishedFields
+        : await this.getFields(tx, context, appId, draftVersion);
+      const draft = await this.authorization.previewVersion(tx, context, appId, target,
+        { recordId: selection.recordId }, draftFields, draftVersion);
+      const state = (side: typeof published | typeof draft, scope: 'app' | 'record', action: string) => {
+        const ind = (side as typeof draft).indeterminate?.some((item) => item.scope === scope && item.action === action);
+        if (ind) return 'indeterminate' as const;
+        return side[scope][action as keyof typeof side[typeof scope]].allowed ? 'allowed' as const : 'denied' as const;
+      };
+      const rows = [
+        ...(['view', 'create', 'edit', 'delete'] as const).map((action) => ({
+          key: `app.${action}`, scope: 'app' as const, action,
+          published: state(published, 'app', action), draft: state(draft, 'app', action),
+          matchedPublished: published.app[action].matched, matchedDraft: draft.app[action].matched,
+        })),
+        ...(['view', 'edit', 'delete'] as const).map((action) => ({
+          key: `record.${action}`, scope: 'record' as const, action,
+          published: state(published, 'record', action), draft: state(draft, 'record', action),
+          matchedPublished: published.record[action].matched, matchedDraft: draft.record[action].matched,
+        })),
+      ].map((row) => ({ ...row, changed: row.published !== row.draft }));
+      return {
+        targetUserId: target, recordId: selection.recordId ?? null,
+        publishedVersion: app.publishedSchemaVersion, draftVersion,
+        published, draft, rows,
+        indeterminate: { published: [] as unknown[], draft: draft.indeterminate },
+        summary: {
+          canViewRecord: { published: state(published, 'record', 'view'), draft: state(draft, 'record', 'view') },
+          canCreate: { published: state(published, 'app', 'create'), draft: state(draft, 'app', 'create') },
+          changedForTarget: rows.some(({ changed }) => changed),
+        },
+      };
+    });
+  }
+
+  /** Track C (A3): publish impact statement, computed from draft vs published. */
+  async publishImpact(context: TenantContext, appId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const app = await this.managedApp(tx, context, appId);
+      return this.computeImpact(tx, context, app);
+    });
+  }
+
+  async computeImpact(tx: TenantTransaction, context: TenantContext, app: typeof apps.$inferSelect) {
+    const appId = app.id;
+    const baseVersion = app.publishedSchemaVersion;
+    const [{ count: totalRecords }] = await tx.select({ count: sql<string>`count(*)::text` }).from(records)
+      .where(and(eq(records.tenantId, context.tenantId), eq(records.appId, appId), isNull(records.deletedAt)));
+    const recordsTotal = Number(totalRecords);
+    const empty = {
+      baseVersion, hasDraft: false, changes: [] as unknown[], permissionChanged: false,
+      affected: { recordsTotal, removedOptionUsage: [] as unknown[], removedFieldValues: [] as unknown[],
+        referencedOnly: [] as unknown[], losingAccessCount: 0, losingAccessUserIds: [] as string[] },
+      unchanged: ['existing-records'], unknowns: [] as unknown[], hasBlockingUnknowns: false, noImpact: true,
+    };
+    if (app.draftSchemaVersion === null) return empty;
+    const draftVersion = app.draftSchemaVersion;
+    const pubFields = await this.getFields(tx, context, appId, baseVersion);
+    const draftFields = await this.getFields(tx, context, appId, draftVersion);
+    const pubSnap = await this.getVersion(tx, context, appId, baseVersion);
+    const draftSnap = await this.getVersion(tx, context, appId, draftVersion);
+    const pubMap = new Map(pubFields.map((field) => [field.fieldId, field]));
+    const draftMap = new Map(draftFields.map((field) => [field.fieldId, field]));
+    const formulaRefs = formulaReferences(draftFields);
+    const referencedBy = (fieldId: string) => {
+      const users: string[] = [];
+      for (const [owner, refs] of formulaRefs) if (refs.includes(fieldId) && owner !== fieldId) users.push(owner);
+      for (const field of draftFields) {
+        if (field.lookup?.copies?.some(({ sourceFieldId, targetFieldId }) => sourceFieldId === fieldId || targetFieldId === fieldId)) users.push(field.fieldId);
+        if (field.related?.displayFieldIds?.includes(fieldId)) users.push(field.fieldId);
+      }
+      return [...new Set(users)];
+    };
+    const inViews = (fieldId: string) => JSON.stringify(draftSnap.viewConfiguration).includes(fieldId);
+    const inAclConditions = (fieldId: string) => JSON.stringify(draftSnap.aclConfiguration).includes(fieldId);
+    const changes: Record<string, unknown>[] = [];
+    const referencedOnly: Record<string, unknown>[] = [];
+    const removedOptionUsage: Record<string, unknown>[] = [];
+    const removedFieldValues: Record<string, unknown>[] = [];
+    const unknowns: Record<string, unknown>[] = [];
+    const countWhere = async (clause: ReturnType<typeof sql>) => {
+      const [{ count }] = await tx.select({ count: sql<string>`count(*)::text` }).from(records).where(and(
+        eq(records.tenantId, context.tenantId), eq(records.appId, appId), isNull(records.deletedAt), clause));
+      return Number(count);
+    };
+    for (const field of pubFields) {
+      const next = draftMap.get(field.fieldId);
+      if (!next) {
+        changes.push({ kind: 'field-removed', fieldId: field.fieldId, name: field.name });
+        const withValue = await countWhere(sql`(${records.data} ->> ${field.fieldId}::text) IS NOT NULL AND (${records.data} ->> ${field.fieldId}::text) <> ''`);
+        if (withValue) removedFieldValues.push({ fieldId: field.fieldId, name: field.name, recordCount: withValue });
+        const refs = referencedBy(field.fieldId);
+        if (refs.length) referencedOnly.push({ fieldId: field.fieldId, name: field.name,
+          referencedBy: refs.map((id) => draftMap.get(id)?.name ?? pubMap.get(id)?.name ?? id), note: 'referenced-not-modified' });
+        continue;
+      }
+      const removedOptions = field.options.filter((option) => !next.options.some((candidate) => candidate.value === option.value));
+      for (const option of removedOptions) {
+        changes.push({ kind: 'option-removed', fieldId: field.fieldId, name: field.name, optionValue: option.value, optionLabel: option.label });
+        const used = await countWhere(sql`(${records.data} ->> ${field.fieldId}::text) = ${option.value}`);
+        if (used) removedOptionUsage.push({ fieldId: field.fieldId, name: field.name, optionValue: option.value, optionLabel: option.label, recordCount: used });
+      }
+      const addedOptions = next.options.filter((option) => !field.options.some((candidate) => candidate.value === option.value));
+      for (const option of addedOptions) changes.push({ kind: 'option-added', fieldId: field.fieldId, name: field.name, optionValue: option.value, optionLabel: option.label });
+      if (field.name !== next.name) {
+        const refs = referencedBy(field.fieldId);
+        const labelOnly = !refs.length && !inViews(field.fieldId) && !inAclConditions(field.fieldId)
+          && field.type === next.type && JSON.stringify(field.options) === JSON.stringify(next.options);
+        changes.push({ kind: 'field-renamed', fieldId: field.fieldId, name: next.name, previousName: field.name, labelOnly });
+        if (inViews(field.fieldId)) unknowns.push({ id: `view-reference:${field.fieldId}`, level: 'low', category: 'other',
+          object: field.fieldId, message: `Field ${next.name} is referenced by a view; the view display after the rename could not be fully verified` });
+      }
+      if (field.required !== next.required) changes.push({ kind: 'required-changed', fieldId: field.fieldId, name: next.name, required: next.required });
+      if (field.type !== next.type) changes.push({ kind: 'type-changed', fieldId: field.fieldId, name: next.name, fromType: field.type, toType: next.type });
+    }
+    for (const field of draftFields) if (!pubMap.has(field.fieldId)) changes.push({ kind: 'field-added', fieldId: field.fieldId, name: field.name });
+    const permissionChanged = JSON.stringify(pubSnap.aclConfiguration) !== JSON.stringify(draftSnap.aclConfiguration);
+    if (permissionChanged) changes.push({ kind: 'acl-changed' });
+    if (JSON.stringify(pubSnap.formLayout) !== JSON.stringify(draftSnap.formLayout)) changes.push({ kind: 'layout-changed' });
+    // Access unknowns: draft record rules keyed on a record field whose value
+    // is empty on some records cannot be fully determined -> blocking.
+    const draftTypes = new Map(draftFields.map((field) => [field.fieldId, field]));
+    for (const rule of draftSnap.aclConfiguration.record) {
+      const subject = rule.subject as { kind: string; id?: string };
+      if (['user-field', 'organization-field', 'group-field'].includes(subject.kind) && subject.id) {
+        if (!draftTypes.has(subject.id)) {
+          unknowns.push({ id: `access-indeterminate:${subject.id}`, level: 'blocking', category: 'access',
+            object: subject.id, message: 'A record permission rule references a field that no longer exists; who can access the records cannot be verified' });
+        } else {
+          const emptyCount = await countWhere(sql`COALESCE((${records.data} ->> ${subject.id}::text), '') = ''`);
+          if (emptyCount) unknowns.push({ id: `access-indeterminate:${subject.id}`, level: 'blocking', category: 'access',
+            object: subject.id, message: `${emptyCount} records have no value in the field that decides who can access them; access for those records cannot be verified` });
+        }
+      }
+    }
+    // Cross-app unknowns: another app referencing a removed field of this app
+    // cannot be verified for write-back behaviour from here.
+    const removedIds = pubFields.filter((field) => !draftMap.has(field.fieldId)).map(({ fieldId }) => fieldId);
+    if (removedIds.length) {
+      const inbound = await inboundReferences(tx, context, this, this.authorization, appId, pubFields, draftFields);
+      for (const problem of inbound as { fieldId?: string; dependentAppId?: string }[]) {
+        if (problem.fieldId && removedIds.includes(problem.fieldId)) {
+          unknowns.push({ id: `cross-app:${problem.fieldId}`, level: 'blocking', category: 'cross-app',
+            object: problem.fieldId, dependentAppId: problem.dependentAppId,
+            message: 'Another application references the removed field; whether it would write back incorrectly cannot be verified from this application' });
+        }
+      }
+    }
+    // Losing access: per-member visible-record counts, published vs draft ACL.
+    let losingAccessUserIds: string[] = [];
+    if (permissionChanged) {
+      const members = await tx.select({ userId: tenantMembers.userId, isAdmin: tenantMembers.isAdmin }).from(tenantMembers)
+        .where(and(eq(tenantMembers.tenantId, context.tenantId), isNull(tenantMembers.disabledAt)));
+      const visibleCount = async (targetId: string, version: number, fields: typeof pubFields, acl: typeof pubSnap.aclConfiguration) => {
+        const principal = await this.authorization.principal(tx, { tenantId: context.tenantId, userId: targetId });
+        const access = { principal, acl, types: new Map(fields.map((field) => [field.fieldId, field.type])), formulaRefs: formulaReferences(fields) };
+        const scope = this.authorization.recordScope(access, 'view');
+        const [{ count }] = await tx.select({ count: sql<string>`count(*)::text` }).from(records).where(and(
+          eq(records.tenantId, context.tenantId), eq(records.appId, appId), isNull(records.deletedAt), scope));
+        return Number(count);
+      };
+      for (const member of members) {
+        if (member.isAdmin) continue;
+        const before = await visibleCount(member.userId, baseVersion, pubFields, pubSnap.aclConfiguration);
+        const after = await visibleCount(member.userId, draftVersion, draftFields, draftSnap.aclConfiguration);
+        if (after < before) losingAccessUserIds.push(member.userId);
+      }
+    }
+    const unchanged: string[] = ['existing-records'];
+    if (JSON.stringify(pubSnap.chartConfiguration) === JSON.stringify(draftSnap.chartConfiguration)) unchanged.push('charts');
+    if (JSON.stringify(pubSnap.categoryConfiguration) === JSON.stringify(draftSnap.categoryConfiguration)) unchanged.push('categories');
+    const hasBlockingUnknowns = unknowns.some(({ level }) => level === 'blocking');
+    const noImpact = changes.every((change) => change.labelOnly === true)
+      && !removedOptionUsage.length && !removedFieldValues.length && !unknowns.length && !permissionChanged;
+    return {
+      baseVersion, hasDraft: true, changes, permissionChanged,
+      affected: { recordsTotal, removedOptionUsage, removedFieldValues, referencedOnly,
+        losingAccessCount: losingAccessUserIds.length, losingAccessUserIds },
+      unchanged, unknowns, hasBlockingUnknowns, noImpact,
+    };
+  }
+
+  /** Track C: named dependencies for a field/option at delete initiation time. */
+  async draftDependencies(context: TenantContext, appId: string, input: { fieldId: string; optionValue?: string }) {
+    return withTenantTransaction(context, async (tx) => {
+      const app = await this.managedApp(tx, context, appId);
+      const version = app.draftSchemaVersion ?? app.publishedSchemaVersion;
+      const fields = await this.getFields(tx, context, appId, version);
+      const snapshot = await this.getVersion(tx, context, appId, version);
+      const field = fields.find(({ fieldId }) => fieldId === input.fieldId);
+      if (!field) throw new NotFoundException();
+      const affected: Record<string, unknown>[] = [];
+      const formulaRefs = formulaReferences(fields);
+      for (const [owner, refs] of formulaRefs) if (refs.includes(input.fieldId) && owner !== input.fieldId) {
+        affected.push({ kind: 'formula', name: fields.find(({ fieldId }) => fieldId === owner)?.name ?? owner, fieldId: owner });
+      }
+      for (const other of fields) {
+        if (other.lookup?.copies?.some(({ sourceFieldId, targetFieldId }) => sourceFieldId === input.fieldId || targetFieldId === input.fieldId)) {
+          affected.push({ kind: 'lookup', name: other.name, fieldId: other.fieldId });
+        }
+        if (other.related?.displayFieldIds?.includes(input.fieldId)) affected.push({ kind: 'related', name: other.name, fieldId: other.fieldId });
+      }
+      if (JSON.stringify(snapshot.viewConfiguration).includes(input.fieldId)) affected.push({ kind: 'view', name: 'view' });
+      if (JSON.stringify(snapshot.aclConfiguration).includes(input.fieldId)) affected.push({ kind: 'permission', name: 'permission-rule' });
+      const clause = input.optionValue
+        ? sql`(${records.data} ->> ${input.fieldId}::text) = ${input.optionValue}`
+        : sql`(${records.data} ->> ${input.fieldId}::text) IS NOT NULL AND (${records.data} ->> ${input.fieldId}::text) <> ''`;
+      const [{ count }] = await tx.select({ count: sql<string>`count(*)::text` }).from(records).where(and(
+        eq(records.tenantId, context.tenantId), eq(records.appId, appId), isNull(records.deletedAt), clause));
+      return { fieldId: input.fieldId, name: field.name, optionValue: input.optionValue ?? null,
+        affected, recordCount: Number(count), hasDependencies: affected.length > 0 || Number(count) > 0 };
+    });
+  }
+
   async previewPermissions(context: TenantContext, appId: string, target: string,
     selection: { recordId?: string; conditions?: z.infer<typeof conditions> }) {
     try {
@@ -2188,10 +2454,29 @@ export class AppSchemaController {
     return this.schemas.previewPermissions(context, parseInput(identifier, id), userId, selection);
   }
 
+  @Post(':appId/permissions/compare')
+  compare(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown) {
+    const { userId, recordId } = parseInput(compareInput, body);
+    return this.schemas.comparePermissions(context, parseInput(identifier, id), userId, { recordId });
+  }
+
+  @Post(':appId/publish/impact')
+  @AllowApiToken('manage')
+  publishImpact(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string) {
+    return this.schemas.publishImpact(context, parseInput(identifier, id));
+  }
+
+  @Post(':appId/draft/dependencies')
+  @AllowApiToken('manage')
+  draftDependencies(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown) {
+    return this.schemas.draftDependencies(context, parseInput(identifier, id), parseInput(dependencyInput, body));
+  }
+
   @Post(':appId/publish')
   @AllowApiToken('manage')
   publish(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown) {
-    const { migration } = parseInput(publishInput, body ?? {});
-    return this.schemas.publish(context, parseInput(identifier, id), migration);
+    const { migration, expectedBaseVersion, acknowledgeLowRiskUnknowns, shareWithColleagues } = parseInput(publishInput, body ?? {});
+    return this.schemas.publish(context, parseInput(identifier, id), migration, undefined,
+      { expectedBaseVersion, acknowledgeLowRiskUnknowns, shareWithColleagues });
   }
 }

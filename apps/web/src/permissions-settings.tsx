@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, appPath, json, message, type App, type Field, type Session } from './api';
 import type { DirectoryData } from './directory';
 import { Conditions } from './conditions';
+import { PermissionCompare, type CompareResult } from './permission-compare';
 
 type Layer = keyof AclConfiguration;
 type Rule<L extends Layer> = Omit<AclConfiguration[L][number], 'id'>;
@@ -36,7 +37,7 @@ function Subject({ subject, fields, directory, allowField, onChange }: {
   return <>
     <label>{t('f1PermissionSubjectType')} <select value={subject.kind} onChange={(event) =>
       onChange(subjectForKind(event.target.value as RecordSubject['kind']))}>
-      {choices.map((kind) => <option key={kind} value={kind}>{kind}</option>)}
+      {choices.map((kind) => <option key={kind} value={kind}>{t(subjectLabelKeys[kind as keyof typeof subjectLabelKeys] ?? 'tcSubjectUser')}</option>)}
     </select></label>
     {!needsId ? null : directoryOptions ? <label>{t('f1PermissionSubject')} <select aria-label={t('f1PermissionSubject')} value={'id' in subject ? subject.id : ''} required onChange={(event) => onChange({ ...subject, id: event.target.value } as RecordSubject)}>
       <option value="">{t('f1SelectSubject')}</option>
@@ -46,10 +47,20 @@ function Subject({ subject, fields, directory, allowField, onChange }: {
   </>;
 }
 
+const actionLabelKeys = {
+  view: 'tcActionView', create: 'tcActionCreate', edit: 'tcActionEdit', delete: 'tcActionDelete',
+  import: 'tcActionImport', export: 'tcActionExport', manage: 'tcActionManage', 'workflow-repair': 'tcActionWorkflowRepair',
+} as const;
+const subjectLabelKeys = {
+  user: 'tcSubjectUser', organization: 'tcSubjectOrganization', group: 'tcSubjectGroup', everyone: 'tcSubjectEveryone',
+  creator: 'tcSubjectCreator', 'user-field': 'tcSubjectUserField', 'organization-field': 'tcSubjectOrganizationField',
+  'group-field': 'tcSubjectGroupField',
+} as const;
+
 function Actions<T extends string>({ actions, value, onChange }: { actions: readonly T[]; value: T; onChange: (value: T) => void }) {
   const { t } = useLanguage();
   return <label>{t('f1WorkflowAction')} <select value={value} onChange={(event) => onChange(event.target.value as T)}>
-    {actions.map((action) => <option key={action} value={action}>{action}</option>)}
+    {actions.map((action) => <option key={action} value={action}>{t(actionLabelKeys[action as keyof typeof actionLabelKeys] ?? 'tcActionView')}</option>)}
   </select></label>;
 }
 
@@ -66,6 +77,10 @@ export function PermissionsSettings({ app, fields, session, refresh }: {
   const [preview, setPreview] = useState<Preview>();
   const [mode, setMode] = useState<'app' | 'record' | 'conditions'>('record');
   const [conditions, setConditions] = useState<ViewCondition[]>([]);
+  const [compare, setCompare] = useState<CompareResult>();
+  const [compareUser, setCompareUser] = useState('');
+  const [compareRecord, setCompareRecord] = useState('');
+  const [recheckStatus, setRecheckStatus] = useState('');
 
   useEffect(() => {
     void api<AclConfiguration>(root + '/draft/acl', session.token).then((result) => {
@@ -155,6 +170,53 @@ export function PermissionsSettings({ app, fields, session, refresh }: {
       </fieldset>
       <button type="submit" disabled={busy}>{t('f1SavePermissionsDraft')}</button>
     </form>}
+    <div className="inline">
+      <button type="button" disabled={!acl} onClick={() => {
+        const base = acl ?? empty;
+        setAcl({
+          ...base,
+          app: [
+            { action: 'view', subject: { kind: 'everyone' } },
+            { action: 'create', subject: { kind: 'everyone' } },
+          ],
+          record: [{ action: 'view', subject: { kind: 'everyone' }, conditions: [] }],
+        });
+        setStatus(t('tcPresetApplied'));
+      }}>{t('tcPresetColleagues')}</button>
+    </div>
+    <form className="stack" onSubmit={(event) => {
+      event.preventDefault();
+      void run(async () => {
+        setRecheckStatus('');
+        setCompare(await api<CompareResult>(root + '/permissions/compare', session.token, json('POST', {
+          userId: compareUser, ...(compareRecord && { recordId: compareRecord }),
+        })));
+      });
+    }}>
+      <h3>{t('tcCompareTitle')}</h3>
+      {directory ? <label>{t('f1TargetUser')} <select value={compareUser} required onChange={(event) => setCompareUser(event.target.value)}>
+        <option value="">{t('f1SelectUser')}</option>
+        {directory.members.filter(({ disabledAt }) => !disabledAt).map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+      </select></label> : <label>{t('f1TargetUserId')} <input value={compareUser} required onChange={(event) => setCompareUser(event.target.value)} /></label>}
+      <label>{t('f1RecordId')} <input value={compareRecord} onChange={(event) => setCompareRecord(event.target.value)} /></label>
+      <button disabled={busy}>{t('tcCompareTitle')}</button>
+    </form>
+    {compare && <>
+      <PermissionCompare result={compare} isManager={Boolean(session.profile.isAdmin)}
+        targetLabel={directory?.members.find(({ id }) => id === compare.targetUserId)?.label ?? compare.targetUserId} />
+      <div className="inline">
+        <button type="button" disabled={busy} onClick={() => void run(async () => {
+          const again = await api<CompareResult>(root + '/permissions/compare', session.token, json('POST', {
+            userId: compare.targetUserId, ...(compare.recordId && { recordId: compare.recordId }),
+          }));
+          const mismatch = compare.rows.some((row) => row.draft !== 'indeterminate'
+            && again.rows.find(({ key }) => key === row.key)?.published !== row.draft);
+          setCompare(again);
+          setRecheckStatus(mismatch ? t('tcRecheckMismatch') : t('tcRecheckOk'));
+        })}>{t('tcRecheck')}</button>
+        {recheckStatus && <p role="status">{recheckStatus}</p>}
+      </div>
+    </>}
     <form className="stack" onSubmit={evaluate}>
       <h3>{t('f1PreviewPermissions')}</h3>
       {directory ? <label>{t('f1TargetUser')} <select name="user" required><option value="">{t('f1SelectUser')}</option>
