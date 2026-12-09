@@ -867,30 +867,37 @@ export class AppSchemaService {
         const definitions = await this.getFields(tx, context, appId, source.publishedSchemaVersion);
         const fieldMapping = new Map(definitions.flatMap(({ fieldId, table }) =>
           [fieldId, ...(table?.fields.map((child) => child.fieldId) ?? [])]).map((id) => [id, randomUUID()]));
-        for (const { fieldId, code, name, type, required, uniqueValue, options, autoNumber, searchMode, formula, layoutElement, attributes, lookup, related, table } of definitions) {
-          const copiedId = fieldMapping.get(fieldId)!;
-          const rowFields = fieldMapping;
-          await tx.insert(fields).values({
-            ...identity, fieldId: copiedId, code, name, type, required, uniqueValue, options, searchMode, layoutElement, attributes, introducedIn: 1,
-            table: table && { ...table, fields: table.fields.map((child) => ({
-              ...child, fieldId: rowFields.get(child.fieldId)!,
-              formula: child.formula ? mapFormulaReferences(child.formula, (id) => rowFields.get(id)!) : null,
-            })) },
-            related: related && { ...related, localFieldId: fieldMapping.get(related.localFieldId)! },
-            lookup: lookup && {
-              ...lookup,
-              localKeyFieldId: fieldMapping.get(lookup.localKeyFieldId)!,
-              copies: lookup.copies.map((entry) => ({ ...entry, targetFieldId: fieldMapping.get(entry.targetFieldId)! })),
-            },
-            formula: formula ? mapFormulaReferences(formula, (id) => fieldMapping.get(id)!) : undefined,
-            autoNumber: autoNumber && {
-              ...autoNumber, scopeFieldId: autoNumber.scopeFieldId && fieldMapping.get(autoNumber.scopeFieldId)!,
-            },
-          });
-          if (source.titleFieldId === fieldId) copy.titleFieldId = copiedId;
-        }
-        if (copy.titleFieldId) await tx.update(apps).set({ titleFieldId: copy.titleFieldId })
-          .where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, copy.id)));
+        // The field rows are inserted AFTER the version row below: fields
+        // carry a foreign key to app_versions (introduced_in), so the
+        // complete v1 row must exist first. All components are computed
+        // from the source snapshot and the pre-generated field mapping,
+        // never from the copy's own half-written state.
+        const insertCopiedFields = async () => {
+          for (const { fieldId, code, name, type, required, uniqueValue, options, autoNumber, searchMode, formula, layoutElement, attributes, lookup, related, table } of definitions) {
+            const copiedId = fieldMapping.get(fieldId)!;
+            const rowFields = fieldMapping;
+            await tx.insert(fields).values({
+              ...identity, fieldId: copiedId, code, name, type, required, uniqueValue, options, searchMode, layoutElement, attributes, introducedIn: 1,
+              table: table && { ...table, fields: table.fields.map((child) => ({
+                ...child, fieldId: rowFields.get(child.fieldId)!,
+                formula: child.formula ? mapFormulaReferences(child.formula, (id) => rowFields.get(id)!) : null,
+              })) },
+              related: related && { ...related, localFieldId: fieldMapping.get(related.localFieldId)! },
+              lookup: lookup && {
+                ...lookup,
+                localKeyFieldId: fieldMapping.get(lookup.localKeyFieldId)!,
+                copies: lookup.copies.map((entry) => ({ ...entry, targetFieldId: fieldMapping.get(entry.targetFieldId)! })),
+              },
+              formula: formula ? mapFormulaReferences(formula, (id) => fieldMapping.get(id)!) : undefined,
+              autoNumber: autoNumber && {
+                ...autoNumber, scopeFieldId: autoNumber.scopeFieldId && fieldMapping.get(autoNumber.scopeFieldId)!,
+              },
+            });
+            if (source.titleFieldId === fieldId) copy.titleFieldId = copiedId;
+          }
+          if (copy.titleFieldId) await tx.update(apps).set({ titleFieldId: copy.titleFieldId })
+            .where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, copy.id)));
+        };
         const sourceViews = await this.getViews(tx, context, appId, source.publishedSchemaVersion);
         const viewMapping = new Map(sourceViews.views.map(({ id }) => [id, randomUUID()]));
         const remap = <T extends { fieldId: string }>(value: T): T => ({
@@ -979,6 +986,7 @@ export class AppSchemaService {
             actions: copiedActions,
           },
         }), { kind: 'copy', baseline: { appId, version: source.publishedSchemaVersion } });
+        await insertCopiedFields();
         return { ...copy, outcome };
       });
     } catch (error) {
@@ -1105,71 +1113,6 @@ export class AppSchemaService {
       const created = { id: createdId };
       const identity = { tenantId: context.tenantId, appId: created.id };
 
-      for (const field of structure.fields) {
-        const { fieldId, code: fieldCode, name, required, uniqueValue, options, autoNumber,
-          searchMode, formula, layoutElement, attributes, table } = field;
-        let type: FieldDefinition['type'] = field.type;
-        let lookup = field.lookup ?? null;
-        let related = field.related ?? null;
-        if (lookup) {
-          if (sourceIds.has(lookup.appId)) {
-            const targetMapping = fieldMappings.get(lookup.appId)!;
-            lookup = remapPresentation({
-              ...lookup,
-              appId: appMapping.get(lookup.appId)!,
-              keyFieldId: targetMapping.get(lookup.keyFieldId)!,
-              copies: lookup.copies.map((entry) => ({
-                ...entry, sourceFieldId: targetMapping.get(entry.sourceFieldId)!,
-              })),
-            }, targetMapping);
-          } else {
-            outcome.convertedFields.push({
-              appCode: code, fieldCode, fieldName: name,
-              reason: 'Lookup target application is outside the template; converted to a text field',
-            });
-            type = 'text'; lookup = null;
-          }
-        }
-        if (related) {
-          if (sourceIds.has(related.appId)) {
-            const targetMapping = fieldMappings.get(related.appId)!;
-            related = remapPresentation({
-              ...related,
-              appId: appMapping.get(related.appId)!,
-              matchFieldId: targetMapping.get(related.matchFieldId)!,
-            }, targetMapping);
-          } else {
-            outcome.convertedFields.push({
-              appCode: code, fieldCode, fieldName: name,
-              reason: 'Related-records target application is outside the template; converted to a text field',
-            });
-            type = 'text'; related = null;
-          }
-        }
-        const rowFields = fieldMapping;
-        await tx.insert(fields).values({
-          ...identity, fieldId: fieldMapping.get(fieldId)!, code: fieldCode, name, type,
-          required, uniqueValue, options, searchMode, layoutElement, attributes, introducedIn: 1,
-          table: table && { ...table, fields: table.fields.map((child) => ({
-            ...child, fieldId: rowFields.get(child.fieldId)!,
-            formula: child.formula ? mapFormulaReferences(child.formula, (id) => rowFields.get(id)!) : null,
-          })) },
-          related: related && { ...related, localFieldId: fieldMapping.get(related.localFieldId)! },
-          lookup: lookup && {
-            ...lookup,
-            localKeyFieldId: fieldMapping.get(lookup.localKeyFieldId)!,
-            copies: lookup.copies.map((entry) => ({ ...entry, targetFieldId: fieldMapping.get(entry.targetFieldId)! })),
-          },
-          formula: formula ? mapFormulaReferences(formula, (id) => fieldMapping.get(id)!) : undefined,
-          autoNumber: autoNumber && {
-            ...autoNumber, scopeFieldId: autoNumber.scopeFieldId && fieldMapping.get(autoNumber.scopeFieldId)!,
-          },
-        });
-        if (structure.titleFieldId === fieldId) {
-          await tx.update(apps).set({ titleFieldId: fieldMapping.get(fieldId)! })
-            .where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, created.id)));
-        }
-      }
 
       const viewMapping = new Map(structure.views.views.map(({ id }) => [id, randomUUID()]));
       const remap = <T extends { fieldId: string }>(value: T): T => ({
@@ -1259,6 +1202,72 @@ export class AppSchemaService {
           actions: keptActions,
         },
       }), { kind: 'template', baseline: { appId: structure.sourceAppId, version: structure.sourceVersion } });
+
+      for (const field of structure.fields) {
+        const { fieldId, code: fieldCode, name, required, uniqueValue, options, autoNumber,
+          searchMode, formula, layoutElement, attributes, table } = field;
+        let type: FieldDefinition['type'] = field.type;
+        let lookup = field.lookup ?? null;
+        let related = field.related ?? null;
+        if (lookup) {
+          if (sourceIds.has(lookup.appId)) {
+            const targetMapping = fieldMappings.get(lookup.appId)!;
+            lookup = remapPresentation({
+              ...lookup,
+              appId: appMapping.get(lookup.appId)!,
+              keyFieldId: targetMapping.get(lookup.keyFieldId)!,
+              copies: lookup.copies.map((entry) => ({
+                ...entry, sourceFieldId: targetMapping.get(entry.sourceFieldId)!,
+              })),
+            }, targetMapping);
+          } else {
+            outcome.convertedFields.push({
+              appCode: code, fieldCode, fieldName: name,
+              reason: 'Lookup target application is outside the template; converted to a text field',
+            });
+            type = 'text'; lookup = null;
+          }
+        }
+        if (related) {
+          if (sourceIds.has(related.appId)) {
+            const targetMapping = fieldMappings.get(related.appId)!;
+            related = remapPresentation({
+              ...related,
+              appId: appMapping.get(related.appId)!,
+              matchFieldId: targetMapping.get(related.matchFieldId)!,
+            }, targetMapping);
+          } else {
+            outcome.convertedFields.push({
+              appCode: code, fieldCode, fieldName: name,
+              reason: 'Related-records target application is outside the template; converted to a text field',
+            });
+            type = 'text'; related = null;
+          }
+        }
+        const rowFields = fieldMapping;
+        await tx.insert(fields).values({
+          ...identity, fieldId: fieldMapping.get(fieldId)!, code: fieldCode, name, type,
+          required, uniqueValue, options, searchMode, layoutElement, attributes, introducedIn: 1,
+          table: table && { ...table, fields: table.fields.map((child) => ({
+            ...child, fieldId: rowFields.get(child.fieldId)!,
+            formula: child.formula ? mapFormulaReferences(child.formula, (id) => rowFields.get(id)!) : null,
+          })) },
+          related: related && { ...related, localFieldId: fieldMapping.get(related.localFieldId)! },
+          lookup: lookup && {
+            ...lookup,
+            localKeyFieldId: fieldMapping.get(lookup.localKeyFieldId)!,
+            copies: lookup.copies.map((entry) => ({ ...entry, targetFieldId: fieldMapping.get(entry.targetFieldId)! })),
+          },
+          formula: formula ? mapFormulaReferences(formula, (id) => fieldMapping.get(id)!) : undefined,
+          autoNumber: autoNumber && {
+            ...autoNumber, scopeFieldId: autoNumber.scopeFieldId && fieldMapping.get(autoNumber.scopeFieldId)!,
+          },
+        });
+        if (structure.titleFieldId === fieldId) {
+          await tx.update(apps).set({ titleFieldId: fieldMapping.get(fieldId)! })
+            .where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, created.id)));
+        }
+      }
 
       if (structure.workflow) {
         let stripped = 0;
