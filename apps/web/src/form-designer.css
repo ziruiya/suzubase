@@ -270,6 +270,13 @@
   flex: 1 1 100%;
 }
 
+.quick-add-options-actions {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+
 .quick-add .error {
   flex: 1 1 100%;
   margin: 0;

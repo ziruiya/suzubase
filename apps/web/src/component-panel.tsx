@@ -84,6 +84,10 @@ function QuickAddBar({ busy, onQuickAdd }: { busy: boolean; onQuickAdd: QuickAdd
           void submit();
         }
       }} />}
+    {showOptions && <div className="quick-add-options-actions">
+      <button type="button" className="primary" disabled={busy} onClick={() => void submit()}>{t('quickAddOptionsConfirm')}</button>
+      <small className="muted">{t('quickAddOptionsShortcutHint')}</small>
+    </div>}
     {nameError && <p className="error" role="alert">{t('quickAddNameRequired')}</p>}
   </section>;
 }

@@ -88,7 +88,7 @@ async function runJourney(spec) {
       }
       if (field.options) {
         await fill(quickOptions, field.options.join('\n'), 'quick-add options ' + field.name);
-        await key('Control+Enter', 'quick-add commit with options ' + field.name);
+        await click(btn('選択肢を確定'), 'quick-add commit with options ' + field.name);
       } else {
         await key('Enter', 'quick-add ' + field.name);
       }

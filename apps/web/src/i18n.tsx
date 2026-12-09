@@ -1372,6 +1372,8 @@ const messages = {
   quickAddTypeLabel: ['種類', '类型'],
   quickAddOptionsLabel: ['選択肢（1行に1つ）', '选项（一行一项）'],
   quickAddOptionsHint: ['カット\nカラー\nパーマ', '剪发\n染发\n烫发'],
+  quickAddOptionsConfirm: ['選択肢を確定', '确定选项'],
+  quickAddOptionsShortcutHint: ['Ctrl+Enterでも確定できます', '也可按 Ctrl+Enter 确定'],
   quickAddBtn: ['追加', '添加'],
   quickAddedNotice: ['「{name}」を追加しました', '已添加「{name}」'],
   quickAddUndo: ['取り消す', '撤销'],
