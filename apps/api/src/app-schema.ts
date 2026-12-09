@@ -265,14 +265,22 @@ const DISPLAY_COMPONENTS = [
 ] as const satisfies readonly CarriedComponent[];
 
 const rollbackDisplayInput = z.strictObject({
+  // M-04(a): the confirmation is bound to the exact current/target pair
+  // the administrator saw at preflight. Both are required; the service
+  // re-resolves the target inside its lock and rejects any mismatch.
+  expectedCurrentVersion: z.number().int().positive(),
+  expectedTargetVersion: z.number().int().positive(),
   componentDispositions: z.array(z.strictObject({
     component: z.enum(DISPLAY_COMPONENTS),
     disposition: z.enum(['keep-current', 'from-target']),
     // The version the administrator saw when confirming (design section 9.2
-    // records sourceVersion per entry); the service rejects a stale one.
-    sourceVersion: z.number().int().positive().optional(),
+    // records sourceVersion per entry). M-04(a): required -- omitting it
+    // previously skipped the staleness check entirely.
+    sourceVersion: z.number().int().positive(),
   })).max(5).optional(),
 });
+
+export type RollbackDisplayInput = z.infer<typeof rollbackDisplayInput>;
 
 export const appHttp = {
   createAppInput, appInput, settingsInput, lifecycleInput, fieldInput, fieldPatch, layoutInput, option, numbering, lookupInput, relatedInput, tableInput,
@@ -285,7 +293,11 @@ type AppVersionRow = typeof appVersions.$inferSelect;
 
 export interface AppStructureSnapshot {
   sourceAppId: string;
-  sourceVersion: number;
+  /** Null only for legacy template snapshots whose stored JSON predates
+   * this field (M-07): the source version is then unknown and must never
+   * be fabricated. Fresh snapshots from readPublishedStructure always
+   * carry a number. */
+  sourceVersion: number | null;
   code: string;
   name: string;
   titleFieldId: string | null;
@@ -298,6 +310,19 @@ export interface AppStructureSnapshot {
   charts: AppVersionRow['chartConfiguration'];
   notifications: AppVersionRow['notificationRules'];
   workflow: { states: WorkflowState[]; actions: WorkflowAction[] } | null;
+  /** M-07: set only by normalizeTemplateSnapshot (space-templates.ts) when
+   * the stored template JSON never recorded one or more of the hotfix
+   * snapshot components. The listed components were filled with the safe
+   * empty shape purely so the build cannot crash; their historical state
+   * is unverifiable, so the classification stays 'legacy-unverifiable'
+   * and the gap is disclosed on the built app's birth audit trail. */
+  templateProvenance?: {
+    classification: 'legacy-unverifiable';
+    /** Snapshot keys never recorded: 'chartConfiguration',
+     * 'notificationRules' and/or 'sourceVersion'. */
+    missingComponents: string[];
+    sourceVersionUnknown: boolean;
+  };
 }
 
 export interface ComponentCarryEntry {
@@ -318,6 +343,16 @@ export interface SpaceTemplateBuildOutcome {
   /** Carried but deliberately neutralised (disabled notification rules,
    * disabled chart schedules, unbound chart views). */
   carriedDisabled: ComponentCarryEntry[];
+  /** M-07: apps built from a legacy template snapshot whose stored JSON
+   * never recorded the listed components. Those components were built
+   * empty for safety; this list is the disclosure that they are missing
+   * (unverifiable), not explicitly empty in the source. */
+  legacyTemplateApps: {
+    appCode: string;
+    sourceAppId: string;
+    missingComponents: string[];
+    sourceVersionUnknown: boolean;
+  }[];
 }
 
 export interface CopyOutcome {
@@ -1069,7 +1104,7 @@ export class AppSchemaService {
       .where(eq(apps.tenantId, context.tenantId))).map((row) => row.code));
     const outcome: SpaceTemplateBuildOutcome = {
       apps: [], convertedFields: [], droppedActions: [], strippedAssignees: [],
-      notCarried: [], carriedDisabled: [],
+      notCarried: [], carriedDisabled: [], legacyTemplateApps: [],
     };
     // Field ids are pre-generated, so every app's field mapping exists
     // before any row is written: cross-app references resolve at insert
@@ -1174,8 +1209,12 @@ export class AppSchemaService {
       const workflowActionIdMap = new Map(
         (structure.workflow?.actions ?? []).map((action) => [action.id, randomUUID()]),
       );
-      const chartsCarry = remapChartsForCarry(structure.charts, fieldMapping, viewMapping, context.userId);
-      const notificationsCarry = remapNotificationsForCarry(structure.notifications, fieldMapping,
+      // M-07 defence in depth: template callers pass structures through
+      // normalizeTemplateSnapshot, which guarantees these fields; the
+      // nullish fallbacks keep any direct caller from ever traversing
+      // undefined here (the original TypeError path).
+      const chartsCarry = remapChartsForCarry(structure.charts ?? { charts: [] }, fieldMapping, viewMapping, context.userId);
+      const notificationsCarry = remapNotificationsForCarry(structure.notifications ?? [], fieldMapping,
         structure.workflow ? {
           actionIdMap: workflowActionIdMap,
           stateCodes: new Set(structure.workflow.states.map((state) => state.code)),
@@ -1192,6 +1231,13 @@ export class AppSchemaService {
         ...chartsCarry.carriedDisabled.map((entry) => ({ ...entry, appCode: code })),
         ...notificationsCarry.carriedDisabled.map((entry) => ({ ...entry, appCode: code })),
       );
+      if (structure.templateProvenance) {
+        outcome.legacyTemplateApps.push({
+          appCode: code, sourceAppId: structure.sourceAppId,
+          missingComponents: structure.templateProvenance.missingComponents,
+          sourceVersionUnknown: structure.templateProvenance.sourceVersionUnknown,
+        });
+      }
       await insertVersionRow(tx, {
         tenantId: context.tenantId, spaceId, appId: created.id, actorId: context.userId,
       }, buildVersionRow({
@@ -1204,7 +1250,34 @@ export class AppSchemaService {
           notificationRules: notificationsCarry.rules,
           actions: keptActions,
         },
-      }), { kind: 'template', baseline: { appId: structure.sourceAppId, version: structure.sourceVersion } });
+        // M-07: an unknown source version (legacy snapshot) omits the
+        // baseline entirely -- no version number is fabricated. A known
+        // source version keeps the explicit baseline source of record.
+      }), {
+        kind: 'template',
+        ...(structure.sourceVersion != null
+          ? { baseline: { appId: structure.sourceAppId, version: structure.sourceVersion } }
+          : {}),
+      });
+      if (structure.templateProvenance) {
+        // M-07: companion birth-trail disclosure, written in the same
+        // transaction as the app-version.built manifest. The built row's
+        // own completeness proof covers the NEW row only; the SOURCE
+        // stays classified legacy-unverifiable, with the components the
+        // legacy snapshot never recorded named explicitly and the source
+        // version recorded as unknown (null), never invented.
+        await writeVersionAuditEvent(tx, {
+          tenantId: context.tenantId, spaceId, appId: created.id, actorId: context.userId,
+        }, 'app-version.template-source', {
+          version: 1, kind: 'template',
+          source: 'legacy-template-snapshot',
+          classification: 'legacy-unverifiable',
+          sourceAppId: structure.sourceAppId,
+          baselineVersion: structure.sourceVersion,
+          missingComponents: structure.templateProvenance.missingComponents,
+          sourceVersionUnknown: structure.templateProvenance.sourceVersionUnknown,
+        });
+      }
 
       for (const field of structure.fields) {
         const { fieldId, code: fieldCode, name, required, uniqueValue, options, autoNumber,
@@ -1683,22 +1756,106 @@ export class AppSchemaService {
    * "keep current value" for that component, or abandon the rollback.
    * Nothing is ever switched first and explained afterwards.
    */
+  /**
+   * M-03: the rollback target is resolved from the app's actual publish
+   * lineage, never from version-number adjacency (publishedSchemaVersion
+   * - 1 selects an abandoned draft as soon as numbering is non-dense).
+   * Publish evidence -- the version formally became the published version:
+   *  - 'app-version.validated' events: publish writes one per publish
+   *    (draftVersion = the version that went live) and rollbackDisplay
+   *    writes the same proof for the version a rollback puts live;
+   *  - an inaugural birth manifest (kind 'initial' | 'copy' | 'template'):
+   *    those rows are created together with the app row whose
+   *    publishedSchemaVersion points at them, so they were published by
+   *    construction.
+   * A merely-built draft (kind 'draft'/'rollback' birth manifest, however
+   * complete its component hashes) has NO publish evidence and can never
+   * be a target. The target is the largest evidenced version strictly
+   * below the current published version; when none qualifies, the lineage
+   * cannot be confirmed and callers must refuse rather than guess.
+   */
+  private async resolveRollbackTarget(
+    tx: TenantTransaction, tenantId: string, appId: string, currentVersion: number,
+  ): Promise<number | null> {
+    const events = await tx.select({ action: spaceAuditEvents.action, details: spaceAuditEvents.details })
+      .from(spaceAuditEvents).where(and(
+        eq(spaceAuditEvents.tenantId, tenantId), eq(spaceAuditEvents.appId, appId),
+        sql`${spaceAuditEvents.action} IN ('app-version.validated', 'app-version.built')`,
+      ));
+    let target: number | null = null;
+    for (const event of events) {
+      const details = event.details as Record<string, any>;
+      let evidenced: number | undefined;
+      if (event.action === 'app-version.validated') {
+        evidenced = typeof details.draftVersion === 'number' ? details.draftVersion : undefined;
+      } else if (details.kind === 'initial' || details.kind === 'copy' || details.kind === 'template') {
+        evidenced = typeof details.version === 'number' ? details.version : undefined;
+      }
+      if (evidenced !== undefined && evidenced < currentVersion && (target === null || evidenced > target)) {
+        target = evidenced;
+      }
+    }
+    return target;
+  }
+
+  /** M-04: chart references inside a rollback CANDIDATE snapshot --
+   * referencesPreflight has no chart/category parameters, so the final
+   * candidate's chartConfiguration is checked here (and its
+   * categoryConfiguration via categoryRemovalProblems at the call site)
+   * against the CURRENT field set and the candidate's own views. A chart
+   * pointing at a field that no longer exists, or at a view the candidate
+   * does not carry, blocks the rollback. */
+  private rollbackChartProblems(
+    charts: AppVersionRow['chartConfiguration'], views: AppVersionRow['viewConfiguration'],
+    fields: FieldDefinition[],
+  ): { fieldId: string; dependency: string; reason: string }[] {
+    const fieldIds = new Set(fields.map((field) => field.fieldId));
+    const viewIds = new Set(views.views.map((view) => view.id));
+    const problems: { fieldId: string; dependency: string; reason: string }[] = [];
+    for (const chart of charts.charts) {
+      if (chart.viewId && !viewIds.has(chart.viewId)) {
+        problems.push({ fieldId: '', dependency: 'chart-view', reason: `Chart ${chart.id} references a view that is not part of the rollback result` });
+      }
+      for (const key of chart.groupBy) {
+        if (!fieldIds.has(key.fieldId)) {
+          problems.push({ fieldId: key.fieldId, dependency: 'chart-group', reason: `Chart ${chart.id} groups by a field that no longer exists` });
+        }
+      }
+      for (const measure of chart.measures) {
+        if (measure.kind !== 'count' && !fieldIds.has(measure.fieldId)) {
+          problems.push({ fieldId: measure.fieldId, dependency: 'chart-measure', reason: `Chart ${chart.id} measures a field that no longer exists` });
+        }
+      }
+      for (const condition of chart.conditions ?? []) {
+        if (!fieldIds.has(condition.fieldId)) {
+          problems.push({ fieldId: condition.fieldId, dependency: 'chart-condition', reason: `Chart ${chart.id} filters on a field that no longer exists` });
+        }
+      }
+    }
+    return problems;
+  }
+
   async rollbackDisplayPreflight(context: TenantContext, appId: string) {
     return withTenantTransaction(context, async (tx) => {
       const app = await this.managedApp(tx, context, appId);
-      if (app.draftSchemaVersion !== null || app.publishedSchemaVersion < 2) {
+      if (app.draftSchemaVersion !== null) {
         throw new ConflictException('Rollback requires a prior published version and no open draft');
       }
-      const target = await this.getVersion(tx, context, appId, app.publishedSchemaVersion - 1);
+      // M-03: target from the publish lineage, never publishedSchemaVersion - 1.
+      const targetVersion = await this.resolveRollbackTarget(tx, context.tenantId, appId, app.publishedSchemaVersion);
+      if (targetVersion === null) {
+        throw new ConflictException('Rollback target cannot be determined from the publish lineage; refusing to guess a previous version');
+      }
+      const target = await this.getVersion(tx, context, appId, targetVersion);
       const current = await this.getVersion(tx, context, appId, app.publishedSchemaVersion);
       const classification = await classifyVersionCompleteness(tx, context.tenantId, appId, target);
       const components = DISPLAY_COMPONENTS.map((component) => {
         const targetEmpty = isEmptyComponent(component, target[component]);
         const currentEmpty = isEmptyComponent(component, current[component]);
+        const blocked = classification !== 'proven-complete' && targetEmpty && !currentEmpty;
         return {
-          component, targetEmpty, currentEmpty,
-          disposition: classification === 'proven-complete' || !targetEmpty || currentEmpty
-            ? 'from-target' as const : 'blocked' as const,
+          component, targetEmpty, currentEmpty, classification, blocked,
+          disposition: blocked ? 'blocked' as const : 'from-target' as const,
         };
       });
       return {
@@ -1711,58 +1868,82 @@ export class AppSchemaService {
 
   async rollbackDisplay(
     context: TenantContext, appId: string,
-    dispositions?: { component: (typeof DISPLAY_COMPONENTS)[number]; disposition: 'keep-current' | 'from-target'; sourceVersion?: number }[],
+    input?: RollbackDisplayInput,
   ) {
     const result = await withTenantTransaction(context, async (tx) => {
       await lockSchemaChanges(tx, context);
       const app = await this.managedApp(tx, context, appId);
-      if (app.draftSchemaVersion !== null || app.publishedSchemaVersion < 2) {
+      if (app.draftSchemaVersion !== null) {
         throw new ConflictException('Rollback requires a prior published version and no open draft');
+      }
+      // M-03: re-resolve the target from the publish lineage INSIDE the
+      // lock; the preflight answer is never trusted.
+      const targetVersion = await this.resolveRollbackTarget(tx, context.tenantId, appId, app.publishedSchemaVersion);
+      if (targetVersion === null) {
+        throw new ConflictException('Rollback target cannot be determined from the publish lineage; refusing to guess a previous version');
       }
       // Hotfix §8.2: tenant lock first, then the current row FOR UPDATE
       // and the target row FOR SHARE, and both rows are re-read under
       // those locks -- the new version is never assembled from values
       // read before locking.
       const current = await lockVersionRow(tx, context.tenantId, appId, app.publishedSchemaVersion, 'update');
-      const previous = await lockVersionRow(tx, context.tenantId, appId, app.publishedSchemaVersion - 1, 'share');
+      const previous = await lockVersionRow(tx, context.tenantId, appId, targetVersion, 'share');
       if (!current || !previous) throw new NotFoundException();
+      // M-04(a): the confirmation must be bound to the exact
+      // current/target pair resolved above, and every disposition entry
+      // must carry the current version it confirmed (sourceVersion is
+      // required by the input schema). Anything stale is a conflict.
+      if (!input || input.expectedCurrentVersion !== current.version || input.expectedTargetVersion !== previous.version) {
+        throw new ConflictException(
+          `Stale rollback confirmation: it confirmed current v${input?.expectedCurrentVersion ?? '?'} -> target v${input?.expectedTargetVersion ?? '?'}, `
+          + `but the published version is now v${current.version} with rollback target v${previous.version}; re-run the rollback preflight.`);
+      }
+      const requested = new Map<(typeof DISPLAY_COMPONENTS)[number], 'keep-current' | 'from-target'>();
+      for (const entry of input.componentDispositions ?? []) {
+        if (entry.sourceVersion !== current.version) {
+          throw new ConflictException(`Stale disposition for ${entry.component}: it confirmed current version ${entry.sourceVersion} but the published version is now ${current.version}; re-run the rollback preflight.`);
+        }
+        const prior = requested.get(entry.component);
+        if (prior !== undefined) {
+          throw new ConflictException(prior === entry.disposition
+            ? `Duplicate disposition for ${entry.component}: submit each component at most once`
+            : `Conflicting dispositions for ${entry.component}: ${prior} vs ${entry.disposition}`);
+        }
+        requested.set(entry.component, entry.disposition);
+      }
       if (DISPLAY_COMPONENTS.every((component) =>
         JSON.stringify(previous[component]) === JSON.stringify(current[component]))) {
         throw new ConflictException('There are no previous layout, view or notification changes to restore');
       }
-      const fields = await this.getFields(tx, context, appId, current.version);
-      const earlierFields = await this.getFields(tx, context, appId, previous.version);
-      const problems = referencesPreflight(earlierFields, fields, previous.viewConfiguration, current.aclConfiguration, app.titleFieldId, previous.notificationRules);
-      if (problems.length || !validLayout(previous.formLayout, fields)) {
-        throw new ConflictException({ message: 'Previous display configuration is incompatible', problems });
-      }
-      // §9.2: per-component dispositions are settled before building.
+      // §9.2 + M-04(b/c): per-component sources are settled BEFORE
+      // building. keep-current is honoured for every display component
+      // (its source is the current row -- never silently ignored); a
+      // blocked component (unverifiable target value, empty, would
+      // overwrite a non-empty current value) refuses from-target and
+      // refuses silence alike: it must be explicitly kept current or the
+      // whole rollback is abandoned.
       const classification = await classifyVersionCompleteness(tx, context.tenantId, appId, previous);
-      for (const entry of dispositions ?? []) {
-        if (entry.sourceVersion !== undefined && entry.sourceVersion !== current.version) {
-          throw new ConflictException(`Stale disposition for ${entry.component}: it confirmed current version ${entry.sourceVersion} but the published version is now ${current.version}; re-run the rollback preflight.`);
-        }
-      }
-      const confirmed = new Map((dispositions ?? []).map((entry) => [entry.component, entry.disposition]));
       const componentSources = {} as Record<CarriedComponent, AppVersionRow>;
       const componentDispositions: { component: CarriedComponent; disposition: string; sourceVersion: number }[] = [];
       for (const component of DISPLAY_COMPONENTS) {
         const targetEmpty = isEmptyComponent(component, previous[component]);
         const currentEmpty = isEmptyComponent(component, current[component]);
-        if (classification !== 'proven-complete' && targetEmpty && !currentEmpty) {
-          if (confirmed.get(component) !== 'keep-current') {
-            throw new ConflictException({
-              message: 'Layout rollback blocked: an unverifiable empty component would overwrite the current configuration',
-              component,
-            });
-          }
+        const blocked = classification !== 'proven-complete' && targetEmpty && !currentEmpty;
+        const disposition = requested.get(component);
+        if (disposition === 'keep-current') {
           componentSources[component] = current;
           componentDispositions.push({ component, disposition: 'keep-current', sourceVersion: current.version });
+        } else if (blocked) {
+          throw new ConflictException({
+            message: 'Layout rollback blocked: an unverifiable empty component would overwrite the current configuration',
+            component,
+          });
         } else {
           componentSources[component] = previous;
           componentDispositions.push({
             component,
-            disposition: classification === 'proven-complete' ? 'from-target'
+            disposition: disposition === 'from-target' ? 'from-target'
+              : classification === 'proven-complete' ? 'from-target'
               : targetEmpty ? 'from-target (empty)' : 'from-target (unverifiable)',
             sourceVersion: previous.version,
           });
@@ -1779,14 +1960,37 @@ export class AppSchemaService {
       const sourceRefs = Object.fromEntries(Object.entries(componentSources)
         .map(([component, row]) => [component, { appId, version: row.version }])) as
         Partial<Record<CarriedComponent, { appId: string; version: number }>>;
-      await writeVersionAuditEvent(tx, this.auditRef(context, app), 'app-rollback.build', {
-        targetVersion: previous.version, componentSources: sourceRefs, componentDispositions,
-      });
       const row = buildVersionRow({
         tenantId: context.tenantId, appId, version, kind: 'rollback', componentSources,
       });
+      // M-04: compatibility is judged on the FINAL candidate snapshot --
+      // the exact components about to be published -- against the current
+      // field set and current record data, never on the target row alone.
+      // Nothing has been written yet, so a failure here leaves the
+      // pointer, the version rows and all business data untouched.
+      const fields = await this.getFields(tx, context, appId, current.version);
+      const problems = [
+        ...referencesPreflight(fields, fields, row.viewConfiguration, row.aclConfiguration, app.titleFieldId, row.notificationRules),
+        ...this.rollbackChartProblems(row.chartConfiguration, row.viewConfiguration, fields),
+        ...await categoryRemovalProblems(tx, context, appId, current.categoryConfiguration, row.categoryConfiguration),
+      ];
+      if (problems.length || !validLayout(row.formLayout, fields)) {
+        throw new ConflictException({ message: 'Rollback result is incompatible with the current configuration and data', problems });
+      }
+      await writeVersionAuditEvent(tx, this.auditRef(context, app), 'app-rollback.build', {
+        targetVersion: previous.version, componentSources: sourceRefs, componentDispositions,
+      });
       await insertVersionRow(tx, this.auditRef(context, app), row, {
         kind: 'rollback', componentSources: sourceRefs,
+      });
+      // M-03: the version this rollback puts live receives the same
+      // publish-lineage proof a regular publish writes (bound to the
+      // final row's component hashes), so a later rollback can resolve
+      // its target from the lineage and the row's completeness proof and
+      // its publish proof agree.
+      await writeVersionAuditEvent(tx, this.auditRef(context, app), 'app-version.validated', {
+        draftVersion: version, via: 'rollback-display', rollbackTargetVersion: previous.version,
+        componentHashes: componentHashesOf(row),
       });
       const [published] = await tx.update(apps).set({ publishedSchemaVersion: version }).where(and(
         eq(apps.tenantId, context.tenantId), eq(apps.id, appId),
@@ -2633,7 +2837,7 @@ export class AppSchemaController {
   @AllowApiToken('manage')
   rollbackDisplay(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown) {
     const input = body === undefined || body === null ? undefined : parseInput(rollbackDisplayInput, body);
-    return this.schemas.rollbackDisplay(context, parseInput(identifier, id), input?.componentDispositions);
+    return this.schemas.rollbackDisplay(context, parseInput(identifier, id), input);
   }
 
   @Post(':appId/draft/views')

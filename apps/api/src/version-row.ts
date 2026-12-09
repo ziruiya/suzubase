@@ -21,8 +21,10 @@ import type {
  *  L2 insertVersionRow is the only insert channel: same-transaction birth
  *     manifest (app-version.built audit event), insert, read-back hash
  *     comparison, whole-transaction rollback on any mismatch;
- *  L3 a database BEFORE INSERT trigger (migration 0088) refuses rows with
- *     no same-transaction birth event.
+ *  L3 a database BEFORE INSERT trigger (migration 0088) refuses rows whose
+ *     birth event is not bound to the inserting transaction (birthTxid,
+ *     M-01) or whose stored components do not hash-match the eight
+ *     component hashes declared in that event's manifest.
  */
 
 export const CARRIED_COMPONENTS = [
@@ -68,12 +70,43 @@ export function isEmptyComponent(component: CarriedComponent, value: unknown): b
   return componentHash(value) === componentHash(emptyComponent(component));
 }
 
-/** Canonical JSON: object keys sorted recursively, arrays kept in order,
- * undefined object values dropped (JSON.stringify semantics). The same
- * canonical form feeds every hash in the version-fidelity chain (built
- * manifest, config-set revisions, validated proof, completeness
- * classification), so hashes are comparable across all of them. */
+/** Canonical number rendering (cross-layer hash spec v2, M-01): a number is
+ * rendered as plain decimal text -- never exponent notation -- so the SQL
+ * function suzubase_canonical_json (migration 0088) can reproduce the exact
+ * same bytes from the stored jsonb numeric. String(n) yields the shortest
+ * round-trip decimal; when it uses e/E notation it is expanded digit by
+ * digit into plain decimal form. -0 renders as "0" (JSON.stringify and
+ * Postgres numeric agree on that). Non-finite numbers follow JSON.stringify
+ * and render as null. */
+export function canonicalNumber(value: number): string {
+  if (!Number.isFinite(value)) return 'null';
+  if (value === 0) return '0';
+  const raw = String(value);
+  if (!/[eE]/.test(raw)) return raw;
+  const [mantissa, exponentPart] = raw.split(/[eE]/);
+  const exponent = Number.parseInt(exponentPart, 10);
+  const sign = mantissa.startsWith('-') ? '-' : '';
+  const unsigned = sign ? mantissa.slice(1) : mantissa;
+  const [intPart, fracPart = ''] = unsigned.split('.');
+  const digits = intPart + fracPart;
+  const point = intPart.length + exponent;
+  let body: string;
+  if (point <= 0) body = `0.${'0'.repeat(-point)}${digits}`;
+  else if (point >= digits.length) body = digits + '0'.repeat(point - digits.length);
+  else body = `${digits.slice(0, point)}.${digits.slice(point)}`;
+  return sign + body;
+}
+
+/** Canonical JSON (hash spec v2): object keys sorted recursively, arrays
+ * kept in order, undefined object values dropped (JSON.stringify
+ * semantics), numbers rendered by canonicalNumber. The same canonical
+ * form feeds every hash in the version-fidelity chain (built manifest,
+ * config-set revisions, validated proof, completeness classification), so
+ * hashes are comparable across all of them -- and, since v2, reproducible
+ * byte-for-byte by the SQL suzubase_canonical_json function that the 0088
+ * L3 trigger uses to verify stored rows against their birth manifest. */
 export function canonicalJson(value: unknown): string {
+  if (typeof value === 'number') return canonicalNumber(value);
   if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
   if (Array.isArray(value)) return `[${value.map((entry) => canonicalJson(entry)).join(',')}]`;
   const record = value as Record<string, unknown>;
@@ -193,6 +226,24 @@ export async function writeVersionAuditEvent(
 }
 
 /**
+ * M-01 transaction binding: the birth manifest carries the CURRENT
+ * transaction's id (txid_current()), taken inside the very transaction
+ * that will insert the version row, and the 0088 trigger compares it
+ * against its own txid_current(). A birth event committed by an earlier
+ * transaction carries that transaction's (different) txid, and a txid
+ * pre-fetched outside the inserting transaction differs as well -- both
+ * fail closed at the trigger. Timestamps, actors and version numbers are
+ * never accepted as transaction identity.
+ */
+export async function currentBirthTxid(tx: TenantTransaction): Promise<string> {
+  const result = await tx.execute(sql`SELECT txid_current()::text AS txid`) as unknown as
+    { rows: { txid: string }[] };
+  const txid = result.rows[0]?.txid;
+  if (!txid) throw new Error('currentBirthTxid: txid_current() returned no value');
+  return txid;
+}
+
+/**
  * L2 unique insertion channel. Writes the birth manifest first (the 0088
  * trigger requires it in the same transaction), inserts, then reads the
  * row back by primary key and compares every carried component's hash
@@ -211,8 +262,9 @@ export async function insertVersionRow(
 ): Promise<VersionRow> {
   assertCompleteVersionRow(row);
   const componentHashes = componentHashesOf(row);
+  const birthTxid = await currentBirthTxid(tx);
   await writeVersionAuditEvent(tx, ref, 'app-version.built', {
-    version: row.version, kind: manifest.kind, componentHashes,
+    version: row.version, kind: manifest.kind, componentHashes, birthTxid,
     migrationReport: { state: 'none' },
     ...(manifest.baseline && { baseline: manifest.baseline }),
     ...(manifest.componentSources && { componentSources: manifest.componentSources }),
@@ -229,6 +281,99 @@ export async function insertVersionRow(
   }
   if (stored.migrationReport !== null) {
     throw new Error(`insertVersionRow: migrationReport must be SQL NULL on a derived row (v${row.version})`);
+  }
+  return stored;
+}
+
+/**
+ * M-02 import entry: assembles an imported version row from components
+ * that the importer has ALREADY mapped / explicitly compatibility-handled
+ * (package formats that predate a component pass that component as its
+ * explicit empty value and name it in `absentComponents`, so the manifest
+ * records the compatibility decision instead of silently inheriting a DB
+ * default). Every key must be present -- the same L1 assertion as the
+ * ordinary builder -- because a missing key here is exactly the silent
+ * loss this hotfix exists to prevent.
+ */
+export function buildImportedVersionRow(input: {
+  tenantId: string;
+  appId: string;
+  version: number;
+  components: Record<CarriedComponent, unknown>;
+}): CompleteVersionRow {
+  const row = {
+    tenantId: input.tenantId, appId: input.appId, version: input.version,
+    ...input.components, migrationReport: null,
+  } as unknown as CompleteVersionRow;
+  assertCompleteVersionRow(row);
+  return row;
+}
+
+export interface ImportedVersionManifest {
+  /** The source package's own migration report, carried as SOURCE
+   * EVIDENCE only: it is stored on the row so the import stays faithful
+   * to the package, but it is not a report this platform produced and it
+   * never upgrades the row's completeness classification (imported rows
+   * stay legacy-unverifiable; see classifyVersionCompleteness). null when
+   * the source package carries no report. */
+  sourceMigrationReport: unknown;
+  /** Provenance of the source package (e.g. its app id / package id). */
+  source: Record<string, unknown>;
+  /** Components the source package format does not carry at all; the
+   * importer supplied their explicit empty values for them. */
+  absentComponents?: CarriedComponent[];
+}
+
+/**
+ * M-02 import insertion channel: the import counterpart of
+ * insertVersionRow, sharing its L1 assertion and L2 read-back comparison,
+ * and protected by the same 0088 L3 trigger. Differences from the
+ * ordinary channel are confined to the birth event: action is
+ * 'app-version.imported', and the migrationReport declaration is 'none'
+ * (no source report) or 'source' (md5 of the stored report's Postgres
+ * text form, taken from the database itself, plus the source identity).
+ */
+export async function insertImportedVersionRow(
+  tx: TenantTransaction, ref: VersionAuditRef, row: CompleteVersionRow,
+  manifest: ImportedVersionManifest,
+): Promise<VersionRow> {
+  assertCompleteVersionRow(row);
+  const componentHashes = componentHashesOf(row);
+  const birthTxid = await currentBirthTxid(tx);
+  const sourceReport = manifest.sourceMigrationReport ?? null;
+  let migrationDeclaration: { state: 'none' } | { state: 'source'; hash: string; source: Record<string, unknown> };
+  if (sourceReport === null) {
+    migrationDeclaration = { state: 'none' };
+  } else {
+    const result = await tx.execute(
+      sql`SELECT md5(${JSON.stringify(sourceReport)}::jsonb::text) AS hash`,
+    ) as unknown as { rows: { hash: string }[] };
+    const hash = result.rows[0]?.hash;
+    if (!hash) throw new Error('insertImportedVersionRow: md5 of source migration report unavailable');
+    migrationDeclaration = { state: 'source', hash, source: manifest.source };
+  }
+  await writeVersionAuditEvent(tx, ref, 'app-version.imported', {
+    version: row.version, kind: 'import', componentHashes, birthTxid,
+    migrationReport: migrationDeclaration,
+    source: manifest.source,
+    ...(manifest.absentComponents?.length && { absentComponents: manifest.absentComponents }),
+  });
+  await tx.insert(appVersions).values({ ...row, migrationReport: sourceReport as never });
+  const [stored] = await tx.select().from(appVersions).where(and(
+    eq(appVersions.tenantId, row.tenantId), eq(appVersions.appId, row.appId), eq(appVersions.version, row.version),
+  ));
+  if (!stored) throw new Error(`insertImportedVersionRow: row v${row.version} not readable after insert`);
+  for (const component of CARRIED_COMPONENTS) {
+    if (componentHash(stored[component]) !== componentHashes[component]) {
+      throw new Error(`insertImportedVersionRow: read-back hash mismatch for ${component} on v${row.version}`);
+    }
+  }
+  if (sourceReport === null) {
+    if (stored.migrationReport !== null) {
+      throw new Error(`insertImportedVersionRow: migrationReport must be SQL NULL when the source carries none (v${row.version})`);
+    }
+  } else if (componentHash(stored.migrationReport) !== componentHash(sourceReport)) {
+    throw new Error(`insertImportedVersionRow: read-back mismatch for the source migration report on v${row.version}`);
   }
   return stored;
 }
@@ -293,6 +438,11 @@ export async function readDraftChain(
  * the row may be complete, but that cannot be proven, and it must never be
  * presented as a lossless rollback target. Events never upgrade a legacy
  * source: the proof covers only the row it was written for.
+ *
+ * M-02 lock: 'app-version.imported' events are deliberately NOT in the
+ * proof set below. An imported row's manifest proves only that the import
+ * transfer itself was lossless; the source package's own history stays
+ * unverifiable, so imported rows always classify legacy-unverifiable.
  */
 export async function classifyVersionCompleteness(
   tx: TenantTransaction, tenantId: string, appId: string, row: VersionRow,

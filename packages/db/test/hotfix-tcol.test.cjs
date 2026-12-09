@@ -37,7 +37,7 @@ const { test } = require('node:test');
 const { Client } = require('pg');
 const { createApp, expectRequest, login, provision, publish, request } = require('./support.cjs');
 const {
-  COMPONENTS, componentHashes, readVersionRow, readAuditEvents, withDb,
+  COMPONENTS, componentHash, componentHashes, readVersionRow, readAuditEvents, withDb,
 } = require('./hotfix-fixture.cjs');
 
 /* ---------- (a) dist 直引：主轨构建入口定位（待与主轨代码对齐点 #1） ---------- */
@@ -252,12 +252,20 @@ async function rawInsertAttempt(fn) {
     return error;
   } finally { await client.end(); }
 }
-async function insertBirthEvent(client, { tenantId, appId, actorId, action, version, migrationReport }) {
+async function insertBirthEvent(client, { tenantId, appId, actorId, action, version, migrationReport, componentHashes: hashes }) {
+  // M-01 alignment (track A rework): the 0088 trigger now requires the
+  // birth event to be bound to the inserting transaction (birthTxid,
+  // filled in SQL-side from txid_current()) and to declare the eight
+  // component hashes of the row actually inserted. insertVersionRowRaw
+  // only sets migration_report, so the row carries the DB-default (empty)
+  // components and the manifest defaults to their hashes.
+  const manifest = hashes ?? Object.fromEntries(
+    COMPONENTS.map(({ component, empty }) => [component, componentHash(empty)]));
   await client.query(
     `INSERT INTO space_audit_events (tenant_id, id, space_id, app_id, actor_id, action, details)
-     VALUES ($1, $2, NULL, $3, $4, $5, $6)`,
+     VALUES ($1, $2, NULL, $3, $4, $5, ($6::jsonb || jsonb_build_object('birthTxid', txid_current()::text)))`,
     [tenantId, randomUUID(), appId, actorId, action,
-     JSON.stringify({ version, kind: 'draft', componentHashes: {}, migrationReport })]);
+     JSON.stringify({ version, kind: 'draft', componentHashes: manifest, migrationReport })]);
 }
 async function insertVersionRowRaw(client, { tenantId, appId, version, migrationReportSql }) {
   await client.query(

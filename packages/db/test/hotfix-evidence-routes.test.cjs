@@ -141,6 +141,11 @@ test('route 1f stale draft is rejected with the stale message (DB-constructed po
     'SELECT max(version)::int AS m FROM app_versions WHERE tenant_id = $1 AND app_id = $2',
     [tenantId, appId])).rows[0]);
   const advanced = maxRow.m + 1;
+  // M-01 对齐（R2 集成）：0088 触发器现要求出生事件带同事务 birthTxid 且
+  // componentHashes 为克隆行八组件的真实哈希（canonicalJson v2 口径，
+  // 与 hotfix-l3.test.cjs M03-T03 同构造法）；克隆行逐列复制基线行，
+  // 故 manifest 哈希即基线行的 componentHashes。
+  const baselineRow = await readVersionRow(tenantId, appId, baseline);
   // 直接构造（§8.3/§12 1f 允许的构造法）：同一事务内先写出生事件再克隆行冒充一次
   // 指针前进，草稿仍开。同事务是硬要求——0088 触发器只认同事务内的出生事件。
   const client = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
@@ -149,9 +154,10 @@ test('route 1f stale draft is rejected with the stale message (DB-constructed po
     await client.query('BEGIN');
     await client.query(
       `INSERT INTO space_audit_events (tenant_id, id, space_id, app_id, actor_id, action, details)
-       VALUES ($1, $2, NULL, $3, $4, 'app-version.built', $5)`,
+       VALUES ($1, $2, NULL, $3, $4, 'app-version.built',
+               ($5::jsonb || jsonb_build_object('birthTxid', txid_current()::text)))`,
       [tenantId, randomUUID(), appId, fx.identities.admin.userId,
-       JSON.stringify({ version: advanced, kind: 'draft', componentHashes: {}, migrationReport: { state: 'none' } })]);
+       JSON.stringify({ version: advanced, kind: 'draft', componentHashes: componentHashes(baselineRow), migrationReport: { state: 'none' } })]);
     await client.query(
       `INSERT INTO app_versions (tenant_id, app_id, version, acl_configuration, field_edits, form_layout,
               notification_rules, actions, migration_report, view_configuration, chart_configuration, category_configuration)
@@ -289,8 +295,10 @@ test('route 2a rollback restores target display components, keeps current others
   });
   assert.equal(completed.state.code, 'done');
   const listBefore = await expectRequest(200, `/apps/${appId}/records?limit=100`, { token });
-  // 回退（基线形态：无 body；主轨若改为携带处置表，仅 proven 目标不需要处置，见 §9.2）
-  const rolled = await request(`/apps/${appId}/rollback-display`, { method: 'POST', token, body: {} });
+  // 回退（M-04 对齐：顶层绑定必填——当前版 vB、谱系目标 vA；无处置条目）
+  const rolled = await request(`/apps/${appId}/rollback-display`, {
+    method: 'POST', token, body: { expectedCurrentVersion: vB, expectedTargetVersion: vA },
+  });
   assert.equal(rolled.status, 201, JSON.stringify(rolled.body));
   const newRow = await readVersionRow(tenantId, appId, rolled.body.publishedSchemaVersion);
   const targetRow = await readVersionRow(tenantId, appId, vA);
@@ -314,8 +322,10 @@ test('route 2a rollback restores target display components, keeps current others
 test('route 2b rolled-back app reads: charts execute against live records (API leg)', async () => {
   const fx = await buildHotfixFixture();
   const appId = fx.repairs.app.id;
-  await twoLayoutVersions(fx);
-  const rolled = await request(`/apps/${appId}/rollback-display`, { method: 'POST', token: fx.tokens.admin, body: {} });
+  const { vA, vB } = await twoLayoutVersions(fx);
+  const rolled = await request(`/apps/${appId}/rollback-display`, {
+    method: 'POST', token: fx.tokens.admin, body: { expectedCurrentVersion: vB, expectedTargetVersion: vA },
+  });
   assert.equal(rolled.status, 201);
   const charts = await expectRequest(200, `/apps/${appId}/charts`, { token: fx.tokens.admin });
   assert.equal(charts.length, 2);
@@ -343,12 +353,16 @@ test('route 2c legacy target with empty charts blocks by default; keep-current d
   assert.equal(currentRow.chart_configuration.charts.length, 2, 'current charts are non-empty');
   // 未确认处置直接执行 → 阻断、指针不动、无新行
   const rowsBefore = await countRows(tenantId, appId);
-  const blocked = await request(`/apps/${appId}/rollback-display`, { method: 'POST', token: fx.tokens.admin, body: {} });
+  const blocked = await request(`/apps/${appId}/rollback-display`, {
+    method: 'POST', token: fx.tokens.admin, body: { expectedCurrentVersion: vB, expectedTargetVersion: vA },
+  });
   assert.equal(blocked.status, 409, 'legacy empty-vs-current-nonempty must block by default (§9.2)');
-  // 待与主轨对齐：执行接口的处置表入参形态（设计 §9.2 只定语义与字段名 componentDispositions）
+  // M-04 对齐：处置条目带必填 sourceVersion（= 确认时所见当前版 vB），
+  // 顶层另带 expectedCurrentVersion/expectedTargetVersion 绑定。
   const dispositions = [{ component: 'chartConfiguration', disposition: 'keep-current', sourceVersion: vB }];
   const executed = await request(`/apps/${appId}/rollback-display`, {
-    method: 'POST', token: fx.tokens.admin, body: { componentDispositions: dispositions },
+    method: 'POST', token: fx.tokens.admin,
+    body: { expectedCurrentVersion: vB, expectedTargetVersion: vA, componentDispositions: dispositions },
   });
   assert.equal(executed.status, 201, JSON.stringify(executed.body));
   const newRow = await readVersionRow(tenantId, appId, executed.body.publishedSchemaVersion);
@@ -390,12 +404,14 @@ test('route 2d incompatible rollback (target layout references a deleted field) 
     method: 'PUT', token, body: [{ id: randomUUID(), cells: [{ fieldId: x.fieldId, width: 12 }] }],
   });
   const vTarget = await publish(token, app.id); // 含 X 的布局版 = 回退目标
-  void vTarget;
   await expectRequest(200, `/apps/${app.id}/draft/fields/${x.fieldId}`, { method: 'DELETE', token });
   await expectRequest(200, `/apps/${app.id}/draft/layout`, { method: 'PUT', token, body: [] });
   const vNow = await publish(token, app.id); // 字段已删版 = 当前版
   const rowsBefore = await countRows(tenantId, app.id);
-  const rolled = await request(`/apps/${app.id}/rollback-display`, { method: 'POST', token, body: {} });
+  const rolled = await request(`/apps/${app.id}/rollback-display`, {
+    method: 'POST', token,
+    body: { expectedCurrentVersion: vNow.publishedSchemaVersion, expectedTargetVersion: vTarget.publishedSchemaVersion },
+  });
   assert.equal(rolled.status, 409, 'incompatible target must conflict (§8.2 step 4)');
   const appAfter = await readAppRow(tenantId, app.id);
   assert.equal(appAfter.published_schema_version, vNow.publishedSchemaVersion, 'pointer must not move');
@@ -405,9 +421,9 @@ test('route 2d incompatible rollback (target layout references a deleted field) 
 test('route 2e rollback interleave cross-check: T-CONC-3 holds (see hotfix-tclr-tconc.test.cjs)', async (t) => {
   t.diagnostic('route 2e full interleave assertions live in hotfix-tclr-tconc.test.cjs (T-CONC-3)');
   const fx = await buildHotfixFixture();
-  const { vB } = await twoLayoutVersions(fx);
+  const { vA, vB } = await twoLayoutVersions(fx);
   const rolled = await request(`/apps/${fx.repairs.app.id}/rollback-display`, {
-    method: 'POST', token: fx.tokens.admin, body: {},
+    method: 'POST', token: fx.tokens.admin, body: { expectedCurrentVersion: vB, expectedTargetVersion: vA },
   });
   assert.equal(rolled.status, 201);
   assert.equal(rolled.body.publishedSchemaVersion, vB + 1);

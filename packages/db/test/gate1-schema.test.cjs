@@ -130,7 +130,12 @@ test('GF-03 publishes rename and layout, blocks formula dependency, and archives
     revision: record.revision, data: { [quantity.fieldId]: '4' },
   });
   assert.equal(updated.data[total.fieldId], '8');
-  await request(201, 'POST', '/rollback-display');
+  // M-04 对齐：先 preflight 取当前/目标版号，再带绑定执行回退（必填字段）。
+  const rollbackPlan = await request(200, 'GET', '/rollback-display/preflight');
+  await request(201, 'POST', '/rollback-display', {
+    expectedCurrentVersion: rollbackPlan.currentVersion,
+    expectedTargetVersion: rollbackPlan.targetVersion,
+  });
   assert.deepEqual((await request(200, 'GET', '')).formLayout, []);
   const summary = await request(201, 'POST', '/draft/views', {
     name: 'Quantity summary', conditions: [], columns: [], aggregateFields: [quantity.fieldId],

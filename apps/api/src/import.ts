@@ -14,6 +14,9 @@ import {
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
+import {
+  buildImportedVersionRow, emptyComponent, insertImportedVersionRow, type CarriedComponent,
+} from './version-row';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { clientIp } from './client-ip';
 import { IpPolicyService } from './ip-policy';
@@ -1018,45 +1021,49 @@ export class ImportExecutionService {
       for (const [sourceId, edited] of Object.entries(version.fieldEdits ?? {})) {
         if (edited === null) fieldEdits[state.map.assign('field', sourceId)] = null;
       }
-      // Hotfix (FIX2 §3): imported rows do not pass through the builder,
-      // but the 0088 birth-certificate trigger still requires a
-      // same-transaction birth event declaring the migrationReport state.
-      // A carried source report is declared as source EVIDENCE (with the
-      // md5 of its Postgres text form, taken from the database itself) --
-      // it is not this version's own publish report and never upgrades
-      // the row's completeness classification.
+      // M-02: imported rows go through the dedicated import channel in
+      // version-row.ts (buildImportedVersionRow + insertImportedVersionRow),
+      // which shares the ordinary channel's L1 assertion and L2 read-back
+      // comparison and is protected by the same 0088 L3 trigger. Every one
+      // of the eight components is first mapped / explicitly
+      // compatibility-handled here, then hashed into the birth manifest:
+      //  - the package format carries no chartConfiguration and no actions
+      //    at all, and pre-P4 packages carry no categories; those
+      //    components are supplied as their explicit empty values and named
+      //    in the manifest's absentComponents, so the compatibility
+      //    decision is recorded instead of silently inheriting DB defaults.
+      //  - a carried source migration report is declared as source
+      //    EVIDENCE (state 'source' + md5 of its Postgres text form, taken
+      //    from the database itself) -- it is not this version's own
+      //    publish report and never upgrades the row's completeness
+      //    classification (imported rows stay legacy-unverifiable).
       const sourceReport = (version as { migrationReport?: unknown }).migrationReport ?? null;
-      let migrationDeclaration: { state: 'none' } | { state: 'source'; hash: string };
-      if (sourceReport === null) {
-        migrationDeclaration = { state: 'none' };
-      } else {
-        const { rows: [hashRow] } = await tx.execute(
-          sql`SELECT md5(${JSON.stringify(sourceReport)}::jsonb::text) AS hash`,
-        ) as unknown as { rows: { hash: string }[] };
-        migrationDeclaration = { state: 'source', hash: hashRow.hash };
-      }
-      await tx.insert(spaceAuditEvents).values({
-        tenantId, appId: targetAppId, actorId: ctx.userId,
-        action: 'app-version.imported',
-        details: {
-          version: version.version, migrationReport: migrationDeclaration,
-          source: { appId: pkg.app.id },
+      const absentComponents: CarriedComponent[] = ['chartConfiguration', 'actions'];
+      if (!version.categories) absentComponents.push('categoryConfiguration');
+      const importedRow = buildImportedVersionRow({
+        tenantId, appId: targetAppId, version: version.version,
+        components: {
+          aclConfiguration: remapAcl(version.aclConfiguration, job, state.map, state.droppedAcl),
+          fieldEdits: fieldEdits as any, formLayout: this.remapLayout(version.formLayout, state.map) ?? [],
+          notificationRules: this.remapNotificationRules(version.notificationRules, job, state),
+          viewConfiguration: this.remapViews(version.viewConfiguration, state.map) ?? { views: [], defaultId: null },
+          chartConfiguration: emptyComponent('chartConfiguration'),
+          categoryConfiguration: version.categories ? {
+            enabled: version.categories.enabled,
+            nodes: version.categories.nodes.map((node) => ({
+              id: state.map.get('category', node.id)!, name: node.name, sortOrder: node.sortOrder,
+              parentId: node.parentId ? state.map.get('category', node.parentId)! : null,
+            })),
+          } : emptyComponent('categoryConfiguration'),
+          actions: emptyComponent('actions'),
         },
       });
-      await tx.insert(appVersions).values({
-        ...identity, version: version.version,
-        aclConfiguration: remapAcl(version.aclConfiguration, job, state.map, state.droppedAcl),
-        fieldEdits: fieldEdits as any, formLayout: this.remapLayout(version.formLayout, state.map) ?? [],
-        notificationRules: this.remapNotificationRules(version.notificationRules, job, state),
-        viewConfiguration: this.remapViews(version.viewConfiguration, state.map) ?? { views: [], defaultId: null },
-        categoryConfiguration: version.categories ? {
-          enabled: version.categories.enabled,
-          nodes: version.categories.nodes.map((node) => ({
-            id: state.map.get('category', node.id)!, name: node.name, sortOrder: node.sortOrder,
-            parentId: node.parentId ? state.map.get('category', node.parentId)! : null,
-          })),
-        } : undefined,
-        migrationReport: version.migrationReport as any,
+      await insertImportedVersionRow(tx, {
+        tenantId, spaceId: null, appId: targetAppId, actorId: ctx.userId,
+      }, importedRow, {
+        sourceMigrationReport: sourceReport,
+        source: { appId: pkg.app.id },
+        absentComponents,
       });
     }
     const existingFields = await tx.select({ fieldId: fieldRows.fieldId }).from(fieldRows)

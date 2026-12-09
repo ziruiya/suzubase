@@ -433,6 +433,12 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     components: z.array(z.object({
       component: z.enum(['formLayout', 'viewConfiguration', 'chartConfiguration', 'categoryConfiguration', 'notificationRules']),
       targetEmpty: flag, currentEmpty: flag,
+      // M-04: per-component classification + blocked marker so the client
+      // can bind its confirmation (expectedCurrentVersion /
+      // expectedTargetVersion / per-entry sourceVersion) to exactly what
+      // preflight resolved.
+      classification: z.enum(['proven-complete', 'legacy-unverifiable']),
+      blocked: flag,
       disposition: z.enum(['from-target', 'blocked']),
     })),
   }), conflict: errorSchema } },

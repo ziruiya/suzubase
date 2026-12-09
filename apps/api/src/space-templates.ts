@@ -50,10 +50,106 @@ interface SpaceTemplateSnapshot {
   apps: AppStructureSnapshot[];
 }
 
+/**
+ * M-07 (hotfix R1 rework): legacy template snapshot disclosure for one app
+ * structure. `missingComponents` names what the stored JSON never recorded
+ * (snapshot keys: 'chartConfiguration' for charts, 'notificationRules' for
+ * notifications, 'sourceVersion' for the source version). A component that
+ * is present with an explicit empty value is NOT listed here.
+ */
+export interface LegacyTemplateApp {
+  sourceAppId: string;
+  code: string;
+  missingComponents: string[];
+  sourceVersionUnknown: boolean;
+}
+
+export interface NormalizedTemplateSnapshot {
+  snapshot: SpaceTemplateSnapshot;
+  legacyApps: LegacyTemplateApp[];
+}
+
+/**
+ * M-07: the ONLY read boundary for stored template snapshots. Templates
+ * saved by 2.1.1 and earlier predate the hotfix snapshot fields
+ * (sourceVersion / charts / notifications on AppStructureSnapshot), and a
+ * TypeScript assertion does not backfill them into stored JSON -- reading
+ * them raw made buildAppsFromStructure traverse undefined and throw a
+ * TypeError on instantiation. This normalizer distinguishes, per app
+ * structure, "present (including an explicit empty value)" from "absent
+ * (never recorded)":
+ *
+ *  - absent charts/notifications are filled with the safe empty shape so
+ *    the build completes, but are registered in `missingComponents` and
+ *    the structure is stamped `templateProvenance` with classification
+ *    'legacy-unverifiable' -- a missing component is unverifiable history,
+ *    never evidence that the source app had an empty configuration;
+ *  - an absent (or non-numeric) sourceVersion becomes null plus
+ *    `sourceVersionUnknown` -- no version number is ever fabricated.
+ *
+ * There is no other snapshot upgrade/adapter layer in the codebase (grep
+ * for normalizeTemplate/TemplateSnapshot at the M-07 rework date found
+ * only this file), so this function is that layer.
+ */
+export function normalizeTemplateSnapshot(raw: unknown): NormalizedTemplateSnapshot {
+  const record = (value: unknown): Record<string, unknown> =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? value as Record<string, unknown> : {};
+  const root = record(raw);
+  const rawApps = Array.isArray(root.apps) ? root.apps : [];
+  const legacyApps: LegacyTemplateApp[] = [];
+  const apps = rawApps.map((entry) => {
+    const app = record(entry);
+    const has = (key: string) => Object.prototype.hasOwnProperty.call(app, key);
+    const missingComponents: string[] = [];
+
+    let charts = app.charts as AppStructureSnapshot['charts'];
+    if (!has('charts')) {
+      missingComponents.push('chartConfiguration');
+      charts = { charts: [] };
+    } else if (!charts || typeof charts !== 'object' || !Array.isArray(charts.charts)) {
+      // Present but malformed: consume as the explicit empty shape without
+      // claiming the component was never recorded.
+      charts = { charts: [] };
+    }
+
+    let notifications = app.notifications as AppStructureSnapshot['notifications'];
+    if (!has('notifications')) {
+      missingComponents.push('notificationRules');
+      notifications = [];
+    } else if (!Array.isArray(notifications)) {
+      notifications = [];
+    }
+
+    const rawVersion = app.sourceVersion;
+    const sourceVersionUnknown = typeof rawVersion !== 'number' || !Number.isFinite(rawVersion);
+    if (sourceVersionUnknown) missingComponents.push('sourceVersion');
+
+    const structure = {
+      ...app,
+      charts, notifications,
+      sourceVersion: sourceVersionUnknown ? null : rawVersion,
+    } as unknown as AppStructureSnapshot;
+    if (missingComponents.length > 0) {
+      structure.templateProvenance = {
+        classification: 'legacy-unverifiable',
+        missingComponents,
+        sourceVersionUnknown,
+      };
+      legacyApps.push({
+        sourceAppId: structure.sourceAppId, code: structure.code,
+        missingComponents, sourceVersionUnknown,
+      });
+    }
+    return structure;
+  });
+  return { snapshot: { ...(root as unknown as SpaceTemplateSnapshot), apps }, legacyApps };
+}
+
 type TemplateRow = typeof spaceTemplates.$inferSelect;
 
 function summarize(row: TemplateRow) {
-  const snapshot = row.snapshot as unknown as SpaceTemplateSnapshot;
+  const { snapshot } = normalizeTemplateSnapshot(row.snapshot);
   return {
     id: row.id, name: row.name, sourceSpaceId: row.sourceSpaceId,
     createdBy: row.createdBy, createdAt: row.createdAt, updatedAt: row.updatedAt,
@@ -186,7 +282,11 @@ export class SpaceTemplatesService {
         throw new ForbiddenException('Permission denied');
       }
       const row = await this.template(tx, context, id);
-      const snapshot = row.snapshot as unknown as SpaceTemplateSnapshot;
+      // M-07: stored snapshots pass through the normalizing read boundary;
+      // legacy (pre-hotfix) templates build with missing components treated
+      // as empty, and the gaps are disclosed in the outcome and the audit
+      // event below -- never silently presented as explicit empty values.
+      const { snapshot, legacyApps } = normalizeTemplateSnapshot(row.snapshot);
       const [space] = await tx.insert(spaces).values({
         tenantId: context.tenantId, name: input.name, visibility: snapshot.space.visibility,
         coverRef: snapshot.space.coverRef, portalMultiTopic: snapshot.space.portalMultiTopic,
@@ -206,6 +306,15 @@ export class SpaceTemplatesService {
       const outcome = await this.schemas.buildAppsFromStructure(tx, context, space.id, snapshot.apps);
       await writeTenantAudit(tx, context, 'space-template.instantiate', 'space-template', id, {
         spaceId: space.id, spaceName: input.name, appCount: outcome.apps.length,
+        // M-07: when the source template predates the hotfix snapshot
+        // fields, the instantiation audit names the legacy source and the
+        // per-app components that were never recorded (classification
+        // stays legacy-unverifiable; normalization does not upgrade it).
+        ...(legacyApps.length > 0 && {
+          templateSource: 'legacy-template-snapshot',
+          classification: 'legacy-unverifiable',
+          legacyApps,
+        }),
       });
       const resetSettings: string[] = ['Guest access is not carried over to the new space'];
       if (!snapshot.space.coverRef) resetSettings.push('An uploaded cover image is not carried over');

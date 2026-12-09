@@ -240,7 +240,11 @@ test('T-CONC-3 rollback blocks on the tenant lock and then builds from the re-re
   try {
     await a.query('BEGIN');
     await a.query('SELECT id FROM tenants WHERE id = $1 FOR UPDATE', [tenantId]);
-    const rb = fireApi(token, `/apps/${appId}/rollback-display`, {});
+    // M-04 对齐：回退调用补齐绑定（当前 = v3、谱系目标 = v3 的上一发布版）
+    const rb = fireApi(token, `/apps/${appId}/rollback-display`, {
+      expectedCurrentVersion: v3.body.publishedSchemaVersion,
+      expectedTargetVersion: v3.body.publishedSchemaVersion - 1,
+    });
     await sleep(2000);
     assert.equal(rb.isSettled(), false,
       'rollback must take lockSchemaChanges and block on the tenant lock (§8.2 step 1)');
