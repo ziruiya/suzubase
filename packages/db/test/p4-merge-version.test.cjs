@@ -121,7 +121,8 @@ test('P4 merge: new packages carry the raised floor and import whole (categories
   const archive = await buildP4Package();
   const { manifest, problems } = verifyPackage(archive);
   assert.deepEqual(problems, []);
-  assert.equal(manifest.formatVersion, '1.0');
+  // Batch 1 segment A raised the format to 1.1 (charts + record actions).
+  assert.equal(manifest.formatVersion, '1.1');
   assert.equal(manifest.formatVersion, PACKAGE_FORMAT_VERSION);
   assert.equal(manifest.minimumProgramVersion, '1.1.0');
   assert.equal(manifest.minimumProgramVersion, MINIMUM_PROGRAM_VERSION);

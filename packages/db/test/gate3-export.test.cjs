@@ -189,7 +189,8 @@ test('G3-01..G3-05 export seals a complete package for a real application', asyn
   const verified = verifyPackage(archive);
   assert.deepEqual(verified.problems, []);
   const { json, manifest } = readPackage(archive);
-  assert.equal(manifest.formatVersion, '1.0');
+  // Batch 1 segment A: format 1.1 carries charts + record actions per version.
+  assert.equal(manifest.formatVersion, '1.1');
   assert.equal(manifest.sourceAppCode, 'gate3-export');
   assert.equal(manifest.sourceTenantId, owner.tenantId);
   assert.ok(manifest.sourceInstanceId);

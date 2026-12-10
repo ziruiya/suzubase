@@ -939,7 +939,7 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     manualActions: z.array(z.looseObject({})), cycleFindings: z.array(z.looseObject({})),
   }), conflict: errorSchema } },
   ['/imports/{jobId}/validate']: { post: { reply: migrationJob, conflict: errorSchema,
-    description: 'Runs full preflight: package integrity, version compatibility, item-by-item reference integrity and field-structure checks.' } },
+    description: 'Runs full preflight: package integrity, version compatibility, item-by-item reference integrity and field-structure checks. Format 1.1 packages must carry chartConfiguration and actions in every schema version (missing -> job failed, named in the error report); record-action target applications must resolve (in the package, through an earlier import, or in this tenant) or the job fails naming them. Charts referencing a deleted field / subtable column of their own schema version are refused with 409 before anything is written (the job stays uploaded). On success pending.preflight.components holds chart counts by type and action counts by target application.' } },
   ['/imports/{jobId}/resume']: { post: { reply: migrationJob, conflict: errorSchema } },
   ['/imports/{jobId}/mappings']: { put: { body: importHttp.mappingsInput, reply: migrationJob, conflict: errorSchema,
     description: 'User/group/organization mapping decisions. Targets must be existing directory entries; accounts are never created by an import (decision 4).' } },

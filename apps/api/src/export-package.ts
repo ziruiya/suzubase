@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 
 /**
- * SuzuBase M1 single-application package format, version 1.0.
+ * SuzuBase M1 single-application package format, version 1.1 (1.0 still importable).
  * (Contracts ch.4; Gate 3 brief G3-01..G3-05 and derivation decisions 3, 6, 10, 12.)
  *
  * A package is ONE zip archive. Layout:
@@ -43,7 +43,29 @@ import { strToU8, unzipSync, zipSync } from 'fflate';
  *    (decision 10): handlers must treat it as sensitive data. The notice text
  *    below is shown on the export confirmation surface and in reports.
  */
-export const PACKAGE_FORMAT_VERSION = '1.0';
+export const PACKAGE_FORMAT_VERSION = '1.1';
+/**
+ * Batch 1 segment A (W1/W2): format 1.1 adds the two version components
+ * that format 1.0 never carried -- chartConfiguration and actions -- to
+ * every data/schema.json versions[] entry, versioned exactly like the
+ * other components (one snapshot per schema version). The manifest lists
+ * the carried version components in `components`; a 1.1 package missing
+ * either component fails import validation. Format 1.0 packages stay
+ * importable: the importer names both components as ABSENT in the job's
+ * migration report (never a silent empty fill) and confirms the imported
+ * application holds zero charts / zero actions.
+ */
+export const LEGACY_PACKAGE_FORMAT_VERSION = '1.0';
+export const SUPPORTED_PACKAGE_FORMAT_VERSIONS: readonly string[] = [LEGACY_PACKAGE_FORMAT_VERSION, PACKAGE_FORMAT_VERSION];
+export type PackageFormatVersion = typeof LEGACY_PACKAGE_FORMAT_VERSION | typeof PACKAGE_FORMAT_VERSION;
+/** Version components a format 1.1 package carries per schema version
+ * (manifest.components). Same names as version-row CARRIED_COMPONENTS. */
+export const PACKAGE_VERSION_COMPONENTS = [
+  'aclConfiguration', 'fieldEdits', 'formLayout', 'viewConfiguration',
+  'chartConfiguration', 'categoryConfiguration', 'notificationRules', 'actions',
+] as const;
+/** The components format 1.1 introduced; absent by definition in 1.0. */
+export const FORMAT_1_1_COMPONENTS = ['chartConfiguration', 'actions'] as const;
 /**
  * Minimum program version written into every exported package.
  * Raised 1.0.0 -> 1.1.0 at the P4 merge finalization (brief-p4 §2): P4
@@ -67,6 +89,9 @@ export const OBJECT_TYPES = [
   'aclEntries', 'notificationRules', 'apiTokenMetadata', 'userReferences',
   'groupReferences', 'organizationReferences',
   'automationRules', 'automationRuleVersions', 'automationWebhookEndpoints',
+  // Format 1.1: chart definitions and record action buttons, summed over
+  // every schema version snapshot in the package (absent keys read as 0).
+  'charts', 'recordActions',
 ] as const;
 export type ObjectType = (typeof OBJECT_TYPES)[number];
 export type ObjectCounts = Record<ObjectType, number>;
@@ -79,8 +104,10 @@ export function emptyCounts(): ObjectCounts {
 export type InclusionState = 'included' | 'absent' | 'unsupported';
 
 export interface PackageManifest {
-  formatVersion: typeof PACKAGE_FORMAT_VERSION;
+  formatVersion: PackageFormatVersion;
   minimumProgramVersion: string;
+  /** Format 1.1+: version components carried by every versions[] entry. */
+  components?: string[];
   state: 'building' | 'sealed';
   exportId: string;
   sourceInstanceId: string;
@@ -162,8 +189,13 @@ export function countPayload(payload: PackagePayload): ObjectCounts {
   };
   const app = read<{ app: unknown }>('data/app.json');
   counts.apps = app?.app ? 1 : 0;
-  const schema = read<{ versions: unknown[]; fields: unknown[]; deletedFields: unknown[]; views: unknown[] }>('data/schema.json');
+  const schema = read<{ versions: { chartConfiguration?: { charts?: unknown[] }; actions?: unknown[] }[];
+    fields: unknown[]; deletedFields: unknown[]; views: unknown[] }>('data/schema.json');
   counts.appVersions = schema?.versions.length ?? 0;
+  counts.charts = schema?.versions.reduce((sum, version) =>
+    sum + (Array.isArray(version.chartConfiguration?.charts) ? version.chartConfiguration.charts.length : 0), 0) ?? 0;
+  counts.recordActions = schema?.versions.reduce((sum, version) =>
+    sum + (Array.isArray(version.actions) ? version.actions.length : 0), 0) ?? 0;
   counts.fieldVersionSnapshots = schema?.versions.length ?? 0;
   counts.fields = schema?.fields.length ?? 0;
   counts.deletedFields = schema?.deletedFields.length ?? 0;
@@ -222,7 +254,7 @@ export function verifyPackage(archive: Buffer): PackageVerification {
   if (!manifestBody) return { manifest: undefined as never, problems: ['manifest.json is missing: not a sealed package'] };
   const manifest = JSON.parse(Buffer.from(manifestBody).toString('utf8')) as PackageManifest;
   if (manifest.state !== 'sealed') problems.push(`Package state is ${manifest.state}, not sealed`);
-  if (manifest.formatVersion !== PACKAGE_FORMAT_VERSION) {
+  if (!SUPPORTED_PACKAGE_FORMAT_VERSIONS.includes(manifest.formatVersion)) {
     problems.push(`Unsupported package format version ${manifest.formatVersion}`);
   }
   for (const file of manifest.files) {

@@ -8,6 +8,24 @@ import { api, appPath, download, json, message, response, type App, type Session
 // the migration channel with the one-time migration token (decision 7).
 
 type Counts = Record<string, number>;
+// Batch 1 segment A (W1/W2): chart / record-action component lines shown
+// after validation and repeated with the same definition before activation.
+type TargetAppLine = { sourceAppId: string | null; resolution: string; targetAppId: string | null; count: number };
+type ComponentLines = {
+  charts: { state?: string; total: number; byType: Record<string, number> };
+  actions: { state?: string; total: number; byTargetApp: TargetAppLine[] };
+};
+type PreflightComponents = ComponentLines & {
+  formatVersion: string; version: number; absentComponents: string[];
+};
+type ComponentMigrationReport = {
+  formatVersion: string;
+  components: Record<string, { state: 'carried' | 'absent' | 'remapped' }>;
+  absentFactCheck: { component: string; targetItems: number; confirmedZero: boolean }[];
+  chartSchedulesDisabled: { chartId: string; name: string }[];
+  confirmation: { version: number; preflight: PreflightComponents | null; imported: ComponentLines;
+    matches: { charts: boolean; actions: boolean } | null };
+};
 type ManualAction = {
   kind: string; name?: string; url?: string; action?: string; note?: string;
   sourceRuleId?: string; version?: number | string;
@@ -33,9 +51,11 @@ type MigrationJob = {
       unresolved?: unknown[];
     } | null;
     cleanup?: unknown;
+    preflight?: { components?: PreflightComponents };
   };
   report: {
     counts: { source: Counts; target: Counts; matches: Record<string, boolean> };
+    migrationReport?: ComponentMigrationReport;
     dependencies: { relations: unknown[]; userMapping: { mapped: number; unmapped: string[] };
       groupMapping: { mapped: number; unmapped: string[] } };
     verification: { recordsMatch: boolean; tableRowsMatch: boolean;
@@ -192,6 +212,9 @@ function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken
         {entry.missingTarget && t('f1ImportMissingTarget', { name: entry.missingTarget })}</li>)}</ul>
       <button type="button" onClick={() => void download(jobPath(job.id) + '/error-report', token,
         'import-error-report.json')}>{t('f1DownloadReport')}</button></div>}
+    {job.status === 'staging' && pending.preflight?.components &&
+      <ComponentSummary title={t('f1ComponentPreflight')} lines={pending.preflight.components}
+        absent={pending.preflight.components.absentComponents} />}
     {(job.status === 'staging' || job.status === 'ready') && <>
       <MappingRows title={t('f1UserMapping')}
         suggestions={job.suggestions.users} current={users} members={members}
@@ -284,6 +307,7 @@ function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken
         permissions: t(report.verification.acl.consistent ? 'f1Yes' : 'f1No'),
         events: report.verification.outboxEventsProduced,
       })}</p>
+      {report.migrationReport && <ComponentConfirmation report={report.migrationReport} />}
       <p>{report.difference.hashNote}</p>
       {!!report.difference.notInherited.length && <><h5>{t('f1NotInherited')}</h5>
         <ul>{report.difference.notInherited.map((entry, index) => <li key={index}>
@@ -309,6 +333,41 @@ function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken
     {!!audit.length && <details><summary>{t('f1MigrationAuditTrail')}</summary>
       <ul>{audit.map((entry) => <li key={entry.id}>{entry.action} · {entry.objectType} ·{' '}
         {new Date(entry.createdAt).toLocaleString()}</li>)}</ul></details>}
+  </div>;
+}
+
+function ComponentSummary({ title, lines, absent }: { title: string; lines: ComponentLines; absent: string[] }) {
+  const { t } = useLanguage();
+  const byType = Object.entries(lines.charts.byType);
+  return <div className="stack" data-testid="component-lines"><h5>{title}</h5>
+    <p>{lines.charts.state === 'absent' ? t('f1ChartsAbsent')
+      : t('f1ChartsLine', { total: lines.charts.total,
+        types: byType.length ? byType.map(([type, count]) => type + ' ' + count).join(' · ') : '—' })}</p>
+    <p>{lines.actions.state === 'absent' ? t('f1ActionsAbsent')
+      : t('f1ActionsLine', { total: lines.actions.total,
+        apps: lines.actions.byTargetApp.length ? lines.actions.byTargetApp.map((line) =>
+          (line.resolution === 'self' ? t('f1ActionTargetSelf') : (line.sourceAppId ?? line.targetAppId ?? '—')) +
+          ' (' + line.resolution + ') ' + line.count).join(' · ') : '—' })}</p>
+    {!!absent.length && <p role="alert">{t('f1ComponentsAbsent', { components: absent.join(', ') })}</p>}
+  </div>;
+}
+
+function ComponentConfirmation({ report }: { report: ComponentMigrationReport }) {
+  const { t } = useLanguage();
+  const { confirmation } = report;
+  return <div className="stack" data-testid="component-confirmation"><h5>{t('f1ComponentConfirmation')}</h5>
+    <table><thead><tr><th>{t('f1Component')}</th><th>{t('f1ComponentState')}</th></tr></thead>
+      <tbody>{Object.entries(report.components).map(([component, entry]) => <tr key={component}>
+        <td>{component}</td><td>{t(entry.state === 'absent' ? 'f1StateAbsent'
+          : entry.state === 'remapped' ? 'f1StateRemapped' : 'f1StateCarried')}</td></tr>)}</tbody></table>
+    {confirmation.preflight && <ComponentSummary title={t('f1ComponentPreflight')} lines={confirmation.preflight}
+      absent={confirmation.preflight.absentComponents} />}
+    <ComponentSummary title={t('f1ComponentImported')} lines={confirmation.imported} absent={[]} />
+    {confirmation.matches && <p role={confirmation.matches.charts && confirmation.matches.actions ? 'status' : 'alert'}>
+      {t('f1ComponentMatch', { charts: t(confirmation.matches.charts ? 'f1Yes' : 'f1No'),
+        actions: t(confirmation.matches.actions ? 'f1Yes' : 'f1No') })}</p>}
+    {report.absentFactCheck.map((entry) => <p key={entry.component} role="alert">
+      {t('f1AbsentFact', { component: entry.component, items: entry.targetItems })}</p>)}
   </div>;
 }
 

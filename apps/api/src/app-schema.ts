@@ -1963,77 +1963,7 @@ export class AppSchemaService {
     charts: AppVersionRow['chartConfiguration'], views: AppVersionRow['viewConfiguration'],
     fields: FieldDefinition[],
   ): { fieldId: string; dependency: string; reason: string }[] {
-    const topById = new Map(fields.map((field) => [field.fieldId, field]));
-    const byId = new Map(topById);
-    const columnOwner = new Map<string, string>();
-    for (const field of fields) {
-      if (field.type !== 'table' || !field.table) continue;
-      for (const column of field.table.fields) {
-        if (!columnOwner.has(column.fieldId)) columnOwner.set(column.fieldId, field.fieldId);
-        if (!byId.has(column.fieldId)) {
-          byId.set(column.fieldId, { ...field, fieldId: column.fieldId, type: column.type });
-        }
-      }
-    }
-    // A reference is a subtable-column reference only when its id is not
-    // a top-level field id (top-level wins, as in the planner's resolve).
-    const ownerOf = (fieldId: string): string | undefined =>
-      topById.has(fieldId) ? undefined : columnOwner.get(fieldId);
-    const viewIds = new Set(views.views.map((view) => view.id));
-    const problems: { fieldId: string; dependency: string; reason: string }[] = [];
-    for (const chart of charts.charts) {
-      if (chart.viewId && !viewIds.has(chart.viewId)) {
-        problems.push({ fieldId: '', dependency: 'chart-view', reason: `Chart ${chart.id} references a view that is not part of the rollback result` });
-      }
-      const referencedTables = new Set<string>();
-      let multiSubtableReported = false;
-      const noteTable = (owner: string | undefined, fieldId: string, dependency: string) => {
-        if (!owner || referencedTables.has(owner)) return;
-        referencedTables.add(owner);
-        if (referencedTables.size > 1 && !multiSubtableReported) {
-          multiSubtableReported = true;
-          problems.push({ fieldId, dependency, reason: `Chart ${chart.id} references columns of more than one subtable` });
-        }
-      };
-      let topLevelValueMeasure: string | null = null;
-      for (const key of chart.groupBy) {
-        const field = byId.get(key.fieldId);
-        if (!field) {
-          problems.push({ fieldId: key.fieldId, dependency: 'chart-group', reason: `Chart ${chart.id} groups by a field that no longer exists` });
-        } else if (!groupableFieldType(field.type)) {
-          problems.push({ fieldId: key.fieldId, dependency: 'chart-group', reason: `Chart ${chart.id} groups by field ${key.fieldId} whose current type ${field.type} cannot be grouped` });
-        } else if (key.bucket && !bucketFieldTypeOk(field.type)) {
-          problems.push({ fieldId: key.fieldId, dependency: 'chart-group', reason: `Chart ${chart.id} applies a date bucket to field ${key.fieldId} whose current type ${field.type} is not date/datetime` });
-        }
-        if (field) noteTable(ownerOf(key.fieldId), key.fieldId, 'chart-group');
-      }
-      for (const measure of chart.measures) {
-        if (measure.kind === 'count') continue;
-        const field = byId.get(measure.fieldId);
-        if (!field) {
-          problems.push({ fieldId: measure.fieldId, dependency: 'chart-measure', reason: `Chart ${chart.id} measures a field that no longer exists` });
-        } else if (!measureFieldTypeOk(measure.kind, field.type)) {
-          problems.push({ fieldId: measure.fieldId, dependency: 'chart-measure', reason: `Chart ${chart.id} measure ${measure.kind} is not supported for field ${measure.fieldId} whose current type is ${field.type}` });
-        }
-        if (field) {
-          const owner = ownerOf(measure.fieldId);
-          if (owner) noteTable(owner, measure.fieldId, 'chart-measure');
-          else if (topLevelValueMeasure === null) topLevelValueMeasure = measure.fieldId;
-        }
-      }
-      if (referencedTables.size > 0 && topLevelValueMeasure !== null) {
-        problems.push({ fieldId: topLevelValueMeasure, dependency: 'chart-measure', reason: `Chart ${chart.id} combines a top-level value measure with subtable columns` });
-      }
-      for (const condition of chart.conditions ?? []) {
-        const field = topById.get(condition.fieldId);
-        if (!field) {
-          problems.push({ fieldId: condition.fieldId, dependency: 'chart-condition', reason: `Chart ${chart.id} filters on a field that no longer exists` });
-        } else if (!conditionFieldTypeOk(field.type)) {
-          problems.push({ fieldId: condition.fieldId, dependency: 'chart-condition', reason: `Chart ${chart.id} filters on field ${condition.fieldId} whose current type ${field.type} cannot be an aggregation condition` });
-        }
-      }
-    }
-    return problems;
+    return chartCompatibilityProblems(charts, views, fields);
   }
 
   async rollbackDisplayPreflight(context: TenantContext, appId: string) {
@@ -3782,4 +3712,88 @@ export class AppSchemaController {
     return this.schemas.publish(context, parseInput(identifier, id), migration, undefined,
       { expectedBaseVersion, expectedImpactDigest, acknowledgeLowRiskUnknowns, shareWithColleagues });
   }
+}
+
+/**
+ * M-04 chart semantic compatibility (shared): rollback candidates
+ * (AppSchemaService.rollbackChartProblems) and package import preflight
+ * (batch 1 segment A, import.ts) judge chart references with the exact
+ * same rules -- missing fields / subtable columns, type/aggregation
+ * mismatches, multi-subtable and mixed-level structures, unbound views.
+ */
+export function chartCompatibilityProblems(
+  charts: AppVersionRow['chartConfiguration'], views: AppVersionRow['viewConfiguration'],
+  fields: FieldDefinition[],
+): { fieldId: string; dependency: string; reason: string }[] {
+  const topById = new Map(fields.map((field) => [field.fieldId, field]));
+  const byId = new Map(topById);
+  const columnOwner = new Map<string, string>();
+  for (const field of fields) {
+    if (field.type !== 'table' || !field.table) continue;
+    for (const column of field.table.fields) {
+      if (!columnOwner.has(column.fieldId)) columnOwner.set(column.fieldId, field.fieldId);
+      if (!byId.has(column.fieldId)) {
+        byId.set(column.fieldId, { ...field, fieldId: column.fieldId, type: column.type });
+      }
+    }
+  }
+  // A reference is a subtable-column reference only when its id is not
+  // a top-level field id (top-level wins, as in the planner's resolve).
+  const ownerOf = (fieldId: string): string | undefined =>
+    topById.has(fieldId) ? undefined : columnOwner.get(fieldId);
+  const viewIds = new Set((views?.views ?? []).map((view) => view.id));
+  const problems: { fieldId: string; dependency: string; reason: string }[] = [];
+  for (const chart of charts?.charts ?? []) {
+    if (chart.viewId && !viewIds.has(chart.viewId)) {
+      problems.push({ fieldId: '', dependency: 'chart-view', reason: `Chart ${chart.id} references a view that is not part of the rollback result` });
+    }
+    const referencedTables = new Set<string>();
+    let multiSubtableReported = false;
+    const noteTable = (owner: string | undefined, fieldId: string, dependency: string) => {
+      if (!owner || referencedTables.has(owner)) return;
+      referencedTables.add(owner);
+      if (referencedTables.size > 1 && !multiSubtableReported) {
+        multiSubtableReported = true;
+        problems.push({ fieldId, dependency, reason: `Chart ${chart.id} references columns of more than one subtable` });
+      }
+    };
+    let topLevelValueMeasure: string | null = null;
+    for (const key of chart.groupBy) {
+      const field = byId.get(key.fieldId);
+      if (!field) {
+        problems.push({ fieldId: key.fieldId, dependency: 'chart-group', reason: `Chart ${chart.id} groups by a field that no longer exists` });
+      } else if (!groupableFieldType(field.type)) {
+        problems.push({ fieldId: key.fieldId, dependency: 'chart-group', reason: `Chart ${chart.id} groups by field ${key.fieldId} whose current type ${field.type} cannot be grouped` });
+      } else if (key.bucket && !bucketFieldTypeOk(field.type)) {
+        problems.push({ fieldId: key.fieldId, dependency: 'chart-group', reason: `Chart ${chart.id} applies a date bucket to field ${key.fieldId} whose current type ${field.type} is not date/datetime` });
+      }
+      if (field) noteTable(ownerOf(key.fieldId), key.fieldId, 'chart-group');
+    }
+    for (const measure of chart.measures) {
+      if (measure.kind === 'count') continue;
+      const field = byId.get(measure.fieldId);
+      if (!field) {
+        problems.push({ fieldId: measure.fieldId, dependency: 'chart-measure', reason: `Chart ${chart.id} measures a field that no longer exists` });
+      } else if (!measureFieldTypeOk(measure.kind, field.type)) {
+        problems.push({ fieldId: measure.fieldId, dependency: 'chart-measure', reason: `Chart ${chart.id} measure ${measure.kind} is not supported for field ${measure.fieldId} whose current type is ${field.type}` });
+      }
+      if (field) {
+        const owner = ownerOf(measure.fieldId);
+        if (owner) noteTable(owner, measure.fieldId, 'chart-measure');
+        else if (topLevelValueMeasure === null) topLevelValueMeasure = measure.fieldId;
+      }
+    }
+    if (referencedTables.size > 0 && topLevelValueMeasure !== null) {
+      problems.push({ fieldId: topLevelValueMeasure, dependency: 'chart-measure', reason: `Chart ${chart.id} combines a top-level value measure with subtable columns` });
+    }
+    for (const condition of chart.conditions ?? []) {
+      const field = topById.get(condition.fieldId);
+      if (!field) {
+        problems.push({ fieldId: condition.fieldId, dependency: 'chart-condition', reason: `Chart ${chart.id} filters on a field that no longer exists` });
+      } else if (!conditionFieldTypeOk(field.type)) {
+        problems.push({ fieldId: condition.fieldId, dependency: 'chart-condition', reason: `Chart ${chart.id} filters on field ${condition.fieldId} whose current type ${field.type} cannot be an aggregation condition` });
+      }
+    }
+  }
+  return problems;
 }

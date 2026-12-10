@@ -18,7 +18,7 @@ import { readWorkflowGraph } from './workflow-graph';
 import { attachmentKey, localAttachmentStorage } from './storage';
 import { identifier, parseInput } from './validation';
 import {
-  MINIMUM_PROGRAM_VERSION, PACKAGE_FORMAT_VERSION, SENSITIVE_DATA_NOTICE, countPayload, emptyCounts,
+  MINIMUM_PROGRAM_VERSION, PACKAGE_FORMAT_VERSION, PACKAGE_VERSION_COMPONENTS, SENSITIVE_DATA_NOTICE, countPayload, emptyCounts,
   sealPackage, type ObjectCounts, type PackageManifest,
 } from './export-package';
 import {
@@ -211,6 +211,9 @@ export class ExportService {
         // MINIMUM_PROGRAM_VERSION to 1.1.0: they reject P4 packages
         // explicitly at the preflight gate instead of dropping this data.
         categories: row.categoryConfiguration,
+        // Format 1.1 (batch 1 segment A, W1/W2): charts and record action
+        // buttons travel per version like every other component.
+        chartConfiguration: row.chartConfiguration, actions: row.actions,
         fields: await this.schema.getFields(tx, context, appId, row.version),
       });
     }
@@ -568,10 +571,13 @@ export class ExportService {
     expected.userReferences = directoryUsers.length;
     expected.groupReferences = directoryGroups.length;
     expected.organizationReferences = directoryOrganizations.length;
+    expected.charts = versionRows.reduce((sum, row) => sum + row.chartConfiguration.charts.length, 0);
+    expected.recordActions = versionRows.reduce((sum, row) => sum + row.actions.length, 0);
 
     return sealPackage({
       manifestBase: {
         formatVersion: PACKAGE_FORMAT_VERSION, minimumProgramVersion: MINIMUM_PROGRAM_VERSION,
+        components: [...PACKAGE_VERSION_COMPONENTS],
         exportId: job.id, sourceInstanceId: instance?.instanceId ?? 'unknown-instance',
         sourceTenantId: tenantId, sourceAppId: appId, sourceAppCode: app.code,
         exportedAt: new Date().toISOString(), snapshotCutoff: cutoff,

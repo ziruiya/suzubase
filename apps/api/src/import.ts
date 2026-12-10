@@ -2,20 +2,21 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import {
-  BadRequestException, Body, CanActivate, Controller, createParamDecorator, ExecutionContext, ForbiddenException,
+  BadRequestException, Body, CanActivate, ConflictException, Controller, createParamDecorator, ExecutionContext, ForbiddenException,
   Get, Injectable, NotFoundException, Param, Post, Put, StreamableFile, UnauthorizedException, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { unzipSync } from 'fflate';
 import {
   and, apiTokenHash, apps, eq, importJobs, inArray, memberGroups, migrationAuditLog, migrationTokens, organizations,
-  sql, tenantMembers, users, isSystemPrincipal, verifyMigrationToken, withTenantTransaction,
+  sql, tenantMembers, users, isNull, isSystemPrincipal, verifyMigrationToken, withTenantTransaction,
   type SourceIdMapRow, type TenantContext, type TenantTransaction,
 } from '@suzubase/db';
 import { z } from 'zod';
-import { AppSchemaService } from './app-schema';
+import { chartTypes } from '@suzubase/shared-types';
+import { AppSchemaService, chartCompatibilityProblems } from './app-schema';
 import {
-  buildImportedVersionRow, emptyComponent, insertImportedVersionRow,
+  buildImportedVersionRow, CARRIED_COMPONENTS, componentHash, emptyComponent, insertImportedVersionRow,
   verifyAndRecordImportFinalState, type CarriedComponent,
 } from './version-row';
 import { AuthenticatedTenant, SessionGuard } from './identity';
@@ -23,7 +24,8 @@ import { clientIp } from './client-ip';
 import { IpPolicyService } from './ip-policy';
 import { identifier, parseInput } from './validation';
 import {
-  PACKAGE_FORMAT_VERSION, SENSITIVE_DATA_NOTICE, verifyPackage, type PackageManifest,
+  FORMAT_1_1_COMPONENTS, LEGACY_PACKAGE_FORMAT_VERSION, PACKAGE_FORMAT_VERSION, SENSITIVE_DATA_NOTICE,
+  SUPPORTED_PACKAGE_FORMAT_VERSIONS, verifyPackage, type PackageManifest,
 } from './export-package';
 
 /**
@@ -105,7 +107,11 @@ export interface PkgField { fieldId: string; code: string; name: string; type: s
 export interface PkgVersion { version: number; aclConfiguration: any; fieldEdits: Record<string, any>;
   formLayout: any; notificationRules: any[]; viewConfiguration: any; migrationReport: unknown; fields: PkgField[];
   /** P4-T1 additive key; absent in pre-P4 packages. */
-  categories?: { enabled: boolean; nodes: { id: string; parentId: string | null; name: string; sortOrder: number }[] } }
+  categories?: { enabled: boolean; nodes: { id: string; parentId: string | null; name: string; sortOrder: number }[] };
+  /** Format 1.1 (batch 1 segment A): required in 1.1, absent in 1.0. */
+  chartConfiguration?: { charts: any[] };
+  /** Format 1.1 (batch 1 segment A): record action buttons; required in 1.1, absent in 1.0. */
+  actions?: any[] }
 export interface PkgRecord { id: string; recordNo: string; data: Record<string, string>;
   archivedData: Record<string, string>; schemaVersion: number; revision: number; status: string;
   createdBy: string; createdAt: string; updatedBy: string; updatedAt: string;
@@ -456,12 +462,35 @@ export function preflightPackage(pkg: PkgPackage, archive: Buffer) {
       message: `Package requires program version ${pkg.manifest.minimumProgramVersion} or newer; this deployment runs ${PROGRAM_VERSION}. Upgrade the deployment, then import again.`,
     });
   }
-  if (pkg.manifest.formatVersion !== PACKAGE_FORMAT_VERSION) {
+  if (!SUPPORTED_PACKAGE_FORMAT_VERSIONS.includes(pkg.manifest.formatVersion)) {
     errors.push({
       object: 'package',
-      message: `Package format ${pkg.manifest.formatVersion} is outside the supported window (this deployment imports format ${PACKAGE_FORMAT_VERSION}). Re-export with a supported version or use the format conversion path when it ships.`,
+      message: `Package format ${pkg.manifest.formatVersion} is outside the supported window (this deployment imports formats ${SUPPORTED_PACKAGE_FORMAT_VERSIONS.join(', ')}). Re-export with a supported version or use the format conversion path when it ships.`,
     });
   }
+  // Batch 1 segment A (W1/W2): a format 1.1 package must carry BOTH new
+  // components -- declared in the manifest component list and present,
+  // well-formed, in every schema version. A missing component is a fatal
+  // validation problem, never an implicit empty value.
+  if (pkg.manifest.formatVersion === PACKAGE_FORMAT_VERSION) {
+    for (const component of FORMAT_1_1_COMPONENTS) {
+      if (!Array.isArray(pkg.manifest.components) || !pkg.manifest.components.includes(component)) {
+        errors.push({ object: 'component', missingTarget: component,
+          message: `Format ${PACKAGE_FORMAT_VERSION} package manifest does not list component ${component}` });
+      }
+    }
+    for (const version of pkg.versions) {
+      if (!version.chartConfiguration || !Array.isArray(version.chartConfiguration.charts)) {
+        errors.push({ object: 'component', referrer: `version ${version.version}`, missingTarget: 'chartConfiguration',
+          message: `Schema version ${version.version} does not carry component chartConfiguration (required by format ${PACKAGE_FORMAT_VERSION})` });
+      }
+      if (!Array.isArray(version.actions)) {
+        errors.push({ object: 'component', referrer: `version ${version.version}`, missingTarget: 'actions',
+          message: `Schema version ${version.version} does not carry component actions (required by format ${PACKAGE_FORMAT_VERSION})` });
+      }
+    }
+  }
+  errors.push(...componentItemProblems(pkg));
   const recordIds = new Set(pkg.records.map((record) => record.id));
   const fieldIds = new Set(pkg.rawFields.map((field) => field.fieldId));
   const directoryUserIds = new Set(pkg.directory.users.map((user) => user.id));
@@ -689,6 +718,295 @@ export function remapAssignees(sources: any[] | undefined, job: JobRow, fieldMap
 }
 
 // ---------------------------------------------------------------------------
+// Batch 1 segment A (W1/W2): chart and record-action components of the
+// package. Format 1.1 carries chartConfiguration and actions per schema
+// version; format 1.0 carries neither and both are reported ABSENT.
+// ---------------------------------------------------------------------------
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Whether a package version carries a format-1.1 component (never in 1.0). */
+export function carriesComponent(pkg: PkgPackage, version: PkgVersion, component: 'chartConfiguration' | 'actions') {
+  if (pkg.manifest.formatVersion === LEGACY_PACKAGE_FORMAT_VERSION) return false;
+  return component === 'chartConfiguration'
+    ? Array.isArray(version.chartConfiguration?.charts) : Array.isArray(version.actions);
+}
+
+/** Components a package version does not carry at all (format window). */
+export function absentComponentsOf(pkg: PkgPackage, version: PkgVersion): CarriedComponent[] {
+  const absent: CarriedComponent[] = [];
+  if (!carriesComponent(pkg, version, 'chartConfiguration')) absent.push('chartConfiguration');
+  if (!version.categories) absent.push('categoryConfiguration');
+  if (!carriesComponent(pkg, version, 'actions')) absent.push('actions');
+  return absent;
+}
+
+/** Structural checks of the carried chart/action items (format 1.1). */
+export function componentItemProblems(pkg: PkgPackage): PreflightIssue[] {
+  const errors: PreflightIssue[] = [];
+  const packageFieldIds = new Set(pkg.rawFields.map((field) => field.fieldId));
+  for (const version of pkg.versions) for (const field of version.fields ?? []) packageFieldIds.add(field.fieldId);
+  for (const version of pkg.versions) {
+    if (carriesComponent(pkg, version, 'chartConfiguration')) {
+      for (const chart of version.chartConfiguration!.charts) {
+        if (!chart || typeof chart.id !== 'string' || !chartTypes.includes(chart.type) ||
+          !Array.isArray(chart.groupBy) || !Array.isArray(chart.measures)) {
+          errors.push({ object: 'chart', referrer: `${chart?.name ?? chart?.id ?? '?'} @v${version.version}`,
+            message: 'Chart definition is malformed (id, type, groupBy and measures are required)' });
+        }
+      }
+    }
+    if (carriesComponent(pkg, version, 'actions')) {
+      for (const action of version.actions!) {
+        const referrer = `${action?.name ?? '?'} (${action?.id ?? '?'}) @v${version.version}`;
+        if (!action || typeof action.id !== 'string' || typeof action.targetAppId !== 'string' ||
+          !Array.isArray(action.mappings)) {
+          errors.push({ object: 'record-action', referrer, message: 'Record action is malformed (id, targetAppId and mappings are required)' });
+          continue;
+        }
+        for (const mapping of action.mappings) {
+          if (mapping?.source?.kind === 'field' && !packageFieldIds.has(mapping.source.fieldId)) {
+            errors.push({ object: 'record-action', referrer, missingTarget: mapping.source.fieldId,
+              message: `Record action "${action.name}" copies from field ${mapping.source.fieldId}, which is not in the package` });
+          }
+          if (action.targetAppId === pkg.app.id && !packageFieldIds.has(mapping?.targetFieldId)) {
+            errors.push({ object: 'record-action', referrer, missingTarget: mapping?.targetFieldId,
+              message: `Record action "${action.name}" writes to field ${mapping?.targetFieldId} of this application, which is not in the package` });
+          }
+        }
+      }
+    }
+  }
+  return errors;
+}
+
+/** M-04 semantics at import: every carried chart is judged against the
+ * field set and views of its OWN schema version, with the same shared
+ * predicates rollback uses. Any problem refuses validation with 409. */
+export function packageChartProblems(pkg: PkgPackage) {
+  const problems: { version: number; fieldId: string; dependency: string; reason: string }[] = [];
+  for (const version of pkg.versions) {
+    if (!carriesComponent(pkg, version, 'chartConfiguration') || !Array.isArray(version.fields)) continue;
+    for (const problem of chartCompatibilityProblems(version.chartConfiguration as any,
+      version.viewConfiguration ?? { views: [], defaultId: null }, version.fields as unknown as FieldDefinition[])) {
+      problems.push({ version: version.version, ...problem });
+    }
+  }
+  return problems;
+}
+
+/** An application an earlier import brought into this tenant, through
+ * that job's persisted entity mapping (never a guess). */
+export async function lookupImportedApp(tx: TenantTransaction, job: JobRow, sourceAppId: string) {
+  const candidates = await tx.select({
+    entityMapping: importJobs.entityMapping, targetAppId: importJobs.targetAppId,
+  }).from(importJobs).where(and(eq(importJobs.tenantId, job.tenantId),
+    eq(importJobs.sourceAppId, sourceAppId),
+    sql`${importJobs.status} IN ('ready', 'activated')`, sql`${importJobs.id} <> ${job.id}`));
+  for (const candidate of candidates) {
+    if (!candidate.targetAppId) continue;
+    const fields = new Map<string, string>();
+    for (const row of candidate.entityMapping as SourceIdMapRow[]) {
+      if (row.objectType === 'field') fields.set(row.sourceId, row.targetId);
+    }
+    return { targetAppId: candidate.targetAppId, fields };
+  }
+  return null;
+}
+
+export interface ActionTargetResolution {
+  sourceAppId: string;
+  resolution: 'imported' | 'existing';
+  targetAppId: string;
+  field: (sourceFieldId: string) => string | null;
+}
+
+/**
+ * Cross-application record action targets. Resolution order: (1) the
+ * existing cross-app remapping mechanism -- an earlier import of the
+ * target application in this tenant and its entity mapping, exactly as
+ * automation imports resolve foreign apps; (2) the application itself
+ * exists in this instance/tenant under the same id (same-instance
+ * import). Anything else is unresolved: the import must not create a
+ * dangling action, so every unresolved app / target field is named as a
+ * fatal preflight problem.
+ */
+export async function resolveActionTargets(tx: TenantTransaction, job: JobRow, pkg: PkgPackage) {
+  const targets = new Map<string, ActionTargetResolution>();
+  const problems: PreflightIssue[] = [];
+  const foreign = new Set<string>();
+  for (const version of pkg.versions) {
+    if (!carriesComponent(pkg, version, 'actions')) continue;
+    for (const action of version.actions!) {
+      if (typeof action?.targetAppId === 'string' && action.targetAppId !== pkg.app.id) foreign.add(action.targetAppId);
+    }
+  }
+  for (const appId of foreign) {
+    const imported = await lookupImportedApp(tx, job, appId);
+    if (imported) {
+      targets.set(appId, { sourceAppId: appId, resolution: 'imported', targetAppId: imported.targetAppId,
+        field: (fieldId) => imported.fields.get(fieldId) ?? null });
+      continue;
+    }
+    if (!UUID_PATTERN.test(appId)) continue;
+    const [existing] = await tx.select({ id: apps.id }).from(apps)
+      .where(and(eq(apps.tenantId, job.tenantId), eq(apps.id, appId), isNull(apps.deletedAt)));
+    if (!existing) continue;
+    const fieldIds = new Set((await tx.select({ fieldId: fieldRows.fieldId }).from(fieldRows)
+      .where(and(eq(fieldRows.tenantId, job.tenantId), eq(fieldRows.appId, appId)))).map(({ fieldId }) => fieldId));
+    targets.set(appId, { sourceAppId: appId, resolution: 'existing', targetAppId: appId,
+      field: (fieldId) => fieldIds.has(fieldId) ? fieldId : null });
+  }
+  const reported = new Map<string, PreflightIssue & { versions: number[] }>();
+  const report = (key: string, issue: PreflightIssue, version: number) => {
+    const entry = reported.get(key);
+    if (entry) entry.versions.push(version);
+    else reported.set(key, { ...issue, versions: [version] });
+  };
+  for (const version of pkg.versions) {
+    if (!carriesComponent(pkg, version, 'actions')) continue;
+    for (const action of version.actions!) {
+      if (!foreign.has(action?.targetAppId)) continue;
+      const target = targets.get(action.targetAppId);
+      const referrer = `${action.name} (${action.id})`;
+      if (!target) {
+        report(`app:${action.id}:${action.targetAppId}`, { object: 'record-action', referrer, missingTarget: action.targetAppId,
+          message: `Record action "${action.name}" targets application ${action.targetAppId}, which is not in this package and cannot be resolved in this instance (no earlier import of it, no such application). Import the target application first; a dangling action is never created.` },
+        version.version);
+        continue;
+      }
+      for (const mapping of action.mappings ?? []) {
+        if (!target.field(mapping.targetFieldId)) {
+          report(`field:${action.id}:${mapping.targetFieldId}`, { object: 'record-action', referrer, missingTarget: mapping.targetFieldId,
+            message: `Record action "${action.name}" writes to field ${mapping.targetFieldId} of application ${action.targetAppId}, which has no mapping in the resolved target application ${target.targetAppId}` },
+          version.version);
+        }
+      }
+    }
+  }
+  for (const entry of reported.values()) {
+    const { versions, ...issue } = entry;
+    problems.push({ ...issue, referrer: `${issue.referrer} @v${versions.join(',v')}` });
+  }
+  return { targets, problems };
+}
+
+/** Rewrites one version's charts onto the target: field ids (top-level and
+ * subtable columns) through the entity map, view bindings unchanged (view
+ * ids are kept by the import), chart ids kept, createdBy through the user
+ * mapping. An unmapped creator cannot run a scheduled snapshot in the
+ * target, so its schedule is carried disabled and reported. */
+export function remapChartConfiguration(configuration: { charts: any[] }, job: JobRow, map: IdMap) {
+  const field = (id: string) => map.get('field', id) ?? map.get('tableField', id) ?? id;
+  return {
+    ...configuration,
+    charts: configuration.charts.map((chart) => {
+      const createdBy = chart.createdBy === undefined || chart.createdBy === null
+        ? undefined : (job.userMapping[chart.createdBy] ?? undefined);
+      const neutralize = Boolean(chart.createdBy) && !createdBy && Boolean(chart.schedule?.enabled);
+      return {
+        ...chart,
+        groupBy: chart.groupBy.map((key: any) => ({ ...key, fieldId: field(key.fieldId) })),
+        measures: chart.measures.map((measure: any) => measure.kind === 'count' ? measure
+          : { ...measure, fieldId: field(measure.fieldId) }),
+        ...(chart.conditions && { conditions: remapConditions(chart.conditions, map) }),
+        ...(chart.schedule && { schedule: neutralize ? { ...chart.schedule, enabled: false } : chart.schedule }),
+        createdBy,
+      };
+    }),
+  };
+}
+
+/** Rewrites one version's record actions: self-targeted actions follow
+ * the new application and the entity map; foreign targets follow their
+ * preflight resolution. Unresolvable references abort the run (the
+ * preflight already refused them; this guards a state change since). */
+export function remapRecordActions(actions: any[], pkg: PkgPackage, map: IdMap, targetAppId: string,
+  targets: Map<string, ActionTargetResolution>) {
+  const own = (id: string) => map.get('field', id) ?? null;
+  return actions.map((action) => {
+    const self = action.targetAppId === pkg.app.id;
+    const target = self ? null : targets.get(action.targetAppId);
+    if (!self && !target) {
+      throw new Error(`Record action "${action.name}" targets unresolved application ${action.targetAppId}; refusing to create a dangling action`);
+    }
+    const targetField = self ? own : target!.field;
+    return {
+      ...action,
+      targetAppId: self ? targetAppId : target!.targetAppId,
+      mappings: action.mappings.map((mapping: any) => {
+        const targetFieldId = targetField(mapping.targetFieldId);
+        if (!targetFieldId) {
+          throw new Error(`Record action "${action.name}" target field ${mapping.targetFieldId} has no mapping; refusing to create a dangling action`);
+        }
+        let source = mapping.source;
+        if (source?.kind === 'field') {
+          const fieldId = own(source.fieldId);
+          if (!fieldId) throw new Error(`Record action "${action.name}" source field ${source.fieldId} has no mapping`);
+          source = { ...source, fieldId };
+        }
+        return { ...mapping, targetFieldId, source };
+      }),
+    };
+  });
+}
+
+export interface TargetAppLine { sourceAppId: string | null; resolution: string; targetAppId: string | null; count: number }
+
+/** The two summary lines shown at validation and repeated, with the same
+ * definition, on the activation confirmation surface: chart count by
+ * chart type, record-action count by target application. */
+export function summarizeChartsAndActions(
+  charts: { charts?: any[] } | undefined, actions: any[] | undefined,
+  describe: (appId: string) => Omit<TargetAppLine, 'count'>,
+) {
+  const byType: Record<string, number> = {};
+  for (const chart of charts?.charts ?? []) byType[chart.type] = (byType[chart.type] ?? 0) + 1;
+  const lines = new Map<string, TargetAppLine>();
+  for (const action of actions ?? []) {
+    const described = describe(action.targetAppId);
+    const key = described.sourceAppId ?? `target:${described.targetAppId ?? action.targetAppId}`;
+    const line = lines.get(key) ?? { ...described, count: 0 };
+    line.count += 1;
+    lines.set(key, line);
+  }
+  return {
+    charts: {
+      total: charts?.charts?.length ?? 0,
+      byType: Object.fromEntries(Object.entries(byType).sort(([a], [b]) => a.localeCompare(b))),
+    },
+    actions: {
+      total: actions?.length ?? 0,
+      byTargetApp: [...lines.values()].sort((a, b) =>
+        String(a.sourceAppId ?? a.targetAppId).localeCompare(String(b.sourceAppId ?? b.targetAppId))),
+    },
+  };
+}
+
+/** Validation-time component summary (published version of the package). */
+export function preflightComponentSummary(pkg: PkgPackage, targets: Map<string, ActionTargetResolution>) {
+  const published = pkg.versions.find((version) => version.version === pkg.app.publishedSchemaVersion);
+  const absentEverywhere = new Set<CarriedComponent>();
+  for (const version of pkg.versions) for (const component of absentComponentsOf(pkg, version)) absentEverywhere.add(component);
+  const chartsCarried = Boolean(published && carriesComponent(pkg, published, 'chartConfiguration'));
+  const actionsCarried = Boolean(published && carriesComponent(pkg, published, 'actions'));
+  const lines = summarizeChartsAndActions(
+    chartsCarried ? published!.chartConfiguration : undefined, actionsCarried ? published!.actions : undefined,
+    (appId) => appId === pkg.app.id
+      ? { sourceAppId: appId, resolution: 'self', targetAppId: null }
+      : { sourceAppId: appId, resolution: targets.get(appId)?.resolution ?? 'unresolved',
+        targetAppId: targets.get(appId)?.targetAppId ?? null },
+  );
+  return {
+    formatVersion: pkg.manifest.formatVersion,
+    scope: 'published-version' as const,
+    version: pkg.app.publishedSchemaVersion,
+    absentComponents: CARRIED_COMPONENTS.filter((component) => absentEverywhere.has(component)),
+    charts: { state: chartsCarried ? 'carried' as const : 'absent' as const, ...lines.charts },
+    actions: { state: actionsCarried ? 'carried' as const : 'absent' as const, ...lines.actions },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Staging executor. Every batch is one transaction (batch-atomic, resumable
 // across batches, contracts 4 SS4.7.2); the source_id_map persisted on the job
 // after each batch makes a re-run skip everything already written, so the same
@@ -755,25 +1073,43 @@ export class ImportExecutionService {
       throw new BadRequestException(
         'This package duplicates an earlier import. Confirm explicitly that a second copy should be created before validating.');
     }
-    await withTenantTransaction(context, (tx) => tx.update(importJobs)
-      .set({ status: 'validating', stage: 'validating', updatedAt: sql`clock_timestamp()` })
-      .where(eq(importJobs.id, jobId)));
     const archive = await readFile(importPackagePath(context.tenantId, jobId)).catch(() => {
       throw new BadRequestException('Uploaded package file is missing');
     });
     assertPackageMatchesJob(job, archive);
-    let pkg: PkgPackage;
+    let pkg: PkgPackage | null = null;
+    let readError: string | null = null;
     try {
       pkg = readPackage(archive);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return this.failValidation(context, job, [{ object: 'package', message }], []);
+      readError = error instanceof Error ? error.message : String(error);
     }
-    const { errors, missingReferences } = preflightPackage(pkg, archive);
-    if (errors.length) return this.failValidation(context, job, errors, missingReferences);
+    const preflight = pkg ? preflightPackage(pkg, archive) : null;
+    if (pkg && preflight && !preflight.errors.length) {
+      // Batch 1 segment A, hotfix M-04 semantics: a chart that references
+      // a deleted field / subtable column (or one its aggregation no
+      // longer applies to) refuses validation with 409 BEFORE anything is
+      // written -- the job's state pointer does not move.
+      const chartProblems = packageChartProblems(pkg);
+      if (chartProblems.length) {
+        throw new ConflictException({
+          message: 'Package charts are incompatible with their schema version field set; validation refused, nothing was changed',
+          problems: chartProblems,
+        });
+      }
+    }
+    await withTenantTransaction(context, (tx) => tx.update(importJobs)
+      .set({ status: 'validating', stage: 'validating', updatedAt: sql`clock_timestamp()` })
+      .where(eq(importJobs.id, jobId)));
+    if (!pkg || !preflight) return this.failValidation(context, job, [{ object: 'package', message: readError ?? 'unreadable' }], []);
+    const { errors, missingReferences } = preflight;
+    const resolved = errors.length ? null : await withTenantTransaction(context, (tx) => resolveActionTargets(tx, job, pkg!));
+    if (resolved?.problems.length) errors.push(...resolved.problems);
+    if (errors.length || !resolved) return this.failValidation(context, job, errors, missingReferences);
+    const components = preflightComponentSummary(pkg, resolved.targets);
     const [saved] = await withTenantTransaction(context, (tx) => tx.update(importJobs).set({
       status: 'staging', stage: 'validated',
-      pending: { ...job.pending, preflight: { missingReferences, checkedAt: new Date().toISOString() } },
+      pending: { ...job.pending, preflight: { missingReferences, components, checkedAt: new Date().toISOString() } },
       updatedAt: sql`clock_timestamp()`,
     }).where(eq(importJobs.id, jobId)).returning());
     return jobView(saved);
@@ -1010,6 +1346,14 @@ export class ImportExecutionService {
       });
     }
     const identity = { tenantId, appId: targetAppId };
+    // Batch 1 segment A: record-action targets are re-resolved inside the
+    // staging transaction (validation resolved them too, but the tenant
+    // may have changed since); an unresolvable target aborts the run.
+    const actionTargets = await resolveActionTargets(tx, job, pkg);
+    if (actionTargets.problems.length) {
+      throw new Error('Record action targets cannot be resolved: ' +
+        actionTargets.problems.map((problem) => `${problem.referrer} -> ${problem.missingTarget}`).join('; '));
+    }
     const existingVersions = await tx.select({ version: appVersions.version }).from(appVersions)
       .where(and(eq(appVersions.tenantId, tenantId), eq(appVersions.appId, targetAppId)));
     const haveVersions = new Set(existingVersions.map(({ version }) => version));
@@ -1028,19 +1372,23 @@ export class ImportExecutionService {
       // comparison and is protected by the same 0088 L3 trigger. Every one
       // of the eight components is first mapped / explicitly
       // compatibility-handled here, then hashed into the birth manifest:
-      //  - the package format carries no chartConfiguration and no actions
-      //    at all, and pre-P4 packages carry no categories; those
-      //    components are supplied as their explicit empty values and named
-      //    in the manifest's absentComponents, so the compatibility
-      //    decision is recorded instead of silently inheriting DB defaults.
+      //  - format 1.1 packages carry chartConfiguration and actions per
+      //    version (batch 1 segment A, W1/W2): charts and actions are
+      //    remapped onto the target (field / user / cross-app ids) and
+      //    written through this same channel, in the same transaction as
+      //    the birth event. Format 1.0 packages carry neither, and pre-P4
+      //    packages carry no categories: such ABSENT components get their
+      //    explicit empty value (the row needs one), are named in the birth
+      //    manifest's absentComponents, and are reported per component in
+      //    the job's migrationReport together with a read-back confirming
+      //    the target holds zero items for them -- never a silent fill.
       //  - a carried source migration report is declared as source
       //    EVIDENCE (state 'source' + md5 of its Postgres text form, taken
       //    from the database itself) -- it is not this version's own
       //    publish report and never upgrades the row's completeness
       //    classification (imported rows stay legacy-unverifiable).
       const sourceReport = (version as { migrationReport?: unknown }).migrationReport ?? null;
-      const absentComponents: CarriedComponent[] = ['chartConfiguration', 'actions'];
-      if (!version.categories) absentComponents.push('categoryConfiguration');
+      const absentComponents = absentComponentsOf(pkg, version);
       const importedRow = buildImportedVersionRow({
         tenantId, appId: targetAppId, version: version.version,
         components: {
@@ -1048,7 +1396,9 @@ export class ImportExecutionService {
           fieldEdits: fieldEdits as any, formLayout: this.remapLayout(version.formLayout, state.map) ?? [],
           notificationRules: this.remapNotificationRules(version.notificationRules, job, state),
           viewConfiguration: this.remapViews(version.viewConfiguration, state.map) ?? { views: [], defaultId: null },
-          chartConfiguration: emptyComponent('chartConfiguration'),
+          chartConfiguration: carriesComponent(pkg, version, 'chartConfiguration')
+            ? remapChartConfiguration(version.chartConfiguration!, job, state.map)
+            : emptyComponent('chartConfiguration'),
           categoryConfiguration: version.categories ? {
             enabled: version.categories.enabled,
             nodes: version.categories.nodes.map((node) => ({
@@ -1056,7 +1406,9 @@ export class ImportExecutionService {
               parentId: node.parentId ? state.map.get('category', node.parentId)! : null,
             })),
           } : emptyComponent('categoryConfiguration'),
-          actions: emptyComponent('actions'),
+          actions: carriesComponent(pkg, version, 'actions')
+            ? remapRecordActions(version.actions!, pkg, state.map, targetAppId, actionTargets.targets)
+            : emptyComponent('actions'),
         },
       });
       await insertImportedVersionRow(tx, {
@@ -1501,20 +1853,7 @@ export class ImportExecutionService {
   /** Resolve an application that an earlier import brought into this
    * tenant, through that job's persisted entity mapping (never a guess). */
   private async resolveImportedApp(tx: TenantTransaction, job: JobRow, sourceAppId: string) {
-    const candidates = await tx.select({
-      entityMapping: importJobs.entityMapping, targetAppId: importJobs.targetAppId,
-    }).from(importJobs).where(and(eq(importJobs.tenantId, job.tenantId),
-      eq(importJobs.sourceAppId, sourceAppId),
-      sql`${importJobs.status} IN ('ready', 'activated')`, sql`${importJobs.id} <> ${job.id}`));
-    for (const candidate of candidates) {
-      if (!candidate.targetAppId) continue;
-      const fields = new Map<string, string>();
-      for (const row of candidate.entityMapping as SourceIdMapRow[]) {
-        if (row.objectType === 'field') fields.set(row.sourceId, row.targetId);
-      }
-      return { targetAppId: candidate.targetAppId, fields };
-    }
-    return null;
+    return lookupImportedApp(tx, job, sourceAppId);
   }
 
   private async automationResolvers(tx: TenantTransaction, job: JobRow, pkg: PkgPackage,
@@ -1838,6 +2177,111 @@ function sourceRecordRuleMatches(
   });
 }
 
+/** Source-side value of a carried component in a package version. */
+function packageComponentValue(version: PkgVersion, component: CarriedComponent): unknown {
+  switch (component) {
+    case 'categoryConfiguration': return version.categories;
+    default: return (version as unknown as Record<string, unknown>)[component];
+  }
+}
+
+/**
+ * Batch 1 segment A: the run-stage migration report, per component
+ * (all eight carried components), in three states:
+ *  - absent:   the package format does not carry the component in some
+ *              version (format 1.0: charts/actions; pre-P4: categories);
+ *  - carried:  carried and stored byte-identical (canonical hash) to the
+ *              source in every version;
+ *  - remapped: carried, and ids/subjects were rewritten onto the target
+ *              in at least one version.
+ * Absent components are confirmed by reading the imported rows back
+ * (absentFactCheck: zero items expected). Deterministic from package +
+ * stored rows, so every finalizer pass regenerates the same report.
+ */
+export function componentMigrationReport(job: JobRow, pkg: PkgPackage, targetAppId: string,
+  targetRows: (typeof appVersions.$inferSelect)[], pending: any) {
+  const byVersion = new Map(targetRows.map((row) => [row.version, row]));
+  const components = {} as Record<CarriedComponent, {
+    state: 'carried' | 'absent' | 'remapped'; carried: number[]; remapped: number[]; absent: number[];
+  }>;
+  for (const component of CARRIED_COMPONENTS) {
+    const entry = { state: 'carried' as 'carried' | 'absent' | 'remapped', carried: [] as number[], remapped: [] as number[], absent: [] as number[] };
+    for (const version of pkg.versions) {
+      if (absentComponentsOf(pkg, version).includes(component)) { entry.absent.push(version.version); continue; }
+      const stored = byVersion.get(version.version);
+      if (stored && componentHash(stored[component]) === componentHash(packageComponentValue(version, component))) {
+        entry.carried.push(version.version);
+      } else {
+        entry.remapped.push(version.version);
+      }
+    }
+    entry.state = entry.absent.length ? 'absent' : entry.remapped.length ? 'remapped' : 'carried';
+    components[component] = entry;
+  }
+  const itemCount = (component: CarriedComponent, row: typeof appVersions.$inferSelect) => {
+    switch (component) {
+      case 'chartConfiguration': return row.chartConfiguration?.charts?.length ?? 0;
+      case 'actions': return row.actions?.length ?? 0;
+      case 'categoryConfiguration': return row.categoryConfiguration?.nodes?.length ?? 0;
+      default: return 0;
+    }
+  };
+  const absentFactCheck = CARRIED_COMPONENTS.filter((component) => components[component].state === 'absent')
+    .map((component) => {
+      const targetItems = targetRows.reduce((sum, row) => sum + itemCount(component, row), 0);
+      return { component, versions: components[component].absent, targetItems, confirmedZero: targetItems === 0 };
+    });
+  const chartSchedulesDisabled: { chartId: string; name: string; version: number; sourceCreatedBy: string }[] = [];
+  for (const version of pkg.versions) {
+    if (!carriesComponent(pkg, version, 'chartConfiguration')) continue;
+    for (const chart of version.chartConfiguration!.charts) {
+      if (chart.createdBy && !job.userMapping[chart.createdBy] && chart.schedule?.enabled) {
+        chartSchedulesDisabled.push({ chartId: chart.id, name: chart.name, version: version.version, sourceCreatedBy: chart.createdBy });
+      }
+    }
+  }
+  // Activation confirmation: the validation summary, repeated, next to the
+  // same two lines computed from the imported application (same definition).
+  const preflightSummary = pending?.preflight?.components ?? null;
+  const publishedRow = byVersion.get(pkg.app.publishedSchemaVersion);
+  const preflightLines: TargetAppLine[] = preflightSummary?.actions?.byTargetApp ?? [];
+  const imported = summarizeChartsAndActions(publishedRow?.chartConfiguration, publishedRow?.actions, (appId) => {
+    if (appId === targetAppId) return { sourceAppId: pkg.app.id, resolution: 'self', targetAppId };
+    const line = preflightLines.find((entry) => entry.targetAppId === appId);
+    return line ? { sourceAppId: line.sourceAppId, resolution: line.resolution, targetAppId: appId }
+      : { sourceAppId: null, resolution: 'unknown', targetAppId: appId };
+  });
+  const lineCounts = (lines: TargetAppLine[]) =>
+    canonicalLines(lines.map((line) => [line.sourceAppId ?? `target:${line.targetAppId}`, line.count]));
+  const matches = preflightSummary ? {
+    charts: preflightSummary.charts.total === imported.charts.total &&
+      componentHash(preflightSummary.charts.byType) === componentHash(imported.charts.byType),
+    actions: preflightSummary.actions.total === imported.actions.total &&
+      lineCounts(preflightSummary.actions.byTargetApp) === lineCounts(imported.actions.byTargetApp),
+  } : null;
+  return {
+    formatVersion: pkg.manifest.formatVersion,
+    components,
+    absentComponents: absentFactCheck.map(({ component }) => component),
+    absentFactCheck,
+    chartSchedulesDisabled,
+    confirmation: {
+      scope: 'published-version' as const,
+      version: pkg.app.publishedSchemaVersion,
+      preflight: preflightSummary,
+      imported: {
+        charts: { state: components.chartConfiguration.state, ...imported.charts },
+        actions: { state: components.actions.state, ...imported.actions },
+      },
+      matches,
+    },
+  };
+}
+
+function canonicalLines(entries: [string, number][]) {
+  return JSON.stringify([...entries].sort(([a], [b]) => a.localeCompare(b)));
+}
+
 @Injectable()
 export class ImportFinalizer {
   readonly storage = localAttachmentStorage();
@@ -1975,6 +2419,9 @@ export class ImportFinalizer {
       ? 'complete' as const : 'pending' as const;
     return {
       pending: {
+        // Validation-time summary (batch 1 segment A) survives every
+        // finalizer rewrite: the activation confirmation repeats it.
+        ...(previous.preflight && { preflight: previous.preflight }),
         assignees, assigneeResolutions: resolutions, dependencies, references,
         automation: automationPending,
         unmappedUsers, unmappedGroups, droppedAcl,
@@ -2020,15 +2467,22 @@ export class ImportFinalizer {
       eq(appVersions.tenantId, tenantId), eq(appVersions.appId, targetAppId),
       eq(appVersions.version, pkg.app.publishedSchemaVersion)));
     const targetAcl = publishedRow.aclConfiguration as any;
+    const targetRows = await tx.select().from(appVersions).where(and(
+      eq(appVersions.tenantId, tenantId), eq(appVersions.appId, targetAppId)));
     const targetCounts: Record<string, number> = {
       ...target,
       views: (publishedRow.viewConfiguration as any)?.views?.length ?? 0,
       aclEntries: (targetAcl.app?.length ?? 0) + (targetAcl.record?.length ?? 0) + (targetAcl.field?.length ?? 0),
       notificationRules: (publishedRow.notificationRules as any[])?.length ?? 0,
+      charts: targetRows.reduce((sum, row) => sum + (row.chartConfiguration?.charts?.length ?? 0), 0),
+      recordActions: targetRows.reduce((sum, row) => sum + (row.actions?.length ?? 0), 0),
     };
     const source = pkg.manifest.counts.actual as unknown as Record<string, number>;
     const matches: Record<string, boolean> = {};
-    for (const key of Object.keys(targetCounts)) matches[key] = targetCounts[key] === source[key];
+    // Missing source keys read as 0 (same convention as reconcileCounts):
+    // packages sealed before a count type existed carry no key for it.
+    for (const key of Object.keys(targetCounts)) matches[key] = targetCounts[key] === (source[key] ?? 0);
+    const migrationReport = componentMigrationReport(job, pkg, targetAppId, targetRows, pending);
 
     // Per-attachment hash verification against the restored bodies.
     const fileRowsRestored = await tx.select().from(files).where(and(
@@ -2117,6 +2571,18 @@ export class ImportFinalizer {
         });
       }
     }
+    for (const absent of migrationReport.absentFactCheck) {
+      notInherited.push({
+        item: absent.component,
+        reason: `Package format ${migrationReport.formatVersion} does not carry component ${absent.component}; it was registered as ABSENT (not filled from the source). Read-back of the imported application: ${absent.targetItems} item(s)${absent.confirmedZero ? ' -- confirmed zero' : ' -- NOT zero, investigate'}.`,
+      });
+    }
+    for (const chart of migrationReport.chartSchedulesDisabled) {
+      notInherited.push({
+        item: 'chart schedule',
+        reason: `Chart "${chart.name}" was scheduled by source user ${chart.sourceCreatedBy}, who has no target mapping; the chart was imported with its schedule disabled and no creator. Take it over and re-enable the schedule in the target.`,
+      });
+    }
     const pendingTokenReissues = pkg.config.apiTokens.map((token) => ({
       name: token.name, scope: token.scope, sourceTokenId: token.id, reissuedAt: null as string | null,
     }));
@@ -2139,6 +2605,7 @@ export class ImportFinalizer {
           unmapped: pending.unmappedGroups,
         },
       },
+      migrationReport,
       automation: pending.automation ? {
         rulesImported: (pending.automation.rules ?? []).length,
         ruleVersionsImported: (pending.automation.rules ?? [])

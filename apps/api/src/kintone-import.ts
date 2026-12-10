@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import {
-  emptyCounts, MINIMUM_PROGRAM_VERSION, PACKAGE_FORMAT_VERSION, SENSITIVE_DATA_NOTICE, sealPackage,
+  emptyCounts, LEGACY_PACKAGE_FORMAT_VERSION, MINIMUM_PROGRAM_VERSION, SENSITIVE_DATA_NOTICE, sealPackage,
   type ObjectCounts,
 } from './export-package';
 
@@ -1314,7 +1314,12 @@ export function buildM1CompatiblePackage(
   };
   return sealPackage({
     manifestBase: {
-      formatVersion: PACKAGE_FORMAT_VERSION,
+      // Batch 1 segment A: the kintone converter extracts no graphs and
+      // no action buttons, so its packages deliberately stay on format
+      // 1.0 -- the importer then names chartConfiguration and actions as
+      // ABSENT components instead of the package claiming (format 1.1)
+      // that the source had none.
+      formatVersion: LEGACY_PACKAGE_FORMAT_VERSION,
       minimumProgramVersion: MINIMUM_PROGRAM_VERSION,
       exportId: stableSourceUuid(`kintone-export:${sourceAppId}:${extraction.evidence.extractedAt}`),
       sourceInstanceId: options.sourceInstanceId ?? stableSourceUuid(`kintone-instance:${extraction.evidence.appId}`),
