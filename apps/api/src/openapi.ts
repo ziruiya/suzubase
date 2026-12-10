@@ -16,6 +16,7 @@ import { indexHttp } from './runtime-indexes';
 import { tenantHttp } from './tenant-admin';
 import { oauthHttp } from './oauth';
 import { samlHttp } from './saml';
+import { secureAccessHttp } from './secure-access';
 import { appWebhookHttp, bulkDeleteHttp } from './admin-collab';
 import { workflowRuntimeHttp } from './workflow-runtime';
 import { workflowHttp } from './workflow-definitions';
@@ -876,6 +877,22 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   '/tenant/saml/identity-links/{userId}': { delete: { reply: z.object({ removed: z.literal(true) }) } },
   '/tenant/saml/break-glass/{userId}': { put: { body: samlHttp.breakGlassInput, reply: samlHttp.configView,
     description: 'Marks or unmarks a tenant administrator as the break-glass emergency account.' } },
+  '/tenant/secure-access': {
+    get: { reply: secureAccessHttp.configView },
+    put: { body: secureAccessHttp.configInput, reply: secureAccessHttp.configView, conflict: errorSchema,
+      description: 'Tenant Secure Access (X-S1) admission policy: off, or ip_or_certificate (a human-path request passes from a trusted CIDR or with a valid device certificate of the signed-in user). maxCertificatesPerUser is 1-20 (default 5). Refused with secure_access_lockout when the saving request itself would not be admitted. See docs/secure-access.md.' },
+  },
+  '/tenant/secure-access/anchors': { post: { body: secureAccessHttp.anchorInput, reply: secureAccessHttp.configView, conflict: errorSchema,
+    description: 'Registers a tenant client-CA trust anchor (public CA certificate only; never a private key). At most two anchors may be active at once. Fingerprint and validity are parsed from the certificate.' } },
+  '/tenant/secure-access/anchors/{id}/revoke': { post: { status: 200, reply: secureAccessHttp.configView,
+    description: 'Revokes a trust anchor; every device certificate chained to it stops admitting immediately.' } },
+  '/tenant/secure-access/certificates': {
+    get: { query: secureAccessHttp.listQuery, reply: secureAccessHttp.certificatesReply },
+    post: { body: secureAccessHttp.certificateInput, reply: secureAccessHttp.certificateView, conflict: errorSchema,
+      description: 'Registers a user device certificate (public certificate). Serial number, SHA-256 fingerprint and validity are parsed from the certificate, which must be signed by an active trust anchor of the tenant. Effective expiry is the certificate notAfter capped at validityDays (default 365). Refused with certificate_limit_exceeded beyond the per-user limit (default 5, hard cap 20).' },
+  },
+  '/tenant/secure-access/certificates/{id}/revoke': { post: { status: 200, reply: secureAccessHttp.certificateView,
+    description: 'Revokes one device certificate (other devices of the user are unaffected). Success is reported only after the revocation is committed.' } },
   '/oauth/authorize': {
     get: { query: oauthHttp.authorizeQuery, reply: oauthHttp.consentReply, description: 'Begins an authorization-code + PKCE consent transaction for the signed-in member. Errors never redirect.' },
   },

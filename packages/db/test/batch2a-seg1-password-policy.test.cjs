@@ -449,7 +449,7 @@ describe('Batch2-A seg1 U-15 disable revocation', () => {
     assert.equal(audits.length, 1);
     assert.equal(audits[0].actor_id, admin.userId);
     assert.equal(audits[0].target_id, member.userId);
-    assert.deepEqual(audits[0].detail, { sessionsRevoked: true, revokedApiTokens: 1, revokedOAuthGrants: 1 });
+    assert.deepEqual(audits[0].detail, { sessionsRevoked: true, revokedApiTokens: 1, revokedOAuthGrants: 1, revokedCertificates: 0 });
     // The audit row is visible through the tenant audit surface.
     const trail = await expectRequest(200, '/tenant/audit-events?action=tenant.member.disabled', { token: adminToken });
     assert.equal(trail.items.length, 1);

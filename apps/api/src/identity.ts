@@ -15,6 +15,7 @@ import { IpPolicyService } from './ip-policy';
 import { commitPasswordChange, passwordState, preparePassword } from './password-policy';
 import { writeTenantAudit } from './tenant-audit';
 import { breakGlassSourceAllowed, passwordGate, recordBreakGlassUse, samlConfigFor } from './saml-policy';
+import { refuseSessionOnMachineHost, SecureAccessService } from './secure-access-gate';
 
 const passwordInput = z.string().min(1).max(1024).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
 const factorInput = z.string().trim().regex(/^(?:[0-9]{6}|[a-f0-9]{32})$/i);
@@ -84,12 +85,16 @@ export class SessionController {
   constructor(
     private readonly sessions: JwtService,
     private readonly ipPolicy: IpPolicyService,
+    private readonly secureAccess: SecureAccessService,
   ) {}
 
   @Post('login')
   @Header('Cache-Control', 'no-store')
   @HttpCode(200)
   async login(@Body() body: unknown, @Req() request: { ip?: string; headers: Record<string, string | string[] | undefined> }) {
+    // Batch2-A X-S1: no browser session is ever issued on the machine
+    // ingress hostname (refused before any credential is looked at).
+    refuseSessionOnMachineHost(request);
     const { email, loginName, password, factor } = parseInput(loginInput, body);
     const loginId = (email ?? loginName!).toLowerCase();
     const identity = await verifyLogin(loginId, password);
@@ -161,6 +166,19 @@ export class SessionController {
       }).catch(() => undefined);
       throw new UnauthorizedException('Invalid credentials');
     }
+    // Batch2-A X-S1 Secure Access: password login is a human path. After
+    // credentials / TOTP / IP policy, the tenant's admission gate must pass
+    // (trusted IP, or a valid device certificate OF THIS USER). Like the
+    // IP restriction above, the refusal is indistinguishable from a
+    // credential failure (no password oracle outside the gate) and is
+    // audited with the real reason.
+    const admission = await this.secureAccess.admit(identity.tenantId, request, identity.userId);
+    if (!admission.allowed) {
+      await this.recordLogin(request, loginId, false, identity).catch(() => undefined);
+      await withTenantTransaction(identity, (tx) => writeTenantAudit(tx, identity, 'auth.secure_access_denied', 'user',
+        identity.userId, { ip: loginIp, method: 'password', code: admission.code, reason: admission.reason })).catch(() => undefined);
+      throw new UnauthorizedException('Invalid credentials');
+    }
     await this.recordLogin(request, loginId, true, identity).catch(() => undefined);
     // Batch2-A W3: a successful break-glass use is audited and notified
     // before the session is handed out; if that record cannot be written
@@ -227,6 +245,7 @@ export class SessionGuard implements CanActivate {
   constructor(
     private readonly sessions: JwtService,
     private readonly ipPolicy: IpPolicyService,
+    private readonly secureAccess: SecureAccessService,
   ) {}
 
   async canActivate(executionContext: ExecutionContext) {
@@ -310,6 +329,11 @@ export class SessionGuard implements CanActivate {
       }
       return true;
     }
+    // Batch2-A X-S1: a browser session (session JWT) is never accepted on
+    // the machine ingress hostname, whatever route it targets. API tokens
+    // and OAuth access tokens above are machine credentials and are not
+    // affected.
+    refuseSessionOnMachineHost(request);
     let passwordRestricted = false;
     try {
       const claims = sessionClaims.parse(await this.sessions.verifyAsync(match[1]));
@@ -348,6 +372,12 @@ export class SessionGuard implements CanActivate {
     if (!await this.ipPolicy.decide(request.tenantContext.tenantId, clientIp(request))) {
       throw new ForbiddenException('Access denied');
     }
+    // Batch2-A X-S1 Secure Access: every session-authenticated request is a
+    // human path (browser API, OAuth authorize, admin UI) and must pass the
+    // tenant's admission gate -- trusted IP, or a device certificate that
+    // belongs to THIS principal (another user's certificate: 403
+    // certificate_principal_mismatch). Fail-closed on any check error.
+    await this.secureAccess.enforce(request.tenantContext.tenantId, request, request.tenantContext.userId);
     // Batch2-A X-S3: restricted password sessions reach only handlers
     // explicitly marked AllowRestrictedSession (password change, TOTP).
     if (passwordRestricted && !Reflect.getMetadata(restrictedAccess, executionContext.getHandler())) {

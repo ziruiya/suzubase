@@ -19,6 +19,7 @@ import { WindowLimiter } from './oauth';
 import { passwordState } from './password-policy';
 import { clientIp } from './client-ip';
 import { samlConfigFor, type SamlConfigRow } from './saml-policy';
+import { refuseSessionOnMachineHost, SecureAccessService, secureAccessRefusal } from './secure-access-gate';
 import { writeTenantAudit } from './tenant-audit';
 import { lockTotp } from './totp';
 import { identifier, parseInput } from './validation';
@@ -203,7 +204,11 @@ type AcsOutcome = { ok: true; location: string } | { ok: false; webBase?: string
 @ApiTags('saml')
 @Controller('auth/saml')
 export class SamlController {
-  constructor(private readonly sessions: JwtService, private readonly ipPolicy: IpPolicyService) {}
+  constructor(
+    private readonly sessions: JwtService,
+    private readonly ipPolicy: IpPolicyService,
+    private readonly secureAccess: SecureAccessService,
+  ) {}
 
   @Get(':tenantId/metadata')
   @Header('Content-Type', 'application/samlmetadata+xml; charset=utf-8')
@@ -224,6 +229,13 @@ export class SamlController {
   async login(@Param('tenantId') raw: string, @Req() request: RequestLike, @Res() reply: Reply) {
     const tenantId = parseInput(identifier, raw);
     if (limiter.exceeded('saml-login:' + clientIp(request), 60)) throw tooMany();
+    // Batch2-A X-S1: SAML sign-in is a human path -- never on the machine
+    // ingress, and gated by the tenant's Secure Access admission (the
+    // principal is not known yet: trusted IP or any valid device
+    // certificate of this tenant; the principal match follows at exchange
+    // and on every session request).
+    refuseSessionOnMachineHost(request);
+    await this.secureAccess.enforce(tenantId, request, null);
     const location = await withTenantTransaction(systemContext(tenantId), async (tx) => {
       const { setup } = await loadSetup(tx, tenantId);
       if (!setup) return undefined;
@@ -256,6 +268,8 @@ export class SamlController {
     const tenantId = parseInput(identifier, raw);
     const ip = clientIp(request);
     if (limiter.exceeded('saml-acs:' + ip, 60)) throw tooMany();
+    refuseSessionOnMachineHost(request);
+    await this.secureAccess.enforce(tenantId, request, null);
     const binding = cookieValue(request, SAML_BINDING_COOKIE);
     const outcome = await withTenantTransaction(systemContext(tenantId), (tx) => this.consume(tx, tenantId, body, ip, binding));
     // The binding nonce is single-use: cleared whatever the outcome.
@@ -388,6 +402,7 @@ export class SamlController {
   async exchange(@Body() body: unknown, @Req() request: RequestLike) {
     const { tenantId, code, factor } = parseInput(exchangeInput, body);
     const ip = clientIp(request);
+    refuseSessionOnMachineHost(request);
     const outcome = await withTenantTransaction(systemContext(tenantId), async (tx) => {
       const [handoff] = await tx.select().from(samlLoginHandoffs).where(and(
         eq(samlLoginHandoffs.tenantId, tenantId), eq(samlLoginHandoffs.codeHash, sha256(code)),
@@ -433,6 +448,14 @@ export class SamlController {
         });
       }).catch(() => undefined);
       throw new UnauthorizedException('Invalid or expired sign-in');
+    }
+    // Batch2-A X-S1: the session is signed only if this browser is admitted
+    // for THIS principal (trusted IP or the user's own device certificate).
+    const admission = await this.secureAccess.admit(tenantId, request, identity.userId);
+    if (!admission.allowed) {
+      await withTenantTransaction(identity, (tx) => writeTenantAudit(tx, identity, 'auth.secure_access_denied', 'user',
+        identity.userId, { ip, method: 'saml', code: admission.code, reason: admission.reason })).catch(() => undefined);
+      throw secureAccessRefusal(admission);
     }
     const state = await withTenantTransaction(identity, async (tx) => {
       const [user] = await tx.select({ email: users.email }).from(users)

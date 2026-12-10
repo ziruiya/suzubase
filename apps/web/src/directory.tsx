@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, appPath, ApiError, json, message, type Session } from './api';
 import { PasswordPolicyPanel } from './password-policy';
 import { SamlPanel } from './saml';
+import { SecureAccessPanel } from './secure-access';
 import { AdminInventoryPanel, AppGroupsPanel, AuditLogPanel, IpPolicyPanel, LoginHistoryPanel, OAuthClientsPanel, OAuthGrantsPanel, PermissionOverviewPanel, TokensPanel, UsagePanel } from './tenant-admin-panels';
 
 interface DirectoryMember {
@@ -123,6 +124,7 @@ const directoryTabs = {
   "IP restrictions": 'f1IpRestriction',
   "Password policy": 'xs3PasswordPolicy',
   "SAML": 'w3Saml',
+  "Secure Access": 'xs1SecureAccess',
   "Usage": 'f1Usage',
   "Inventory": 'f1Inventory',
   "OAuth clients": 'f1OAuthClients',
@@ -240,6 +242,7 @@ export function Directory({ session, back }: { session: Session; back: () => voi
       {tab === 'IP restrictions' && <IpPolicyPanel session={session} />}
       {tab === 'Password policy' && <PasswordPolicyPanel session={session} />}
       {tab === 'SAML' && <SamlPanel session={session} members={directory.members} />}
+      {tab === 'Secure Access' && <SecureAccessPanel session={session} members={directory.members} />}
       {tab === 'Usage' && <UsagePanel session={session} />}
       {tab === 'Inventory' && <AdminInventoryPanel session={session} />}
       {tab === 'OAuth clients' && <OAuthClientsPanel session={session} />}

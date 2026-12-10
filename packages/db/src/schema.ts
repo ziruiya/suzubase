@@ -2415,3 +2415,58 @@ export const samlIdentityLinks = pgTable('saml_identity_links', {
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.idpEntityId, t.nameId] }),
 ]);
+
+// Batch2-A seg3 X-S1: Secure Access (client certificates). Public material
+// only -- the platform never holds a tenant CA private key.
+export const tenantSecureAccessConfigs = pgTable('tenant_secure_access_configs', {
+  tenantId: tenantId(),
+  mode: text().$type<'off' | 'ip_or_certificate'>().notNull().default('off'),
+  trustedCidrs: text('trusted_cidrs').array().notNull().default(sql`'{}'`),
+  maxCertificatesPerUser: integer('max_certificates_per_user').notNull().default(5),
+  version: integer().notNull().default(0),
+  updatedBy: uuid('updated_by'),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId] }),
+]);
+
+export const tenantClientCaAnchors = pgTable('tenant_client_ca_anchors', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  label: text().notNull(),
+  certificatePem: text('certificate_pem').notNull(),
+  fingerprintSha256: text('fingerprint_sha256').notNull(),
+  subject: text().notNull(),
+  notBefore: time('not_before').notNull(),
+  notAfter: time('not_after').notNull(),
+  status: text().$type<'active' | 'revoked'>().notNull().default('active'),
+  revokedAt: time('revoked_at'),
+  revokedBy: uuid('revoked_by'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+]);
+
+export const userDeviceCertificates = pgTable('user_device_certificates', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  userId: uuid('user_id').notNull(),
+  anchorId: uuid('anchor_id').notNull(),
+  deviceLabel: text('device_label').notNull(),
+  certificatePem: text('certificate_pem').notNull(),
+  serialNumber: text('serial_number').notNull(),
+  fingerprintSha256: text('fingerprint_sha256').notNull(),
+  subject: text().notNull(),
+  notBefore: time('not_before').notNull(),
+  notAfter: time('not_after').notNull(),
+  issuedAt: time('issued_at').notNull().defaultNow(),
+  expiresAt: time('expires_at').notNull(),
+  lastUsedAt: time('last_used_at'),
+  revokedAt: time('revoked_at'),
+  revokedBy: uuid('revoked_by'),
+  revokeReason: text('revoke_reason').$type<'admin' | 'member_disabled'>(),
+  createdBy: uuid('created_by').notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+]);

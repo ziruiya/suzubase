@@ -659,6 +659,13 @@
       "when": 1796271600008,
       "tag": "0093_w3_saml_sso",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1796271600009,
+      "tag": "0094_xs1_secure_access",
+      "breakpoints": true
     }
   ]
 }

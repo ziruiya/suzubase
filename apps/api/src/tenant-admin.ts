@@ -18,6 +18,7 @@ import { OAUTH_SCOPES } from './oauth';
 import { writeTenantAudit } from './tenant-audit';
 import { clientIp } from './client-ip';
 import { cidrContains, normalizeCidr, parseIpLiteral, rulesDigest } from './ip-policy';
+import { revokeMemberCertificates } from './secure-access-gate';
 import {
   commitPasswordChange, expiryPreview, passwordPolicyInput, passwordPolicyShape, policyColumns, policyView, preparePassword,
   shortens, weakerAdminFields, type RolePolicy,
@@ -849,8 +850,12 @@ export class TenantAdminService {
       await tx.update(oauthTokens).set({ revokedAt: new Date().toISOString() })
         .where(and(eq(oauthTokens.tenantId, context.tenantId), isNull(oauthTokens.revokedAt),
           sql`${oauthTokens.grantId} IN (SELECT g.id FROM oauth_grants g WHERE g.tenant_id = ${context.tenantId}::uuid AND g.user_id = ${id}::uuid)`));
+      // Batch2-A X-S1: the member's device certificates die with the
+      // membership (revoke_reason member_disabled), in this transaction.
+      const revokedCertificates = await revokeMemberCertificates(tx, context, id);
       await writeTenantAudit(tx, context, 'tenant.member.disabled', 'user', id, {
         sessionsRevoked: true, revokedApiTokens: revokedTokens.length, revokedOAuthGrants: revokedGrants.length,
+        revokedCertificates,
       });
       return { disabled: true };
     });
