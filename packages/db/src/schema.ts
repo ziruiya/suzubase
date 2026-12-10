@@ -2383,6 +2383,7 @@ export const samlAuthnRequests = pgTable('saml_authn_requests', {
   tenantId: tenantId(),
   requestId: text('request_id').notNull(),
   relayStateHash: text('relay_state_hash').notNull(),
+  browserBindingHash: text('browser_binding_hash').notNull(),
   createdAt: time('created_at').notNull().defaultNow(),
   expiresAt: time('expires_at').notNull(),
   consumedAt: time('consumed_at'),

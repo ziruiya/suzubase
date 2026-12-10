@@ -57,17 +57,28 @@ async function startLogin(tenantId) {
   const started = idp.decodeAuthnRequest(response.headers.get('location'));
   assert.equal(started.url.origin + started.url.pathname, IDP_SSO);
   assert.ok(started.id && started.relayState);
+  // Login CSRF defence: /login binds the request to this browser with an
+  // HttpOnly / Secure / SameSite=None nonce cookie that ACS requires.
+  const setCookie = response.headers.get('set-cookie') ?? '';
+  const cookie = /^(__Host-suzubase_saml_binding=[A-Za-z0-9_-]{43});/.exec(setCookie);
+  assert.ok(cookie, setCookie);
+  for (const attribute of ['HttpOnly', 'Secure', 'SameSite=None', 'Path=/']) {
+    assert.ok(setCookie.split(';').map((part) => part.trim()).includes(attribute), `${attribute} in ${setCookie}`);
+  }
+  started.binding = cookie[1];
   return started;
 }
 
 const handoffCount = async (tenantId) =>
   (await adminQuery('SELECT count(*)::int AS n FROM saml_login_handoffs WHERE tenant_id = $1', [tenantId]))[0].n;
 
-async function postAcs(tenantId, SAMLResponse, RelayState) {
+/** `binding` is the browser's SAML binding cookie (omitted = another browser context). */
+async function postAcs(tenantId, SAMLResponse, RelayState, binding) {
   const handoffsBefore = await handoffCount(tenantId);
   const response = await fetch(new URL(`/auth/saml/${tenantId}/acs`, API), {
     method: 'POST', redirect: 'manual',
-    headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': testIp() },
+    headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': testIp(),
+      ...(binding && { cookie: binding }) },
     body: new URLSearchParams({ SAMLResponse, RelayState }),
   });
   return { status: response.status, location: response.headers.get('location') ?? '', handoffsBefore };
@@ -89,7 +100,7 @@ function handoffOf(location) {
 async function samlAcs(ctx, nameId, overrides = {}, pair = keyA) {
   const started = await startLogin(ctx.tenantId);
   const SAMLResponse = idp.buildResponse(responseOptions(ctx, started, nameId, overrides), pair);
-  return { started, SAMLResponse, ...(await postAcs(ctx.tenantId, SAMLResponse, started.relayState)) };
+  return { started, SAMLResponse, ...(await postAcs(ctx.tenantId, SAMLResponse, started.relayState, started.binding)) };
 }
 
 async function exchange(handoff, factor) {
@@ -234,12 +245,12 @@ describe('Batch2-A seg2 W3 SAML SSO', () => {
     const first = await samlAcs(ctx, user.email);
     assert.ok(handoffOf(first.location));
     // 1) Same response + same RelayState again: request already consumed.
-    const again = await postAcs(ctx.tenantId, first.SAMLResponse, first.started.relayState);
+    const again = await postAcs(ctx.tenantId, first.SAMLResponse, first.started.relayState, first.started.binding);
     await assertAcsRejected(ctx, again, 'replayed_request');
     // 2) Same response under a fresh request's RelayState: InResponseTo
     //    names the consumed request, not the fresh one.
     const fresh = await startLogin(ctx.tenantId);
-    const rebound = await postAcs(ctx.tenantId, first.SAMLResponse, fresh.relayState);
+    const rebound = await postAcs(ctx.tenantId, first.SAMLResponse, fresh.relayState, fresh.binding);
     await assertAcsRejected(ctx, rebound, 'in_response_to');
     const consumed = await adminQuery('SELECT request_id, consumed_at FROM saml_authn_requests WHERE tenant_id = $1', [ctx.tenantId]);
     assert.equal(consumed.length, 2);
@@ -261,7 +272,7 @@ describe('Batch2-A seg2 W3 SAML SSO', () => {
     const started = await startLogin(ctx.tenantId);
     const SAMLResponse = idp.buildResponse(responseOptions(ctx, started, user.email), keyA);
     const tampered = started.relayState.slice(0, -2) + (started.relayState.endsWith('AA') ? 'BB' : 'AA');
-    const acs = await postAcs(ctx.tenantId, SAMLResponse, tampered);
+    const acs = await postAcs(ctx.tenantId, SAMLResponse, tampered, started.binding);
     await assertAcsRejected(ctx, acs, 'relay_state');
   });
 
@@ -270,7 +281,7 @@ describe('Batch2-A seg2 W3 SAML SSO', () => {
     const user = await member(ctx);
     const started = await startLogin(ctx.tenantId);
     const xxe = idp.xxeResponse(responseOptions(ctx, started, user.email));
-    const acs = await postAcs(ctx.tenantId, xxe, started.relayState);
+    const acs = await postAcs(ctx.tenantId, xxe, started.relayState, started.binding);
     await assertAcsRejected(ctx, acs, 'malicious_xml');
     assert.ok(!acs.location.includes('root:'));
     // Behind the DOCTYPE refusal, the library's own parsers (the ones the
@@ -285,7 +296,7 @@ describe('Batch2-A seg2 W3 SAML SSO', () => {
     const next = await startLogin(ctx.tenantId);
     const signed = Buffer.from(idp.buildResponse(responseOptions(ctx, next, user.email), keyA), 'base64').toString('utf8');
     const swapped = Buffer.from(signed.replace(`>${user.email}<`, `>${victim.email}<`), 'utf8').toString('base64');
-    const forged = await postAcs(ctx.tenantId, swapped, next.relayState);
+    const forged = await postAcs(ctx.tenantId, swapped, next.relayState, next.binding);
     await assertAcsRejected(ctx, forged, 'signature');
   });
 
@@ -495,5 +506,35 @@ describe('Batch2-A seg2 W3 SAML SSO', () => {
     // Not configured: no SAML sign-in endpoint for this tenant.
     const start = await fetch(new URL(`/auth/saml/${admin.tenantId}/login`, API), { redirect: 'manual', headers: { 'x-forwarded-for': testIp() } });
     assert.equal(start.status, 404);
+  });
+
+  it('SAML-23 login CSRF: a valid SAMLResponse + RelayState pair from another browser context (no binding cookie) is refused', async () => {
+    const ctx = await samlTenant();
+    const attacker = await member(ctx);
+    // The attacker harvests a fully valid pair in their own browser.
+    const harvested = await startLogin(ctx.tenantId);
+    const stored = await adminQuery('SELECT browser_binding_hash FROM saml_authn_requests WHERE tenant_id = $1 AND request_id = $2',
+      [ctx.tenantId, harvested.id]);
+    assert.equal(stored.length, 1);
+    assert.match(stored[0].browser_binding_hash, /^[0-9a-f]{64}$/);
+    assert.ok(!harvested.binding.includes(stored[0].browser_binding_hash), 'only the nonce hash is stored');
+    const SAMLResponse = idp.buildResponse(responseOptions(ctx, harvested, attacker.email), keyA);
+    // The victim's browser POSTs it to ACS without the attacker's cookie.
+    const acs = await postAcs(ctx.tenantId, SAMLResponse, harvested.relayState);
+    await assertAcsRejected(ctx, acs, 'browser_binding');
+    // A victim browser holding its own (different) binding cookie is refused too.
+    const victimBrowser = await startLogin(ctx.tenantId);
+    const other = await startLogin(ctx.tenantId);
+    const otherResponse = idp.buildResponse(responseOptions(ctx, other, attacker.email), keyA);
+    const crossed = await postAcs(ctx.tenantId, otherResponse, other.relayState, victimBrowser.binding);
+    await assertAcsRejected(ctx, crossed, 'browser_binding');
+    // The rejected attempt consumed the request: the pair is burned.
+    const retry = await postAcs(ctx.tenantId, SAMLResponse, harvested.relayState, harvested.binding);
+    await assertAcsRejected(ctx, retry, 'replayed_request');
+    // No session of any kind was issued for the attacker identity.
+    const signedIn = await adminQuery(`SELECT count(*)::int AS n FROM tenant_audit_events WHERE tenant_id = $1 AND actor_id = $2
+      AND action IN ('auth.saml.assertion_accepted', 'auth.saml.login')`, [ctx.tenantId, attacker.userId]);
+    assert.equal(signedIn[0].n, 0);
+    assert.equal(await handoffCount(ctx.tenantId), 0);
   });
 });

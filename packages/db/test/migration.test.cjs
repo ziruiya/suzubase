@@ -56,6 +56,18 @@ test('all Drizzle migrations run from an empty PostgreSQL database and can be re
       'workflow_assignments', 'workflow_countersign_decisions', 'workflow_countersign_instances', 'workflow_definitions', 'workflow_events', 'workflow_states',
     ]);
     assert.ok(rows.every(({ relrowsecurity, owner }) => relrowsecurity && owner === 'suzubase_migration'));
+    // 0093: SAML requests carry both the RelayState hash and the
+    // initiating-browser binding hash (login CSRF defence).
+    const { rows: samlColumns } = await inspect.query(`
+      SELECT column_name, is_nullable FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'saml_authn_requests'
+        AND column_name IN ('relay_state_hash', 'browser_binding_hash')
+      ORDER BY column_name
+    `);
+    assert.deepEqual(samlColumns, [
+      { column_name: 'browser_binding_hash', is_nullable: 'NO' },
+      { column_name: 'relay_state_hash', is_nullable: 'NO' },
+    ]);
   } finally {
     await inspect.end();
     try {

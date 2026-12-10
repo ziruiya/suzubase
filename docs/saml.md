@@ -84,8 +84,14 @@ SPA     ── POST /api/auth/saml/exchange {tenantId, code[, factor]} ─► SP
 
 1. **Login** generates the AuthnRequest with the library and a random 256-bit
    RelayState. The request ID, `sha256(RelayState)` and a 10-minute expiry are
-   stored in `saml_authn_requests` (server-side binding). Rate limit 60/min per
-   client IP.
+   stored in `saml_authn_requests` (server-side binding). The request is also
+   bound to the initiating browser: login sets a random 256-bit nonce in the
+   `__Host-suzubase_saml_binding` cookie (HttpOnly, Secure, SameSite=None —
+   ACS is the IdP's cross-site POST, so Lax/Strict would not be sent) and
+   stores `sha256(nonce)` as `browser_binding_hash`; ACS requires the cookie
+   with a matching hash (else `browser_binding`) and clears it, so a valid
+   SAMLResponse + RelayState pair cannot be replayed through another
+   browser (login CSRF). Rate limit 60/min per client IP.
 2. **ACS** never returns a session. On success it stores a hashed, 5-minute,
    one-time handoff code (`saml_login_handoffs`, bound to the member's current
    `sessionVersion`) and redirects to the SPA with the code in the URL
@@ -107,6 +113,7 @@ In order; any failure ends the attempt.
 |---|---|---|
 | RelayState maps to an outstanding request of this tenant | SP (hash lookup, row lock) | `relay_state` |
 | That request not yet consumed — it is consumed by this attempt whatever the outcome (one response per request) | SP | `replayed_request` |
+| Browser binding cookie present and `sha256(cookie)` equals the request's `browser_binding_hash` (login CSRF) | SP | `browser_binding` |
 | Request not expired (10 min) | SP | `request_expired` |
 | No `<!DOCTYPE` / `<!ENTITY` (XXE / entity expansion refused before parsing) | SP, defence in depth | `malicious_xml` |
 | Well-formed XML (library's safe parser) | library | `malformed_xml` |
@@ -210,7 +217,7 @@ reference form; they are not claims about the reference product.
 |---|---|
 | `tenant_saml_configs` | per-tenant configuration (RLS, optimistic `version`) |
 | `tenant_saml_idp_certificates` | two certificate slots, PK (tenant, slot) |
-| `saml_authn_requests` | outstanding AuthnRequests + RelayState hash, one-time consumption |
+| `saml_authn_requests` | outstanding AuthnRequests + RelayState hash + browser binding hash, one-time consumption |
 | `saml_login_handoffs` | one-time ACS → SPA codes (hashed) |
 | `saml_identity_links` | persistent NameID ↔ user_id bindings |
 | `tenant_members.break_glass` | break-glass marker (CHECK: administrator, non-guest) |

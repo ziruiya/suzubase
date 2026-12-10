@@ -55,11 +55,14 @@ CREATE TABLE "tenant_saml_idp_certificates" (
 --> statement-breakpoint
 -- Outstanding AuthnRequests. request_id answers InResponseTo and is
 -- consumed exactly once; relay_state_hash binds the RelayState the SP
--- issued to that request (tampering = no row).
+-- issued to that request (tampering = no row); browser_binding_hash binds
+-- it to the initiating browser (sha256 of the HttpOnly cookie nonce set at
+-- login and required at ACS -- login CSRF defence).
 CREATE TABLE "saml_authn_requests" (
   "tenant_id" uuid NOT NULL,
   "request_id" text NOT NULL,
   "relay_state_hash" text NOT NULL,
+  "browser_binding_hash" text NOT NULL,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   "expires_at" timestamp with time zone NOT NULL,
   "consumed_at" timestamp with time zone,

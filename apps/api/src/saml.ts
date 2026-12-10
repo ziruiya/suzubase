@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { createHash, randomBytes, X509Certificate } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual, X509Certificate } from 'node:crypto';
 import { SAML, ValidateInResponseTo, generateServiceProviderMetadata, type CacheProvider, type Profile } from '@node-saml/node-saml';
 import { parseDomFromString, xpath } from '@node-saml/node-saml/lib/xml';
 import {
@@ -31,7 +31,7 @@ import { identifier, parseInput } from './validation';
 // XML signature verification, Issuer / Audience / InResponseTo / time
 // checks -- is done by @node-saml/node-saml. This module only supplies
 // configuration, the server-side request/RelayState store the library
-// consults, two checks the library (v5) merely logs (Response
+// consults (bound to the initiating browser by a cookie), two checks the library (v5) merely logs (Response
 // Destination, bearer SubjectConfirmation Recipient), and the mapping of
 // the verified NameID to an existing member. See docs/saml.md.
 
@@ -49,6 +49,34 @@ const REQUEST_TTL_MS = 10 * 60_000;
 const HANDOFF_TTL_MS = 5 * 60_000;
 const MAX_HANDOFF_FACTOR_FAILURES = 5;
 const BEARER = 'urn:oasis:names:tc:SAML:2.0:cm:bearer';
+
+// Login CSRF defence: the RelayState is bound not only to the server-side
+// request row but also to the browser that started the login. /login sets a
+// random nonce in this cookie and stores sha256(nonce) with the request;
+// ACS requires the cookie and a matching hash, so a SAMLResponse +
+// RelayState pair harvested by one IdP account cannot be replayed through a
+// victim's browser. SameSite=None is required: ACS is the IdP's cross-site
+// form POST, and Lax/Strict cookies would not be sent with it.
+export const SAML_BINDING_COOKIE = '__Host-suzubase_saml_binding';
+const bindingCookie = (value: string, maxAgeSeconds: number) =>
+  `${SAML_BINDING_COOKIE}=${value}; Max-Age=${maxAgeSeconds}; Path=/; HttpOnly; Secure; SameSite=None`;
+
+function cookieValue(request: RequestLike, name: string): string | undefined {
+  const raw = request.headers.cookie;
+  for (const header of Array.isArray(raw) ? raw : raw ? [raw] : []) {
+    for (const part of header.split(';')) {
+      const index = part.indexOf('=');
+      if (index > 0 && part.slice(0, index).trim() === name) return part.slice(index + 1).trim();
+    }
+  }
+  return undefined;
+}
+
+function sameDigest(a: string, b: string): boolean {
+  const left = Buffer.from(a, 'utf8');
+  const right = Buffer.from(b, 'utf8');
+  return left.length === right.length && timingSafeEqual(left, right);
+}
 
 const limiter = new WindowLimiter();
 const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
@@ -161,12 +189,8 @@ const exchangeInput = z.strictObject({
   factor: z.string().trim().regex(/^(?:[0-9]{6}|[a-f0-9]{32})$/i).optional(),
 });
 
-type Reply = {
-  status: (code: number) => {
-    header: (name: string, value: string) => { header: (name: string, value: string) => { send: (body?: unknown) => void } };
-    send: (body?: unknown) => void;
-  };
-};
+type ReplyChain = { header: (name: string, value: string) => ReplyChain; send: (body?: unknown) => void };
+type Reply = { header: (name: string, value: string) => ReplyChain; status: (code: number) => ReplyChain };
 type RequestLike = { ip?: string; headers: Record<string, string | string[] | undefined> };
 
 function redirect(reply: Reply, location: string, status = 303) {
@@ -206,10 +230,11 @@ export class SamlController {
       await tx.delete(samlAuthnRequests).where(and(eq(samlAuthnRequests.tenantId, tenantId),
         lt(samlAuthnRequests.expiresAt, new Date(Date.now() - 86_400_000).toISOString())));
       const relayState = randomBytes(32).toString('base64url');
+      const binding = randomBytes(32).toString('base64url');
       const provider: CacheProvider = {
         async saveAsync(key, value) {
           await tx.insert(samlAuthnRequests).values({
-            tenantId, requestId: key, relayStateHash: sha256(relayState),
+            tenantId, requestId: key, relayStateHash: sha256(relayState), browserBindingHash: sha256(binding),
             expiresAt: new Date(Date.now() + REQUEST_TTL_MS).toISOString(),
           });
           return { value, createdAt: Date.now() };
@@ -217,10 +242,11 @@ export class SamlController {
         getAsync: async () => null,
         removeAsync: async () => null,
       };
-      return samlFor(setup, provider).getAuthorizeUrlAsync(relayState, {});
+      return { url: await samlFor(setup, provider).getAuthorizeUrlAsync(relayState, {}), binding };
     });
     if (!location) throw new NotFoundException('SAML sign-in is not available for this tenant');
-    redirect(reply, location, 302);
+    reply.header('Set-Cookie', bindingCookie(location.binding, REQUEST_TTL_MS / 1000));
+    redirect(reply, location.url, 302);
   }
 
   /** Assertion consumer service (HTTP-POST binding). Never returns a session. */
@@ -230,13 +256,18 @@ export class SamlController {
     const tenantId = parseInput(identifier, raw);
     const ip = clientIp(request);
     if (limiter.exceeded('saml-acs:' + ip, 60)) throw tooMany();
-    const outcome = await withTenantTransaction(systemContext(tenantId), (tx) => this.consume(tx, tenantId, body, ip));
+    const binding = cookieValue(request, SAML_BINDING_COOKIE);
+    const outcome = await withTenantTransaction(systemContext(tenantId), (tx) => this.consume(tx, tenantId, body, ip, binding));
+    // The binding nonce is single-use: cleared whatever the outcome.
+    reply.header('Set-Cookie', bindingCookie('', 0));
     if (outcome.ok) return redirect(reply, outcome.location);
     if (outcome.webBase) return redirect(reply, `${outcome.webBase}/#saml-error=sign_in_failed`);
     reply.status(400).send({ statusCode: 400, message: 'SAML sign-in failed' });
   }
 
-  private async consume(tx: TenantTransaction, tenantId: string, body: unknown, ip: string): Promise<AcsOutcome> {
+  private async consume(
+    tx: TenantTransaction, tenantId: string, body: unknown, ip: string, binding: string | undefined,
+  ): Promise<AcsOutcome> {
     const { config, setup } = await loadSetup(tx, tenantId);
     if (!config) return { ok: false };
     const webBase = setup?.endpoints.webBase ?? publicBase(config);
@@ -261,6 +292,10 @@ export class SamlController {
       isNull(samlAuthnRequests.consumedAt),
     )).returning({ requestId: samlAuthnRequests.requestId });
     if (consumed.length !== 1) return fail('replayed_request');
+    // Login CSRF: the response must arrive in the browser that started the
+    // login (cookie nonce hash stored with the request). The request is
+    // already consumed, so a mismatching attempt also burns the pair.
+    if (!binding || !sameDigest(sha256(binding), pending.browserBindingHash)) return fail('browser_binding');
     if (Date.parse(pending.expiresAt) <= Date.now()) return fail('request_expired');
 
     const xml = Buffer.from(SAMLResponse, 'base64').toString('utf8');
