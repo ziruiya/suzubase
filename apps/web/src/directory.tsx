@@ -11,6 +11,8 @@ interface DirectoryMember {
   label: string;
   organizationId: string | null;
   disabledAt: string | null;
+  status: 'active' | 'deactivation_pending_transfer' | 'inactive';
+  transfereeUserId: string | null;
   isAdmin: boolean;
   canManageRecycleBin: boolean;
   canReadArchivedFields: boolean;
@@ -40,7 +42,50 @@ function Form({ onSubmit, children, reset = false }: {
 type DisablePlan = {
   records: { id: string; appId: string; recordNo: string }[];
   assignments: { id: string; appId: string; appName: string; recordNo: string; revision: number; state: string }[];
+  transferee: 'none' | 'valid' | 'unavailable';
+  restricted: boolean;
 };
+
+const statusLabel = { active: 'b2bStatusActive', deactivation_pending_transfer: 'b2bStatusPending', inactive: 'b2bStatusInactive' } as const;
+
+type TransferException = {
+  id: string; userId: string; userName: string; appId: string; appName: string | null; recordId: string | null; recordNo: string | null; restricted: boolean;
+  reason: 'no_preset_transferee' | 'preset_transferee_unavailable' | 'transfer_rejected';
+  status: 'open' | 'resolved'; resolution: string | null; createdAt: string; resolvedAt: string | null;
+};
+const reasonLabel = { no_preset_transferee: 'b2bReasonNoPreset', preset_transferee_unavailable: 'b2bReasonUnavailable', transfer_rejected: 'b2bReasonRejected' } as const;
+
+// B2-B seg1 (U-01): the management exception queue of responsibility items
+// that could not be handed over automatically.
+function TransferExceptionsPanel({ token, members, run }: { token: string; members: DirectoryMember[]; run: Run }) {
+  const { t } = useLanguage();
+  const [items, setItems] = useState<TransferException[]>();
+  const [resolved, setResolved] = useState(false);
+  const [error, setError] = useState('');
+  async function load() {
+    try { setItems((await api<{ items: TransferException[] }>('/tenant/member-transfer-exceptions' + (resolved ? '' : '?status=open'), token)).items); }
+    catch (error) { setError(message(error)); }
+  }
+  useEffect(() => { void load(); }, [token, resolved]);
+  const active = members.filter(({ status }) => status === 'active');
+  return <section className="stack" aria-label={t('b2bTransferExceptions')}>
+    {error && <p role="alert">{error}</p>}
+    <label className="option"><input type="checkbox" checked={resolved} onChange={(event) => setResolved(event.target.checked)} /> {t('b2bShowResolved')}</label>
+    {items && !items.length && <p>{t('b2bExceptionsEmpty')}</p>}
+    {items && items.length > 0 && <table><tbody>{items.map((item) => <tr key={item.id} data-exception={item.id}>
+      <td>{item.userName}</td><td>{item.restricted ? t('b2bRestrictedItems') : <>{item.appName}{t('r4DirectoryAssignmentRecord', { number: item.recordNo ?? '' })}</>}</td>
+      <td>{t(reasonLabel[item.reason])}</td><td>{item.status === 'open' ? item.createdAt : item.resolution + ' · ' + item.resolvedAt}</td>
+      <td>{item.status === 'open' && <Form onSubmit={(data) => run(async () => {
+        await api('/tenant/users/' + item.userId + '/transfer', token, json('POST', { toUserId: data.get('recipient'), exceptionIds: [item.id] }));
+        await load();
+      })}>
+        <select name="recipient" required aria-label={t('f1TransferTo')}><option value="">{t('f1ChooseMember')}</option>
+          {active.filter(({ id }) => id !== item.userId).map(({ id, label }) => <option key={id} value={id}>{label}</option>)}</select>
+        <button>{t('f1TransferAssignment')}</button>
+      </Form>}</td>
+    </tr>)}</tbody></table>}
+  </section>;
+}
 
 function MemberEditor({ member, members, organizations, token, run, current }: {
   member: DirectoryMember; members: DirectoryMember[]; organizations: DirectoryData['organizations']; token: string; run: Run; current: string;
@@ -58,6 +103,7 @@ function MemberEditor({ member, members, organizations, token, run, current }: {
     <summary>{member.label}{member.isAdmin ? t('r4DirectoryAdministrator') : ''}</summary>
     <div className="stack">
       <p>{member.email}{member.loginName && ' · ' + member.loginName}</p>
+      <p data-member-status={member.status}>{t('b2bMemberStatus')}: {t(statusLabel[member.status])}</p>
       <Form onSubmit={(values) => run(() => api(path, token, json('PATCH', {
         ...(String(values.get('name')).trim() && { displayName: values.get('name') }),
         organizationId: values.get('organization') || null,
@@ -71,7 +117,29 @@ function MemberEditor({ member, members, organizations, token, run, current }: {
         <label className="option"><input name="archive" type="checkbox" defaultChecked={member.canReadArchivedFields} /> {t('f1ReadArchived')}</label>
         <button>{t('f1SaveMember')}</button>
       </Form>
-      {!member.disabledAt && member.id !== current && <>
+      {member.status !== 'active' && <div className="stack">
+        {member.status === 'deactivation_pending_transfer' && <Form onSubmit={(data) => run(() => api(path + '/transfer', token,
+          json('POST', { toUserId: data.get('recipient') })))}>
+          <label>{t('f1TransferTo')} <select name="recipient" required>
+            <option value="">{t('f1ChooseMember')}</option>
+            {members.filter(({ id, status }) => id !== member.id && status === 'active').map(({ id, label }) =>
+              <option key={id} value={id}>{label}</option>)}
+          </select></label>
+          <button>{t('b2bTransferPending')}</button>
+        </Form>}
+        <button onClick={() => void run(() => api(path + '/reactivate', token, json('POST'))).catch(() => undefined)}>
+          {t('b2bReactivate')} {member.label}
+        </button>
+      </div>}
+      {member.status === 'active' && member.id !== current && <>
+        <Form onSubmit={(data) => run(() => api(path + '/transferee', token, json('PUT', { transfereeUserId: data.get('transferee') || null })))}>
+          <label>{t('b2bPresetTransferee')} <select name="transferee" defaultValue={member.transfereeUserId ?? ''}>
+            <option value="">{t('b2bNoTransferee')}</option>
+            {members.filter(({ id, status }) => id !== member.id && status === 'active').map(({ id, label }) =>
+              <option key={id} value={id}>{label}</option>)}
+          </select></label>
+          <button>{t('b2bSaveTransferee')}</button>
+        </Form>
         <Form reset onSubmit={(data) => run(() => api(path + '/password', token, json('PUT', { password: data.get('password') })))}>
           <label>{t('f1NewPassword')} <input type="password" name="password" required autoComplete="new-password" /></label>
           <button>{t('f1ResetPassword')}</button>
@@ -91,13 +159,17 @@ function MemberEditor({ member, members, organizations, token, run, current }: {
             <p>{record.appName}{t('r4DirectoryAssignmentRecord', { number: record.recordNo })} · {record.state}</p>
             <label>{t('f1TransferTo')} <select name="recipient" required>
               <option value="">{t('f1ChooseMember')}</option>
-              {members.filter(({ id, disabledAt }) => id !== member.id && !disabledAt).map(({ id, label }) =>
+              {members.filter(({ id, status }) => id !== member.id && status === 'active').map(({ id, label }) =>
                 <option key={id} value={id}>{label}</option>)}
             </select></label>
             <button type="submit">{t('f1TransferAssignment')}</button>
           </Form>)}
+          <p role="note">{t('b2bDisableNotice')}</p>
+          {plan.restricted && <p>{t('b2bRestrictedItems')}</p>}
+          {(plan.assignments.length > 0 || plan.restricted) && <p>{t(plan.transferee === 'valid' ? 'b2bTransfereeValid'
+            : plan.transferee === 'unavailable' ? 'b2bTransfereeUnavailable' : 'b2bTransfereeNone')}</p>}
           <div className="inline">
-            <button disabled={!!(plan.records.length || plan.assignments.length)}
+            <button
               onClick={() => void run(() => api(path + '/disable', token, json('POST'))).catch(() => undefined)}>
               {t('f1ConfirmDisable')} {member.label}
             </button>
@@ -123,6 +195,7 @@ const directoryTabs = {
   "Inventory": 'f1Inventory',
   "OAuth clients": 'f1OAuthClients',
   "Connected apps": 'f1ConnectedApps',
+  "Transfer exceptions": 'b2bTransferExceptions',
   "Tenant settings": 'f1TenantSettings',
 } as const;
 
@@ -238,6 +311,7 @@ export function Directory({ session, back }: { session: Session; back: () => voi
       {tab === 'Inventory' && <AdminInventoryPanel session={session} />}
       {tab === 'OAuth clients' && <OAuthClientsPanel session={session} />}
       {tab === 'Connected apps' && <OAuthGrantsPanel session={session} />}
+      {tab === 'Transfer exceptions' && <TransferExceptionsPanel token={token} members={directory.members} run={run} />}
       {tab === 'Tenant settings' && <Form onSubmit={(data) => mutate('settings', 'PUT', {
         timeZone: data.get('timeZone'), localDrafts: data.has('localDrafts'), allowAppCreation: data.has('allowAppCreation'),
         passwordMinimum: Number(data.get('passwordMinimum')), passwordComplexity: data.has('passwordComplexity'),

@@ -261,8 +261,11 @@ const profile = user.pick({ email: true, displayName: true }).extend({
 });
 const organization = tenantId.extend({ id, name: text, parentId: nullableId });
 const group = tenantId.extend({ id, name: text });
+// B2-B seg1 (U-01): three-state deactivation.
+const memberStatus = z.enum(['active', 'deactivation_pending_transfer', 'inactive']);
 const directory = z.object({
-  settings, members: z.array(user.extend({ ...grants.shape, label: text, disabledAt: dateOrNull, organizationId: nullableId })),
+  settings, members: z.array(user.extend({ ...grants.shape, label: text, disabledAt: dateOrNull, organizationId: nullableId,
+    status: memberStatus, transfereeUserId: nullableId })),
   organizations: z.array(organization), groups: z.array(group), groupMembers: z.array(tenantId.extend({ groupId: id, userId: id })),
 });
 const file = z.object({ id, state: z.literal('READY'), name: text, bytes: integer, sha256: text });
@@ -803,7 +806,26 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [tenant + '/users/{id}/disable']: { get: { reply: z.object({
     records: z.array(z.object({ id, appId: id, recordNo })),
     assignments: z.array(z.object({ id, appId: id, recordNo, revision: integer, state: text, appName: text })),
-  }) }, post: { reply: result('disabled'), conflict: errorSchema } },
+    restricted: flag, status: memberStatus, transfereeUserId: nullableId, transferee: z.enum(['none', 'valid', 'unavailable']),
+  }) }, post: { reply: z.object({
+    disabled: z.literal(true), status: memberStatus, alreadyDeactivated: flag.optional(), openExceptions: integer.optional(),
+    revoked: z.object({ sessionVersion: integer, apiTokens: integer, oauthGrants: integer, oauthTokens: integer, oauthCodes: integer,
+      clientCertificates: z.literal('not-applicable') }).optional(),
+    transfer: z.object({ transferred: integer, queued: integer }).optional(),
+  }), conflict: errorSchema,
+  description: 'B2-B seg1 (U-01): two-phase deactivation. Access is revoked first and immediately (login refused, every session invalidated by a session-version bump, personal API tokens and OAuth grants/tokens revoked); pending workflow assignments are never a reason to keep access. Phase 2 hands active assignments to the preset transferee, or queues them in the management exception queue (administrators notified) without deleting tasks or choosing an administrator as recipient. State: deactivation_pending_transfer until nothing is left, then inactive.' } },
+  [tenant + '/users/{id}/reactivate']: { post: { reply: z.object({ status: z.literal('active'), previousStatus: memberStatus, exceptionsClosed: integer }),
+    conflict: errorSchema, description: 'Restore access of a pending or inactive member. Earlier sessions stay invalid; revoked API tokens and OAuth grants stay revoked.' } },
+  [tenant + '/users/{id}/transferee']: { put: { body: tenantHttp.transfereeInput, reply: z.object({ userId: id, transfereeUserId: nullableId }),
+    description: 'Preset transferee used by automatic handover at deactivation (explicit administrator choice; null clears it).' } },
+  [tenant + '/users/{id}/transfer']: { post: { body: tenantHttp.transferInput, reply: z.object({ status: memberStatus, transferred: integer, failed: z.array(id) }),
+    conflict: errorSchema, description: 'Administrator-chosen handover of queued responsibility items of a member waiting for handover.' } },
+  [tenant + '/member-transfer-exceptions']: { get: { query: tenantHttp.exceptionQuery, reply: z.object({ items: z.array(z.object({
+    id, userId: id, userName: text, itemKind: z.literal('workflow_assignment'), appId: id, appName: text.nullable(), recordId: nullableId, recordNo: recordNo.nullable(), restricted: flag,
+    reason: z.enum(['no_preset_transferee', 'preset_transferee_unavailable', 'transfer_rejected']), status: z.enum(['open', 'resolved']),
+    resolution: z.enum(['transferred', 'handled_elsewhere', 'reactivated']).nullable(), resolvedBy: nullableId, resolvedToUserId: nullableId,
+    createdAt: timestamp, resolvedAt: dateOrNull,
+  })) }), description: 'Management exception queue of responsibility items that could not be handed over automatically.' } },
   [tenant + '/organizations']: { post: { body: tenantHttp.organization, reply: organization, conflict: errorSchema } },
   [tenant + '/organizations/{id}']: {
     put: { body: tenantHttp.organization, reply: organization, conflict: errorSchema },

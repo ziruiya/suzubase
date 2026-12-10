@@ -45,6 +45,8 @@ export const users = pgTable('users', {
   check('users_principal_type_check', sql`${t.principalType} IN ('human','system')`),
 ]);
 
+export type MemberStatus = 'active' | 'deactivation_pending_transfer' | 'inactive';
+
 export const tenantMembers = pgTable('tenant_members', {
   tenantId: tenantId(),
   userId: uuid('user_id').notNull(),
@@ -60,6 +62,10 @@ export const tenantMembers = pgTable('tenant_members', {
   notificationDesktopEnabled: boolean('notification_desktop_enabled').notNull().default(false),
   notificationEmailScope: text('notification_email_scope').$type<'all' | 'direct'>().notNull().default('all'),
   notificationEmailFormat: text('notification_email_format').$type<'text' | 'html'>().notNull().default('text'),
+  // B2-B seg1 (U-01, migration 0092): three-state deactivation. disabledAt
+  // stays the access-revocation marker; status = 'active' iff disabledAt IS NULL.
+  status: text().$type<MemberStatus>().notNull().default('active'),
+  transfereeUserId: uuid('transferee_user_id'),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.userId] }),
   foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [users.tenantId, users.id] }),
@@ -2104,6 +2110,27 @@ export const tenantAuditEvents = pgTable('tenant_audit_events', {
   targetId: text('target_id'),
   detail: jsonb().$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
   createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+]);
+
+// B2-B seg1 (U-01, migration 0092): management exception queue for
+// responsibility items of a deactivated member that could not be handed over
+// automatically. The original responsible subject is kept as-is.
+export const memberTransferExceptions = pgTable('member_transfer_exceptions', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  userId: uuid('user_id').notNull(),
+  itemKind: text('item_kind').$type<'workflow_assignment'>().notNull().default('workflow_assignment'),
+  appId: uuid('app_id').notNull(),
+  recordId: uuid('record_id').notNull(),
+  reason: text().$type<'no_preset_transferee' | 'preset_transferee_unavailable' | 'transfer_rejected'>().notNull(),
+  status: text().$type<'open' | 'resolved'>().notNull().default('open'),
+  resolution: text().$type<'transferred' | 'handled_elsewhere' | 'reactivated'>(),
+  resolvedBy: uuid('resolved_by'),
+  resolvedToUserId: uuid('resolved_to_user_id'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  resolvedAt: time('resolved_at'),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.id] }),
 ]);

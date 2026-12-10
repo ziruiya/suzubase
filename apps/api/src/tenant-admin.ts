@@ -2,11 +2,12 @@ import {
   BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException,
   Get, Header, Injectable, NotFoundException, Param, Patch, Post, Put, Query, Req, UseGuards,
 } from '@nestjs/common';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   and, apiTokens, apps, appVersions, eq, files, groupMembers, guestInvitations, guestMemberships, isNull, loginCredentials, loginEvents, workerHealth, memberGroups, notifications, oauthClients, oauthGrants, oauthHash, oauthTokens, organizations, records,
   spaceFiles, spaceMembers, spaceTemplates, spaceTopics, spaces, sql, tenantAuditEvents, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users, workflowAssignments, type TenantContext, type TenantTransaction, withTenantTransaction,
+  inArray, memberTransferExceptions, oauthAuthorizationCodes,
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
@@ -18,6 +19,8 @@ import { OAUTH_SCOPES } from './oauth';
 import { writeTenantAudit } from './tenant-audit';
 import { clientIp } from './client-ip';
 import { cidrContains, normalizeCidr, parseIpLiteral, rulesDigest } from './ip-policy';
+import { WorkflowRuntimeService } from './workflow-runtime';
+import { finalizeIfSettled, remainingAssignments } from './member-deactivation';
 
 const name = z.string().trim().min(1).max(120).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
 const password = z.string().min(1).max(1024).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
@@ -46,6 +49,13 @@ const userPatch = z.strictObject({
   canManageRecycleBin: z.boolean().optional(), canReadArchivedFields: z.boolean().optional(),
 });
 const resetInput = z.strictObject({ password });
+// B2-B seg1 (U-01): preset transferee and administrator-chosen handover.
+const transfereeInput = z.strictObject({ transfereeUserId: identifier.nullable() });
+const transferInput = z.strictObject({
+  toUserId: identifier,
+  exceptionIds: z.array(identifier).min(1).max(500).optional(),
+});
+const exceptionQuery = z.strictObject({ status: z.enum(['open', 'resolved']).optional(), userId: identifier.optional() });
 const groupInput = z.strictObject({ name });
 const membershipInput = z.strictObject({ included: z.boolean() });
 // Keyset cursor over (created_at, id): "<iso>|<uuid>" of the last row seen.
@@ -99,13 +109,14 @@ const ipPolicyInput = z.strictObject({
   rulesDigest: z.string().regex(/^[a-f0-9]{64}$/),
   acknowledgeLockoutRisk: z.boolean().optional(),
 });
-export const tenantHttp = { policy, newUser, userPatch, resetInput, organization, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput,
+export const tenantHttp = { policy, newUser, userPatch, resetInput, transfereeInput, transferInput, exceptionQuery, organization, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput,
   oauthClientCreateInput, oauthClientSummary, oauthClientCreated, oauthClientRotated,
   oauthClientsReply: z.object({ clients: z.array(oauthClientSummary) }) };
 
 @Injectable()
 export class TenantAdminService {
-  constructor(private readonly schema: AppSchemaService, private readonly authorization: AuthorizationService) {}
+  constructor(private readonly schema: AppSchemaService, private readonly authorization: AuthorizationService,
+    private readonly workflows: WorkflowRuntimeService) {}
 
   private run<T>(
     context: TenantContext,
@@ -127,6 +138,7 @@ export class TenantAdminService {
       const members = await tx.select({
         id: users.id, loginName: users.loginName, email: users.email, displayName: users.displayName,
         isAdmin: tenantMembers.isAdmin, canManageRecycleBin: tenantMembers.canManageRecycleBin, canReadArchivedFields: tenantMembers.canReadArchivedFields, disabledAt: tenantMembers.disabledAt, organizationId: tenantMembers.organizationId,
+        status: tenantMembers.status, transfereeUserId: tenantMembers.transfereeUserId,
       }).from(users).innerJoin(tenantMembers, and(
         eq(users.tenantId, tenantMembers.tenantId), eq(users.id, tenantMembers.userId),
       )).where(eq(users.tenantId, context.tenantId));
@@ -134,7 +146,8 @@ export class TenantAdminService {
         settings,
         members: members.map((member) => ({
           ...member,
-          label: (member.displayName ?? member.email) + (member.disabledAt ? '（已停用）' : ''),
+          label: (member.displayName ?? member.email) + (member.status === 'inactive' ? '（已停用）'
+            : member.status === 'deactivation_pending_transfer' ? '（已停权·待转交）' : ''),
         })),
         organizations: await tx.select().from(organizations).where(eq(organizations.tenantId, context.tenantId)),
         groups: await tx.select().from(memberGroups).where(eq(memberGroups.tenantId, context.tenantId)),
@@ -736,25 +749,269 @@ export class TenantAdminService {
       if (BigInt(visible.length) !== BigInt(total.count)) restricted = true;
       assignments.push(...visible.map((row) => ({ ...row, appName: grant.app.name })));
     }
-    if (restricted) throw new ForbiddenException('无权限');
-    return { records: created, assignments };
+    // B2-B seg1: items the administrator cannot view are counted, never
+    // listed; they no longer block the preview (access revocation must not
+    // depend on the administrator's record visibility).
+    return { records: created, assignments, restricted };
   }
 
   disablePreview(context: TenantContext, id: string) {
-    return this.run(context, (tx) => this.disablePlan(tx, context, id));
+    return this.run(context, async (tx) => {
+      const plan = await this.disablePlan(tx, context, id);
+      const [member] = await tx.select({ status: tenantMembers.status, transfereeUserId: tenantMembers.transfereeUserId })
+        .from(tenantMembers).where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id)));
+      const transferee = member?.transfereeUserId
+        ? await this.transfereeVerdict(tx, context, id, member.transfereeUserId) : 'none';
+      return { ...plan, status: member!.status, transfereeUserId: member!.transfereeUserId, transferee };
+    });
   }
 
+  // A transferee is valid only while it is an active ordinary human member
+  // other than the departing user. Never derived from the admin role.
+  private async transfereeVerdict(tx: TenantTransaction, context: TenantContext, userId: string, transfereeId: string) {
+    if (transfereeId === userId) return 'unavailable' as const;
+    const [row] = await tx.select({ status: tenantMembers.status, kind: tenantMembers.memberKind, principal: users.principalType })
+      .from(tenantMembers).innerJoin(users, and(eq(users.tenantId, tenantMembers.tenantId), eq(users.id, tenantMembers.userId)))
+      .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, transfereeId)));
+    return row && row.status === 'active' && row.kind === 'member' && row.principal === 'human' ? 'valid' as const : 'unavailable' as const;
+  }
+
+  /**
+   * B2-B seg1 (U-01 ruling, contract ②): two-phase deactivation.
+   * Phase 1 revokes access at once and is never blocked by pending work:
+   * login is refused (disabled_at), every issued session dies
+   * (session_version bump), the member's personal API tokens and OAuth
+   * grants/tokens are revoked actively (U-15 gap). Phase 2 hands active
+   * workflow assignments to the preset transferee; without a valid preset
+   * transferee the items go to the management exception queue and the
+   * tenant administrators are notified -- the assignment, its original
+   * responsible subject and the history stay untouched, and no administrator
+   * is ever picked as a default recipient.
+   */
   disable(context: TenantContext, id: string) {
     return this.run(context, async (tx) => {
       if (id === context.userId) throw new ConflictException('Cannot disable the current administrator');
-      const plan = await this.disablePlan(tx, context, id);
-      if (plan.records.length || plan.assignments.length) {
-        throw new ConflictException({ message: plan.assignments.length ? 'Transfer workflow assignments before disabling' : 'Transfer records before disabling', ...plan });
+      await this.assertNotSystemPrincipal(tx, context, id);
+      const memberScope = and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id));
+      const [member] = await tx.select().from(tenantMembers).where(memberScope).for('update');
+      if (!member) throw new NotFoundException();
+      if (member.status !== 'active') {
+        const open = await this.openExceptionCount(tx, context, id);
+        return { disabled: true, status: member.status, alreadyDeactivated: true, openExceptions: open };
       }
-      await tx.update(tenantMembers).set({ disabledAt: new Date().toISOString() }).where(and(
-        eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id),
-      ));
-      return { disabled: true };
+      const revoked = await this.revokeAccess(tx, context, id);
+      const transfer = await this.transferResponsibilities(tx, context, id, member.transfereeUserId, 'disable');
+      return { disabled: true, status: transfer.status, revoked, transfer: { transferred: transfer.transferred, queued: transfer.queued } };
+    });
+  }
+
+  // Phase 1. Identity-governance path only: everything in the caller's
+  // transaction, reported successful only after the authoritative rows are
+  // written (contract ②). Client certificates: no certificate entity exists
+  // in this code base yet (X-S1 not built); reported as such, never faked.
+  private async revokeAccess(tx: TenantTransaction, context: TenantContext, id: string) {
+    const now = new Date().toISOString();
+    const [member] = await tx.update(tenantMembers).set({
+      disabledAt: now, status: 'deactivation_pending_transfer',
+      sessionVersion: sql`${tenantMembers.sessionVersion} + 1`,
+    }).where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id))).returning();
+    const tokens = await tx.update(apiTokens).set({ revokedAt: now }).where(and(
+      eq(apiTokens.tenantId, context.tenantId), eq(apiTokens.issuedBy, id), isNull(apiTokens.revokedAt),
+    )).returning({ id: apiTokens.id });
+    const grants = await tx.update(oauthGrants).set({ status: 'revoked', revokedAt: now }).where(and(
+      eq(oauthGrants.tenantId, context.tenantId), eq(oauthGrants.userId, id), eq(oauthGrants.status, 'active'),
+    )).returning({ id: oauthGrants.id });
+    const userGrants = sql`(SELECT ${oauthGrants.id} FROM ${oauthGrants} WHERE ${oauthGrants.tenantId} = ${context.tenantId} AND ${oauthGrants.userId} = ${id})`;
+    const oauth = await tx.update(oauthTokens).set({ revokedAt: now }).where(and(
+      eq(oauthTokens.tenantId, context.tenantId), isNull(oauthTokens.revokedAt), sql`${oauthTokens.grantId} IN ${userGrants}`,
+    )).returning({ id: oauthTokens.id });
+    const codes = await tx.update(oauthAuthorizationCodes).set({ consumedAt: now }).where(and(
+      eq(oauthAuthorizationCodes.tenantId, context.tenantId), isNull(oauthAuthorizationCodes.consumedAt),
+      sql`${oauthAuthorizationCodes.grantId} IN ${userGrants}`,
+    )).returning({ id: oauthAuthorizationCodes.id });
+    const revoked = {
+      sessionVersion: member!.sessionVersion, apiTokens: tokens.length, oauthGrants: grants.length,
+      oauthTokens: oauth.length, oauthCodes: codes.length, clientCertificates: 'not-applicable' as const,
+    };
+    await writeTenantAudit(tx, context, 'member.access_revoked', 'user', id, revoked);
+    return revoked;
+  }
+
+  // Phase 2. Returns the resulting state.
+  private async transferResponsibilities(tx: TenantTransaction, context: TenantContext, id: string,
+    transfereeId: string | null, trigger: string) {
+    const items = await remainingAssignments(tx, context.tenantId, id);
+    const verdict = transfereeId ? await this.transfereeVerdict(tx, context, id, transfereeId) : 'none';
+    let transferred = 0;
+    const queued: { appId: string; recordId: string; reason: 'no_preset_transferee' | 'preset_transferee_unavailable' | 'transfer_rejected' }[] = [];
+    for (const item of items) {
+      if (verdict !== 'valid') {
+        queued.push({ ...item, reason: verdict === 'none' ? 'no_preset_transferee' : 'preset_transferee_unavailable' });
+        continue;
+      }
+      const moved = await tx.transaction((inner) => this.workflows.transferForDeactivation(
+        inner as unknown as TenantTransaction, context, item.appId, item.recordId, id, transfereeId!))
+        .catch(() => false);
+      if (moved) transferred += 1;
+      else queued.push({ ...item, reason: 'transfer_rejected' });
+    }
+    if (queued.length) {
+      await tx.insert(memberTransferExceptions).values(queued.map((item) => ({
+        tenantId: context.tenantId, userId: id, itemKind: 'workflow_assignment' as const, ...item,
+      }))).onConflictDoNothing();
+      await this.notifyAdministrators(tx, context, id, queued.length);
+    }
+    await writeTenantAudit(tx, context, 'member.responsibility_transfer', 'user', id, {
+      trigger, transfereeUserId: verdict === 'valid' ? transfereeId : null, transfereeVerdict: verdict,
+      transferred, queued: queued.length, reasons: [...new Set(queued.map(({ reason }) => reason))],
+    });
+    const status = await finalizeIfSettled(tx, context, id, trigger);
+    return { status, transferred, queued: queued.length };
+  }
+
+  private async notifyAdministrators(tx: TenantTransaction, context: TenantContext, userId: string, count: number) {
+    const [subject] = await tx.select({ name: sql<string>`COALESCE(${users.displayName}, ${users.loginName}, ${users.email})` })
+      .from(users).where(and(eq(users.tenantId, context.tenantId), eq(users.id, userId)));
+    const admins = await tx.select({ userId: tenantMembers.userId }).from(tenantMembers).where(and(
+      eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.isAdmin, true), eq(tenantMembers.status, 'active'),
+    ));
+    const eventId = randomUUID();
+    for (const admin of admins) await tx.insert(notifications).values({
+      tenantId: context.tenantId, userId: admin.userId, sourceType: 'SYSTEM',
+      ruleKey: 'MEMBER_TRANSFER_EXCEPTION',
+      title: 'Responsibility handover needs an administrator',
+      body: `${subject?.name ?? userId}: ${count} workflow assignment(s) could not be handed over automatically and are waiting in the management exception queue.`,
+      sourceEventId: eventId, dedupKey: `member-transfer-exception:${userId}:${eventId}`,
+      eventType: 'MEMBER_TRANSFER_EXCEPTION', targetRole: 'TENANT_ADMIN',
+      payload: { userId, count }, emailState: 'skipped',
+    });
+  }
+
+  private async openExceptionCount(tx: TenantTransaction, context: TenantContext, userId: string) {
+    const [row] = await tx.select({ count: sql<string>`count(*)::text` }).from(memberTransferExceptions).where(and(
+      eq(memberTransferExceptions.tenantId, context.tenantId), eq(memberTransferExceptions.userId, userId),
+      eq(memberTransferExceptions.status, 'open')));
+    return Number(row.count);
+  }
+
+  /** Sets or clears the preset transferee (explicit administrator choice). */
+  setTransferee(context: TenantContext, id: string, transfereeUserId: string | null) {
+    return this.run(context, async (tx) => {
+      await this.assertNotSystemPrincipal(tx, context, id);
+      await this.assertNotGuest(tx, context, id);
+      if (transfereeUserId !== null && await this.transfereeVerdict(tx, context, id, transfereeUserId) !== 'valid') {
+        throw new BadRequestException('Choose another active member as the transferee');
+      }
+      const [member] = await tx.update(tenantMembers).set({ transfereeUserId })
+        .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id))).returning();
+      if (!member) throw new NotFoundException();
+      await writeTenantAudit(tx, context, 'member.transferee_set', 'user', id, { transfereeUserId });
+      return { userId: id, transfereeUserId };
+    });
+  }
+
+  /**
+   * Administrator-chosen handover of queued items (all open items of the
+   * member, or the listed exception ids). The recipient is always the
+   * explicit toUserId of this request.
+   */
+  resolveTransfer(context: TenantContext, id: string, input: z.infer<typeof transferInput>) {
+    return this.run(context, async (tx) => {
+      const [member] = await tx.select({ status: tenantMembers.status }).from(tenantMembers)
+        .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id))).for('update');
+      if (!member) throw new NotFoundException();
+      if (member.status !== 'deactivation_pending_transfer') throw new ConflictException('Member is not waiting for a handover');
+      if (await this.transfereeVerdict(tx, context, id, input.toUserId) !== 'valid') {
+        throw new BadRequestException('Choose another active member as the recipient');
+      }
+      const open = await tx.select().from(memberTransferExceptions).where(and(
+        eq(memberTransferExceptions.tenantId, context.tenantId), eq(memberTransferExceptions.userId, id),
+        eq(memberTransferExceptions.status, 'open'),
+        input.exceptionIds ? inArray(memberTransferExceptions.id, input.exceptionIds) : undefined));
+      if (input.exceptionIds && open.length !== input.exceptionIds.length) throw new BadRequestException('Unknown or closed exception item');
+      const failed: string[] = [];
+      for (const item of open) {
+        const moved = await tx.transaction((inner) => this.workflows.transferForDeactivation(
+          inner as unknown as TenantTransaction, context, item.appId, item.recordId, id, input.toUserId))
+          .catch(() => false);
+        if (!moved) { failed.push(item.id); continue; }
+        await tx.update(memberTransferExceptions).set({ resolvedToUserId: input.toUserId, resolvedBy: context.userId })
+          .where(and(eq(memberTransferExceptions.tenantId, context.tenantId), eq(memberTransferExceptions.id, item.id)));
+      }
+      if (failed.length) {
+        await tx.update(memberTransferExceptions).set({ reason: 'transfer_rejected' }).where(and(
+          eq(memberTransferExceptions.tenantId, context.tenantId), inArray(memberTransferExceptions.id, failed),
+          eq(memberTransferExceptions.status, 'open')));
+      }
+      await writeTenantAudit(tx, context, 'member.responsibility_transfer', 'user', id, {
+        trigger: 'administrator', transfereeUserId: input.toUserId, transferred: open.length - failed.length, failed: failed.length,
+      });
+      const status = await finalizeIfSettled(tx, context, id, 'administrator');
+      return { status, transferred: open.length - failed.length, failed };
+    });
+  }
+
+  /** Restores access for a pending or inactive member. */
+  reactivate(context: TenantContext, id: string) {
+    return this.run(context, async (tx) => {
+      await this.assertNotSystemPrincipal(tx, context, id);
+      const [member] = await tx.select().from(tenantMembers)
+        .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id))).for('update');
+      if (!member) throw new NotFoundException();
+      if (member.status === 'active') throw new ConflictException('Member is already active');
+      // Access comes back for new sign-ins only: the session version bumped
+      // at deactivation keeps every earlier session dead, and revoked API
+      // tokens / OAuth grants stay revoked (they must be issued again).
+      await tx.update(tenantMembers).set({ disabledAt: null, status: 'active' })
+        .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id)));
+      const closed = await tx.update(memberTransferExceptions).set({
+        status: 'resolved', resolution: 'reactivated', resolvedBy: context.userId, resolvedAt: sql`clock_timestamp()`,
+      }).where(and(eq(memberTransferExceptions.tenantId, context.tenantId), eq(memberTransferExceptions.userId, id),
+        eq(memberTransferExceptions.status, 'open'))).returning({ id: memberTransferExceptions.id });
+      await writeTenantAudit(tx, context, 'member.reactivated', 'user', id, { previousStatus: member.status, exceptionsClosed: closed.length });
+      return { status: 'active' as const, previousStatus: member.status, exceptionsClosed: closed.length };
+    });
+  }
+
+  /** The management exception queue (admin status surface). */
+  transferExceptions(context: TenantContext, query: z.infer<typeof exceptionQuery>) {
+    return this.run(context, async (tx) => {
+      const rows = await tx.select({
+        id: memberTransferExceptions.id, userId: memberTransferExceptions.userId,
+        userName: sql<string>`COALESCE(${users.displayName}, ${users.loginName}, ${users.email})`,
+        itemKind: memberTransferExceptions.itemKind, appId: memberTransferExceptions.appId, appName: apps.name,
+        recordId: memberTransferExceptions.recordId, recordNo: sql<string>`${records.recordNo}::text`,
+        reason: memberTransferExceptions.reason, status: memberTransferExceptions.status,
+        resolution: memberTransferExceptions.resolution, resolvedBy: memberTransferExceptions.resolvedBy,
+        resolvedToUserId: memberTransferExceptions.resolvedToUserId,
+        createdAt: memberTransferExceptions.createdAt, resolvedAt: memberTransferExceptions.resolvedAt,
+      }).from(memberTransferExceptions)
+        .innerJoin(users, and(eq(users.tenantId, memberTransferExceptions.tenantId), eq(users.id, memberTransferExceptions.userId)))
+        .innerJoin(apps, and(eq(apps.tenantId, memberTransferExceptions.tenantId), eq(apps.id, memberTransferExceptions.appId)))
+        .innerJoin(records, and(eq(records.tenantId, memberTransferExceptions.tenantId), eq(records.appId, memberTransferExceptions.appId),
+          eq(records.id, memberTransferExceptions.recordId)))
+        .where(and(eq(memberTransferExceptions.tenantId, context.tenantId),
+          query.status ? eq(memberTransferExceptions.status, query.status) : undefined,
+          query.userId ? eq(memberTransferExceptions.userId, query.userId) : undefined))
+        .orderBy(sql`${memberTransferExceptions.createdAt} DESC`, memberTransferExceptions.id).limit(500);
+      // Same visibility rule as the disable preview: an administrator sees the
+      // app name and record of an item only with view access to it; other
+      // items are listed as restricted (still actionable by id).
+      const visible = new Set<string>();
+      for (const appId of new Set(rows.map((row) => row.appId))) {
+        const grant = await this.schema.access(tx, context, appId, 'view').catch((error: unknown) => {
+          if (error instanceof NotFoundException || error instanceof ForbiddenException) return undefined;
+          throw error;
+        });
+        if (!grant) continue;
+        const ids = rows.filter((row) => row.appId === appId).map((row) => row.recordId);
+        const seen = await tx.select({ id: records.id }).from(records).where(and(eq(records.tenantId, context.tenantId),
+          eq(records.appId, appId), inArray(records.id, ids), this.authorization.recordScope(grant.access, 'view')));
+        for (const { id } of seen) visible.add(appId + ':' + id);
+      }
+      return { items: rows.map((row) => visible.has(row.appId + ':' + row.recordId)
+        ? { ...row, restricted: false }
+        : { ...row, appName: null, recordId: null, recordNo: null, restricted: true }) };
     });
   }
 
@@ -1029,6 +1286,26 @@ export class TenantAdminController {
   @Post('users/:id/disable')
   disable(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
     return this.admin.disable(context, parseInput(identifier, id));
+  }
+
+  @Post('users/:id/reactivate')
+  reactivate(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.admin.reactivate(context, parseInput(identifier, id));
+  }
+
+  @Put('users/:id/transferee')
+  setTransferee(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
+    return this.admin.setTransferee(context, parseInput(identifier, id), parseInput(transfereeInput, body).transfereeUserId);
+  }
+
+  @Post('users/:id/transfer')
+  resolveTransfer(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
+    return this.admin.resolveTransfer(context, parseInput(identifier, id), parseInput(transferInput, body));
+  }
+
+  @Get('member-transfer-exceptions')
+  transferExceptions(@AuthenticatedTenant() context: TenantContext, @Query() query: unknown) {
+    return this.admin.transferExceptions(context, parseInput(exceptionQuery, query ?? {}));
   }
 
   @Post('organizations')
