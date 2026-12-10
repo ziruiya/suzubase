@@ -3,7 +3,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, apps, automationRuleVersions, automationRules, automationWebhookEndpoints, eq, groupMembers, inArray, isNull,
+  and, appCustomizationResources, apps, automationRuleVersions, automationRules, automationWebhookEndpoints, eq, groupMembers, inArray, isNull,
   records, sql, tenantMembers, testrunActions, testrunRecords, testrunSessions, users,
   workflowActions, workflowDefinitions, workflowStates,
   type TenantContext, type TenantTransaction,
@@ -15,6 +15,7 @@ import { AppSchemaService } from './app-schema';
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { identifier, parseInput } from './validation';
+import { isRecordInput } from '@suzubase/shared-types';
 
 // TRACK-T: preset-role test run (試してみる) for the designer.
 //
@@ -144,6 +145,141 @@ function evaluateConditionGroup(data: Record<string, unknown>, group: ConditionG
   return false;
 }
 
+// NB-G03: formal-rule coverage of the test run. docs/testrun-semantics.md is
+// the written contract for this table; keep both in step.
+//
+// 'simulated'  — createRecord below applies this formal rule with the same
+//                outcome as the formal create (a violation is a 400).
+// 'unverified' — the formal record pipeline (records.ts persistCreate /
+//                normalizeData) applies this rule but the test run does NOT;
+//                a shadow record that passes here may still be refused or
+//                stored differently by the formal create.
+type RuleState = 'simulated' | 'unverified';
+type CoverageRule = { rule: string; state: RuleState; appliesWhen: 'value' | 'always' };
+type CoverageField = Awaited<ReturnType<AppSchemaService['getFields']>>[number];
+
+const UNVERIFIED_LABEL: Record<string, string> = {
+  'disabled-option': '無効化された選択肢の拒否',
+  'decimal-places': '小数桁の丸め',
+  'value-range': '数値の最小値・最大値',
+  'length-range': '文字数の最小・最大',
+  format: '値の形式（日付・時刻・URL・電話・メール）',
+  directory: 'ユーザー・組織・グループの実在と候補制限',
+  'unique-value': '重複禁止（正式データとの照合）',
+  'default-value': '初期値の自動入力',
+  'auto-number': '自動採番',
+  calculation: '計算式の計算',
+  lookup: 'ルックアップの取得とコピー',
+  'lookup-copy-target': 'ルックアップのコピー先（読み取り専用）',
+  subtable: 'テーブル（行の検証）',
+  attachment: '添付ファイルの検証',
+  'rich-text': 'リッチテキストの無害化',
+  'no-options': '選択肢が未設定の項目への入力',
+  'read-only-input': '入力できない項目（自動採番・レイアウト）への値',
+  'input-shape': '値の形（文字列であること・改行・制御文字・選択肢の配列形式・桁数上限）',
+};
+
+/** Value-level divergence: true when the test run's lenient checks accept
+ * this value but the formal pipeline (records.ts dataInput + normalizeData
+ * via field-values.ts normalizeValue) treats it differently. Checked per
+ * record, so well-formed values keep their determinate verdict. */
+function formalShapeDiffers(type: string, required: boolean, value: unknown): boolean {
+  if (value === undefined || value === null) return false;
+  if (typeof value !== 'string') return true; // formal dataInput accepts strings only
+  if (/[\x00\p{Surrogate}]/u.test(value)) return true;
+  if (type !== 'multiline' && type !== 'richText' && /[\r\n\u2028\u2029]/u.test(value)) return true;
+  if (type === 'number' && value.length > 200) return true;
+  if (type === 'checkbox' || type === 'multiselect') {
+    if (value === '') return false;
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (!Array.isArray(parsed) || !parsed.every((entry) => typeof entry === 'string')) return true;
+      if (required && !parsed.length) return true; // formal: '[]' fails required
+    } catch { return true; }
+  }
+  return false;
+}
+
+/** Per-field formal-rule coverage of the test run (static, from the draft
+ * field definitions). Exported for the regression suite and the docs. */
+export function fieldRuleCoverage(fields: CoverageField[]) {
+  const copyTargets = new Set(fields.flatMap((field) => field.lookup?.copies.map(({ targetFieldId }) => targetFieldId) ?? []));
+  // The formal create resolves a lookup from the value of its LOCAL KEY
+  // field (records.ts resolveLookups), not from the lookup field itself.
+  const lookupKeys = new Set(fields.flatMap((field) => field.lookup ? [field.lookup.localKeyFieldId] : []));
+  return fields.map((field) => {
+    const rules: CoverageRule[] = [];
+    const simulated = (rule: string) => rules.push({ rule, state: 'simulated', appliesWhen: 'value' });
+    const unverified = (rule: string, appliesWhen: 'value' | 'always' = 'value') =>
+      rules.push({ rule, state: 'unverified', appliesWhen });
+    const attributes = field.attributes ?? {};
+    if (field.type === 'calculation' || field.type === 'related') simulated('read-only');
+    else if (field.required) simulated('required');
+    if (field.type === 'number') {
+      simulated('number-shape');
+      if (attributes.decimalPlaces !== undefined) unverified('decimal-places');
+      if (attributes.minValue !== undefined || attributes.maxValue !== undefined) unverified('value-range');
+    }
+    if (['select', 'radio', 'checkbox', 'multiselect'].includes(field.type)) {
+      // With no options the formal create refuses every value; createRecord
+      // only checks membership when options exist.
+      if (!field.options.length) unverified('no-options');
+      else {
+        simulated('option-membership');
+        if (field.options.some((option) => option.disabled)) unverified('disabled-option');
+      }
+    }
+    // autoNumber / layout are not record inputs: the formal create refuses
+    // a supplied value as read-only; createRecord does not check them.
+    if (field.type === 'autoNumber' || field.type === 'layout') unverified('read-only-input');
+    if (['text', 'multiline', 'url', 'phone', 'email'].includes(field.type)
+      && (attributes.minLength !== undefined || attributes.maxLength !== undefined)) unverified('length-range');
+    if (['date', 'time', 'datetime', 'url', 'phone', 'email'].includes(field.type)) unverified('format');
+    if (['user', 'organization', 'group'].includes(field.type)) unverified('directory');
+    if (field.uniqueValue) unverified('unique-value');
+    if (isRecordInput(field.type) && !field.formula && field.type !== 'table'
+      && attributes.defaultValue !== undefined && attributes.defaultValue !== null) unverified('default-value', 'always');
+    if (field.autoNumber?.enabled) unverified('auto-number', 'always');
+    if (field.type === 'calculation' || field.formula) unverified('calculation', 'always');
+    if (field.type === 'lookup' || lookupKeys.has(field.fieldId)) unverified('lookup');
+    if (copyTargets.has(field.fieldId)) unverified('lookup-copy-target');
+    if (field.type === 'table') unverified('subtable');
+    if (field.type === 'attachment') unverified('attachment');
+    if (field.type === 'richText') unverified('rich-text');
+    const state: RuleState = rules.some((entry) => entry.state === 'unverified') ? 'unverified' : 'simulated';
+    return {
+      fieldId: field.fieldId, name: field.name, type: field.type, required: field.required, state,
+      rules: rules.map(({ rule, state: ruleState, appliesWhen }) => ({
+        rule, state: ruleState, appliesWhen, ...(ruleState === 'unverified' ? { label: UNVERIFIED_LABEL[rule] ?? rule } : {}),
+      })),
+    };
+  });
+}
+
+/** Per-record verdict: 'simulated' when every formal rule that applies to
+ * this data is simulated; 'indeterminate' when at least one applicable
+ * formal rule is not simulated by the test run. (A violated simulated rule
+ * never reaches here: createRecord refuses it with 400.) */
+export function recordVerification(coverage: ReturnType<typeof fieldRuleCoverage>, data: Record<string, unknown>) {
+  const isEmpty = (value: unknown) => value === undefined || value === null || value === ''
+    || (Array.isArray(value) && !value.length);
+  const unverified: { fieldId: string; rule: string; label: string }[] = [];
+  for (const field of coverage) {
+    const value = data[field.fieldId];
+    if (formalShapeDiffers(field.type, field.required, value)) {
+      unverified.push({ fieldId: field.fieldId, rule: 'input-shape', label: UNVERIFIED_LABEL['input-shape'] });
+    }
+    for (const entry of field.rules) {
+      if (entry.state !== 'unverified') continue;
+      // 'default-value' is filled by the formal create only for ABSENT keys.
+      if (entry.rule === 'default-value' && Object.hasOwn(data, field.fieldId)) continue;
+      if (entry.appliesWhen === 'value' && isEmpty(value)) continue;
+      unverified.push({ fieldId: field.fieldId, rule: entry.rule, label: entry.label ?? entry.rule });
+    }
+  }
+  return { state: (unverified.length ? 'indeterminate' : 'simulated') as 'simulated' | 'indeterminate', unverified };
+}
+
 @Injectable()
 export class TestrunService {
   constructor(private readonly schema: AppSchemaService, private readonly authorization: AuthorizationService) {}
@@ -188,6 +324,41 @@ export class TestrunService {
     return session;
   }
 
+  /** NB-G03: formal rules of the whole app (not tied to one field) that the
+   * test run never simulates. Listed only when configured, except
+   * access-control, which the preset roles never apply (always listed). */
+  private async appRuleCoverage(tx: TenantTransaction, context: TenantContext, appId: string, version: number) {
+    const snapshot = await this.schema.getVersion(tx, context, appId, version);
+    const [appRow] = await tx.select({ workflowEnabled: apps.workflowEnabled }).from(apps)
+      .where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, appId)));
+    const [script] = await tx.select({ id: appCustomizationResources.id }).from(appCustomizationResources).where(and(
+      eq(appCustomizationResources.tenantId, context.tenantId), eq(appCustomizationResources.appId, appId),
+      eq(appCustomizationResources.kind, 'javascript'), eq(appCustomizationResources.enabled, true),
+      isNull(appCustomizationResources.deletedAt))).limit(1);
+    const triggers = await tx.select({ trigger: automationRuleVersions.trigger }).from(automationRuleVersions)
+      .innerJoin(automationRules, and(
+        eq(automationRules.tenantId, automationRuleVersions.tenantId), eq(automationRules.appId, automationRuleVersions.appId),
+        eq(automationRules.id, automationRuleVersions.ruleId)))
+      .where(and(eq(automationRuleVersions.tenantId, context.tenantId), eq(automationRuleVersions.appId, appId),
+        eq(automationRules.enabled, true), isNull(automationRules.archivedAt)));
+    const items: { rule: string; label: string; state: 'unverified' }[] = [];
+    const add = (rule: string, label: string) => items.push({ rule, label, state: 'unverified' });
+    add('access-control', 'アプリ・レコード・項目の権限（試し用の役割には正式な権限を適用しません）');
+    if (snapshot.notificationRules.length) add('notification-rules', 'アプリの通知設定（試し用では評価しません）');
+    if (appRow?.workflowEnabled) add('workflow', 'プロセス管理の初期状態・担当者（試し用は簡易フローで模擬します）');
+    if (snapshot.categoryConfiguration.enabled) add('categories', 'カテゴリの割り当て');
+    if (script) add('customization', 'カスタマイズ（JavaScript）は試し用では実行しません');
+    if (triggers.some(({ trigger }) => trigger.eventType !== 'record.created')) {
+      add('automation-other-triggers', '作成以外をきっかけにする自動化（試し用では評価しません）');
+    }
+    return items;
+  }
+
+  private async coverage(tx: TenantTransaction, context: TenantContext, appId: string, version: number) {
+    const fields = await this.schema.getFields(tx, context, appId, version);
+    return { fields: fieldRuleCoverage(fields), app: await this.appRuleCoverage(tx, context, appId, version) };
+  }
+
   private async payload(tx: TenantTransaction, context: TenantContext, session: typeof testrunSessions.$inferSelect) {
     const sessionRecords = await tx.select().from(testrunRecords).where(and(
       eq(testrunRecords.tenantId, context.tenantId), eq(testrunRecords.sessionId, session.id),
@@ -195,19 +366,33 @@ export class TestrunService {
     const actions = await tx.select().from(testrunActions).where(and(
       eq(testrunActions.tenantId, context.tenantId), eq(testrunActions.sessionId, session.id),
     )).orderBy(testrunActions.createdAt);
+    const app = await this.schema.managedApp(tx, context, session.appId);
+    const coverage = await this.coverage(tx, context, session.appId, app.draftSchemaVersion ?? app.publishedSchemaVersion);
     return {
       session: { id: session.id, appId: session.appId, role: session.role, status: session.status,
         draftVersion: session.draftVersion, configDigest: session.configDigest },
+      coverage,
       // Every action entry is a shadow result: executed is always false and
       // the UI labels each one 実際には送っていません／書いていません.
       records: sessionRecords.map((row) => ({
         id: row.id, appId: row.appId, data: row.data, status: row.status, createdByRole: row.createdByRole,
+        verification: this.verificationOf(coverage.fields, session.appId, row),
       })),
       actions: actions.map((row) => ({
         id: row.id, recordId: row.recordId, kind: row.kind, summary: row.summary, executed: row.executed,
         fidelity: ((row.summary as { fidelity?: string } | null)?.fidelity ?? 'potential') as Fidelity,
       })),
     };
+  }
+
+  /** Records an automation wrote into ANOTHER app are checked against none
+   * of that app's formal rules: always indeterminate. */
+  private verificationOf(fields: ReturnType<typeof fieldRuleCoverage>, sessionAppId: string,
+    row: { appId: string; data: unknown }) {
+    if (row.appId !== sessionAppId) {
+      return { state: 'indeterminate' as const, unverified: [{ fieldId: null, rule: 'target-app-rules', label: '書き込み先アプリの正式ルール' }] };
+    }
+    return recordVerification(fields, (row.data ?? {}) as Record<string, unknown>);
   }
 
   openSession(context: TenantContext, appId: string, role: TestrunRole | undefined) {
@@ -496,8 +681,12 @@ export class TestrunService {
           eq(testrunRecords.tenantId, context.tenantId), eq(testrunRecords.id, record.id),
         )).returning();
       }
+      // NB-G03: the verdict is computed on the SUBMITTED data (what the
+      // formal create would receive), not on shadow automation updates.
+      const verification = recordVerification(fieldRuleCoverage(fields), data);
       return {
-        record: { id: current.id, appId: current.appId, data: current.data, status: current.status, createdByRole: current.createdByRole },
+        record: { id: current.id, appId: current.appId, data: current.data, status: current.status, createdByRole: current.createdByRole,
+          verification },
         actions: actions.map((row) => ({ id: row.id, recordId: row.recordId, kind: row.kind, summary: row.summary, executed: row.executed,
           fidelity: ((row.summary as { fidelity?: string } | null)?.fidelity ?? 'potential') as Fidelity })),
       };

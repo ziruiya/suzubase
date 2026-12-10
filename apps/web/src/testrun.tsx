@@ -11,8 +11,24 @@ import { useLanguage } from './i18n';
 
 type TestrunRole = 'submitter' | 'approver';
 
+// NB-G03: formal-rule coverage (docs/testrun-semantics.md). 'simulated'
+// rules are applied exactly as the formal create does; 'unverified' rules
+// are formal rules the test run does not apply.
+interface RecordVerification {
+  state: 'simulated' | 'indeterminate';
+  unverified: { fieldId: string | null; rule: string; label: string }[];
+}
 interface TestrunRecord {
   id: string; appId: string; data: Record<string, unknown>; status: string; createdByRole: string;
+  verification?: RecordVerification;
+}
+interface FieldCoverage {
+  fieldId: string; name: string; state: 'simulated' | 'unverified';
+  rules: { rule: string; state: 'simulated' | 'unverified'; label?: string }[];
+}
+interface Coverage {
+  fields: FieldCoverage[];
+  app: { rule: string; label: string; state: 'unverified' }[];
 }
 interface TestrunAction {
   id: string; recordId: string | null; kind: string; summary: Record<string, any>; executed: boolean;
@@ -20,6 +36,7 @@ interface TestrunAction {
 }
 interface TestrunPayload {
   session: { id: string; appId: string; role: TestrunRole; status: string };
+  coverage?: Coverage;
   records: TestrunRecord[];
   actions: TestrunAction[];
 }
@@ -41,6 +58,24 @@ const FIDELITY_LABEL: Record<string, string> = {
 // formal services (file upload, subtable editing, rich text, live related
 // records) are never mounted in the test run; they render inert instead.
 const ISOLATED_TYPES = new Set(['attachment', 'table', 'related', 'richText']);
+
+const BADGE_STYLE = {
+  verified: { background: '#dcfce7', color: '#166534', border: '1px solid #16a34a' },
+  unverified: { background: '#fef3c7', color: '#92400e', border: '1px solid #d97706' },
+} as const;
+
+/** NB-G03 visible mark: ✓ 検証済み / ⚠ 未検証 — a badge, not just wording. */
+function VerificationBadge({ verified, testId, reasons, fieldId }: {
+  verified: boolean; testId: string; reasons: string[]; fieldId?: string;
+}) {
+  const label = verified ? '✓ 検証済み' : '⚠ 未検証';
+  const detail = verified ? '正式ルールと同じ判定を試し用でも行いました'
+    : '試し用では模擬していない正式ルール：' + reasons.join('、');
+  return <span data-testid={testId} data-verification={verified ? 'verified' : 'unverified'}
+    {...(fieldId ? { 'data-field-id': fieldId } : {})} title={detail} aria-label={label + '：' + detail}
+    style={{ ...BADGE_STYLE[verified ? 'verified' : 'unverified'], display: 'inline-block', borderRadius: 999,
+      padding: '1px 8px', fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap' }}>{label}</span>;
+}
 
 export function TestrunView({ app, session, definitions, layout, onClose }: {
   app: App; session: Session; definitions: Field[]; layout: FormLayout; onClose: () => void;
@@ -125,6 +160,18 @@ export function TestrunView({ app, session, definitions, layout, onClose }: {
     });
   }
 
+  const coverageById = new Map((payload?.coverage?.fields ?? []).map((entry) => [entry.fieldId, entry]));
+  function fieldBadge(fieldId: string, name?: string) {
+    const entry = coverageById.get(fieldId);
+    if (!entry) return null;
+    const reasons = entry.rules.filter(({ state }) => state === 'unverified').map(({ label, rule }) => label ?? rule);
+    return <div className="inline">
+      {name && <span data-testid="testrun-field-name">{name}</span>}
+      <VerificationBadge verified={entry.state === 'simulated'} testId="testrun-field-coverage" reasons={reasons} fieldId={fieldId} />
+      {reasons.length > 0 && <small>試し用では未検証：{reasons.join('、')}</small>}
+    </div>;
+  }
+
   const ownRecords = (payload?.records ?? []).filter((record) => record.appId === app.id);
   const pendingApproval = ownRecords.filter((record) => record.status === 'submitted');
 
@@ -146,10 +193,23 @@ export function TestrunView({ app, session, definitions, layout, onClose }: {
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
 
+    {(payload?.coverage?.app ?? []).length > 0 && <section className="stack" aria-label="試し用で模擬していない正式ルール">
+      <h3>試し用で模擬していない正式ルール</h3>
+      <ul className="stack">
+        {(payload?.coverage?.app ?? []).map((item) => <li key={item.rule} className="inline" data-app-rule={item.rule}>
+          <VerificationBadge verified={false} testId="testrun-app-rule" reasons={[item.label]} />
+          <span>{item.label}</span>
+        </li>)}
+      </ul>
+    </section>}
+
     <form className="stack" onSubmit={(event) => { event.preventDefault(); void submitRecord(); }}>
-      {orderedFields.filter((field) => field.type !== 'layout').map((field) => {
+      {orderedFields.filter((field) => field.type !== 'layout').map((field) => <div key={field.fieldId} className="stack"
+        data-testrun-field={field.fieldId}>
+        {fieldBadge(field.fieldId, field.type === 'lookup' || ISOLATED_TYPES.has(field.type) ? undefined : field.name)}
+        {(() => {
         if (field.type === 'lookup') {
-          return <label key={field.fieldId} className="stack">
+          return <label className="stack">
             <span>{field.name} <span style={{ color: '#1e40af' }}>正式データ（読み取り専用）</span></span>
             <select value={values[field.fieldId] ?? ''} disabled={busy}
               onChange={(event) => setValues((prev) => ({ ...prev, [field.fieldId]: event.target.value }))}>
@@ -160,7 +220,7 @@ export function TestrunView({ app, session, definitions, layout, onClose }: {
           </label>;
         }
         if (ISOLATED_TYPES.has(field.type)) {
-          return <div key={field.fieldId} className="stack" data-testid="testrun-isolated-field">
+          return <div className="stack" data-testid="testrun-isolated-field">
             <span>{field.name}</span>
             <output>試し用では操作できません（正式データに触れないため無効化しています）</output>
           </div>;
@@ -171,11 +231,12 @@ export function TestrunView({ app, session, definitions, layout, onClose }: {
         // and the test-run form could never be filled in. Compute the
         // flag exactly like the form canvas does; the value only ever
         // reaches shadow records, never formal data.
-        return <RuntimeField key={field.fieldId} session={session} app={app}
+        return <RuntimeField session={session} app={app}
           field={{ ...field, editable: isRecordInput(field.type) && !field.formula && !lookupCopyTargets.has(field.fieldId) }}
           value={values[field.fieldId] ?? ''} disabled={busy} onPending={() => undefined}
           onChange={(value) => setValues((prev) => ({ ...prev, [field.fieldId]: value }))} />;
-      })}
+        })()}
+      </div>)}
       <button type="submit" className="primary" disabled={busy}>試し用の記録として保存する</button>
     </form>
 
@@ -184,6 +245,12 @@ export function TestrunView({ app, session, definitions, layout, onClose }: {
     <ul className="stack">
       {ownRecords.map((record) => <li key={record.id} className="inline spread">
         <span>{Object.values(record.data).map(String).join(' / ') || '（無題）'} — {STATUS_LABEL[record.status] ?? record.status}</span>
+        {record.verification && <span className="inline">
+          <VerificationBadge verified={record.verification.state === 'simulated'} testId="testrun-record-verification"
+            reasons={record.verification.unverified.map(({ label }) => label)} />
+          {record.verification.state !== 'simulated' &&
+            <small>正式な保存で通るかは未検証：{record.verification.unverified.map(({ label }) => label).join('、')}</small>}
+        </span>}
         {record.status === 'draft' && role === 'submitter' &&
           <button type="button" disabled={busy} onClick={() => void transition(record, 'submitted')}>提出する</button>}
         {record.status === 'submitted' && role === 'approver' &&
