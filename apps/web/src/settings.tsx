@@ -17,6 +17,7 @@ import { api, ApiError, appPath, download, json, message, type App, type AppSumm
 import { ActionsSettings } from './actions-settings';
 import { IntegrationsPanel } from './integrations';
 import { ChartSettings } from './charts';
+import { PublishImpactPanel, type ImpactUnknown, type PublishImpactData } from './publish-impact';
 
 type Draft = ViewConfiguration & { version: number | null; status: string | null; revision: number; layoutRevision: number; fields: Field[]; publishedFields: Field[]; formLayout: FormLayout };
 
@@ -321,6 +322,13 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
   const [preflight, setPreflight] = useState<unknown>();
   const [migration, setMigration] = useState('');
   const [workflowFallback, setWorkflowFallback] = useState(false);
+  // Batch 1 segment B (P2-01): a settings-tab publish refused for the
+  // impact gate shows the itemised impact panel (never a bare error code or
+  // a raw JSON dump); confirming re-publishes with the guard and the
+  // per-item acknowledgements.
+  const [impact, setImpact] = useState<PublishImpactData>();
+  const [unacknowledged, setUnacknowledged] = useState<ImpactUnknown[]>([]);
+  const [shareColleagues, setShareColleagues] = useState(false);
   const definitions = (draft?.version ? draft.fields : draft?.publishedFields ?? app.fields)
     .map((field) => localizedField(field, language));
   const layout = draft?.formLayout ?? app.formLayout;
@@ -340,6 +348,50 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
     setNotice('');
     setBusy(true);
     try { await action(); } catch (error) { setError(message(error)); } finally { setBusy(false); }
+  }
+
+  async function publishFromSettings(guard?: { current: PublishImpactData; acknowledged: string[] }) {
+    setPreflight(undefined);
+    const migrationBody = migration || workflowFallback ? { migration: { incompatible: migration || 'reject',
+      ...(workflowFallback && { workflowAssignees: 'administrator-pool' }) } } : {};
+    const guardBody = guard ? {
+      expectedBaseVersion: guard.current.baseVersion,
+      ...(guard.current.impactDigest ? { expectedImpactDigest: guard.current.impactDigest } : {}),
+      acknowledgeLowRiskUnknowns: guard.acknowledged,
+      shareWithColleagues: shareColleagues,
+    } : {};
+    const body = { ...migrationBody, ...guardBody };
+    try {
+      const result = await api<{ migrationReport?: unknown; resolvedDependencies?: unknown[] }>(path + '/publish', token,
+        json('POST', Object.keys(body).length ? body : undefined));
+      setPreflight(result.resolvedDependencies?.length ? {
+        migrationReport: result.migrationReport, resolvedDependencies: result.resolvedDependencies,
+      } : result.migrationReport);
+      setWorkflowFallback(false);
+      setMigration('');
+      setImpact(undefined); setUnacknowledged([]); setShareColleagues(false);
+      await refreshDraft(); await reload(); setNotice(active === 'Views' && !legacyViews ? t('viewPublished') : t('f1SchemaPublished'));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        const conflict = error.body as { impact?: PublishImpactData; staleImpact?: boolean;
+          blockingUnknowns?: unknown[]; unacknowledgedUnknowns?: ImpactUnknown[] } | undefined;
+        await refreshDraft();
+        if (conflict?.impact && (conflict.staleImpact || conflict.blockingUnknowns || conflict.unacknowledgedUnknowns)) {
+          setImpact(conflict.impact);
+          setUnacknowledged(conflict.staleImpact ? [] : conflict.unacknowledgedUnknowns ?? []);
+          throw new Error(conflict.staleImpact ? t('tcImpactStale') : t('publishConflictNotice'));
+        }
+        setPreflight(error.body);
+      }
+      throw error;
+    }
+  }
+
+  async function changeShare(value: boolean) {
+    await run(async () => {
+      setShareColleagues(value);
+      setImpact(await api<PublishImpactData>(path + '/publish/impact', token, json('POST', { shareWithColleagues: value })));
+    });
   }
 
   const active = narrow ? 'Form' : tab;
@@ -426,24 +478,8 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
     {active === 'Import / export' && <div className="stack"><CsvSettings key={app.id} app={app} session={session} /><ExportPanel app={app} session={session} /></div>}
     {(active === 'Views' || active === 'Categories' || active === 'Permissions' || active === 'Notifications') && draft?.version && <div className="inline">
       <button className="primary" disabled={busy || (active === 'Views' && viewPending)} onClick={() => void run(async () => {
-        setPreflight(undefined);
-        try {
-          const result = await api<{ migrationReport?: unknown; resolvedDependencies?: unknown[] }>(path + '/publish', token,
-            json('POST', migration || workflowFallback ? { migration: { incompatible: migration || 'reject',
-              ...(workflowFallback && { workflowAssignees: 'administrator-pool' }) } } : undefined));
-          setPreflight(result.resolvedDependencies?.length ? {
-            migrationReport: result.migrationReport, resolvedDependencies: result.resolvedDependencies,
-          } : result.migrationReport);
-          setWorkflowFallback(false);
-          setMigration('');
-          await refreshDraft(); await reload(); setNotice(active === 'Views' && !legacyViews ? t('viewPublished') : t('f1SchemaPublished'));
-        } catch (error) {
-          if (error instanceof ApiError && error.status === 409) {
-            setPreflight(error.body);
-            await refreshDraft();
-          }
-          throw error;
-        }
+        setImpact(undefined); setUnacknowledged([]); setShareColleagues(false);
+        await publishFromSettings();
       })}>{active === 'Views' && !legacyViews ? t('viewPublish') : t('f1PreflightPublish')}</button>
       {active === 'Views' && viewPending && <p>{t('viewPending')}</p>}
       {!narrow && <label>{t('f1DataMigration')} <select value={migration} onChange={(event) => setMigration(event.target.value)}>
@@ -454,6 +490,10 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
       {!narrow && <label className="option"><input type="checkbox" checked={workflowFallback} onChange={(event) =>
         setWorkflowFallback(event.target.checked)} /> {t('f1RerouteWorkflow')}</label>}
     </div>}
+    {active !== 'Form' && impact && <PublishImpactPanel impact={impact} shareColleagues={shareColleagues}
+      onShareChange={(value) => void changeShare(value)} busy={busy} unacknowledged={unacknowledged}
+      onCancel={() => { setImpact(undefined); setUnacknowledged([]); setShareColleagues(false); }}
+      onConfirm={(acknowledged) => void run(async () => { await publishFromSettings({ current: impact, acknowledged }); })} />}
     {active !== 'Form' && preflight !== undefined && <details open><summary>{t('f1PublicationReport')}</summary><pre>{JSON.stringify(preflight, null, 2)}</pre></details>}
   </section>;
 }

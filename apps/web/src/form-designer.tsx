@@ -14,7 +14,7 @@ import { canvasCollision, FormCanvas, type FormCanvasHandle } from './form-canva
 import { completeLayout } from './form-layout';
 import { LanguageSwitcher, useLanguage } from './i18n';
 import { PropertyPanel } from './property-panel';
-import { PublishImpactPanel, type PublishImpactData } from './publish-impact';
+import { PublishImpactPanel, type ImpactUnknown, type PublishImpactData } from './publish-impact';
 import { TestrunView } from './testrun';
 import { createDraftSaveService, useDraftSaveStatus, type DraftSaveService } from './draft-save';
 import './form-designer.css';
@@ -68,6 +68,8 @@ export function FormDesigner({
   const [migration, setMigration] = useState('');
   const [workflowFallback, setWorkflowFallback] = useState(false);
   const [impact, setImpact] = useState<PublishImpactData>();
+  // P2-01: the exact items a 409 named as still unacknowledged.
+  const [unacknowledged, setUnacknowledged] = useState<ImpactUnknown[]>([]);
   const [shareColleagues, setShareColleagues] = useState(false);
   const [publishedWho, setPublishedWho] = useState('');
   const [deleteWarning, setDeleteWarning] = useState<{ fieldId: string; names: string[]; recordCount: number }>();
@@ -408,6 +410,7 @@ export function FormDesigner({
       setWorkflowFallback(false);
       setMigration('');
       setImpact(undefined);
+      setUnacknowledged([]);
       setShareColleagues(false);
       await refreshDraft();
       await reload();
@@ -431,9 +434,10 @@ export function FormDesigner({
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         const body = err.body as { problems?: { reason?: string; message?: string }[]; migrationRequired?: boolean;
-          staleImpact?: boolean; impact?: PublishImpactData; blockingUnknowns?: unknown[]; unacknowledgedUnknowns?: unknown[] };
+          staleImpact?: boolean; impact?: PublishImpactData; blockingUnknowns?: unknown[]; unacknowledgedUnknowns?: ImpactUnknown[] };
         if (body.impact && (body.staleImpact || body.blockingUnknowns || body.unacknowledgedUnknowns)) {
           setImpact(body.impact);
+          setUnacknowledged(body.staleImpact ? [] : body.unacknowledgedUnknowns ?? []);
           setError(body.staleImpact ? t('tcImpactStale') : t('publishConflictNotice'));
           await refreshDraft();
           return;
@@ -452,6 +456,7 @@ export function FormDesigner({
   // change with no impact and nothing unverified publishes in one confirm.
   async function handlePublish() {
     setPublishProblems(undefined);
+    setUnacknowledged([]);
     setMigrationRequired(false);
     await runAction(async () => {
       await flushCanvas();
@@ -585,7 +590,8 @@ export function FormDesigner({
       </ul>
     </details>}
     {impact && <PublishImpactPanel impact={impact} shareColleagues={shareColleagues} onShareChange={(value) => void handleShareChange(value)}
-      busy={busy} onCancel={() => { setImpact(undefined); setShareColleagues(false); }}
+      busy={busy} unacknowledged={unacknowledged}
+      onCancel={() => { setImpact(undefined); setUnacknowledged([]); setShareColleagues(false); }}
       onConfirm={(acknowledged) => void runAction(async () => { await doPublish(impact, acknowledged); })} />}
     {publishedWho && <p role="status" className="notice">{t('tcPublishedUsers', { who: publishedWho })}</p>}
     {deleteWarning && <div className="warning" role="alert">

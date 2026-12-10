@@ -2272,14 +2272,20 @@ export class AppSchemaService {
         throw new ConflictException({ message: 'Publish is blocked by unverified items', blockingUnknowns: blocking, impact,
           problems: dependencyProblems, skippedDependencies: [] });
       }
-      const guardSupplied = guard?.expectedBaseVersion !== undefined || guard?.expectedImpactDigest !== undefined;
-      if (guardSupplied) {
-        const unacknowledged = (impact.unknowns as { id: string; level: string }[])
-          .filter(({ level }) => level === 'low')
-          .filter(({ id }) => !(guard.acknowledgeLowRiskUnknowns ?? []).includes(id));
-        if (unacknowledged.length) {
-          throw new ConflictException({ message: 'Unverified low-risk items require confirmation before publishing', unacknowledgedUnknowns: unacknowledged, impact });
-        }
+      // Batch 1 segment B (P2-01): the low-risk acknowledgement gate is
+      // unconditional. Whether the caller supplied the stale guard
+      // (expectedBaseVersion / expectedImpactDigest) no longer matters:
+      // every low-risk unknown in the recomputed impact must be named in
+      // acknowledgeLowRiskUnknowns, otherwise 409 with the exact list of
+      // items still unacknowledged. NB-G02 ruling (guard fields stay
+      // optional; see docs/publish-guard.md): omitting the guard only
+      // forfeits the stale check, never this gate or the blocking gate.
+      const acknowledged = new Set(guard?.acknowledgeLowRiskUnknowns ?? []);
+      const unacknowledged = (impact.unknowns as { id: string; level: string }[])
+        .filter(({ level, id }) => level === 'low' && !acknowledged.has(id));
+      if (unacknowledged.length) {
+        throw new ConflictException({ message: 'Unverified low-risk items require confirmation before publishing',
+          unacknowledgedUnknowns: unacknowledged, impact });
       }
       const existing = new Map(currentFields.map((field) => [field.fieldId, field]));
       const destructive = isDestructive(currentFields, draftFields) || draftFields.some(({ fieldId, formula, searchMode, type }) => {

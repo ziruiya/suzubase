@@ -22,18 +22,23 @@ export type PublishImpactData = {
   hasBlockingUnknowns: boolean; noImpact: boolean;
 };
 
-export function PublishImpactPanel({ impact, shareColleagues, onShareChange, onConfirm, onCancel, busy }: {
+// Batch 1 segment B (P2-01): a publish refused with 409
+// unacknowledgedUnknowns hands the exact list back; the panel names each
+// still-unconfirmed item (never only an error code) and marks its row.
+export function PublishImpactPanel({ impact, shareColleagues, onShareChange, onConfirm, onCancel, busy, unacknowledged = [] }: {
   impact: PublishImpactData;
   shareColleagues: boolean;
   onShareChange: (value: boolean) => void;
   onConfirm: (acknowledged: string[]) => void;
   onCancel: () => void;
   busy: boolean;
+  unacknowledged?: ImpactUnknown[];
 }) {
   const { t } = useLanguage();
   const [acknowledged, setAcknowledged] = useState<string[]>([]);
   const low = impact.unknowns.filter(({ level }) => level === 'low');
   const ready = !impact.hasBlockingUnknowns && low.every(({ id }) => acknowledged.includes(id));
+  const refusedIds = new Set(unacknowledged.map(({ id }) => id));
   return <section className="stack publish-impact" aria-label={t('tcImpactTitle')}>
     <h3>{t('tcImpactTitle')}</h3>
     <section>
@@ -60,8 +65,15 @@ export function PublishImpactPanel({ impact, shareColleagues, onShareChange, onC
     </section>
     <section className="impact-unknowns">
       <h4>{t('tcImpactUnknowns')}</h4>
+      {unacknowledged.length > 0 && <div className="error" role="alert" data-testid="impact-unacknowledged">
+        <p>{t('tcImpactUnacknowledged', { count: unacknowledged.length })}</p>
+        <ul className="plain">{unacknowledged.map((unknown) => <li key={unknown.id} data-unacknowledged-id={unknown.id}>
+          {unknown.object ? <strong>{unknown.object}</strong> : null} {unknown.message}
+        </li>)}</ul>
+      </div>}
       {impact.unknowns.length === 0 ? <p>{t('tcImpactNone')}</p>
-        : <ul className="plain">{impact.unknowns.map((unknown) => <li key={unknown.id} data-unknown-level={unknown.level}>
+        : <ul className="plain">{impact.unknowns.map((unknown) => <li key={unknown.id} data-unknown-level={unknown.level}
+          data-unacknowledged={refusedIds.has(unknown.id) && !acknowledged.includes(unknown.id) ? 'true' : undefined}>
           {unknown.object ? <strong>{unknown.object}</strong> : null} {unknown.message}
           {unknown.level === 'low' && <label className="option">
             <input type="checkbox" checked={acknowledged.includes(unknown.id)}

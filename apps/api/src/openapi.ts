@@ -145,10 +145,24 @@ const migrationReport = z.object({
   strategy: z.object({ incompatible: z.enum(['reject', 'clear-optional']) }), actorId: id, occurredAt: timestamp,
   migrated: integer, failed: integer, incompatibleValues: z.array(migrationIssue),
 });
+const impactUnknown = z.looseObject({ id: text, level: z.enum(['blocking', 'low']), category: text, message: text, object: text.optional() });
 const publishConflict = z.looseObject({
   message: text, appId: id.optional(), version: integer.optional(), problems: z.array(migrationIssue).optional(),
   migrationRequired: flag.optional(), skippedDependencies: z.array(text).optional(),
+  staleImpact: flag.optional(), blockingUnknowns: z.array(impactUnknown).optional(),
+  unacknowledgedUnknowns: z.array(impactUnknown).optional(), impact: z.looseObject({}).optional(),
 });
+// Batch 1 segment B: NB-G02 written ruling (full text and rationale in
+// docs/publish-guard.md). Locked verbatim by packages/db/test/batch1-publish-guard.test.cjs.
+export const publishGuardDescription = [
+  'Publish guard (P2-01 / NB-G02 ruling: guard fields stay OPTIONAL).',
+  'Order of checks: (1) stale guard, (2) blocking unknowns, (3) low-risk acknowledgement.',
+  '(1) expectedBaseVersion / expectedImpactDigest are optional. When supplied, a mismatch with the published version or the recomputed impact digest is a 409 with staleImpact=true and the recomputed impact.',
+  'DEGRADED SEMANTICS WHEN OMITTED: an omitted guard field is not checked at all; the server publishes the live draft as it stands at publish time, so the caller forfeits stale-confirmation protection (a draft edited after the caller reviewed it is not detected).',
+  'Omitting the guard never relaxes (2) or (3).',
+  '(2) Any blocking unknown is a 409 with blockingUnknowns, whether or not the guard or acknowledgements are supplied.',
+  '(3) When the recomputed impact contains low-risk unknowns, acknowledgeLowRiskUnknowns must name every one of them by id; a missing or partial acknowledgement is a 409 with unacknowledgedUnknowns listing exactly the items still unacknowledged, whether or not the guard is supplied.',
+].join(' ');
 const publishedApp = appSummary.omit({ deletedAt: true }).extend({
   icon: text.nullable(), themeColor: text.nullable(), titleFieldId: nullableId, localDrafts: flag, schemaVersion: integer,
   commentsEnabled: flag, inlineEditEnabled: flag, actions: z.array(recordAction),
@@ -694,7 +708,7 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [applications + '/automation/webhook-deliveries/{deliveryRowId}/resend']: {
     post: { reply: z.looseObject({ resent: z.literal(true), deliveryId: id, status: z.string() }), conflict: errorSchema },
   },
-  [applications + '/publish']: { post: { body: appHttp.publishInput, optionalBody: true,
+  [applications + '/publish']: { post: { body: appHttp.publishInput, optionalBody: true, description: publishGuardDescription,
     reply: app.extend({ migrationReport: migrationReport.optional(), skippedDependencies: z.array(text), resolvedDependencies: z.array(z.looseObject({ fieldId: text, dependency: text, reason: text })) }), conflict: publishConflict } },
   [records]: { get: { query: recordHttp.pageInput, reply: page(record).extend({ totals: listTotals.optional() }) }, post: { body: recordHttp.createInput, reply: record, conflict: errorSchema } },
   [records + '/view-preview']: { post: { status: 200, body: z.object({ view: appHttp.viewInput, after: recordHttp.pageInput.shape.after }),

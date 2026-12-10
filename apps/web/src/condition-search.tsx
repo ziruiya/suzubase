@@ -1,7 +1,8 @@
 import { useLanguage } from './i18n';
 import { useEffect, useState } from 'react';
 import type { ViewCondition } from '@suzubase/shared-types';
-import { api, json, message, type AppSummary, type Field, type Session } from './api';
+import { api, ApiError, json, message, type AppSummary, type Field, type Session } from './api';
+import type { ImpactUnknown, PublishImpactData } from './publish-impact';
 import { Conditions } from './conditions';
 
 type RecordItem = {
@@ -28,6 +29,10 @@ export function ConditionSearchPage({ session, back, onOpen }: {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [viewName, setViewName] = useState('');
+  // Batch 1 segment B (P2-01): a publish refused by the impact gate lists
+  // every item by name; low-risk items can be confirmed and published.
+  const [pendingPublish, setPendingPublish] = useState<{ name: string; impact: PublishImpactData;
+    unacknowledged: ImpactUnknown[]; blocking: ImpactUnknown[] }>();
 
   useEffect(() => {
     const abort = new AbortController();
@@ -65,8 +70,37 @@ export function ConditionSearchPage({ session, back, onOpen }: {
     try {
       const columns = fields.slice(0, 8).map(({ fieldId }) => ({ fieldId, width: 160 }));
       await api('/apps/' + appId + '/draft/views', token, json('POST', { name, columns, conditions: activeGroups[0] }));
-      await api('/apps/' + appId + '/publish', token, json('POST', {}));
+      await publishView(name);
+    } catch (error) { setError(message(error)); } finally { setBusy(false); }
+  }
+
+  async function publishView(name: string, confirmed?: { impact: PublishImpactData; acknowledged: string[] }) {
+    setPendingPublish(undefined);
+    try {
+      await api('/apps/' + appId + '/publish', token, json('POST', confirmed ? {
+        expectedBaseVersion: confirmed.impact.baseVersion,
+        ...(confirmed.impact.impactDigest ? { expectedImpactDigest: confirmed.impact.impactDigest } : {}),
+        acknowledgeLowRiskUnknowns: confirmed.acknowledged,
+      } : {}));
       setNotice(t('f1SearchViewSaved', { name }));
+    } catch (error) {
+      const body = error instanceof ApiError && error.status === 409 ? error.body as {
+        impact?: PublishImpactData; unacknowledgedUnknowns?: ImpactUnknown[]; blockingUnknowns?: ImpactUnknown[] } : undefined;
+      if (body?.impact && (body.unacknowledgedUnknowns?.length || body.blockingUnknowns?.length)) {
+        setPendingPublish({ name, impact: body.impact, unacknowledged: body.unacknowledgedUnknowns ?? [],
+          blocking: body.blockingUnknowns ?? [] });
+        throw new Error(t('publishConflictNotice'));
+      }
+      throw error;
+    }
+  }
+
+  async function confirmPendingPublish() {
+    if (!pendingPublish) return;
+    const { name, impact, unacknowledged } = pendingPublish;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await publishView(name, { impact, acknowledged: unacknowledged.map(({ id }) => id) });
     } catch (error) { setError(message(error)); } finally { setBusy(false); }
   }
 
@@ -81,6 +115,21 @@ export function ConditionSearchPage({ session, back, onOpen }: {
     </select></label>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
+    {pendingPublish && <div className="warning stack" role="alert" data-testid="search-view-publish-pending">
+      {pendingPublish.blocking.length > 0 && <>
+        <p>{t('tcImpactBlocked')}</p>
+        <ul className="plain">{pendingPublish.blocking.map((unknown) => <li key={unknown.id} data-unknown-level="blocking">
+          {unknown.object ? <strong>{unknown.object}</strong> : null} {unknown.message}</li>)}</ul>
+      </>}
+      {pendingPublish.unacknowledged.length > 0 && <>
+        <p>{t('tcImpactUnacknowledged', { count: pendingPublish.unacknowledged.length })}</p>
+        <ul className="plain">{pendingPublish.unacknowledged.map((unknown) => <li key={unknown.id} data-unacknowledged-id={unknown.id}>
+          {unknown.object ? <strong>{unknown.object}</strong> : null} {unknown.message}</li>)}</ul>
+        {pendingPublish.blocking.length === 0 && <button type="button" className="primary" disabled={busy}
+          onClick={() => void confirmPendingPublish()}>{t('tcImpactAck')}</button>}
+      </>}
+      <button type="button" disabled={busy} onClick={() => setPendingPublish(undefined)}>{t('entryCancel')}</button>
+    </div>}
     {appId && <>
       {groups.map((group, index) => <div className="panel stack" key={index}>
         <div className="inline spread"><strong>{t('f1SearchGroup', { number: index + 1 })}</strong>
