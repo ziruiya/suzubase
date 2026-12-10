@@ -445,6 +445,81 @@ test('B1-A: charts over a deleted field / subtable column are refused with 409 (
   assert.equal(after.targetAppId, null);
 });
 
+// Ledger F-1 (P3): a chart whose creator has NO user mapping in the target
+// instance is still imported, its createdBy is stripped, and its enabled
+// schedule is carried disabled and named in
+// migrationReport.chartSchedulesDisabled. (Closing (1) above only covers
+// the mapped-creator path.)
+test('F-1: unmapped chart creator -> chart imported, schedule disabled and named in chartSchedulesDisabled, createdBy cleared', async () => {
+  const owner = await provision({ isAdmin: true });
+  const token = await login(owner);
+  const app = await createApp(token, 'f1-unmapped-chart');
+  const req = (status, method, path, body) => expectRequest(status, '/apps/' + app.id + path, { method, token, body });
+  const status = await req(201, 'POST', '/fields', { code: 'status', name: 'Status', type: 'text' });
+  await publish(token, app.id);
+  await req(201, 'POST', '/draft/charts', { name: 'Scheduled', type: 'pie',
+    groupBy: [{ fieldId: status.fieldId }], measures: [{ kind: 'count' }],
+    schedule: { cadence: 'daily', time: '08:30', enabled: true } });
+  await req(201, 'POST', '/draft/charts', { name: 'Idle', type: 'bar',
+    groupBy: [{ fieldId: status.fieldId }], measures: [{ kind: 'count' }],
+    schedule: { cadence: 'weekly', time: '07:00', enabled: false } });
+  await publish(token, app.id);
+
+  // Preconditions on the source: both charts carry the owner as creator,
+  // the scheduled one is enabled.
+  const sourceRow = await publishedRow(owner.tenantId, app.id);
+  const sourceScheduled = sourceRow.charts.charts.find(({ name }) => name === 'Scheduled');
+  const sourceIdle = sourceRow.charts.charts.find(({ name }) => name === 'Idle');
+  assert.equal(sourceScheduled.createdBy, owner.userId);
+  assert.equal(sourceScheduled.schedule.enabled, true);
+  assert.equal(sourceIdle.createdBy, owner.userId);
+  const archive = await exportPackage(token, app.id);
+
+  // Target: no user mapping at all -- the chart creator is unmapped.
+  const target = await provision({ isAdmin: true });
+  const targetToken = await login(target);
+  const imported = await importPackage(targetToken, archive);
+  const targetAppId = imported.detail.targetAppId;
+
+  // (2) the run report names the scheduled chart, and only it.
+  const report = imported.ran.report.migrationReport;
+  const named = report.chartSchedulesDisabled;
+  assert.ok(named.length >= 1, JSON.stringify(report));
+  for (const entry of named) {
+    assert.equal(entry.chartId, sourceScheduled.id, JSON.stringify(named));
+    assert.equal(entry.name, 'Scheduled');
+    assert.equal(entry.sourceCreatedBy, owner.userId);
+  }
+  assert.ok(named.some(({ version }) => version === sourceRow.version), JSON.stringify(named));
+  const notInherited = imported.ran.report.difference.notInherited
+    .filter(({ item }) => item === 'chart schedule');
+  assert.equal(notInherited.length, named.length);
+  assert.match(notInherited[0].reason, /"Scheduled"/);
+
+  // (1) + (3) stored rows: chart body imported, schedule disabled, createdBy gone.
+  const targetRow = await publishedRow(target.tenantId, targetAppId);
+  assert.equal(targetRow.charts.charts.length, 2);
+  const scheduled = targetRow.charts.charts.find(({ id }) => id === sourceScheduled.id);
+  assert.ok(scheduled, 'chart body missing after import');
+  assert.equal(scheduled.name, 'Scheduled');
+  assert.equal(scheduled.type, 'pie');
+  assert.deepEqual(scheduled.schedule, { cadence: 'daily', time: '08:30', enabled: false });
+  assert.equal(scheduled.createdBy ?? null, null);
+  assert.notEqual(scheduled.createdBy, owner.userId);
+  const idle = targetRow.charts.charts.find(({ id }) => id === sourceIdle.id);
+  assert.deepEqual(idle.schedule, { cadence: 'weekly', time: '07:00', enabled: false });
+  assert.equal(idle.createdBy ?? null, null);
+  // Every imported version row agrees: no enabled schedule, no creator.
+  const rows = await db('SELECT chart_configuration AS charts FROM app_versions WHERE tenant_id = $1 AND app_id = $2',
+    [target.tenantId, targetAppId]);
+  for (const row of rows) {
+    for (const chart of row.charts.charts) {
+      assert.equal(chart.schedule?.enabled ?? false, false, chart.name);
+      assert.equal(chart.createdBy ?? null, null, chart.name);
+    }
+  }
+});
+
 test('B1-A: app_versions is inserted only inside the version-row channel', () => {
   const sourceDir = join(__dirname, '../../../apps/api/src');
   const offenders = [];
