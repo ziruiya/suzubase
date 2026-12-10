@@ -720,7 +720,11 @@ export class TenantAdminService {
       const identity = { tenantId: context.tenantId, userId: user.id };
       await tx.insert(tenantMembers).values(identity);
       await tx.insert(loginCredentials).values({ ...identity, email: user.email, passwordHash });
-      await commitPasswordChange(tx, settings, { ...identity, isAdmin: false }, false);
+      // X-S3 (seg1b ruling): the initial password an administrator sets
+      // here is an administrator-set temporary password, exactly like
+      // resetPassword -- marked must-change so the first login yields only
+      // a restricted session until the user sets their own password.
+      await commitPasswordChange(tx, settings, { ...identity, isAdmin: false }, true);
       return user;
     });
   }
@@ -751,8 +755,8 @@ export class TenantAdminService {
     }).catch(this.referenceError);
   }
 
-  // X-S3: an administrator-set password is a temporary credential. It is
-  // always marked must-change, so the next login of that user yields only
+  // X-S3: an administrator-set password (here and the initial password in
+  // createUser) is a temporary credential. It is always marked must-change, so the next login of that user yields only
   // a restricted session until the user sets their own password. The
   // same marker (login_credentials.must_change_password) is the one any
   // future invitation-set password must use.

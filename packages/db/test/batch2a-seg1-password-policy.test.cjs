@@ -53,6 +53,18 @@ async function changeOwn(token, currentPassword, newPassword, status = 200) {
 
 const uniquePassword = (prefix = 'pw') => `${prefix}-${randomBytes(9).toString('hex')}`;
 
+// Leave the administrator-set temporary password: log in (restricted,
+// must_change) and set the member's own password. Returns the member with
+// the new password.
+async function ownPassword(member) {
+  const restricted = await rawLogin(member.email, member.password);
+  assert.equal(restricted.body.passwordChangeRequired, true);
+  assert.equal(restricted.body.reason, 'must_change');
+  const password = uniquePassword('own');
+  await changeOwn(restricted.body.accessToken, member.password, password);
+  return { ...member, password };
+}
+
 describe('Batch2-A seg1 X-S3 password policy', () => {
   it('XS3-01 new-baseline defaults (15 / complexity off / history 5) apply to a new tenant', async () => {
     const { admin, token } = await tenantAdmin();
@@ -83,13 +95,15 @@ describe('Batch2-A seg1 X-S3 password policy', () => {
     const ok = await createMember(token, 'plain', 'abcdefghijklmno');
     const session = await rawLogin(ok.email, 'abcdefghijklmno');
     assert.equal(session.status, 200);
-    assert.equal(session.body.passwordChangeRequired, undefined);
+    // seg1b: the administrator-set initial password is temporary -> must-change.
+    assert.equal(session.body.passwordChangeRequired, true);
+    assert.equal(session.body.reason, 'must_change');
     // password_changed_at is real and history holds exactly the first generation.
     const [cred] = await adminQuery(`SELECT password_changed_at, must_change_password,
       (SELECT count(*)::int FROM authentication.password_history h WHERE h.tenant_id = c.tenant_id AND h.user_id = c.user_id) AS generations
       FROM authentication.login_credentials c WHERE tenant_id = $1 AND user_id = $2`, [admin.tenantId, ok.id]);
     assert.ok(Date.now() - new Date(cred.password_changed_at).getTime() < 60_000);
-    assert.equal(cred.must_change_password, false);
+    assert.equal(cred.must_change_password, true);
     assert.equal(cred.generations, 1);
   });
 
@@ -243,10 +257,49 @@ describe('Batch2-A seg1 X-S3 password policy', () => {
     assert.ok(!JSON.stringify(audit.detail).includes(temporary));
   });
 
+  it('XS3-09 (seg1b) administrator-created initial password marks must-change; first login restricted until the user changes it', async () => {
+    const { admin, token } = await tenantAdmin();
+    const initial = uniquePassword('initial');
+    const user = await createMember(token, 'newbie', initial);
+    const [cred] = await adminQuery(`SELECT must_change_password FROM authentication.login_credentials
+      WHERE tenant_id = $1 AND user_id = $2`, [admin.tenantId, user.id]);
+    assert.equal(cred.must_change_password, true, 'the initial password is an administrator-set temporary password');
+    const response = await rawLogin(user.email, initial);
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    assert.equal(response.body.passwordChangeRequired, true);
+    assert.equal(response.body.reason, 'must_change');
+    const restricted = response.body.accessToken;
+    // Business surfaces refused, authentication surfaces allowed.
+    for (const path of ['/apps', '/auth/profile', '/notifications']) {
+      const result = await request(path, { token: restricted });
+      assert.equal(result.status, 403, `${path} ${JSON.stringify(result.body)}`);
+      assert.equal(result.body.code, 'password_change_required', path);
+    }
+    // The SessionGuard lets the authentication surface through for a
+    // restricted session; TOTP itself is administrator-only (pre-existing
+    // handler rule), so an ordinary member gets that refusal -- never the
+    // password_change_required one.
+    const totp = await request('/auth/totp', { token: restricted });
+    assert.equal(totp.status, 403, JSON.stringify(totp.body));
+    assert.notEqual(totp.body.code, 'password_change_required');
+    const own = uniquePassword('own');
+    const changed = await changeOwn(restricted, initial, own);
+    assert.equal((await request('/apps', { token: changed.accessToken })).status, 200);
+    assert.equal((await request('/auth/totp', { token: restricted })).status, 401, 'the restricted session died with the change');
+    const again = await rawLogin(user.email, own);
+    assert.equal(again.body.passwordChangeRequired, undefined, 'the marker is cleared by the change');
+    const [after] = await adminQuery(`SELECT must_change_password FROM authentication.login_credentials
+      WHERE tenant_id = $1 AND user_id = $2`, [admin.tenantId, user.id]);
+    assert.equal(after.must_change_password, false);
+  });
+
   it('XS3-06 shortening the validity period: preview counts, preview-gated save, grace window', async () => {
     const { admin, token } = await tenantAdmin();
     const members = [];
-    for (const suffix of ['g1', 'g2', 'g3']) members.push(await createMember(token, suffix, uniquePassword(suffix)));
+    // seg1b: an administrator-created member starts on a must-change
+    // temporary password; each member first sets their own password so the
+    // only restriction source left in this case is expiry.
+    for (const suffix of ['g1', 'g2', 'g3']) members.push(await ownPassword(await createMember(token, suffix, uniquePassword(suffix))));
     await backdate(admin.tenantId, members[0].id, 100);
     await backdate(admin.tenantId, members[1].id, 50);
     await backdate(admin.tenantId, admin.userId, 70);
