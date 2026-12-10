@@ -809,6 +809,9 @@ export class TenantAdminService {
   // transaction, reported successful only after the authoritative rows are
   // written (contract ②). Client certificates: no certificate entity exists
   // in this code base yet (X-S1 not built); reported as such, never faked.
+  // Single revocation merge point (seg1b ruling 2, contract ①): X-S1
+  // client-certificate revocation MUST be added here, not in a parallel path.
+  // See the header of member-deactivation.ts and docs/member-deactivation.md.
   private async revokeAccess(tx: TenantTransaction, context: TenantContext, id: string) {
     const now = new Date().toISOString();
     const [member] = await tx.update(tenantMembers).set({

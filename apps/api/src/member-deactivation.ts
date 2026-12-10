@@ -17,6 +17,20 @@ import { writeTenantAudit } from './tenant-audit';
 // must also run when an item leaves the departed member through ordinary
 // workflow paths (handoff, reassign, action, repair), so every path settles
 // the state machine the same way.
+//
+// Revocation entry (phase 1) -- B2-B seg1b ruling 2, contract ①:
+// TenantAdminService.revokeAccess (tenant-admin.ts, called only from
+// TenantAdminService.disable) is the single merge point where a departing
+// member's credentials are revoked: disabled_at + status, session_version
+// bump, personal API tokens, OAuth grants / tokens / authorization codes.
+// No other path may revoke a member's credentials on deactivation. Client
+// certificates have no entity in this code base yet, so the receipt reports
+// clientCertificates: 'not-applicable'. When X-S1 (client certificate
+// revocation) lands it MUST hook into revokeAccess, inside the same
+// transaction, and replace 'not-applicable' with the real revoked count --
+// never as a parallel revocation path. (Session-only bumps elsewhere --
+// guest space revoke/leave, password reset, 2FA change -- are not member
+// deactivation and are out of this rule.) See docs/member-deactivation.md.
 
 type RecordScope = { tenantId: string; appId: string; recordId: string };
 type AssignmentChange = 'workflow-action' | 'workflow-reassigned' | 'WORKFLOW_REPAIR';
