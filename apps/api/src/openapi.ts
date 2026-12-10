@@ -15,6 +15,7 @@ import { recordHttp } from './records';
 import { indexHttp } from './runtime-indexes';
 import { tenantHttp } from './tenant-admin';
 import { oauthHttp } from './oauth';
+import { samlHttp } from './saml';
 import { appWebhookHttp, bulkDeleteHttp } from './admin-collab';
 import { workflowRuntimeHttp } from './workflow-runtime';
 import { workflowHttp } from './workflow-definitions';
@@ -260,6 +261,7 @@ const grants = z.object({ canManageRecycleBin: flag, canReadArchivedFields: flag
 const profile = user.pick({ email: true, displayName: true }).extend({
   tenantId: id, userId: id, ...grants.shape, canCreateApps: flag, allowAppCreation: flag, localDrafts: flag,
   timeZone: text, localDraftLogout: z.literal('clear'), draftExpiryHours: integer, sampleGuest: flag,
+  authMethod: z.enum(['password', 'saml']),
 });
 const organization = tenantId.extend({ id, name: text, parentId: nullableId });
 const group = tenantId.extend({ id, name: text });
@@ -290,7 +292,7 @@ const runtimeIndex = appId.extend({
 });
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
-type Media = 'application/json' | 'application/octet-stream' | 'application/zip' | 'text/csv' | 'image/png' | 'image/jpeg';
+type Media = 'application/json' | 'application/octet-stream' | 'application/zip' | 'text/csv' | 'image/png' | 'image/jpeg' | 'application/samlmetadata+xml';
 type Contract = {
   reply?: z.ZodType;
   body?: z.ZodType;
@@ -301,6 +303,7 @@ type Contract = {
   conflict?: z.ZodType;
   download?: Media[];
   binaryBody?: boolean;
+  formBody?: z.ZodType;
 };
 
 const exportJob = z.object({
@@ -415,6 +418,16 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     reply: z.object({ accessToken: text, expiresIn: integer }),
     description: 'Exchanges a passing Cloudflare Turnstile token for a one-hour session of the designated sample guest. The guest can only write structured field values; free-text writes, deletes, uploads and comments are refused.' } },
   '/auth/totp': { get: { reply: z.object({ enabled: flag }) } },
+  '/auth/saml/{tenantId}/metadata': { get: { download: ['application/samlmetadata+xml'],
+    description: 'SAML 2.0 SP metadata (Entity ID, ACS URL, NameID format) for the tenant. URLs derive from the tenant public base URL (or the platform SUZUBASE_PUBLIC_BASE_URL), never from the request Host.' } },
+  '/auth/saml/{tenantId}/login': { get: { reply: samlHttp.location,
+    description: 'SP-initiated sign-in: redirects (302) to the IdP SSO URL with a SAML AuthnRequest (HTTP-Redirect binding) and a server-bound RelayState.' } },
+  '/auth/saml/{tenantId}/acs': { post: { status: 200, formBody: samlHttp.acsInput, reply: samlHttp.location,
+    description: 'Assertion consumer service (HTTP-POST binding). Validates the response with @node-saml/node-saml (signature, Issuer, Audience, InResponseTo one-time, time window) plus Destination and Recipient, maps the NameID to an existing member, and redirects (303) to the web app with a one-time handoff code (#saml-handoff=) or a generic failure marker (#saml-error=). Never returns a session.' } },
+  '/auth/saml/exchange': { post: { status: 200, body: samlHttp.exchangeInput, reply: samlHttp.exchangeReply,
+    description: 'Exchanges the one-time SAML handoff code for a session. TOTP-protected administrators receive secondFactorRequired first and must resubmit with the local TOTP factor.' } },
+  '/auth/saml/{tenantId}/logout': { get: { reply: samlHttp.location,
+    description: 'Controlled redirect (303) after local sign-out to the tenant post-logout URL. Not SAML Single Logout.' } },
   '/auth/totp/enrollment': { post: { body: authHttp.enrollTotpInput, reply: z.object({ secret: text, expiresIn: integer }) } },
   '/auth/totp/enable': { post: { body: authHttp.changeTotpInput, reply: z.object({ enabled: z.literal(true), recoveryCodes: z.array(text).length(10) }),
     description: 'Enables two-factor authentication and revokes previous sessions. Store the one-time recovery codes before leaving this screen.' } },
@@ -847,6 +860,22 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [tenant + '/oauth-clients/{id}/disable']: {
     post: { reply: tenantHttp.oauthClientSummary, description: 'Disables the client and revokes every grant and token immediately.' },
   },
+  '/tenant/saml': {
+    get: { reply: samlHttp.configView },
+    put: { body: samlHttp.configInput, reply: samlHttp.configView, conflict: errorSchema,
+      description: 'Tenant SAML settings (single IdP). enforceSamlOnly refuses password login for ordinary users and administrators; the break-glass administrator is the only exception (local TOTP + source CIDR allow-list).' },
+  },
+  '/tenant/saml/certificates': { put: { body: samlHttp.certificateInput, reply: samlHttp.configView,
+    description: 'Registers the IdP public signing certificate in the current or next (rotation) slot. Fingerprint and validity are parsed from the certificate.' } },
+  '/tenant/saml/certificates/revoke': { post: { status: 200, body: samlHttp.revokeInput, reply: samlHttp.configView } },
+  '/tenant/saml/identity-links': {
+    get: { reply: samlHttp.linksReply },
+    put: { body: samlHttp.linkInput, reply: z.object({ userId: id, nameId: text }), conflict: errorSchema,
+      description: 'Binds a persistent NameID of the configured IdP to an existing member (immutable user id).' },
+  },
+  '/tenant/saml/identity-links/{userId}': { delete: { reply: z.object({ removed: z.literal(true) }) } },
+  '/tenant/saml/break-glass/{userId}': { put: { body: samlHttp.breakGlassInput, reply: samlHttp.configView,
+    description: 'Marks or unmarks a tenant administrator as the break-glass emergency account.' } },
   '/oauth/authorize': {
     get: { query: oauthHttp.authorizeQuery, reply: oauthHttp.consentReply, description: 'Begins an authorization-code + PKCE consent transaction for the signed-in member. Errors never redirect.' },
   },
@@ -1019,6 +1048,9 @@ function apply(path: string, method: Method, operation: OperationObject) {
       ? { type: 'integer', minimum: 1, maximum: 2147483647 } : { type: 'string', format: 'uuid' };
   }
   const binary: SchemaObject = { type: 'string', format: 'binary' };
+  if (contract.formBody) {
+    operation.requestBody = { required: true, content: { 'application/x-www-form-urlencoded': { schema: schema(contract.formBody, 'input') } } };
+  }
   if (contract.body || contract.binaryBody) {
     operation.requestBody = {
       required: !contract.optionalBody, content: contract.binaryBody
@@ -1035,7 +1067,7 @@ function apply(path: string, method: Method, operation: OperationObject) {
     ])),
   } : jsonResponse('Success', contract.reply!);
   operation.responses[String(status)] = success;
-  if (contract.body || contract.binaryBody || contract.query || path.includes('{')) operation.responses['400'] = jsonResponse('Invalid input', errorSchema);
+  if (contract.body || contract.binaryBody || contract.formBody || contract.query || path.includes('{')) operation.responses['400'] = jsonResponse('Invalid input', errorSchema);
   if (operation.security?.length) {
     operation.responses['401'] = jsonResponse('Invalid or expired credentials', errorSchema);
     operation.responses['403'] = jsonResponse('Permission denied', errorSchema);

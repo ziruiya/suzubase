@@ -13,6 +13,7 @@
     "@nestjs/jwt": "^11.0.2",
     "@nestjs/platform-fastify": "^11.1.0",
     "@nestjs/swagger": "^11.2.0",
+    "@node-saml/node-saml": "^5.2.0",
     "@suzubase/db": "workspace:*",
     "@suzubase/shared-types": "workspace:*",
     "csv-parse": "^7.0.3",

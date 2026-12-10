@@ -96,7 +96,7 @@ const REFRESH_IDLE_MS = 7 * 24 * 3_600_000;
 // Endpoint-specific sliding-window limits, in-process like the global
 // rate limiter in main.ts (frozen spec T7-08: per-endpoint budgets on
 // top of the global limiter and the sub-gate A IP policy).
-class WindowLimiter {
+export class WindowLimiter {
   private windows = new Map<string, number[]>();
   exceeded(key: string, limit: number): boolean {
     const now = Date.now();

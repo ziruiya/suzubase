@@ -14,6 +14,7 @@ import { clientIp, isSampleGuest } from './sample';
 import { IpPolicyService } from './ip-policy';
 import { commitPasswordChange, passwordState, preparePassword } from './password-policy';
 import { writeTenantAudit } from './tenant-audit';
+import { breakGlassSourceAllowed, passwordGate, recordBreakGlassUse, samlConfigFor } from './saml-policy';
 
 const passwordInput = z.string().min(1).max(1024).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
 const factorInput = z.string().trim().regex(/^(?:[0-9]{6}|[a-f0-9]{32})$/i);
@@ -35,6 +36,10 @@ export const authHttp = { loginInput, enrollTotpInput, changeTotpInput, changePa
 const sessionClaims = z.object({
   tenantId: identifier, sub: identifier, sessionVersion: z.number().int(),
   restricted: z.literal('password').optional(),
+  // Batch2-A W3: how the session was established. Informational only
+  // (drives the controlled post-logout redirect); authorization never
+  // depends on it.
+  amr: z.literal('saml').optional(),
 });
 
 type SessionContext = TenantContext & { readonly sessionVersion?: number };
@@ -94,13 +99,38 @@ export class SessionController {
       await this.recordLogin(request, loginId, false).catch(() => undefined);
       throw new UnauthorizedException('Invalid credentials');
     }
+    const loginIp = clientIp(request);
     if (!identity) {
       await this.recordLogin(request, loginId, false).catch(() => undefined);
+      await this.breakGlassCredentialFailure(loginId, loginIp).catch(() => undefined);
       throw new UnauthorizedException('Invalid credentials');
     }
     const result = await withTenantTransaction(identity, async (tx) => {
       const [member] = await tx.select().from(tenantMembers).where(memberScope(identity)).for('update');
       if (!member || member.disabledAt || member.sessionVersion !== identity.sessionVersion) return 'invalid';
+      // Batch2-A W3: enforce_saml_only refuses ordinary users and ordinary
+      // administrators; the break-glass emergency administrator instead
+      // must come from an allowed source network AND pass local TOTP. Every
+      // break-glass failure is audited (high priority) and notified here,
+      // in this committed transaction.
+      const config = await samlConfigFor(tx, identity.tenantId);
+      const gate = passwordGate(config, member);
+      if (gate === 'saml_enforced') {
+        await writeTenantAudit(tx, identity, 'auth.password_login_refused', 'user', identity.userId,
+          { reason: 'saml_enforced', ip: loginIp });
+        return 'invalid';
+      }
+      if (gate === 'break_glass') {
+        const refuse = async (reason: string) => {
+          await recordBreakGlassUse(tx, identity, 'failed', { ip: loginIp, reason });
+          return 'invalid' as const;
+        };
+        if (!breakGlassSourceAllowed(config, loginIp)) return refuse('source_ip');
+        const totp = await lockTotp(tx, identity);
+        if (!totp?.enabled) return refuse('totp_not_enrolled');
+        if (!factor) return 'challenge';
+        return await totp.verify(factor) ? 'break_glass' : refuse('factor');
+      }
       if (!member.isAdmin) return 'ok';
       const totp = await lockTotp(tx, identity);
       if (!totp?.enabled) return 'ok';
@@ -117,8 +147,11 @@ export class SessionController {
     // The refusal is indistinguishable from a credential failure, and is
     // recorded both in the login history (failure) and the tenant audit
     // trail (auth.ip_restricted, with the client IP).
-    const loginIp = clientIp(request);
     if (!await this.ipPolicy.decide(identity.tenantId, loginIp)) {
+      if (result === 'break_glass') {
+        await withTenantTransaction(identity, (tx) => recordBreakGlassUse(tx, identity, 'failed',
+          { ip: loginIp, reason: 'ip_restricted' })).catch(() => undefined);
+      }
       await this.recordLogin(request, loginId, false, identity).catch(() => undefined);
       await withTenantTransaction(identity, async (tx) => {
         await tx.insert(tenantAuditEvents).values({
@@ -129,6 +162,12 @@ export class SessionController {
       throw new UnauthorizedException('Invalid credentials');
     }
     await this.recordLogin(request, loginId, true, identity).catch(() => undefined);
+    // Batch2-A W3: a successful break-glass use is audited and notified
+    // before the session is handed out; if that record cannot be written
+    // the login fails (no unrecorded emergency access).
+    if (result === 'break_glass') {
+      await withTenantTransaction(identity, (tx) => recordBreakGlassUse(tx, identity, 'succeeded', { ip: loginIp }));
+    }
     // Batch2-A X-S3: an expired password or a must-change marker yields a
     // restricted session only (password change / TOTP); no session that
     // can reach business APIs is signed before the password is changed.
@@ -152,6 +191,18 @@ export class SessionController {
       accessToken: await this.sessions.signAsync({ tenantId: identity.tenantId, sessionVersion: identity.sessionVersion }, { subject: identity.userId }),
       expiresIn: 3600,
     };
+  }
+
+  // Batch2-A W3: a wrong password for a break-glass account is a use of
+  // that account too (high-priority audit + security-contact notice).
+  private async breakGlassCredentialFailure(loginId: string, ip: string) {
+    const account = await findLoginAccount(loginId);
+    if (!account) return;
+    await withTenantTransaction(account, async (tx) => {
+      const [member] = await tx.select({ breakGlass: tenantMembers.breakGlass }).from(tenantMembers)
+        .where(memberScope(account));
+      if (member?.breakGlass) await recordBreakGlassUse(tx, account, 'failed', { ip, reason: 'credentials' });
+    });
   }
 
   // T5 login history. Best-effort by design: a logging failure must never
@@ -286,6 +337,7 @@ export class SessionGuard implements CanActivate {
       const tagged = Object.defineProperty(identity, 'sessionVersion', { value: claims.sessionVersion });
       Object.defineProperty(tagged, 'principalKind', { value: kind });
       Object.defineProperty(tagged, 'passwordRestricted', { value: passwordRestricted });
+      Object.defineProperty(tagged, 'authMethod', { value: claims.amr === 'saml' ? 'saml' : 'password' });
       request.tenantContext = Object.freeze(tagged);
     } catch {
       throw new UnauthorizedException('Invalid session');
@@ -457,6 +509,7 @@ export class SessionProfileController {
       return {
         ...profile, ...context, localDraftLogout: 'clear', draftExpiryHours: 168,
         guest: context.principalKind === 'guest',
+        authMethod: (context as TenantContext & { authMethod?: string }).authMethod ?? 'password',
         sampleGuest: await isSampleGuest(context),
       };
     });

@@ -16,6 +16,7 @@ export interface Profile {
   draftExpiryHours: number;
   guest?: boolean;
   sampleGuest?: boolean;
+  authMethod?: 'password' | 'saml';
 }
 
 export interface AppSummary {
