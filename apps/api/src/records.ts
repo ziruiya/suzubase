@@ -474,10 +474,14 @@ export class RecordService {
       access.types.has(id) && this.authorization.fieldDecision(access, id, 'view').allowed)) };
   }
 
-  private assertEditable(access: RecordAccess, data: RecordData, definitions: FieldDefinition[]) {
+  // B2-W4: `restoring` is set only by the internal history-restore path, which
+  // writes back system-recorded Lookup snapshot values; user writes never set
+  // it, so a direct write to a snapshot field stays a 400. Field edit ACL is
+  // enforced for every written field either way.
+  private assertEditable(access: RecordAccess, data: RecordData, definitions: FieldDefinition[], restoring = false) {
     const targets = lookupTargets(definitions);
     for (const id of Object.keys(data)) {
-      if (targets.has(id)) throw new BadRequestException([{ field: id, message: 'Lookup snapshot fields are read-only' }]);
+      if (targets.has(id) && !restoring) throw new BadRequestException([{ field: id, message: 'Lookup snapshot fields are read-only' }]);
       if (!this.authorization.editable(access, id)) throw new ForbiddenException('无权限');
     }
   }
@@ -620,7 +624,8 @@ export class RecordService {
       }
       return this.persistUpdate(tx, context, appId, recordId,
         { revision: input.revision, data }, undefined, 'restored',
-        { targetRevision: input.targetRevision, restorableFileIds: wanted });
+        { targetRevision: input.targetRevision, restorableFileIds: wanted,
+          targetFieldIds: new Set(definitions.map(({ fieldId }) => fieldId)) });
     });
   }
 
@@ -659,7 +664,7 @@ export class RecordService {
   async persistUpdate(tx: TenantTransaction, context: TenantContext, appId: string, recordId: string,
     input: z.infer<typeof updateInput> | SingleFieldUpdate | { revision: number; lookupFieldId: string; confirmation: string },
     causation?: EventCausation, eventKind: 'updated' | 'restored' = 'updated',
-    restoreMeta?: { targetRevision: number; restorableFileIds: ReadonlySet<string> }) {
+    restoreMeta?: { targetRevision: number; restorableFileIds: ReadonlySet<string>; targetFieldIds: ReadonlySet<string> }) {
       const { app, access, fields } = await this.appSchema.writable(tx, context, appId, 'edit');
       const current = await this.findRecord(tx, context, appId, recordId, 'edit', false, true);
       if (current.revision !== input.revision) this.rejectRevision(this.visibleRecord(access, current));
@@ -677,7 +682,7 @@ export class RecordService {
         if (input.value === null) delete candidate[input.fieldId];
         else candidate[input.fieldId] = input.value;
       } else {
-        this.assertEditable(access, input.data, definitions);
+        this.assertEditable(access, input.data, definitions, restoreMeta !== undefined);
         const guestTableIds = definitions.filter((field) => field.type === 'table' && Object.hasOwn(input.data, field.fieldId))
           .map(({ fieldId }) => fieldId);
         const guestTables = guestTableIds.length
@@ -688,6 +693,11 @@ export class RecordService {
         candidate = { ...retained, ...input.data };
       }
       const targets = lookupTargets(definitions);
+      // B2-W4: a restore carries the target version's recorded snapshot
+      // values; they are set aside here and written back verbatim after
+      // lookup resolution, never re-derived from today's source data.
+      const restoredSnapshots = restoreMeta && 'data' in input
+        ? new Map(Object.entries(input.data).filter(([id]) => targets.has(id))) : undefined;
       for (const id of targets) delete candidate[id];
       const refresh = 'lookupFieldId' in input ? await this.refreshValues(tx, context, current, definitions, access, input.lookupFieldId) : undefined;
       if (refresh && 'lookupFieldId' in input && input.confirmation !== refresh.confirmation) {
@@ -706,6 +716,17 @@ export class RecordService {
         await this.normalizeData(tx, context, appId, current.schemaVersion, candidate, { data: current.data, fields });
       const references = refresh ? [] : await this.resolveLookups(tx, context, definitions, data, current.data, fields);
       if (refresh) this.copyLookupValues(refresh.field, refresh.source.data, data, fields);
+      if (restoreMeta && restoredSnapshots) {
+        // Snapshot fields defined at the target version get exactly the value
+        // recorded then; one recorded empty is cleared, mirroring how restore
+        // treats every other editable field absent from the snapshot.
+        for (const id of targets) {
+          if (!restoreMeta.targetFieldIds.has(id)) continue;
+          const value = restoredSnapshots.get(id);
+          if (value !== undefined) data[id] = value;
+          else if (this.authorization.editable(access, id)) delete data[id];
+        }
+      }
       for (const [id, value] of Object.entries(current.data)) {
         if (inputTypes.get(id) === 'autoNumber') data[id] = value;
       }
@@ -819,8 +840,12 @@ export class RecordService {
   async relatedRecords(context: TenantContext, appId: string, recordId: string, fieldId: string, after?: string) {
     return withTenantTransaction(context, async (tx) => {
       const record = await this.findRecord(tx, context, appId, recordId);
-      const { access } = await this.appSchema.access(tx, context, appId, 'view');
-      const definitions = await this.appSchema.getFields(tx, context, appId, record.schemaVersion);
+      // B2-W5: a related field is a live query, not stored record data, so its
+      // definition comes from the published schema -- a record created before
+      // the field was added still lists its matches. The local key value is
+      // still read from the record's own data; unknown or unviewable fields
+      // keep the masked 404.
+      const { access, fields: definitions } = await this.appSchema.access(tx, context, appId, 'view');
       const config = definitions.find((field) => field.fieldId === fieldId)?.related;
       if (!config || [fieldId, config.localFieldId].some((id) =>
         !access.types.has(id) || !this.authorization.fieldDecision(access, id, 'view').allowed)) {
