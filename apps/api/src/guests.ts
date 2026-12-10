@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { identifier, parseInput } from './validation';
+import { commitPasswordChange, preparePassword } from './password-policy';
 
 // R7 security sub-gate B: tenant guests. A guest is a tenant_members row
 // with member_kind='guest', bound to individual spaces through
@@ -56,16 +57,6 @@ export class GuestsService {
     const access = await this.authorization.spaceAccess(tx, context, spaceId);
     if (!access.canManageMetadata) throw new ForbiddenException('无权限');
     return access;
-  }
-
-  private passwordHash(value: string, settings: typeof tenants.$inferSelect) {
-    if ([...value].length < settings.passwordMinimum || (settings.passwordComplexity &&
-      ![/\p{Lu}/u, /\p{Ll}/u, /\p{Nd}/u, /[\p{P}\p{S}]/u].every((pattern) => pattern.test(value)))) {
-      throw new BadRequestException({ field: 'password', message: 'Password does not meet tenant policy' });
-    }
-    return sql<string>`authentication.crypt(
-      encode(authentication.digest(${value}::text, 'sha256'), 'hex'), authentication.gen_salt('bf', 12)
-    )`;
   }
 
   /** Enable/disable guest access for one space (space admin or tenant admin). */
@@ -246,7 +237,10 @@ export class GuestsService {
         if (!input.displayName) throw new BadRequestException('displayName is required');
         const [settings] = await tx.select().from(tenants).where(eq(tenants.id, lookup.tenantId));
         if (!settings) throw new NotFoundException('Invitation not found');
-        const passwordHash = this.passwordHash(input.password, settings);
+        // X-S3: guests follow the member policy; the password is chosen
+        // by the guest (not a temporary credential), so no must-change.
+        const passwordHash = await preparePassword(tx, settings,
+          { tenantId: lookup.tenantId, isAdmin: false, loginName: null, email: invitation.email }, input.password);
         const [user] = await tx.insert(users).values({
           tenantId: lookup.tenantId, email: invitation.email, displayName: input.displayName,
         }).returning();
@@ -257,6 +251,7 @@ export class GuestsService {
         await tx.insert(loginCredentials).values({
           tenantId: lookup.tenantId, userId: user.id, email: invitation.email, passwordHash,
         });
+        await commitPasswordChange(tx, settings, { tenantId: lookup.tenantId, userId: user.id, isAdmin: false }, false);
       }
 
       await tx.insert(guestMemberships).values({

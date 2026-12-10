@@ -1,10 +1,10 @@
 import {
-  Body, ConflictException, ForbiddenException, Header, CanActivate, Controller, createParamDecorator, ExecutionContext, HttpCode,
+  BadRequestException, Body, ConflictException, ForbiddenException, Header, CanActivate, Controller, createParamDecorator, ExecutionContext, HttpCode,
   Get, Injectable, Post, Req, SetMetadata, UnauthorizedException, UseGuards,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { and, eq, findLoginAccount, getMemberKind, isSystemPrincipal, loginEvents, oauthClients, oauthGrants, oauthTokens, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyLogin, verifyOAuthToken, withTenantTransaction } from '@suzubase/db';
+import { and, eq, findLoginAccount, getMemberKind, isSystemPrincipal, loginCredentials, loginEvents, oauthClients, oauthGrants, oauthTokens, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyLogin, verifyOAuthToken, withTenantTransaction } from '@suzubase/db';
 import { z } from 'zod';
 import { ApiTokenAction } from '@suzubase/shared-types';
 import { identifier, parseInput } from './validation';
@@ -12,6 +12,8 @@ import { identifier, parseInput } from './validation';
 import { createSecret, lockTotp, memberScope } from './totp';
 import { clientIp, isSampleGuest } from './sample';
 import { IpPolicyService } from './ip-policy';
+import { commitPasswordChange, passwordState, preparePassword } from './password-policy';
+import { writeTenantAudit } from './tenant-audit';
 
 const passwordInput = z.string().min(1).max(1024).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
 const factorInput = z.string().trim().regex(/^(?:[0-9]{6}|[a-f0-9]{32})$/i);
@@ -24,9 +26,16 @@ const loginInput = z.strictObject({
 
 const enrollTotpInput = z.strictObject({ password: passwordInput });
 const changeTotpInput = enrollTotpInput.extend({ factor: factorInput });
-export const authHttp = { loginInput, enrollTotpInput, changeTotpInput };
+const changePasswordInput = z.strictObject({ currentPassword: passwordInput, newPassword: passwordInput });
+export const authHttp = { loginInput, enrollTotpInput, changeTotpInput, changePasswordInput };
 
-const sessionClaims = z.object({ tenantId: identifier, sub: identifier, sessionVersion: z.number().int() });
+// Batch2-A X-S3: `restricted` marks a password-change-only session. The
+// claim can only narrow a session; the guard additionally re-derives the
+// restricted state from the database on every request.
+const sessionClaims = z.object({
+  tenantId: identifier, sub: identifier, sessionVersion: z.number().int(),
+  restricted: z.literal('password').optional(),
+});
 
 type SessionContext = TenantContext & { readonly sessionVersion?: number };
 
@@ -54,6 +63,15 @@ export type OAuthContext = TenantContext & {
 // guest principal; everything else is refused before business logic runs.
 const guestAccess = Symbol('guest access');
 export const GuestAccessible = () => SetMetadata(guestAccess, true);
+
+// Batch2-A X-S3 (contract ①: one authentication stack). A session in the
+// restricted password state (expired password or must-change marker) is
+// refused by SessionGuard on every handler EXCEPT those carrying this
+// marker: password change and the TOTP endpoints. Logout is client-side
+// (token discard) and needs no server route. Handler-level only.
+const restrictedAccess = Symbol('restricted password session');
+export const AllowRestrictedSession = () => SetMetadata(restrictedAccess, true);
+export const PASSWORD_CHANGE_REQUIRED = 'password_change_required';
 
 @ApiTags('session')
 @Controller('auth')
@@ -111,6 +129,25 @@ export class SessionController {
       throw new UnauthorizedException('Invalid credentials');
     }
     await this.recordLogin(request, loginId, true, identity).catch(() => undefined);
+    // Batch2-A X-S3: an expired password or a must-change marker yields a
+    // restricted session only (password change / TOTP); no session that
+    // can reach business APIs is signed before the password is changed.
+    const state = await withTenantTransaction(identity, async (tx) => {
+      const current = await passwordState(tx, identity);
+      if (current.restricted) {
+        await writeTenantAudit(tx, identity, 'auth.password_change_required', 'user', identity.userId,
+          { reason: current.reason });
+      }
+      return current;
+    });
+    if (state.restricted) {
+      return {
+        accessToken: await this.sessions.signAsync(
+          { tenantId: identity.tenantId, sessionVersion: identity.sessionVersion, restricted: 'password' },
+          { subject: identity.userId }),
+        expiresIn: 3600, passwordChangeRequired: true as const, reason: state.reason,
+      };
+    }
     return {
       accessToken: await this.sessions.signAsync({ tenantId: identity.tenantId, sessionVersion: identity.sessionVersion }, { subject: identity.userId }),
       expiresIn: 3600,
@@ -222,6 +259,7 @@ export class SessionGuard implements CanActivate {
       }
       return true;
     }
+    let passwordRestricted = false;
     try {
       const claims = sessionClaims.parse(await this.sessions.verifyAsync(match[1]));
       const identity = { tenantId: claims.tenantId, userId: claims.sub };
@@ -235,16 +273,19 @@ export class SessionGuard implements CanActivate {
         const [principal] = await tx.select({ principalType: users.principalType }).from(users).where(and(
           eq(users.tenantId, identity.tenantId), eq(users.id, identity.userId),
         ));
-        return principal?.principalType !== 'system' ? member.memberKind : null;
+        if (principal?.principalType === 'system') return null;
+        return { kind: member.memberKind, password: await passwordState(tx, identity) };
       });
       if (active === null) throw new UnauthorizedException();
+      passwordRestricted = claims.restricted === 'password' || active.password.restricted;
       // R7 sub-gate B: identity kind is resolved from the DB on every
       // request (priority: system rejected above -> sample guest -> guest
       // -> member). JWT claims never carry or override it.
       const kind = await isSampleGuest(identity) ? 'sample-guest'
-        : active === 'guest' ? 'guest' : 'member';
+        : active.kind === 'guest' ? 'guest' : 'member';
       const tagged = Object.defineProperty(identity, 'sessionVersion', { value: claims.sessionVersion });
       Object.defineProperty(tagged, 'principalKind', { value: kind });
+      Object.defineProperty(tagged, 'passwordRestricted', { value: passwordRestricted });
       request.tenantContext = Object.freeze(tagged);
     } catch {
       throw new UnauthorizedException('Invalid session');
@@ -254,6 +295,11 @@ export class SessionGuard implements CanActivate {
     // never echoed to the caller.
     if (!await this.ipPolicy.decide(request.tenantContext.tenantId, clientIp(request))) {
       throw new ForbiddenException('Access denied');
+    }
+    // Batch2-A X-S3: restricted password sessions reach only handlers
+    // explicitly marked AllowRestrictedSession (password change, TOTP).
+    if (passwordRestricted && !Reflect.getMetadata(restrictedAccess, executionContext.getHandler())) {
+      throw new ForbiddenException({ code: PASSWORD_CHANGE_REQUIRED, message: 'Password change required' });
     }
     // R7 sub-gate B: guest capability default-deny. Only handlers or
     // controllers explicitly marked GuestAccessible may serve a guest;
@@ -278,8 +324,11 @@ export const AuthenticatedTenant = createParamDecorator(
 @Controller('auth')
 @GuestAccessible()
 export class SessionProfileController {
+  constructor(private readonly sessions: JwtService) {}
+
   @Get('totp')
   @Header('Cache-Control', 'no-store')
+  @AllowRestrictedSession()
   async totpStatus(@AuthenticatedTenant() context: TenantContext) {
     return withTenantTransaction(context, async (tx) => {
       const [member] = await tx.select().from(tenantMembers).where(memberScope(context));
@@ -291,6 +340,7 @@ export class SessionProfileController {
 
   @Post('totp/enrollment')
   @Header('Cache-Control', 'no-store')
+  @AllowRestrictedSession()
   enroll(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
     const { password } = parseInput(enrollTotpInput, body);
     return this.changeTotp(context, 'begin', password);
@@ -298,6 +348,7 @@ export class SessionProfileController {
 
   @Post('totp/enable')
   @Header('Cache-Control', 'no-store')
+  @AllowRestrictedSession()
   enable(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
     const { password, factor } = parseInput(changeTotpInput, body);
     return this.changeTotp(context, 'enable', password, factor);
@@ -305,6 +356,7 @@ export class SessionProfileController {
 
   @Post('totp/disable')
   @Header('Cache-Control', 'no-store')
+  @AllowRestrictedSession()
   disable(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
     const { password, factor } = parseInput(changeTotpInput, body);
     return this.changeTotp(context, 'disable', password, factor);
@@ -337,6 +389,56 @@ export class SessionProfileController {
     });
     if (!result) throw new UnauthorizedException('Invalid or expired verification code');
     return result;
+  }
+
+  /**
+   * Batch2-A X-S3: self-service password change. The only way out of the
+   * restricted password state. Verifies the current password, applies the
+   * caller's role policy (length / complexity / login name / history),
+   * clears the must-change marker, bumps sessionVersion (every older
+   * session, including the restricted one, dies) and returns a fresh
+   * full session.
+   */
+  @Post('password')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  @AllowRestrictedSession()
+  async changePassword(@AuthenticatedTenant() context: SessionContext, @Body() body: unknown) {
+    const { currentPassword, newPassword } = parseInput(changePasswordInput, body);
+    const [account] = await withTenantTransaction(context, (tx) => tx.select({ email: users.email }).from(users)
+      .where(and(eq(users.tenantId, context.tenantId), eq(users.id, context.userId))));
+    const identity = account ? await verifyLogin(account.email.toLowerCase(), currentPassword) : undefined;
+    if (identity?.userId !== context.userId || identity.tenantId !== context.tenantId
+      || identity.sessionVersion !== context.sessionVersion) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+    if (currentPassword === newPassword) {
+      throw new BadRequestException({ field: 'newPassword', code: 'password_policy', reasons: ['same_as_current'],
+        message: 'Password does not meet tenant policy' });
+    }
+    const sessionVersion = await withTenantTransaction(context, async (tx) => {
+      const scope = memberScope(context);
+      const [member] = await tx.select().from(tenantMembers).where(scope).for('update');
+      if (!member || member.disabledAt || member.sessionVersion !== context.sessionVersion) return undefined;
+      const [settings] = await tx.select().from(tenants).where(eq(tenants.id, context.tenantId));
+      const [user] = await tx.select({ loginName: users.loginName, email: users.email }).from(users)
+        .where(and(eq(users.tenantId, context.tenantId), eq(users.id, context.userId)));
+      if (!settings || !user) return undefined;
+      const target = { tenantId: context.tenantId, userId: context.userId, isAdmin: member.isAdmin };
+      const passwordHash = await preparePassword(tx, settings, { ...target, loginName: user.loginName, email: user.email }, newPassword);
+      await tx.update(loginCredentials).set({ passwordHash })
+        .where(and(eq(loginCredentials.tenantId, context.tenantId), eq(loginCredentials.userId, context.userId)));
+      await commitPasswordChange(tx, settings, target, false);
+      const [bumped] = await tx.update(tenantMembers).set({ sessionVersion: sql`${tenantMembers.sessionVersion} + 1` })
+        .where(scope).returning({ sessionVersion: tenantMembers.sessionVersion });
+      await writeTenantAudit(tx, context, 'auth.password.changed', 'user', context.userId, {});
+      return bumped.sessionVersion;
+    });
+    if (sessionVersion === undefined) throw new UnauthorizedException('Invalid credentials');
+    return {
+      accessToken: await this.sessions.signAsync({ tenantId: context.tenantId, sessionVersion }, { subject: context.userId }),
+      expiresIn: 3600,
+    };
   }
 
   @Get('profile')

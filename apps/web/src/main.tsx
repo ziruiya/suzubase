@@ -32,6 +32,7 @@ const NotificationAdmin = lazy(() => import('./notification-admin.js').then(({ N
 const Comments = lazy(() => import('./comments.js').then(({ Comments }) => ({ default: Comments })));
 const Tasks = lazy(() => import('./workflow-runtime.js').then(({ Tasks }) => ({ default: Tasks })));
 const WorkflowDetail = lazy(() => import('./workflow-runtime.js').then(({ WorkflowDetail }) => ({ default: WorkflowDetail })));
+const ChangePasswordRequired = lazy(() => import('./password-policy.js').then(({ ChangePasswordRequired }) => ({ default: ChangePasswordRequired })));
 const AccountSecurity = lazy(() => import('./account-security.js').then(({ AccountSecurity }) => ({ default: AccountSecurity })));
 const OAuthConsent = lazy(() => import('./oauth-consent.js').then(({ OAuthConsent }) => ({ default: OAuthConsent })));
 const GlobalSearchPage = lazy(() => import('./search.js').then(({ GlobalSearchPage }) => ({ default: GlobalSearchPage })));
@@ -99,13 +100,19 @@ function Login({ onLogin, notice }: { onLogin: (session: Session) => void; notic
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [challenge, setChallenge] = useState(false);
+  // Batch2-A X-S3: a restricted (password-change-only) session.
+  const [restricted, setRestricted] = useState<{ token: string; reason: 'must_change' | 'expired' }>();
+  async function complete(accessToken: string) {
+    const profile = await api<Profile>('/auth/profile', accessToken);
+    onLogin({ token: accessToken, profile, draftAllowed: { current: true } });
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true); setError('');
     const values = new FormData(event.currentTarget);
     const account = String(values.get('account')).trim();
     try {
-      const result = await api<{ accessToken: string } | { secondFactorRequired: true }>('/auth/login', undefined, json('POST', {
+      const result = await api<{ accessToken: string; passwordChangeRequired?: true; reason?: 'must_change' | 'expired' } | { secondFactorRequired: true }>('/auth/login', undefined, json('POST', {
         [account.includes('@') ? 'email' : 'loginName']: account,
         password: values.get('password'),
         ...(challenge && { factor: values.get('factor') }),
@@ -114,14 +121,22 @@ function Login({ onLogin, notice }: { onLogin: (session: Session) => void; notic
         setChallenge(true);
         return;
       }
-      const { accessToken } = result;
-      const profile = await api<Profile>('/auth/profile', accessToken);
-      onLogin({ token: accessToken, profile, draftAllowed: { current: true } });
+      if (result.passwordChangeRequired) {
+        setRestricted({ token: result.accessToken, reason: result.reason ?? 'must_change' });
+        return;
+      }
+      await complete(result.accessToken);
     } catch (error) {
       setError(message(error));
     } finally {
       setBusy(false);
     }
+  }
+  if (restricted) {
+    return <Suspense fallback={<AppLoading />}>
+      <ChangePasswordRequired token={restricted.token} reason={restricted.reason} onChanged={complete}
+        onCancel={() => { setRestricted(undefined); setChallenge(false); }} />
+    </Suspense>;
   }
   return <main className="login">
     <section className="panel stack">

@@ -253,6 +253,8 @@ const historyExport = history.extend({ recordId: id, recordNo, recordRevision: i
 const settings = z.object({
   id, name: text, allowAppCreation: flag, localDrafts: flag, timeZone: text, passwordMinimum: integer, passwordComplexity: flag,
 });
+const rolePasswordPolicy = z.object({ minimum: integer, complexity: flag, forbidLoginName: flag, maxAgeDays: integer.nullable(), history: integer });
+const passwordPolicyView = z.object({ member: rolePasswordPolicy, admin: rolePasswordPolicy, expiryGraceUntil: text.nullable() });
 const user = z.object({ id, email: text, loginName: text.nullable(), displayName: text.nullable() });
 const grants = z.object({ canManageRecycleBin: flag, canReadArchivedFields: flag, isAdmin: flag });
 const profile = user.pick({ email: true, displayName: true }).extend({
@@ -402,7 +404,10 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     get: { query: z.object({ token: z.string() }), reply: text },
   },
   '/auth/login': { post: { status: 200, body: authHttp.loginInput, description: 'Supply exactly one email or login name. Supply a factor after a two-factor challenge.',
-    reply: z.union([z.object({ accessToken: text, expiresIn: integer }), z.object({ secondFactorRequired: z.literal(true) })]) } },
+    reply: z.union([z.object({ accessToken: text, expiresIn: integer }), z.object({ secondFactorRequired: z.literal(true) }),
+      z.object({ accessToken: text, expiresIn: integer, passwordChangeRequired: z.literal(true), reason: z.enum(['must_change', 'expired']) })]) } },
+  '/auth/password': { post: { status: 200, body: authHttp.changePasswordInput, reply: z.object({ accessToken: text, expiresIn: integer }),
+    description: 'Changes the signed-in user\'s own password under the tenant policy for the user\'s role. Allowed for restricted (password-change-required) sessions. Revokes every previous session and returns a new full session.' } },
   '/auth/profile': { get: { reply: profile } },
   '/auth/sample': { get: { reply: z.object({ enabled: flag, siteKey: text.optional() }),
     description: 'Public discovery for the optional public sample site: whether it is enabled and its public Turnstile site key.' } },
@@ -789,6 +794,14 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     description: 'Include deleted field definitions and values only with the independent archived-field grant.' } },
   [tenant + '/directory']: { get: { reply: directory } },
   [tenant + '/settings']: { put: { body: tenantHttp.policy, reply: settings } },
+  [tenant + '/password-policy']: {
+    get: { reply: passwordPolicyView },
+    put: { body: tenantHttp.passwordPolicyInput, reply: passwordPolicyView, conflict: errorSchema,
+      description: 'Saves the member and administrator password policies. The administrator policy may not be weaker than the member policy on any field. Shortening a validity period requires the previewed immediately-expired count and optionally a grace period.' },
+  },
+  [tenant + '/password-policy/preview']: { post: { status: 200, body: tenantHttp.passwordPolicyPreviewInput, reply: z.object({
+    expiredMembers: integer, expiredAdmins: integer, expiredTotal: integer, newlyExpired: integer,
+  }), description: 'Counts enabled users whose password would be expired immediately under the proposed validity periods (measured from each current password change time).' } },
   [tenant + '/users']: { post: { body: tenantHttp.newUser, reply: tenantId.extend(user.shape), conflict: errorSchema } },
   [tenant + '/users/{id}']: { patch: { body: tenantHttp.userPatch, reply: tenantId.extend(user.shape) } },
   [tenant + '/users/{id}/password']: { put: { body: tenantHttp.resetInput, reply: result('updated') } },

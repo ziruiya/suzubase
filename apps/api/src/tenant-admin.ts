@@ -1,6 +1,6 @@
 import {
   BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException,
-  Get, Header, Injectable, NotFoundException, Param, Patch, Post, Put, Query, Req, UseGuards,
+  Get, Header, HttpCode, Injectable, NotFoundException, Param, Patch, Post, Put, Query, Req, UseGuards,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -18,6 +18,10 @@ import { OAUTH_SCOPES } from './oauth';
 import { writeTenantAudit } from './tenant-audit';
 import { clientIp } from './client-ip';
 import { cidrContains, normalizeCidr, parseIpLiteral, rulesDigest } from './ip-policy';
+import {
+  commitPasswordChange, expiryPreview, passwordPolicyInput, passwordPolicyShape, policyColumns, policyView, preparePassword,
+  shortens, weakerAdminFields, type RolePolicy,
+} from './password-policy';
 
 const name = z.string().trim().min(1).max(120).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
 const password = z.string().min(1).max(1024).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
@@ -37,7 +41,11 @@ const policy = z.strictObject({
       return false;
     }
   }).optional(),
-  allowAppCreation: z.boolean(), passwordMinimum: z.number().int().min(8).max(128), passwordComplexity: z.boolean(),
+  allowAppCreation: z.boolean(),
+  // Legacy single-policy fields (pre X-S3). Optional; when sent they set
+  // the MEMBER policy and raise (never lower) the administrator policy so
+  // it is never weaker. The full policy lives at /tenant/password-policy.
+  passwordMinimum: z.number().int().min(8).max(128).optional(), passwordComplexity: z.boolean().optional(),
   notificationEmailDisabled: z.boolean().optional(),
 });
 
@@ -99,7 +107,7 @@ const ipPolicyInput = z.strictObject({
   rulesDigest: z.string().regex(/^[a-f0-9]{64}$/),
   acknowledgeLockoutRisk: z.boolean().optional(),
 });
-export const tenantHttp = { policy, newUser, userPatch, resetInput, organization, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput,
+export const tenantHttp = { policy, passwordPolicyInput, passwordPolicyPreviewInput: passwordPolicyShape, newUser, userPatch, resetInput, organization, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput,
   oauthClientCreateInput, oauthClientSummary, oauthClientCreated, oauthClientRotated,
   oauthClientsReply: z.object({ clients: z.array(oauthClientSummary) }) };
 
@@ -144,10 +152,20 @@ export class TenantAdminService {
   }
 
   settings(context: TenantContext, input: z.infer<typeof policy>) {
-    return this.run(context, async (tx) => {
+    return this.run(context, async (tx, current) => {
       const [before] = await tx.select({ timeZone: tenants.timeZone }).from(tenants)
         .where(eq(tenants.id, context.tenantId));
-      const [settings] = await tx.update(tenants).set(input).where(eq(tenants.id, context.tenantId)).returning();
+      const { passwordMinimum, passwordComplexity, ...rest } = input;
+      const legacy: Partial<typeof tenants.$inferInsert> = {};
+      if (passwordMinimum !== undefined) {
+        legacy.passwordMinimum = passwordMinimum;
+        legacy.adminPasswordMinimum = Math.max(current.adminPasswordMinimum, passwordMinimum);
+      }
+      if (passwordComplexity !== undefined) {
+        legacy.passwordComplexity = passwordComplexity;
+        legacy.adminPasswordComplexity = current.adminPasswordComplexity || passwordComplexity;
+      }
+      const [settings] = await tx.update(tenants).set({ ...rest, ...legacy }).where(eq(tenants.id, context.tenantId)).returning();
       await writeTenantAudit(tx, context, 'tenant.settings.update', 'tenant', context.tenantId,
         { keys: Object.keys(input) });
       // O4-CODE-01: datetime search text is projected in the tenant
@@ -157,6 +175,58 @@ export class TenantAdminService {
         await requestFieldTypeReprojection(tx, context, 'datetime', 'tenant-timezone');
       }
       return settings;
+    });
+  }
+
+  // Batch2-A X-S3: password policy administration.
+  getPasswordPolicy(context: TenantContext) {
+    return this.run(context, async (_tx, settings) => policyView(settings));
+  }
+
+  previewPasswordPolicy(context: TenantContext, input: { member: RolePolicy; admin: RolePolicy }) {
+    return this.run(context, (tx, settings) => expiryPreview(tx, context.tenantId, input, settings));
+  }
+
+  updatePasswordPolicy(context: TenantContext, input: z.infer<typeof passwordPolicyInput>) {
+    return this.run(context, async (tx, settings) => {
+      const weaker = weakerAdminFields(input.member, input.admin);
+      if (weaker.length) {
+        throw new BadRequestException({
+          code: 'admin_password_policy_weaker', fields: weaker,
+          message: `管理者のパスワードポリシーは一般ユーザーより弱くできません（${weaker.join(', ')}）`,
+        });
+      }
+      const before = policyView(settings);
+      const shortened = shortens(before.member.maxAgeDays, input.member.maxAgeDays)
+        || shortens(before.admin.maxAgeDays, input.admin.maxAgeDays);
+      const changes: Partial<typeof tenants.$inferInsert> = policyColumns(input.member, input.admin);
+      let preview: Awaited<ReturnType<typeof expiryPreview>> | undefined;
+      if (shortened) {
+        // A shortening must be previewed first: the confirmed count is
+        // re-derived here and must match what the administrator saw.
+        preview = await expiryPreview(tx, context.tenantId, input, settings);
+        if (input.previewedExpiredCount !== preview.expiredTotal) {
+          throw new ConflictException({
+            code: 'password_policy_preview_required', ...preview,
+            message: '有効期限を短縮する前に、影響人数をプレビューで確認してください。',
+          });
+        }
+        changes.passwordExpiryGraceUntil = input.graceDays
+          ? new Date(Date.now() + input.graceDays * 86_400_000).toISOString() : null;
+      } else if (input.graceDays !== undefined) {
+        throw new BadRequestException({
+          code: 'password_policy_grace_without_shortening',
+          message: '猶予期間は有効期限を短縮するときにのみ設定できます。',
+        });
+      }
+      const [saved] = await tx.update(tenants).set(changes).where(eq(tenants.id, context.tenantId)).returning();
+      await writeTenantAudit(tx, context, 'tenant.password_policy.update', 'tenant', context.tenantId, {
+        before: { member: before.member, admin: before.admin },
+        after: { member: input.member, admin: input.admin },
+        shortened, graceDays: shortened ? input.graceDays ?? 0 : null,
+        expiredAtSave: preview?.expiredTotal ?? null,
+      });
+      return policyView(saved);
     });
   }
 
@@ -609,15 +679,6 @@ export class TenantAdminService {
     });
   }
 
-  private passwordHash(value: string, settings: typeof tenants.$inferSelect) {
-    if ([...value].length < settings.passwordMinimum || (settings.passwordComplexity &&
-      ![/\p{Lu}/u, /\p{Ll}/u, /\p{Nd}/u, /[\p{P}\p{S}]/u].every((pattern) => pattern.test(value)))) {
-      throw new BadRequestException({ field: 'password', message: 'Password does not meet tenant policy' });
-    }
-    return sql<string>`authentication.crypt(
-      encode(authentication.digest(${value}::text, 'sha256'), 'hex'), authentication.gen_salt('bf', 12)
-    )`;
-  }
 
   // R7 sub-gate B: guests are managed exclusively from space settings.
   // Tenant member management must not change a guest's organization,
@@ -643,7 +704,10 @@ export class TenantAdminService {
 
   createUser(context: TenantContext, { password: value, ...input }: z.infer<typeof newUser>) {
     return this.run(context, async (tx, settings) => {
-      const passwordHash = this.passwordHash(value, settings);
+      // New members are created as ordinary (non-admin) members; the
+      // member policy applies. No history exists yet for a new credential.
+      const passwordHash = await preparePassword(tx, settings,
+        { tenantId: context.tenantId, isAdmin: false, loginName: input.loginName, email: input.email }, value);
       const [email] = await tx.select({ id: users.id }).from(users).where(and(
         eq(users.tenantId, context.tenantId), sql`lower(${users.email}) = ${input.email}`,
       ));
@@ -656,6 +720,7 @@ export class TenantAdminService {
       const identity = { tenantId: context.tenantId, userId: user.id };
       await tx.insert(tenantMembers).values(identity);
       await tx.insert(loginCredentials).values({ ...identity, email: user.email, passwordHash });
+      await commitPasswordChange(tx, settings, { ...identity, isAdmin: false }, false);
       return user;
     });
   }
@@ -686,10 +751,20 @@ export class TenantAdminService {
     }).catch(this.referenceError);
   }
 
+  // X-S3: an administrator-set password is a temporary credential. It is
+  // always marked must-change, so the next login of that user yields only
+  // a restricted session until the user sets their own password. The
+  // same marker (login_credentials.must_change_password) is the one any
+  // future invitation-set password must use.
   resetPassword(context: TenantContext, id: string, value: string) {
     return this.run(context, async (tx, settings) => {
       await this.assertNotSystemPrincipal(tx, context, id);
-      const passwordHash = this.passwordHash(value, settings);
+      const [target] = await tx.select({ isAdmin: tenantMembers.isAdmin, loginName: users.loginName, email: users.email })
+        .from(tenantMembers).innerJoin(users, and(eq(users.tenantId, tenantMembers.tenantId), eq(users.id, tenantMembers.userId)))
+        .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id)));
+      if (!target) throw new NotFoundException();
+      const passwordHash = await preparePassword(tx, settings,
+        { tenantId: context.tenantId, userId: id, isAdmin: target.isAdmin, loginName: target.loginName, email: target.email }, value);
       const [member] = await tx.update(tenantMembers).set({ sessionVersion: sql`${tenantMembers.sessionVersion} + 1` })
         .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id))).returning();
       if (!member) throw new NotFoundException();
@@ -697,6 +772,8 @@ export class TenantAdminService {
         eq(loginCredentials.tenantId, context.tenantId), eq(loginCredentials.userId, id),
       ));
       if (!result.rowCount) throw new NotFoundException();
+      await commitPasswordChange(tx, settings, { tenantId: context.tenantId, userId: id, isAdmin: target.isAdmin }, true);
+      await writeTenantAudit(tx, context, 'tenant.member.password_reset', 'user', id, { mustChange: true });
       return { updated: true };
     });
   }
@@ -751,9 +828,26 @@ export class TenantAdminService {
       if (plan.records.length || plan.assignments.length) {
         throw new ConflictException({ message: plan.assignments.length ? 'Transfer workflow assignments before disabling' : 'Transfer records before disabling', ...plan });
       }
-      await tx.update(tenantMembers).set({ disabledAt: new Date().toISOString() }).where(and(
-        eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id),
-      ));
+      // U-15: disabling is a revocation point. In the same transaction:
+      // stamp disabledAt, bump sessionVersion (every session dies), revoke
+      // the member's personal API tokens and OAuth grants (plus their
+      // tokens, as disableOAuthClient does), and audit. Re-enabling the
+      // member later therefore never revives an old credential.
+      await tx.update(tenantMembers).set({
+        disabledAt: new Date().toISOString(), sessionVersion: sql`${tenantMembers.sessionVersion} + 1`,
+      }).where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id)));
+      const revokedTokens = await tx.update(apiTokens).set({ revokedAt: sql`clock_timestamp()` })
+        .where(and(eq(apiTokens.tenantId, context.tenantId), eq(apiTokens.issuedBy, id), isNull(apiTokens.revokedAt)))
+        .returning({ id: apiTokens.id });
+      const revokedGrants = await tx.update(oauthGrants).set({ status: 'revoked', revokedAt: new Date().toISOString() })
+        .where(and(eq(oauthGrants.tenantId, context.tenantId), eq(oauthGrants.userId, id), eq(oauthGrants.status, 'active')))
+        .returning({ id: oauthGrants.id });
+      await tx.update(oauthTokens).set({ revokedAt: new Date().toISOString() })
+        .where(and(eq(oauthTokens.tenantId, context.tenantId), isNull(oauthTokens.revokedAt),
+          sql`${oauthTokens.grantId} IN (SELECT g.id FROM oauth_grants g WHERE g.tenant_id = ${context.tenantId}::uuid AND g.user_id = ${id}::uuid)`));
+      await writeTenantAudit(tx, context, 'tenant.member.disabled', 'user', id, {
+        sessionsRevoked: true, revokedApiTokens: revokedTokens.length, revokedOAuthGrants: revokedGrants.length,
+      });
       return { disabled: true };
     });
   }
@@ -998,6 +1092,22 @@ export class TenantAdminController {
   updateIpPolicy(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown,
     @Req() request: { ip?: string; headers: Record<string, string | string[] | undefined> }) {
     return this.admin.updateIpPolicy(context, parseInput(ipPolicyInput, body), clientIp(request));
+  }
+
+  @Get('password-policy')
+  passwordPolicy(@AuthenticatedTenant() context: TenantContext) {
+    return this.admin.getPasswordPolicy(context);
+  }
+
+  @Post('password-policy/preview')
+  @HttpCode(200)
+  previewPasswordPolicy(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
+    return this.admin.previewPasswordPolicy(context, parseInput(passwordPolicyShape, body));
+  }
+
+  @Put('password-policy')
+  updatePasswordPolicy(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
+    return this.admin.updatePasswordPolicy(context, parseInput(passwordPolicyInput, body));
   }
 
   @Put('settings')

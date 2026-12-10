@@ -645,6 +645,13 @@
       "when": 1796271600006,
       "tag": "0091_testrun_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1796271600007,
+      "tag": "0092_xs3_password_policy",
+      "breakpoints": true
     }
   ]
 }

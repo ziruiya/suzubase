@@ -16,8 +16,19 @@ export const tenants = pgTable('tenants', {
   allowAppCreation: boolean('allow_app_creation').notNull().default(false),
   localDrafts: boolean('local_drafts').notNull().default(true),
   timeZone: text('time_zone').notNull().default('Asia/Tokyo'),
-  passwordMinimum: integer('password_minimum').notNull().default(12),
-  passwordComplexity: boolean('password_complexity').notNull().default(true),
+  // Batch2-A X-S3: member password policy (the two original columns) and
+  // the separate administrator policy set (migration 0092).
+  passwordMinimum: integer('password_minimum').notNull().default(15),
+  passwordComplexity: boolean('password_complexity').notNull().default(false),
+  passwordForbidLoginName: boolean('password_forbid_login_name').notNull().default(true),
+  passwordMaxAgeDays: integer('password_max_age_days'),
+  passwordHistory: integer('password_history').notNull().default(5),
+  adminPasswordMinimum: integer('admin_password_minimum').notNull().default(15),
+  adminPasswordComplexity: boolean('admin_password_complexity').notNull().default(false),
+  adminPasswordForbidLoginName: boolean('admin_password_forbid_login_name').notNull().default(true),
+  adminPasswordMaxAgeDays: integer('admin_password_max_age_days'),
+  adminPasswordHistory: integer('admin_password_history').notNull().default(5),
+  passwordExpiryGraceUntil: time('password_expiry_grace_until'),
   notificationEmailDisabled: boolean('notification_email_disabled').notNull().default(false),
 });
 
@@ -83,6 +94,9 @@ export const loginCredentials = authentication.table('login_credentials', {
   totpRecoveryHashes: text('totp_recovery_hashes').array().notNull().default(sql`'{}'`),
   totpFailures: integer('totp_failures').notNull().default(0),
   totpRetryAfter: time('totp_retry_after'),
+  // Batch2-A X-S3 (migration 0092).
+  passwordChangedAt: time('password_changed_at').notNull().defaultNow(),
+  mustChangePassword: boolean('must_change_password').notNull().default(false),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.userId] }),
   unique().on(t.tenantId, t.email),
