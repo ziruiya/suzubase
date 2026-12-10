@@ -1,6 +1,6 @@
 import {
   BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, Injectable,
-  NotFoundException, Param, Patch, Post, UseGuards,
+  NotFoundException, Param, Patch, Post, Req, Res, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createHash, randomBytes } from 'node:crypto';
@@ -15,6 +15,8 @@ import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { identifier, parseInput } from './validation';
 import { commitPasswordChange, preparePassword } from './password-policy';
+import { PerimeterService, type ReplyLike } from './basic-gate';
+import type { RequestLike } from './secure-access-gate';
 
 // R7 security sub-gate B: tenant guests. A guest is a tenant_members row
 // with member_kind='guest', bound to individual spaces through
@@ -178,9 +180,14 @@ export class GuestsService {
    * reused only with dual proof: the invitation token AND that account's
    * own password (verified before the transaction opens).
    */
-  async accept(token: string, input: { displayName?: string; password: string }) {
+  async accept(token: string, input: { displayName?: string; password: string },
+    perimeter?: (tenantId: string) => Promise<void>) {
     const lookup = await findGuestInvitation(tokenHash(token));
     if (!lookup) throw new NotFoundException('Invitation not found');
+    // Batch2-A X-S1 / X-S2: acceptance signs a session, so the tenant's
+    // human entry policy (Secure Access admission, then the BASIC
+    // perimeter gate) runs before anything is examined or written.
+    if (perimeter) await perimeter(lookup.tenantId);
     const tenantContext: TenantContext = { tenantId: lookup.tenantId, userId: lookup.invitedBy };
     if (lookup.status === 'pending'
       && new Date(lookup.expiresAt).getTime() <= Date.now()) {
@@ -324,11 +331,11 @@ export class SpaceGuestsController {
 @ApiTags('guests')
 @Controller('guest-invitations')
 export class GuestInvitationController {
-  constructor(private readonly guests: GuestsService) {}
+  constructor(private readonly guests: GuestsService, private readonly perimeter: PerimeterService) {}
 
   @Post('accept')
-  accept(@Body() body: unknown) {
+  accept(@Body() body: unknown, @Req() request: RequestLike, @Res({ passthrough: true }) reply: ReplyLike) {
     const { token, ...input } = parseInput(acceptInput, body);
-    return this.guests.accept(token, input);
+    return this.guests.accept(token, input, (tenantId) => this.perimeter.enforce(tenantId, request, null, reply));
   }
 }

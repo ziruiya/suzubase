@@ -102,7 +102,7 @@ export async function configFor(tx: TenantTransaction, tenantId: string): Promis
   return row;
 }
 
-function ipTrusted(cidrs: readonly string[], ip: string): boolean {
+export function ipTrusted(cidrs: readonly string[], ip: string): boolean {
   const parsed = parseIpLiteral(ip);
   return parsed !== null && cidrs.some((cidr) => cidrContains(cidr, parsed));
 }

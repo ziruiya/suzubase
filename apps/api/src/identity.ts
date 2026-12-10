@@ -16,6 +16,7 @@ import { commitPasswordChange, passwordState, preparePassword } from './password
 import { writeTenantAudit } from './tenant-audit';
 import { breakGlassSourceAllowed, passwordGate, recordBreakGlassUse, samlConfigFor } from './saml-policy';
 import { refuseSessionOnMachineHost, SecureAccessService } from './secure-access-gate';
+import { PerimeterService } from './basic-gate';
 
 const passwordInput = z.string().min(1).max(1024).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
 const factorInput = z.string().trim().regex(/^(?:[0-9]{6}|[a-f0-9]{32})$/i);
@@ -86,6 +87,7 @@ export class SessionController {
     private readonly sessions: JwtService,
     private readonly ipPolicy: IpPolicyService,
     private readonly secureAccess: SecureAccessService,
+    private readonly perimeter: PerimeterService,
   ) {}
 
   @Post('login')
@@ -108,6 +110,23 @@ export class SessionController {
     if (!identity) {
       await this.recordLogin(request, loginId, false).catch(() => undefined);
       await this.breakGlassCredentialFailure(loginId, loginIp).catch(() => undefined);
+      throw new UnauthorizedException('Invalid credentials');
+    }
+    // Batch2-A X-S2 BASIC perimeter gate: outside the trusted CIDRs the
+    // tenant's shared access password must accompany the login (the
+    // browser resends the Basic credential it was challenged for on page
+    // load). Checked before the membership / SAML / TOTP steps, so no later
+    // answer ("second factor required") is reachable without it. The
+    // refusal is indistinguishable from a credential failure (R7 / X-S1
+    // precedent: no password or account oracle) and audited with the real
+    // reason. When X-S1 admission itself fails, no Basic verdict is taken
+    // here: the X-S1 step below refuses with its own audit (the two gates
+    // never stand in for each other).
+    const perimeter = await this.perimeter.check(identity.tenantId, request, identity.userId);
+    if (!perimeter.ok && perimeter.kind === 'basic') {
+      await this.recordLogin(request, loginId, false, identity).catch(() => undefined);
+      await withTenantTransaction(identity, (tx) => writeTenantAudit(tx, identity, 'auth.basic_gate_denied', 'user',
+        identity.userId, { ip: loginIp, method: 'password', reason: perimeter.reason })).catch(() => undefined);
       throw new UnauthorizedException('Invalid credentials');
     }
     const result = await withTenantTransaction(identity, async (tx) => {

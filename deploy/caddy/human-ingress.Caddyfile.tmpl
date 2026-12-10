@@ -11,11 +11,17 @@
 #   __API_UPSTREAM__        SuzuBase API (host:port). Caddy's egress address MUST be listed in
 #                           the API's TRUSTED_PROXY_IPS, and nothing else may reach the API port.
 #   __WEB_UPSTREAM__        SuzuBase web (static SPA) upstream.
+#   __TENANT_ID__           the tenant's id (uuid). Batch2-A X-S2: page loads are checked
+#                           by the API's perimeter probe GET /auth/perimeter/__TENANT_ID__
+#                           (Secure Access admission, then the BASIC perimeter gate).
 #
 # Required global option (top of the Caddyfile, once): reject requests whose
 # Host differs from the TLS SNI, so a connection opened to the machine host
 # (no client_auth) can never be routed into this block:
 #   { servers { strict_sni_host on } }
+# Batch2-A X-S2 log hygiene: the Authorization header (Basic access password
+# or session) must never be logged. Caddy redacts it in access logs by
+# default; never enable the global `log_credentials` option.
 __TENANT_HUMAN_HOST__ {
 	# §1.2 handshake: a client certificate is OPTIONAL, but one that is
 	# presented must chain to this tenant's trust pool, else the handshake
@@ -50,7 +56,19 @@ __TENANT_HUMAN_HOST__ {
 
 	# Web UI (static SPA shell). Tenant data is only ever served by /api/*,
 	# where the admission gate runs on every session request.
+	# Batch2-A X-S2: every page / asset load first asks the API perimeter
+	# probe. 2xx -> served. Otherwise the probe's answer goes back to the
+	# browser unchanged: 403 (Secure Access refused -- never a Basic
+	# challenge), 401 + WWW-Authenticate: Basic (access password needed; the
+	# browser prompts and then resends the credential on every same-origin
+	# request, including the SPA's POST /api/auth/login), or 429. The
+	# probe sees the client's original Authorization header and the same
+	# certificate fingerprint the /api/* block injects.
 	handle {
+		forward_auth __API_UPSTREAM__ {
+			uri /auth/perimeter/__TENANT_ID__
+			header_up X-Suzubase-Client-Cert-Fingerprint {http.request.tls.client.fingerprint}
+		}
 		reverse_proxy __WEB_UPSTREAM__
 	}
 }

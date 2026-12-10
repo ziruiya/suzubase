@@ -8,6 +8,8 @@ Code: `apps/api/src/secure-access-gate.ts` (admission check, Header contract),
 `apps/api/src/secure-access.ts` (tenant administration), migration `0094_xs1_secure_access.sql`.
 Deployment: `deploy/caddy/human-ingress.Caddyfile.tmpl`, `deploy/caddy/machine-ingress.Caddyfile.tmpl`.
 Regression: `packages/db/test/batch2a-seg3-secure-access.test.cjs` (XS1-01 … XS1-14).
+BASIC perimeter gate (X-S2, Batch2-A seg4): section 8 below; regression
+`packages/db/test/batch2a-seg4-basic-gate.test.cjs` (XS2-01 … XS2-12).
 
 ## 1. Ingress split (§1.1)
 
@@ -165,3 +167,116 @@ a trusted CIDR or present their own device certificate.
    straight to the API, so the proxy is the API's direct peer.
 5. Tenant admin › Secure Access: register anchors, register device certificates, add trusted CIDRs,
    then switch the mode (the lockout guard protects this step).
+
+## 8. BASIC perimeter gate (X-S2)
+
+Batch2-A seg4. Code: `apps/api/src/basic-gate.ts` (check, perimeter probe),
+`apps/api/src/basic-gate-admin.ts` (administration), migration `0095_xs2_basic_gate.sql`. UI: Tenant admin ›
+BASIC gate.
+
+### 8.1 What it is, and what it is not
+
+**The BASIC gate is a shared-secret perimeter access gate.** It is one access password per tenant, checked at
+the human ingress before anything else happens.
+
+* It is **not user authentication**. It does not identify anyone, it never creates or extends a session, and
+  passing it is never a sign-in. After passing it, the user still signs in normally (password, SAML, guest
+  invitation).
+* It is **not a replacement for an OAuth password grant**. No token is ever issued for a Basic credential, and
+  machine clients never use it.
+* The Basic user name is **ignored**. Only the shared secret is checked. The UI suggests `suzubase`, but any value
+  works.
+
+### 8.2 Entry policy (shared with X-S1) and order
+
+On every gated entry, for a tenant whose gate is on:
+
+1. **X-S1 admission first** (section 3). If it refuses, the answer is X-S1's `403 secure_access_denied` /
+   `certificate_principal_mismatch`. **There is no Basic challenge in that case, and a correct Basic secret does
+   not rescue the request** (XS2-06).
+2. **Trusted IP: no Basic needed.** A client IP inside the tenant's trusted CIDRs is exempt (XS2-02). This is
+   the same list as X-S1 (Tenant admin › Secure Access), and it exempts even when the X-S1 mode is `off`. There
+   is a single trusted-IP list per tenant.
+3. **Outside the trusted CIDRs, Basic comes first.** The request must carry `Authorization: Basic …` with the
+   current secret. If it does not, the answer is `401 {code: "basic_auth_required"}` with
+   `WWW-Authenticate: Basic realm="SuzuBase", charset="UTF-8"` (XS2-03). After `10` wrong secrets per tenant
+   and client IP within 60 s, the answer is `429 {code: "basic_auth_rate_limited"}` with `Retry-After: 60`.
+   While blocked, even the correct secret is refused without being checked (XS2-04).
+4. **Passing Basic does not exempt anything from X-S1.** It only lets the request continue to the normal
+   sign-in.
+
+A device certificate does **not** exempt a request from Basic. Only a trusted IP does: the frozen rule is
+"inside a trusted IP, no Basic; outside, Basic first".
+
+**Fail-closed.** If the gate state cannot be read, or the hash cannot be checked, the request is refused with
+`503 {code: "perimeter_check_failed"}`. It is never admitted (XS2-11).
+
+### 8.3 Where the gate runs (human ingress only)
+
+| Entry | Gate | Refusal |
+|---|---|---|
+| Page / asset loads of the Web UI | `GET /auth/perimeter/{tenantId}` through Caddy `forward_auth` (human template) | the probe's answer as is: 403 / 401 + challenge / 429 |
+| Password login `POST /auth/login` | after the password check, **before** membership, SAML enforcement and TOTP | **`401 Invalid credentials`**, indistinguishable from a credential failure. The real reason is audited as `auth.basic_gate_denied` (R7 / X-S1 precedent). |
+| SAML sign-in `GET /auth/saml/{t}/login`, ACS `POST /auth/saml/{t}/acs` | before any SAML processing | 403 (X-S1) / 401 + challenge / 429 |
+| SAML handoff exchange `POST /auth/saml/exchange` | before the one-time code is looked at. The code stays unconsumed. | 401 + challenge / 429. An X-S1 refusal is left to the existing principal-level X-S1 step (403). |
+| Guest invitation acceptance `POST /guest-invitations/accept` | after the invitation lookup, before anything is written | 403 / 401 + challenge / 429 |
+| Sample session `POST /auth/sample-session` | for the sample tenant, before the session is signed | 403 / 401 + challenge / 429 |
+| **Machine paths**: API tokens (`sb1_`), OAuth access tokens (`sbo1_`), `POST /oauth/token`, `/oauth/revoke`, `POST /notifications/system/deliver` | **none** | — (XS2-08) |
+| SAML metadata, post-logout redirect, `/health`, `/docs` | none (public / infrastructure, issue nothing) | — |
+
+The login refusal has no Basic challenge on purpose. The login endpoint learns the tenant only from the account,
+so a challenge there would reveal which login names exist. The browser has already been challenged on the page
+load (same origin). It then sends the cached Basic credential with the SPA's login request automatically.
+
+### 8.4 Header conflict: one `Authorization` header, one credential per request
+
+* The gate **reads the `Authorization` header only as a perimeter check**. User authentication stays the existing
+  session mechanism (`Authorization: Bearer <session JWT>`, set by the SPA). No request has to carry two
+  credentials in one header.
+* **Unauthenticated requests** (page loads, the login POST, SAML, invitation acceptance) carry the browser's
+  cached `Basic` credential, pass the gate, then continue into the normal sign-in flow. **Basic never issues a
+  session**: with a correct secret and no or wrong user credentials, sign-in still fails (XS2-05).
+* **Requests with a valid session are not challenged for Basic again.** `SessionGuard` (every
+  session-authenticated API request) does not run the Basic check. Its `Authorization` header holds the session,
+  and the SPA's explicit `Bearer` header replaces the browser's cached Basic credential. This is sound because
+  every way of obtaining a session on the human ingress (table above) is behind the gate, and `SessionGuard`
+  still applies X-S1 admission to every session request. Consequence: switching the gate on, or rotating the
+  secret, does **not** end existing sessions. It only stops new entries without the (new) secret (XS2-07).
+  Ending sessions is a separate action (member disable / session version).
+
+### 8.5 The secret
+
+* **System-generated only**: 256 random bits, base64url (43 characters). There is no administrator-typed secret.
+* **Stored only as a strong hash**: salted scrypt (`N=16384, r=8, p=1`), encoded `scrypt$N$r$p$salt$hash`. A
+  database CHECK accepts nothing else, and no plaintext column exists.
+* **Shown once**, in the response to generation or replacement (`Cache-Control: no-store`). Every later view
+  shows only whether a secret exists, when it was issued and by whom.
+* **Never in logs, responses or audits.** The API does not log request headers. Audit rows carry only an opaque
+  `secretId` (the generation identifier). The Caddy template forbids `log_credentials`, so the proxy's access
+  log redacts `Authorization` (XS2-12).
+* A successful verification is remembered **in process memory** for 60 s. The key is the secret *generation*
+  plus a digest of the presented value, so assets of one page load do not each pay the scrypt cost. Rotation
+  and revocation change the generation, so an old secret can never hit this cache.
+
+### 8.6 Administration (all audited, no fixed rotation period)
+
+| Action | API | Audit |
+|---|---|---|
+| Generate (first secret) | `POST /tenant/basic-gate/secret` | `tenant.basic_gate.secret_generated` |
+| Rotate (routine) | same, `reason: "rotation"` | `tenant.basic_gate.secret_rotated` |
+| Forced replacement after a leak | same, `reason: "compromised"` | `tenant.basic_gate.secret_rotated` (`reason: compromised`) |
+| Revoke (gate goes off) | `POST /tenant/basic-gate/revoke` | `tenant.basic_gate.secret_revoked` |
+| Enable / disable | `PUT /tenant/basic-gate {enabled}` (enable needs a secret) | `tenant.basic_gate.enabled` / `disabled` |
+| Rate limit tripped | — | `auth.basic_gate_rate_limited` (IP, limit) |
+| Login refused by the gate | — | `auth.basic_gate_denied` (IP, reason) |
+
+Rotation and forced replacement take effect at commit: the old secret is refused from the next request (XS2-09).
+Revocation erases the hash and switches the gate off (XS2-10). Tenant administrators only, session only (API
+tokens are refused), with optimistic `expectedVersion`.
+
+### 8.7 Deployment
+
+Render the human template with `__TENANT_ID__`. The `handle` block calls the probe with `forward_auth` before
+serving the Web UI. Keep `log_credentials` off. Nothing on the machine template changes: it stays outside the
+gate.
+

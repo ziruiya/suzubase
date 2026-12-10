@@ -20,6 +20,7 @@ import { passwordState } from './password-policy';
 import { clientIp } from './client-ip';
 import { samlConfigFor, type SamlConfigRow } from './saml-policy';
 import { refuseSessionOnMachineHost, SecureAccessService, secureAccessRefusal } from './secure-access-gate';
+import { perimeterRefusal, PerimeterService, type ReplyLike } from './basic-gate';
 import { writeTenantAudit } from './tenant-audit';
 import { lockTotp } from './totp';
 import { identifier, parseInput } from './validation';
@@ -208,6 +209,7 @@ export class SamlController {
     private readonly sessions: JwtService,
     private readonly ipPolicy: IpPolicyService,
     private readonly secureAccess: SecureAccessService,
+    private readonly perimeter: PerimeterService,
   ) {}
 
   @Get(':tenantId/metadata')
@@ -233,9 +235,11 @@ export class SamlController {
     // ingress, and gated by the tenant's Secure Access admission (the
     // principal is not known yet: trusted IP or any valid device
     // certificate of this tenant; the principal match follows at exchange
-    // and on every session request).
+    // and on every session request). Batch2-A X-S2: then the BASIC
+    // perimeter gate (outside the trusted CIDRs: 401 + Basic challenge);
+    // an X-S1 refusal stays a 403 and is never turned into a challenge.
     refuseSessionOnMachineHost(request);
-    await this.secureAccess.enforce(tenantId, request, null);
+    await this.perimeter.enforce(tenantId, request, null, reply);
     const location = await withTenantTransaction(systemContext(tenantId), async (tx) => {
       const { setup } = await loadSetup(tx, tenantId);
       if (!setup) return undefined;
@@ -269,7 +273,7 @@ export class SamlController {
     const ip = clientIp(request);
     if (limiter.exceeded('saml-acs:' + ip, 60)) throw tooMany();
     refuseSessionOnMachineHost(request);
-    await this.secureAccess.enforce(tenantId, request, null);
+    await this.perimeter.enforce(tenantId, request, null, reply);
     const binding = cookieValue(request, SAML_BINDING_COOKIE);
     const outcome = await withTenantTransaction(systemContext(tenantId), (tx) => this.consume(tx, tenantId, body, ip, binding));
     // The binding nonce is single-use: cleared whatever the outcome.
@@ -399,10 +403,15 @@ export class SamlController {
   @Post('exchange')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  async exchange(@Body() body: unknown, @Req() request: RequestLike) {
+  async exchange(@Body() body: unknown, @Req() request: RequestLike, @Res({ passthrough: true }) reply: ReplyLike) {
     const { tenantId, code, factor } = parseInput(exchangeInput, body);
     const ip = clientIp(request);
     refuseSessionOnMachineHost(request);
+    // Batch2-A X-S2: the BASIC perimeter gate before the handoff code is
+    // looked at (the code stays unconsumed on refusal). An X-S1 refusal is
+    // left to the principal-level X-S1 step below (its 403 + audit).
+    const perimeter = await this.perimeter.check(tenantId, request, null);
+    if (!perimeter.ok && perimeter.kind === 'basic') throw perimeterRefusal(perimeter, reply);
     const outcome = await withTenantTransaction(systemContext(tenantId), async (tx) => {
       const [handoff] = await tx.select().from(samlLoginHandoffs).where(and(
         eq(samlLoginHandoffs.tenantId, tenantId), eq(samlLoginHandoffs.codeHash, sha256(code)),

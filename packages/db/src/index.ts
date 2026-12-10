@@ -19,7 +19,7 @@ export {
   workflowCountersignInstances, workflowCountersignDecisions, appGroups, appFavorites, testrunSessions, testrunRecords, testrunActions, bulkDeleteTasks, appPurgeTasks, appPurgeTaskFiles, type AppPurgeTaskStatus, type AppPurgeTaskStep, loginEvents, tenantAuditEvents, appCustomizationResources, appCustomizationResourceVersions, appWebhookConfigs, workerHealth,
   groupMembers, guestFileBindings, guestInvitations, guestMemberships, loginCredentials, memberGroups, organizations, sampleSite, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users,
   tenantSamlConfigs, tenantSamlIdpCertificates, samlAuthnRequests, samlLoginHandoffs, samlIdentityLinks,
-  tenantSecureAccessConfigs, tenantClientCaAnchors, userDeviceCertificates,
+  tenantSecureAccessConfigs, tenantClientCaAnchors, userDeviceCertificates, tenantBasicGates,
 } from './schema';
 
 export interface TenantContext {

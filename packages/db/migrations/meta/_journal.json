@@ -666,6 +666,13 @@
       "when": 1796271600009,
       "tag": "0094_xs1_secure_access",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1796271600010,
+      "tag": "0095_xs2_basic_gate",
+      "breakpoints": true
     }
   ]
 }

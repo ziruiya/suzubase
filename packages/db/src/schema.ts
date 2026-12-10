@@ -2470,3 +2470,20 @@ export const userDeviceCertificates = pgTable('user_device_certificates', {
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.id] }),
 ]);
+
+// Batch2-A seg4 X-S2: BASIC perimeter gate (shared secret, NOT user
+// authentication). Only the salted scrypt hash of the system-generated
+// secret is stored; there is no plaintext column.
+export const tenantBasicGates = pgTable('tenant_basic_gates', {
+  tenantId: tenantId(),
+  enabled: boolean().notNull().default(false),
+  secretHash: text('secret_hash'),
+  secretId: uuid('secret_id'),
+  secretCreatedAt: time('secret_created_at'),
+  secretCreatedBy: uuid('secret_created_by'),
+  version: integer().notNull().default(0),
+  updatedBy: uuid('updated_by'),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId] }),
+]);

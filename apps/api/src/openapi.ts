@@ -17,6 +17,7 @@ import { tenantHttp } from './tenant-admin';
 import { oauthHttp } from './oauth';
 import { samlHttp } from './saml';
 import { secureAccessHttp } from './secure-access';
+import { basicGateHttp } from './basic-gate-admin';
 import { appWebhookHttp, bulkDeleteHttp } from './admin-collab';
 import { workflowRuntimeHttp } from './workflow-runtime';
 import { workflowHttp } from './workflow-definitions';
@@ -893,6 +894,18 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   },
   '/tenant/secure-access/certificates/{id}/revoke': { post: { status: 200, reply: secureAccessHttp.certificateView,
     description: 'Revokes one device certificate (other devices of the user are unaffected). Success is reported only after the revocation is committed.' } },
+  '/tenant/basic-gate': {
+    get: { reply: basicGateHttp.gateView,
+      description: 'Tenant BASIC perimeter gate (X-S2): a shared-secret access gate in front of the human ingress. Not user authentication and not an OAuth password grant. The secret is never returned here. See docs/secure-access.md.' },
+    put: { body: basicGateHttp.toggleInput, reply: basicGateHttp.gateView, conflict: errorSchema,
+      description: 'Switches the gate on or off. Enabling requires a generated secret (basic_gate_secret_missing). Audited.' },
+  },
+  '/tenant/basic-gate/secret': { post: { body: basicGateHttp.secretInput, reply: basicGateHttp.secretReply, conflict: errorSchema,
+    description: 'Generates the system-generated access password (first time) or replaces it (reason rotation, or compromised for a forced replacement after a leak). The plaintext secret appears in this response only; only its salted scrypt hash is stored, and the old secret stops working immediately. Audited without the secret.' } },
+  '/tenant/basic-gate/revoke': { post: { status: 200, body: basicGateHttp.revokeInput, reply: basicGateHttp.gateView, conflict: errorSchema,
+    description: 'Revokes the access password: the hash is erased and the gate is switched off. Audited.' } },
+  '/auth/perimeter/{tenantId}': { get: { reply: z.object({ admitted: z.literal(true) }),
+    description: 'Human-ingress perimeter probe (reverse-proxy forward_auth before the Web UI). 200 when the request passes the tenant entry policy: Secure Access admission (else 403, never a Basic challenge), then the BASIC gate (trusted CIDRs exempt; otherwise 401 with WWW-Authenticate: Basic, 429 after repeated wrong secrets). Issues nothing; passing it is not a sign-in.' } },
   '/oauth/authorize': {
     get: { query: oauthHttp.authorizeQuery, reply: oauthHttp.consentReply, description: 'Begins an authorization-code + PKCE consent transaction for the signed-in member. Errors never redirect.' },
   },
