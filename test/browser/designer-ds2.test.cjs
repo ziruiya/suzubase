@@ -4,6 +4,11 @@ const { chromium } = require('playwright');
 const { createApp, expectRequest, login, provision, publish } = require('../../packages/db/test/support.cjs');
 
 const origin = process.env.TEST_WEB_URL ?? 'http://127.0.0.1:5173';
+// NB-G01: adding a field from the designer is ONE composite request (field
+// create + layout insert in one server transaction); its reply carries the
+// created field under `field` and the saved layout under `formLayout`.
+const isFieldAdd = (res) => res.request().method() === 'POST' && res.url().endsWith('/draft/composite') && res.ok()
+  && Boolean(res.request().postDataJSON()?.addField);
 
 const expectedCategoriesJa = [
   ['common', 'よく使う', ['文字入力', '文章', '数字', '日付', '選択肢', 'チェック', 'ファイル', '担当者']],
@@ -134,35 +139,42 @@ test('DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-t
     if (await inputCategory.locator('.category-toggle').getAttribute('aria-expanded') === 'false') {
       await inputCategory.locator('.category-toggle').click();
     }
-    const postMoney = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/fields') && res.ok());
+    const postMoney = page.waitForResponse(isFieldAdd);
     await panel.locator('[data-component="input-money"]').click();
-    const moneyField = await (await postMoney).json();
+    const moneyField = (await (await postMoney).json()).field;
     assert.equal(moneyField.type, 'number');
     assert.equal(moneyField.attributes?.unit?.symbol, '¥');
     assert.equal(moneyField.attributes?.thousandsSeparator, true);
     assert.equal(moneyField.attributes?.decimalPlaces, 0);
     await canvas.locator(`[data-field="${moneyField.fieldId}"].selected.canvas-flash`).waitFor();
 
-    const postAddress = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/fields') && res.ok());
+    const postAddress = page.waitForResponse(isFieldAdd);
     await panel.locator('[data-component="input-address"]').click();
-    const addressField = await (await postAddress).json();
+    const addressField = (await (await postAddress).json()).field;
     assert.equal(addressField.type, 'text');
     assert.equal(addressField.attributes?.maxLength, 500);
     await canvas.locator(`[data-field="${addressField.fieldId}"].selected`).waitFor();
     await props.getByLabel('項目名', { exact: true }).fill('請求先住所');
     await props.getByLabel('一覧に表示する', { exact: true }).uncheck();
-    const patchAddress = page.waitForResponse((res) => res.request().method() === 'PATCH' && res.url().endsWith('/draft/fields/' + addressField.fieldId) && res.ok());
-    // TRACK-S: field settings autosave — no manual save button; the PATCH above is the autosave.
-    assert.equal((await patchAddress).request().postDataJSON().name, '請求先住所');
+    // NB-G01: a save that also changes list visibility is one composite
+    // request (field PATCH + list view in one transaction); a name-only save
+    // that the poller may send first is a plain PATCH. Either carries the name.
+    const patchAddress = page.waitForResponse((res) => res.ok() && (
+      (res.request().method() === 'PATCH' && res.url().endsWith('/draft/fields/' + addressField.fieldId)) ||
+      (res.request().method() === 'POST' && res.url().endsWith('/draft/composite') &&
+        res.request().postDataJSON()?.editField?.fieldId === addressField.fieldId)));
+    // TRACK-S: field settings autosave — no manual save button; the write above is the autosave.
+    const addressBody = (await patchAddress).request().postDataJSON();
+    assert.equal((addressBody.editField?.patch ?? addressBody).name, '請求先住所');
 
     // Click-add layout separator and system autoNumber
     const layoutCat = panel.locator('[data-category="layout"]');
     if (await layoutCat.locator('.category-toggle').getAttribute('aria-expanded') === 'false') {
       await layoutCat.locator('.category-toggle').click();
     }
-    const postSep = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/fields') && res.ok());
+    const postSep = page.waitForResponse(isFieldAdd);
     await panel.locator('[data-component="layout-separator"]').click();
-    const sepField = await (await postSep).json();
+    const sepField = (await (await postSep).json()).field;
     assert.equal(sepField.type, 'layout');
     assert.equal(sepField.layoutElement?.kind, 'separator');
     await canvas.locator(`[data-field="${sepField.fieldId}"].selected`).waitFor();
@@ -171,27 +183,27 @@ test('DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-t
     if (await sysCat.locator('.category-toggle').getAttribute('aria-expanded') === 'false') {
       await sysCat.locator('.category-toggle').click();
     }
-    const postAuto = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/fields') && res.ok());
+    const postAuto = page.waitForResponse(isFieldAdd);
     await panel.locator('[data-component="system-autoNumber"]').click();
-    const autoField = await (await postAuto).json();
+    const autoField = (await (await postAuto).json()).field;
     assert.equal(autoField.type, 'autoNumber');
     await canvas.locator(`[data-field="${autoField.fieldId}"].selected`).waitFor();
 
     // Drag-add from component panel onto canvas (after:titleField) and layout-label onto gap:end
     const afterTitle = canvas.locator(`[data-drop="after:${titleField.fieldId}"]`);
-    const postDrag = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/fields') && res.ok());
-    const putDragLayout = page.waitForResponse((res) => res.request().method() === 'PUT' && res.url().endsWith('/draft/layout') && res.ok());
+    const postDrag = page.waitForResponse(isFieldAdd);
+    const putDragLayout = page.waitForResponse(isFieldAdd);
     await drag(page, panel.locator('[data-component="common-select"]'), afterTitle);
-    const selectField = await (await postDrag).json();
+    const selectField = (await (await postDrag).json()).field;
     const draggedLayout = await (await putDragLayout).json();
     assert.equal(selectField.type, 'select');
     assert.ok(draggedLayout.formLayout.some((row) =>
       row.cells.some((c) => c.fieldId === titleField.fieldId) && row.cells.some((c) => c.fieldId === selectField.fieldId)));
     await canvas.locator(`[data-field="${selectField.fieldId}"].selected`).waitFor();
 
-    const postLabelDrag = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/fields') && res.ok());
+    const postLabelDrag = page.waitForResponse(isFieldAdd);
     await drag(page, panel.locator('[data-component="layout-label"]'), canvas.locator('[data-drop="gap:end"]'));
-    const labelField = await (await postLabelDrag).json();
+    const labelField = (await (await postLabelDrag).json()).field;
     assert.equal(labelField.type, 'layout');
     assert.equal(labelField.layoutElement?.kind, 'label');
     await canvas.locator(`[data-field="${labelField.fieldId}"].selected`).waitFor();
@@ -219,13 +231,13 @@ test('DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-t
     await canvas.locator(`[data-field="${selectField.fieldId}"]`).getByText('*').waitFor();
 
     // Verify LEN plain-language description in FormulaEditor (Japanese)
-    const postCalc = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/fields') && res.ok());
+    const postCalc = page.waitForResponse(isFieldAdd);
     const intCat = panel.locator('[data-category="integration"]');
     if (await intCat.locator('.category-toggle').getAttribute('aria-expanded') === 'false') {
       await intCat.locator('.category-toggle').click();
     }
     await panel.locator('[data-component="integration-calculation"]').click();
-    const calcField = await (await postCalc).json();
+    const calcField = (await (await postCalc).json()).field;
     await props.locator('.formula-editor').getByText('文字が何文字あるかを数える').waitFor();
     await auditDesignerSurface(page, ['Orders']);
 
@@ -254,9 +266,9 @@ test('DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-t
     await panel.getByPlaceholder('搜索组件…').fill('');
 
     // Click-add 明细表 (system) in Chinese & check Chinese property tiers + LEN description
-    const postTable = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/fields') && res.ok());
+    const postTable = page.waitForResponse(isFieldAdd);
     await panel.locator('[data-component="system-table"]').click();
-    const tableField = await (await postTable).json();
+    const tableField = (await (await postTable).json()).field;
     await canvas.locator(`[data-field="${tableField.fieldId}"].selected`).waitFor();
     await props.getByRole('heading', { name: '基本设置' }).waitFor();
     await props.locator('details.property-tier-advanced summary').click();
@@ -264,9 +276,9 @@ test('DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-t
     await auditDesignerSurface(page, ['Orders']);
 
     // Select a calculation field or add one to inspect Chinese formula editor
-    const postCalcZh = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/fields') && res.ok());
+    const postCalcZh = page.waitForResponse(isFieldAdd);
     await panel.locator('[data-component="integration-calculation"]').click();
-    const calcFieldZh = await (await postCalcZh).json();
+    const calcFieldZh = (await (await postCalcZh).json()).field;
     await canvas.locator(`[data-field="${calcFieldZh.fieldId}"].selected`).waitFor();
     await props.locator('.formula-editor').getByText('数一数文字一共有几个字').waitFor();
     await auditDesignerSurface(page, ['Orders']);
@@ -375,22 +387,22 @@ test('DS-2 verifies dual-path (click and drag) adding for all 31 components incl
 
       // Click-add path
       const [postClickRes] = await Promise.all([
-        page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/fields') && res.ok()),
-        page.waitForResponse((res) => res.request().method() === 'PUT' && res.url().endsWith('/draft/layout') && res.ok()),
+        page.waitForResponse(isFieldAdd),
+        page.waitForResponse(isFieldAdd),
         paletteBtn.click(),
       ]);
-      const clickedField = await postClickRes.json();
+      const clickedField = (await postClickRes.json()).field;
       assert.equal(clickedField.type, expectedType, `Click-add type mismatch for ${cat}/${compId}`);
       if (expectedLayoutKind) assert.equal(clickedField.layoutElement?.kind, expectedLayoutKind);
       await canvas.locator(`[data-field="${clickedField.fieldId}"].selected.canvas-flash`).waitFor();
 
       // Drag-add path onto gap:end
       const [postDragRes] = await Promise.all([
-        page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/fields') && res.ok()),
-        page.waitForResponse((res) => res.request().method() === 'PUT' && res.url().endsWith('/draft/layout') && res.ok()),
+        page.waitForResponse(isFieldAdd),
+        page.waitForResponse(isFieldAdd),
         drag(page, paletteBtn, canvas.locator('[data-drop="gap:end"]')),
       ]);
-      const draggedField = await postDragRes.json();
+      const draggedField = (await postDragRes.json()).field;
       assert.equal(draggedField.type, expectedType, `Drag-add type mismatch for ${cat}/${compId}`);
       if (expectedLayoutKind) assert.equal(draggedField.layoutElement?.kind, expectedLayoutKind);
       await canvas.locator(`[data-field="${draggedField.fieldId}"].selected`).waitFor();
@@ -400,9 +412,9 @@ test('DS-2 verifies dual-path (click and drag) adding for all 31 components incl
     // Note: copyTargetField can only be targeted by one lookup field on publish, so test click-add for lookup with copyTargetField,
     // and drag-add for lookup by verifying pending configurator + second target field or discard after configuration check.
     // Create an extra copy target text field via palette first so both click & drag lookup complete cleanly!
-    const postCopyTarget2 = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/fields') && res.ok());
+    const postCopyTarget2 = page.waitForResponse(isFieldAdd);
     await panel.locator('[data-component="common-text"]').click();
-    const copyTargetField2 = await (await postCopyTarget2).json();
+    const copyTargetField2 = (await (await postCopyTarget2).json()).field;
 
     const configureAndSubmitLookup = async (nameSuffix, targetCopyId) => {
       await canvas.locator('[data-field="__pending__"]').waitFor();
@@ -412,10 +424,10 @@ test('DS-2 verifies dual-path (click and drag) adding for all 31 components incl
       await props.getByLabel('このアプリ側の照合項目').selectOption(keyField.fieldId);
       await props.getByLabel('コピー元の項目').selectOption({ label: '顧客名' });
       await props.getByLabel('このアプリの保存先項目').selectOption(targetCopyId);
-      const postLookup = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/fields') && res.ok());
-      const putLookup = page.waitForResponse((res) => res.request().method() === 'PUT' && res.url().endsWith('/draft/layout') && res.ok());
+      const postLookup = page.waitForResponse(isFieldAdd);
+      const putLookup = page.waitForResponse(isFieldAdd);
       await props.getByRole('button', { name: '設定を完了して追加', exact: true }).click();
-      const created = await (await postLookup).json();
+      const created = (await (await postLookup).json()).field;
       await putLookup;
       assert.equal(created.type, 'lookup');
       await canvas.locator(`[data-field="${created.fieldId}"].selected`).waitFor();
@@ -434,10 +446,10 @@ test('DS-2 verifies dual-path (click and drag) adding for all 31 components incl
       await props.getByLabel('このアプリの照合項目').selectOption(keyField.fieldId);
       await props.getByLabel('関連づけるアプリ').selectOption(targetApp.id);
       await props.getByLabel('相手アプリの照合項目').selectOption({ label: '顧客コード' });
-      const postRelated = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/fields') && res.ok());
-      const putRelated = page.waitForResponse((res) => res.request().method() === 'PUT' && res.url().endsWith('/draft/layout') && res.ok());
+      const postRelated = page.waitForResponse(isFieldAdd);
+      const putRelated = page.waitForResponse(isFieldAdd);
       await props.getByRole('button', { name: '設定を完了して追加', exact: true }).click();
-      const created = await (await postRelated).json();
+      const created = (await (await postRelated).json()).field;
       await putRelated;
       assert.equal(created.type, 'related');
       await canvas.locator(`[data-field="${created.fieldId}"].selected`).waitFor();

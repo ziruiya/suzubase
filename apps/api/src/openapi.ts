@@ -454,6 +454,14 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     delete: { reply: z.object({ fieldId: id, deleted: z.literal(true) }) },
   },
   [applications + '/draft/layout']: { put: { body: appHttp.formLayoutInput, reply: z.object({ version: integer, formLayout: appHttp.formLayoutInput }) } },
+  [applications + '/draft/composite']: { post: {
+    status: 200, body: appHttp.draftCompositeInput, conflict: errorSchema,
+    reply: z.object({
+      version: integer.nullable(), revision: integer, layoutRevision: integer,
+      field: field.optional(), formLayout: appHttp.formLayoutInput.optional(), views: versionedViews.optional(),
+    }),
+    description: 'Designer composite save (NB-G01): field create or field PATCH, layout and default list view columns in ONE server transaction. Every part runs the same checks as its single-item endpoint; any failing part (400/404/409) rolls back every part, so the draft is unchanged. x-draft-base-revision guards the fields channel, x-draft-layout-base-revision the layout channel.',
+  } },
   [applications + '/rollback-display']: { post: { body: appHttp.rollbackDisplayInput, reply: app, conflict: errorSchema } },
   [applications + '/rollback-display/preflight']: { get: { reply: z.object({
     targetVersion: integer, currentVersion: integer,

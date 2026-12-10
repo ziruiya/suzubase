@@ -161,12 +161,25 @@ export function FormDesigner({
     }
   }
 
-  async function postFieldWithUniqueCode(payload: Record<string, unknown>, baseCode: string): Promise<Field> {
+  /** NB-G01: field create + layout insert as ONE server transaction
+   * (POST /draft/composite). The new field's id is generated here so the
+   * layout sent in the same request can already place it; if any part
+   * fails the server rolls back both, so a created-but-unplaced field (or
+   * a layout naming a field that was never created) can no longer remain
+   * in the draft. A 409 (code taken) retries the whole request with the
+   * next free code and a fresh id. */
+  async function createFieldWithLayout(payload: Record<string, unknown>, baseCode: string,
+    layoutFor: (fieldId: string) => FormLayout): Promise<Field> {
     const taken = new Set(definitions.map((f) => f.code));
     let candidate = String(payload.code || generateUniqueCode(baseCode, taken));
     for (let attempt = 0; attempt < 10; attempt += 1) {
+      const fieldId = crypto.randomUUID();
       try {
-        return await api<Field>(path + '/fields', token, json('POST', { ...payload, code: candidate }));
+        const result = await api<{ field: Field }>(path + '/draft/composite', token, json('POST', {
+          addField: { fieldId, field: { ...payload, code: candidate } },
+          layout: layoutFor(fieldId),
+        }));
+        return result.field;
       } catch (err) {
         if (err instanceof ApiError && err.status === 409 && attempt < 9) {
           taken.add(candidate);
@@ -182,6 +195,9 @@ export function FormDesigner({
     throw new Error(t('failed'));
   }
 
+  const isGroupPayload = (payload: Record<string, unknown>) =>
+    (payload.layoutElement as { kind?: string } | undefined)?.kind === 'group';
+
   async function handleAdd(item: ComponentDefinition, target: CanvasTarget) {
     setError('');
     setNotice('');
@@ -193,19 +209,21 @@ export function FormDesigner({
     setBusy(true);
     try {
       await flushCanvas();
-      // R2 merge fix: the POST/PUT below carry no base revision but advance
-      // the server draft revisions; they must run on the shared save queue
-      // (runExclusive) so they can never overlap an in-flight tracked save.
+      // R2 merge fix: the composite write below carries no base revision but
+      // advances the server draft revisions; it runs on the shared save queue
+      // (runExclusive) so it never overlaps an in-flight tracked save. Since
+      // NB-G01 the queue is only front-end ordering: field create + layout is
+      // one server transaction (createFieldWithLayout), not two writes.
       await saveService.runExclusive(async () => {
       const baseLayout = canvasRef.current?.currentLayout() ?? completeLayout(definitions, layout);
       const payload = buildNewFieldPayload(item, definitions, language);
-      const created = await postFieldWithUniqueCode(payload, item.preset ?? item.layoutKind ?? item.type);
-      const nextGroupIds = new Set([
-        ...definitions.filter((f) => f.layoutElement?.kind === 'group').map((f) => f.fieldId),
-        ...(created.layoutElement?.kind === 'group' ? [created.fieldId] : []),
-      ]);
-      const inserted = insertCanvasField(baseLayout, created.fieldId, target, nextGroupIds);
-      await api(path + '/draft/layout', token, json('PUT', inserted.rows));
+      const created = await createFieldWithLayout(payload, item.preset ?? item.layoutKind ?? item.type, (fieldId) => {
+        const nextGroupIds = new Set([
+          ...definitions.filter((f) => f.layoutElement?.kind === 'group').map((f) => f.fieldId),
+          ...(isGroupPayload(payload) ? [fieldId] : []),
+        ]);
+        return insertCanvasField(baseLayout, fieldId, target, nextGroupIds).rows;
+      });
       await refreshDraft();
       setPendingAdd(undefined);
       setSelectedFieldId(created.fieldId);
@@ -241,13 +259,13 @@ export function FormDesigner({
           return { value, label };
         });
       }
-      const created = await postFieldWithUniqueCode(payload, item.preset ?? item.layoutKind ?? item.type);
-      const nextGroupIds = new Set([
-        ...definitions.filter((f) => f.layoutElement?.kind === 'group').map((f) => f.fieldId),
-        ...(created.layoutElement?.kind === 'group' ? [created.fieldId] : []),
-      ]);
-      const inserted = insertCanvasField(baseLayout, created.fieldId, { kind: 'gap' }, nextGroupIds);
-      await api(path + '/draft/layout', token, json('PUT', inserted.rows));
+      const created = await createFieldWithLayout(payload, item.preset ?? item.layoutKind ?? item.type, (fieldId) => {
+        const nextGroupIds = new Set([
+          ...definitions.filter((f) => f.layoutElement?.kind === 'group').map((f) => f.fieldId),
+          ...(isGroupPayload(payload) ? [fieldId] : []),
+        ]);
+        return insertCanvasField(baseLayout, fieldId, { kind: 'gap' }, nextGroupIds).rows;
+      });
       await refreshDraft();
       setSelectedFieldId(created.fieldId);
       setJustAddedFieldId(created.fieldId);
@@ -279,10 +297,9 @@ export function FormDesigner({
       await flushCanvas();
       await saveService.runExclusive(async () => {
       const baseLayout = canvasRef.current?.currentLayout() ?? completeLayout(definitions, layout);
-      const created = await postFieldWithUniqueCode(payload, pendingAdd.item.type);
       const groupIds = new Set(definitions.filter((f) => f.layoutElement?.kind === 'group').map((f) => f.fieldId));
-      const inserted = insertCanvasField(baseLayout, created.fieldId, pendingAdd.target, groupIds);
-      await api(path + '/draft/layout', token, json('PUT', inserted.rows));
+      const created = await createFieldWithLayout(payload, pendingAdd.item.type,
+        (fieldId) => insertCanvasField(baseLayout, fieldId, pendingAdd.target, groupIds).rows);
       await refreshDraft();
       setPendingAdd(undefined);
       setSelectedFieldId(created.fieldId);
@@ -294,7 +311,11 @@ export function FormDesigner({
     }
   }
 
-  async function updateListVisibility(fieldId: string, visible: boolean) {
+  /** NB-G01: the default list view change that makes `fieldId` visible or
+   * hidden, as the listView part of a composite save. Nothing is written
+   * here -- the server applies it in the same transaction as the field
+   * PATCH. Without a default view one is created and made the default. */
+  function listViewPart(fieldId: string, visible: boolean) {
     const defaultView = views.views.find((view) => view.id === views.defaultId);
     const currentLayout = canvasRef.current?.currentLayout() ?? completeLayout(definitions, layout);
     const orderedIds = currentLayout.flatMap((row) => row.cells.map((cell) => cell.fieldId));
@@ -313,30 +334,24 @@ export function FormDesigner({
       : baseColumns.filter((col) => col.fieldId !== fieldId);
 
     if (defaultView) {
-      await api(path + '/draft/views/' + defaultView.id, token, json('PUT', {
-        name: defaultView.name,
-        columns: nextColumns,
-        sort: defaultView.sort,
-        conditions: defaultView.conditions,
-        aggregateFields: defaultView.aggregateFields,
-        workflowState: defaultView.workflowState,
-        assignedToMe: defaultView.assignedToMe,
-        pastDateFieldId: defaultView.pastDateFieldId,
-        type: defaultView.type,
-        calendar: defaultView.calendar,
-        freezeFirstColumn: defaultView.freezeFirstColumn,
-      }));
-    } else {
-      const created = await api<ViewConfiguration>(path + '/draft/views', token, json('POST', {
-        name: t('showInListDefaultName'),
-        columns: nextColumns,
-        conditions: [],
-      }));
-      const createdView = created.views.at(-1);
-      if (createdView) {
-        await api(path + '/draft/views/default', token, json('PUT', { viewId: createdView.id }));
-      }
+      return {
+        viewId: defaultView.id,
+        value: {
+          name: defaultView.name,
+          columns: nextColumns,
+          sort: defaultView.sort,
+          conditions: defaultView.conditions,
+          aggregateFields: defaultView.aggregateFields,
+          workflowState: defaultView.workflowState,
+          assignedToMe: defaultView.assignedToMe,
+          pastDateFieldId: defaultView.pastDateFieldId,
+          type: defaultView.type,
+          calendar: defaultView.calendar,
+          freezeFirstColumn: defaultView.freezeFirstColumn,
+        },
+      };
     }
+    return { value: { name: t('showInListDefaultName'), columns: nextColumns, conditions: [] }, makeDefault: true };
   }
 
   async function handleSaveField(fieldId: string, patch: Record<string, unknown>, listVisible?: boolean, editKey?: string) {
@@ -346,23 +361,29 @@ export function FormDesigner({
     // shown statement stale — the panel closes and publish must recompute.
     if (impact) setImpact(undefined);
     await flushCanvas().catch(() => undefined);
-    // Autosave via the shared channel: the PATCH carries the base revision and
+    // Autosave via the shared channel: the write carries the base revision and
     // the status only becomes 'saved' after the server confirms (see draft-save.ts).
-    await saveService.save('fields', async (baseRevision) => {
-      return api<{ revision: number }>(path + '/draft/fields/' + fieldId, token, {
-        ...json('PATCH', patch),
-        headers: baseRevision !== undefined ? { 'x-draft-base-revision': String(baseRevision) } : {},
-      });
-    }, { editKey });
-    if (listVisible !== undefined) {
-      // R2-A (A-M04): list visibility is a SEPARATE confirmed write with its
-      // own retained task. If the field PATCH succeeded but this write
-      // fails, retrying re-runs only this task — the already-confirmed
-      // PATCH is never replayed and cannot be misread as a conflict.
-      await saveService.save('fields', async () => {
-        await updateListVisibility(fieldId, listVisible);
-        return { revision: saveService.getRevision('fields') };
-      }, { editKey: editKey ? editKey + ':list' : undefined });
+    const revisionHeaders = (baseRevision: number | undefined): Record<string, string> =>
+      baseRevision !== undefined ? { 'x-draft-base-revision': String(baseRevision) } : {};
+    if (listVisible === undefined) {
+      await saveService.save('fields', async (baseRevision) => {
+        return api<{ revision: number }>(path + '/draft/fields/' + fieldId, token, {
+          ...json('PATCH', patch),
+          headers: revisionHeaders(baseRevision),
+        });
+      }, { editKey });
+    } else {
+      // NB-G01: field PATCH + list visibility are ONE composite request and
+      // ONE server transaction. Either both land or neither does, so a
+      // retry re-sends the whole composite (nothing was half-applied) with
+      // the then-current base revision.
+      await saveService.save('fields', async (baseRevision) => {
+        const result = await api<{ revision: number }>(path + '/draft/composite', token, {
+          ...json('POST', { editField: { fieldId, patch }, listView: listViewPart(fieldId, listVisible) }),
+          headers: revisionHeaders(baseRevision),
+        });
+        return { revision: result.revision };
+      }, { editKey });
     }
     await refreshDraft();
   }

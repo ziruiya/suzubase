@@ -1,7 +1,7 @@
 import { validateListView } from './list-view';
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Headers, Injectable, NotFoundException,
+  BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Headers, HttpCode, Injectable, NotFoundException,
   Delete, Param, Patch, Post, Put, Query, ServiceUnavailableException, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -232,6 +232,23 @@ const lifecycleInput = z.strictObject({
   detachFromSpace: z.boolean().optional(),
 });
 const defaultViewInput = z.strictObject({ viewId: identifier.nullable() });
+/**
+ * NB-G01: designer composite save -- one request, one server transaction.
+ * The designer's multi-write saves (field create + layout insert; field
+ * PATCH + default list view columns) go through this body so every part
+ * commits together or not at all. The new field's id is chosen by the
+ * client (uuid, like layout row ids) so the layout in the same request can
+ * reference it before the row exists.
+ */
+const draftCompositeInput = z.strictObject({
+  addField: z.strictObject({ fieldId: identifier, field: fieldInput }).optional(),
+  editField: z.strictObject({ fieldId: identifier, patch: fieldPatch }).optional(),
+  layout: formLayoutInput.optional(),
+  listView: z.strictObject({
+    viewId: identifier.optional(), value: viewInput, makeDefault: z.boolean().optional(),
+  }).optional(),
+}).refine((input) => !(input.addField && input.editField), { path: ['editField'] })
+  .refine((input) => Boolean(input.addField || input.editField || input.layout || input.listView));
 const actionsInput = z.strictObject({
   actions: z.array(z.strictObject({
     id: identifier.optional(),
@@ -302,7 +319,7 @@ export type RollbackDisplayInput = z.infer<typeof rollbackDisplayInput>;
 
 export const appHttp = {
   createAppInput, appInput, settingsInput, lifecycleInput, fieldInput, fieldPatch, layoutInput, option, numbering, lookupInput, relatedInput, tableInput,
-  formLayoutInput, viewInput, defaultViewInput, aclInput, previewInput, publishInput, impactInput, compareInput, recheckInput, dependencyInput, binQuery, fieldAttributes, actionsInput,
+  formLayoutInput, viewInput, defaultViewInput, draftCompositeInput, aclInput, previewInput, publishInput, impactInput, compareInput, recheckInput, dependencyInput, binQuery, fieldAttributes, actionsInput,
   takeoverInput, rollbackDisplayInput,
 };
 
@@ -1679,7 +1696,8 @@ export class AppSchemaService {
     return version;
   }
 
-  async addField(context: TenantContext, appId: string, input: z.infer<typeof fieldInput>, transaction?: TenantTransaction) {
+  async addField(context: TenantContext, appId: string, input: z.infer<typeof fieldInput>, transaction?: TenantTransaction,
+    fieldId?: string) {
     try {
       return await this.inTransaction(context, transaction, async (tx) => {
         const app = await this.managedApp(tx, context, appId);
@@ -1687,6 +1705,13 @@ export class AppSchemaService {
         const identity = { tenantId: context.tenantId, appId };
         const definitions = await this.getFields(tx, context, appId, version);
         if (definitions.some((field) => field.code === input.code)) throw new ConflictException('Field code already in use');
+        if (fieldId) {
+          // NB-G01: a client-chosen id must be new for this app across every
+          // schema version (archived rows included), never an overwrite.
+          const [taken] = await tx.select({ fieldId: fields.fieldId }).from(fields).where(and(
+            eq(fields.tenantId, context.tenantId), eq(fields.appId, appId), eq(fields.fieldId, fieldId)));
+          if (taken) throw new ConflictException('Field id already in use');
+        }
         if (input.autoNumber?.scopeFieldId) {
           const scope = definitions.find(({ fieldId }) => fieldId === input.autoNumber!.scopeFieldId);
           if (!scope || !fieldContract[scope.type].sort || scope.type === 'autoNumber') {
@@ -1696,7 +1721,9 @@ export class AppSchemaService {
         if (input.lookup) await this.validateLookup(tx, context, input.lookup, definitions);
         if (input.related) await this.validateRelated(tx, context, input.related, definitions);
         if (input.table) this.validateTable(input.table);
-        const [field] = await tx.insert(fields).values({ ...identity, ...input, introducedIn: version }).returning();
+        const [field] = await tx.insert(fields).values({
+          ...identity, ...input, ...(fieldId && { fieldId }), introducedIn: version,
+        }).returning();
         const revision = await this.bumpDraftRevision(tx, context, appId);
         return { ...field, revision };
       });
@@ -1792,8 +1819,9 @@ export class AppSchemaService {
     });
   }
 
-  async editField(context: TenantContext, appId: string, fieldId: string, patch: z.infer<typeof fieldPatch> | null, baseRevision?: number) {
-    return withTenantTransaction(context, async (tx) => {
+  async editField(context: TenantContext, appId: string, fieldId: string, patch: z.infer<typeof fieldPatch> | null, baseRevision?: number,
+    transaction?: TenantTransaction) {
+    return this.inTransaction(context, transaction, async (tx) => {
       const app = await this.managedApp(tx, context, appId);
       this.assertBaseRevision(app.draftRevision, baseRevision);
       const current = app.draftSchemaVersion ?? app.publishedSchemaVersion;
@@ -1877,6 +1905,61 @@ export class AppSchemaService {
       await this.recordComponentEdit(tx, context, app, version, 'formLayout', draftRow.formLayout, formLayout);
       const revision = await this.bumpDraftRevision(tx, context, appId, 'layout');
       return { version, formLayout, revision };
+    });
+  }
+
+  /**
+   * NB-G01: designer composite save. Every part runs through the same
+   * service method as its single-item endpoint (same permission checks,
+   * validation, draft-row locking, revision bumps and component-edit audit),
+   * but all inside ONE withTenantTransaction. Order: field part (create or
+   * PATCH) -> layout -> list view (+ default). Any part throwing -- 400
+   * validation, 404, 409 DRAFT_CONFLICT, a database error -- aborts the
+   * transaction, so no earlier part is committed: the draft (rows, field
+   * edits, layout, views, both revision counters, audit chain) is exactly
+   * as before the request.
+   *
+   * Revision guards: `baseRevision` (x-draft-base-revision) guards the
+   * fields channel and is checked before anything is written (editField
+   * checks it itself; an addField-only request checks it here);
+   * `layoutBaseRevision` (x-draft-layout-base-revision) guards the layout
+   * part.
+   */
+  async saveDraftComposite(context: TenantContext, appId: string, input: z.infer<typeof draftCompositeInput>,
+    baseRevision?: number, layoutBaseRevision?: number) {
+    return withTenantTransaction(context, async (tx) => {
+      if (baseRevision !== undefined && !input.editField) {
+        const app = await this.managedApp(tx, context, appId);
+        this.assertBaseRevision(app.draftRevision, baseRevision);
+      }
+      let field: Record<string, unknown> | undefined;
+      if (input.addField) {
+        field = await this.addField(context, appId, input.addField.field, tx, input.addField.fieldId);
+      } else if (input.editField) {
+        field = await this.editField(context, appId, input.editField.fieldId, input.editField.patch, baseRevision, tx);
+      }
+      let formLayout: FormLayout | undefined;
+      if (input.layout) {
+        formLayout = (await this.saveLayout(context, appId, input.layout, tx, layoutBaseRevision)).formLayout;
+      }
+      let views: Awaited<ReturnType<AppSchemaService['editView']>> | undefined;
+      if (input.listView) {
+        const { viewId, value, makeDefault } = input.listView;
+        views = await this.editView(context, appId, { action: 'save', id: viewId, value }, tx);
+        if (makeDefault) {
+          const savedId = viewId ?? views.views.at(-1)!.id;
+          views = await this.editView(context, appId, { action: 'default', id: savedId }, tx);
+        }
+      }
+      const app = await this.managedApp(tx, context, appId);
+      return {
+        version: app.draftSchemaVersion,
+        revision: app.draftRevision,
+        layoutRevision: app.draftLayoutRevision,
+        ...(field && { field }),
+        ...(formLayout && { formLayout }),
+        ...(views && { views }),
+      };
     });
   }
 
@@ -2685,8 +2768,9 @@ export class AppSchemaService {
     context: TenantContext, appId: string,
     change: { action: 'save'; id?: string; value: z.infer<typeof viewInput> }
       | { action: 'delete'; id: string } | { action: 'default'; id: string | null },
+    transaction?: TenantTransaction,
   ) {
-    return withTenantTransaction(context, async (tx) => {
+    return this.inTransaction(context, transaction, async (tx) => {
       const app = await this.managedApp(tx, context, appId);
       const current = app.draftSchemaVersion ?? app.publishedSchemaVersion;
       const configuration = await this.getViews(tx, context, appId, current);
@@ -3432,11 +3516,12 @@ export class AppSchemaService {
 /** TRACK-S / R2-A (A-M03): parse the x-draft-base-revision header. Absent =
  * legacy no-check compatibility; a PRESENT but invalid value is rejected
  * outright — it must never silently degrade into an unchecked blind write. */
-function baseRevisionHeader(headers: Record<string, string | undefined>): number | undefined {
-  const raw = headers['x-draft-base-revision'];
+function baseRevisionHeader(headers: Record<string, string | undefined>,
+  name: 'x-draft-base-revision' | 'x-draft-layout-base-revision' = 'x-draft-base-revision'): number | undefined {
+  const raw = headers[name];
   if (raw === undefined) return undefined;
   if (!/^\d+$/.test(raw.trim())) {
-    throw new BadRequestException('Invalid x-draft-base-revision header');
+    throw new BadRequestException('Invalid ' + name + ' header');
   }
   return Number(raw.trim());
 }
@@ -3559,6 +3644,19 @@ export class AppSchemaController {
     // the x-draft-base-revision header so the wire format is unchanged.
     return this.schemas.saveLayout(context, parseInput(identifier, id), parseInput(formLayoutInput, body),
       undefined, baseRevisionHeader(headers));
+  }
+
+  @Post(':appId/draft/composite')
+  @HttpCode(200)
+  @AllowApiToken('manage')
+  composite(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown,
+    @Headers() headers: Record<string, string | undefined>) {
+    // NB-G01: header revisions are parsed before the transaction opens; a
+    // present-but-invalid header is a 400 with nothing written.
+    const baseRevision = baseRevisionHeader(headers);
+    const layoutBaseRevision = baseRevisionHeader(headers, 'x-draft-layout-base-revision');
+    return this.schemas.saveDraftComposite(context, parseInput(identifier, id), parseInput(draftCompositeInput, body),
+      baseRevision, layoutBaseRevision);
   }
 
   @Get(':appId/rollback-display/preflight')
