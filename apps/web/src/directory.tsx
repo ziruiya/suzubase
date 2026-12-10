@@ -1,6 +1,10 @@
 import { useLanguage } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, appPath, ApiError, json, message, type Session } from './api';
+import { PasswordPolicyPanel } from './password-policy';
+import { SamlPanel } from './saml';
+import { SecureAccessPanel } from './secure-access';
+import { BasicGatePanel } from './basic-gate';
 import { AdminInventoryPanel, AppGroupsPanel, AuditLogPanel, IpPolicyPanel, LoginHistoryPanel, OAuthClientsPanel, OAuthGrantsPanel, PermissionOverviewPanel, TokensPanel, UsagePanel } from './tenant-admin-panels';
 
 interface DirectoryMember {
@@ -119,6 +123,10 @@ const directoryTabs = {
   "Audit log": 'f1AuditLog',
   "Permissions": 'f1TabPermissions',
   "IP restrictions": 'f1IpRestriction',
+  "Password policy": 'xs3PasswordPolicy',
+  "SAML": 'w3Saml',
+  "Secure Access": 'xs1SecureAccess',
+  "BASIC gate": 'xs2BasicGate',
   "Usage": 'f1Usage',
   "Inventory": 'f1Inventory',
   "OAuth clients": 'f1OAuthClients',
@@ -234,18 +242,19 @@ export function Directory({ session, back }: { session: Session; back: () => voi
         members={directory.members.map(({ id, label }) => ({ id, label }))}
         organizations={directory.organizations.map(({ id, name }) => ({ id, name }))} />}
       {tab === 'IP restrictions' && <IpPolicyPanel session={session} />}
+      {tab === 'Password policy' && <PasswordPolicyPanel session={session} />}
+      {tab === 'SAML' && <SamlPanel session={session} members={directory.members} />}
+      {tab === 'Secure Access' && <SecureAccessPanel session={session} members={directory.members} />}
+      {tab === 'BASIC gate' && <BasicGatePanel session={session} members={directory.members} />}
       {tab === 'Usage' && <UsagePanel session={session} />}
       {tab === 'Inventory' && <AdminInventoryPanel session={session} />}
       {tab === 'OAuth clients' && <OAuthClientsPanel session={session} />}
       {tab === 'Connected apps' && <OAuthGrantsPanel session={session} />}
       {tab === 'Tenant settings' && <Form onSubmit={(data) => mutate('settings', 'PUT', {
         timeZone: data.get('timeZone'), localDrafts: data.has('localDrafts'), allowAppCreation: data.has('allowAppCreation'),
-        passwordMinimum: Number(data.get('passwordMinimum')), passwordComplexity: data.has('passwordComplexity'),
         notificationEmailDisabled: data.has('notificationEmailDisabled'),
       })}>
         <label>{t('f1TimeZone')} <input name="timeZone" defaultValue={directory.settings.timeZone} required /></label>
-        <label>{t('f1MinimumPassword')} <input name="passwordMinimum" type="number" min={8} max={128} required defaultValue={directory.settings.passwordMinimum} /></label>
-        <label className="option"><input name="passwordComplexity" type="checkbox" defaultChecked={directory.settings.passwordComplexity} /> {t('f1PasswordClasses')}</label>
         <label className="option"><input name="localDrafts" type="checkbox" defaultChecked={directory.settings.localDrafts} /> {t('f1LocalDrafts')}</label>
         <label className="option"><input name="allowAppCreation" type="checkbox" defaultChecked={directory.settings.allowAppCreation} /> {t('f1MembersMayCreateApps')}</label>
         <label className="option"><input name="notificationEmailDisabled" type="checkbox" defaultChecked={directory.settings.notificationEmailDisabled} /> {t('f1DisableTenantEmail')}</label>

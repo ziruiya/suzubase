@@ -47,15 +47,44 @@ test('all Drizzle migrations run from an empty PostgreSQL database and can be re
       'bulk_delete_tasks', 'chart_snapshots', 'comment_mentions', 'csv_import_mappings', 'csv_jobs', 'deployment_instance', 'export_jobs',
       'fields', 'file_extractions', 'file_references', 'files', 'group_members', 'guest_file_bindings', 'guest_invitations', 'guest_memberships', 'import_jobs',
       'issued_auto_numbers', 'login_credentials', 'login_events', 'member_groups', 'migration_audit_log', 'migration_tokens',
-      'notifications', 'oauth_authorization_codes', 'oauth_clients', 'oauth_consent_transactions', 'oauth_grants', 'oauth_tokens', 'organizations', 'outbox', 'permission_audit', 'portal_audit_events', 'portal_versions',
+      'notifications', 'oauth_authorization_codes', 'oauth_clients', 'oauth_consent_transactions', 'oauth_grants', 'oauth_tokens', 'organizations', 'outbox', 'password_history', 'permission_audit', 'portal_audit_events', 'portal_versions',
       'portals', 'record_categories', 'record_comments', 'record_create_keys', 'record_events', 'record_references',
       'record_search_values', 'record_table_rows', 'record_unique_values', 'record_workflow_state', 'records', 'runtime_indexes',
-      'sample_site', 'search_documents', 'search_index_outbox', 'search_index_state', 'search_reprojection_tasks', 'space_audit_events', 'space_covers', 'space_file_cleanup_tasks', 'space_files',
+      'saml_authn_requests', 'saml_identity_links', 'saml_login_handoffs', 'sample_site', 'search_documents', 'search_index_outbox', 'search_index_state', 'search_reprojection_tasks', 'space_audit_events', 'space_covers', 'space_file_cleanup_tasks', 'space_files',
       'space_members', 'space_post_attachments', 'space_templates', 'space_topic_posts', 'space_topic_reactions', 'space_topics', 'spaces', 'table_file_references',
-      'tenant_announcements', 'tenant_audit_events', 'tenant_ip_policies', 'tenant_ip_rules', 'tenant_members', 'tenants', 'testrun_actions', 'testrun_records', 'testrun_sessions', 'users', 'worker_health', 'workflow_actions',
+      'tenant_announcements', 'tenant_audit_events', 'tenant_basic_gates', 'tenant_client_ca_anchors', 'tenant_ip_policies', 'tenant_ip_rules', 'tenant_members', 'tenant_saml_configs', 'tenant_saml_idp_certificates', 'tenant_secure_access_configs', 'tenants', 'testrun_actions', 'testrun_records', 'testrun_sessions', 'user_device_certificates', 'users', 'worker_health', 'workflow_actions',
       'workflow_assignments', 'workflow_countersign_decisions', 'workflow_countersign_instances', 'workflow_definitions', 'workflow_events', 'workflow_states',
     ]);
     assert.ok(rows.every(({ relrowsecurity, owner }) => relrowsecurity && owner === 'suzubase_migration'));
+    // 0093: SAML requests carry both the RelayState hash and the
+    // initiating-browser binding hash (login CSRF defence).
+    const { rows: samlColumns } = await inspect.query(`
+      SELECT column_name, is_nullable FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'saml_authn_requests'
+        AND column_name IN ('relay_state_hash', 'browser_binding_hash')
+      ORDER BY column_name
+    `);
+    assert.deepEqual(samlColumns, [
+      { column_name: 'browser_binding_hash', is_nullable: 'NO' },
+      { column_name: 'relay_state_hash', is_nullable: 'NO' },
+    ]);
+    // 0094 (X-S1): the runtime role may only stamp use / revocation on
+    // device certificates and status on trust anchors; parsed certificate
+    // material (PEM, fingerprint, serial, validity) is never rewritable.
+    const { rows: certificatePrivileges } = await inspect.query(`
+      SELECT t.table_name, c.column_name, has_column_privilege('suzubase_runtime', t.table_name, c.column_name, 'UPDATE') AS can_update
+      FROM (VALUES ('user_device_certificates'), ('tenant_client_ca_anchors')) t(table_name)
+      JOIN information_schema.columns c ON c.table_schema = 'public' AND c.table_name = t.table_name
+      WHERE c.column_name IN ('certificate_pem', 'fingerprint_sha256', 'serial_number', 'not_after', 'expires_at', 'last_used_at', 'revoked_at', 'status')
+      ORDER BY 1, 2
+    `);
+    assert.deepEqual(certificatePrivileges.map(({ table_name, column_name, can_update }) => `${table_name}.${column_name}:${can_update}`), [
+      'tenant_client_ca_anchors.certificate_pem:false', 'tenant_client_ca_anchors.fingerprint_sha256:false',
+      'tenant_client_ca_anchors.not_after:false', 'tenant_client_ca_anchors.revoked_at:true', 'tenant_client_ca_anchors.status:true',
+      'user_device_certificates.certificate_pem:false', 'user_device_certificates.expires_at:false',
+      'user_device_certificates.fingerprint_sha256:false', 'user_device_certificates.last_used_at:true',
+      'user_device_certificates.not_after:false', 'user_device_certificates.revoked_at:true', 'user_device_certificates.serial_number:false',
+    ]);
   } finally {
     await inspect.end();
     try {

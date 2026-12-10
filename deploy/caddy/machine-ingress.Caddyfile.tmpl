@@ -1,0 +1,24 @@
+# SuzuBase Secure Access (Batch2-A X-S1) -- MACHINE ingress site block.
+# API tokens (sb1_), OAuth token exchange / OAuth access tokens (sbo1_) and
+# inbound machine POSTs. No client certificate is requested here and no
+# certificate header is ever injected. Contract: docs/secure-access.md.
+#
+# Placeholders (render before use):
+#   __MACHINE_HOST__   machine hostname; MUST also be listed in the API's
+#                      SUZUBASE_MACHINE_HOSTS so browser sessions are refused here
+#                      (403 session_not_allowed_on_machine_host).
+#   __API_UPSTREAM__   SuzuBase API (host:port); Caddy's egress address in TRUSTED_PROXY_IPS.
+__MACHINE_HOST__ {
+	# §1.3 header hygiene: nothing certificate-shaped may pass through the
+	# machine ingress, and no forwarded client IP may be claimed.
+	request_header -X-Suzubase-Client-Cert-Fingerprint
+	request_header -CF-Connecting-IP
+
+	# §1.1 machine paths only: everything goes to the API (no Web UI here).
+	handle_path /api/* {
+		reverse_proxy __API_UPSTREAM__
+	}
+	handle {
+		reverse_proxy __API_UPSTREAM__
+	}
+}

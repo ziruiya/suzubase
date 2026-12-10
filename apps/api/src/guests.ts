@@ -1,6 +1,6 @@
 import {
   BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, Injectable,
-  NotFoundException, Param, Patch, Post, UseGuards,
+  NotFoundException, Param, Patch, Post, Req, Res, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createHash, randomBytes } from 'node:crypto';
@@ -14,6 +14,9 @@ import { z } from 'zod';
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { identifier, parseInput } from './validation';
+import { commitPasswordChange, preparePassword } from './password-policy';
+import { PerimeterService, type ReplyLike } from './basic-gate';
+import type { RequestLike } from './secure-access-gate';
 
 // R7 security sub-gate B: tenant guests. A guest is a tenant_members row
 // with member_kind='guest', bound to individual spaces through
@@ -56,16 +59,6 @@ export class GuestsService {
     const access = await this.authorization.spaceAccess(tx, context, spaceId);
     if (!access.canManageMetadata) throw new ForbiddenException('无权限');
     return access;
-  }
-
-  private passwordHash(value: string, settings: typeof tenants.$inferSelect) {
-    if ([...value].length < settings.passwordMinimum || (settings.passwordComplexity &&
-      ![/\p{Lu}/u, /\p{Ll}/u, /\p{Nd}/u, /[\p{P}\p{S}]/u].every((pattern) => pattern.test(value)))) {
-      throw new BadRequestException({ field: 'password', message: 'Password does not meet tenant policy' });
-    }
-    return sql<string>`authentication.crypt(
-      encode(authentication.digest(${value}::text, 'sha256'), 'hex'), authentication.gen_salt('bf', 12)
-    )`;
   }
 
   /** Enable/disable guest access for one space (space admin or tenant admin). */
@@ -187,9 +180,14 @@ export class GuestsService {
    * reused only with dual proof: the invitation token AND that account's
    * own password (verified before the transaction opens).
    */
-  async accept(token: string, input: { displayName?: string; password: string }) {
+  async accept(token: string, input: { displayName?: string; password: string },
+    perimeter?: (tenantId: string) => Promise<void>) {
     const lookup = await findGuestInvitation(tokenHash(token));
     if (!lookup) throw new NotFoundException('Invitation not found');
+    // Batch2-A X-S1 / X-S2: acceptance signs a session, so the tenant's
+    // human entry policy (Secure Access admission, then the BASIC
+    // perimeter gate) runs before anything is examined or written.
+    if (perimeter) await perimeter(lookup.tenantId);
     const tenantContext: TenantContext = { tenantId: lookup.tenantId, userId: lookup.invitedBy };
     if (lookup.status === 'pending'
       && new Date(lookup.expiresAt).getTime() <= Date.now()) {
@@ -246,7 +244,10 @@ export class GuestsService {
         if (!input.displayName) throw new BadRequestException('displayName is required');
         const [settings] = await tx.select().from(tenants).where(eq(tenants.id, lookup.tenantId));
         if (!settings) throw new NotFoundException('Invitation not found');
-        const passwordHash = this.passwordHash(input.password, settings);
+        // X-S3: guests follow the member policy; the password is chosen
+        // by the guest (not a temporary credential), so no must-change.
+        const passwordHash = await preparePassword(tx, settings,
+          { tenantId: lookup.tenantId, isAdmin: false, loginName: null, email: invitation.email }, input.password);
         const [user] = await tx.insert(users).values({
           tenantId: lookup.tenantId, email: invitation.email, displayName: input.displayName,
         }).returning();
@@ -257,6 +258,7 @@ export class GuestsService {
         await tx.insert(loginCredentials).values({
           tenantId: lookup.tenantId, userId: user.id, email: invitation.email, passwordHash,
         });
+        await commitPasswordChange(tx, settings, { tenantId: lookup.tenantId, userId: user.id, isAdmin: false }, false);
       }
 
       await tx.insert(guestMemberships).values({
@@ -329,11 +331,11 @@ export class SpaceGuestsController {
 @ApiTags('guests')
 @Controller('guest-invitations')
 export class GuestInvitationController {
-  constructor(private readonly guests: GuestsService) {}
+  constructor(private readonly guests: GuestsService, private readonly perimeter: PerimeterService) {}
 
   @Post('accept')
-  accept(@Body() body: unknown) {
+  accept(@Body() body: unknown, @Req() request: RequestLike, @Res({ passthrough: true }) reply: ReplyLike) {
     const { token, ...input } = parseInput(acceptInput, body);
-    return this.guests.accept(token, input);
+    return this.guests.accept(token, input, (tenantId) => this.perimeter.enforce(tenantId, request, null, reply));
   }
 }

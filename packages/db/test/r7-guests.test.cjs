@@ -8,7 +8,8 @@ const { addField, createApp, expectRequest, login, provision, publish, request }
 // suzubase-sgb-spec-final-freeze-20261201 (+ r1/r2 amendments: upload
 // plan B, DB CHECK + triggers).
 
-const GUEST_PASSWORD = 'Guest-Pass-123';
+// Batch2-A X-S3: new-tenant member/guest policy minimum is 15 characters.
+const GUEST_PASSWORD = 'Guest-Pass-12345';
 
 async function withSql(fn) {
   const client = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });

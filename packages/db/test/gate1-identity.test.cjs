@@ -21,8 +21,17 @@ test('G1-01 directory enforces roles, password policy, tree integrity and sessio
   const duplicate = await request(409, 'POST', '/users', userInput);
   assert.deepEqual(duplicate.duplicates, ['email', 'loginName']);
 
-  const oldToken = await login(userInput);
-  await expectRequest(403, '/tenant/directory', { token: oldToken });
+  // Batch2-A seg1b: the administrator-set initial password is temporary
+  // (must-change). The member first sets their own password, so the 403
+  // below is the role refusal, not the password-change restriction.
+  const temporary = await expectRequest(200, '/auth/login', { method: 'POST', body: { email: userInput.email, password: userInput.password } });
+  assert.equal(temporary.passwordChangeRequired, true);
+  const ownPassword = 'Own!Member-Password2026';
+  await expectRequest(200, '/auth/password', { method: 'POST', token: temporary.accessToken,
+    body: { currentPassword: userInput.password, newPassword: ownPassword } });
+  const oldToken = await login({ email: userInput.email, password: ownPassword });
+  const notAdmin = await expectRequest(403, '/tenant/directory', { token: oldToken });
+  assert.notEqual(notAdmin.code, 'password_change_required');
   const parent = await request(201, 'POST', '/organizations', { name: 'HQ', parentId: null });
   const child = await request(201, 'POST', '/organizations', { name: 'Branch', parentId: parent.id });
   await request(409, 'PUT', '/organizations/' + parent.id, { name: parent.name, parentId: child.id });

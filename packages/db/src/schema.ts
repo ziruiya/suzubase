@@ -16,8 +16,19 @@ export const tenants = pgTable('tenants', {
   allowAppCreation: boolean('allow_app_creation').notNull().default(false),
   localDrafts: boolean('local_drafts').notNull().default(true),
   timeZone: text('time_zone').notNull().default('Asia/Tokyo'),
-  passwordMinimum: integer('password_minimum').notNull().default(12),
-  passwordComplexity: boolean('password_complexity').notNull().default(true),
+  // Batch2-A X-S3: member password policy (the two original columns) and
+  // the separate administrator policy set (migration 0092).
+  passwordMinimum: integer('password_minimum').notNull().default(15),
+  passwordComplexity: boolean('password_complexity').notNull().default(false),
+  passwordForbidLoginName: boolean('password_forbid_login_name').notNull().default(true),
+  passwordMaxAgeDays: integer('password_max_age_days'),
+  passwordHistory: integer('password_history').notNull().default(5),
+  adminPasswordMinimum: integer('admin_password_minimum').notNull().default(15),
+  adminPasswordComplexity: boolean('admin_password_complexity').notNull().default(false),
+  adminPasswordForbidLoginName: boolean('admin_password_forbid_login_name').notNull().default(true),
+  adminPasswordMaxAgeDays: integer('admin_password_max_age_days'),
+  adminPasswordHistory: integer('admin_password_history').notNull().default(5),
+  passwordExpiryGraceUntil: time('password_expiry_grace_until'),
   notificationEmailDisabled: boolean('notification_email_disabled').notNull().default(false),
 });
 
@@ -60,6 +71,8 @@ export const tenantMembers = pgTable('tenant_members', {
   notificationDesktopEnabled: boolean('notification_desktop_enabled').notNull().default(false),
   notificationEmailScope: text('notification_email_scope').$type<'all' | 'direct'>().notNull().default('all'),
   notificationEmailFormat: text('notification_email_format').$type<'text' | 'html'>().notNull().default('text'),
+  // Batch2-A W3 (migration 0093): break-glass emergency administrator.
+  breakGlass: boolean('break_glass').notNull().default(false),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.userId] }),
   foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [users.tenantId, users.id] }),
@@ -83,6 +96,9 @@ export const loginCredentials = authentication.table('login_credentials', {
   totpRecoveryHashes: text('totp_recovery_hashes').array().notNull().default(sql`'{}'`),
   totpFailures: integer('totp_failures').notNull().default(0),
   totpRetryAfter: time('totp_retry_after'),
+  // Batch2-A X-S3 (migration 0092).
+  passwordChangedAt: time('password_changed_at').notNull().defaultNow(),
+  mustChangePassword: boolean('must_change_password').notNull().default(false),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.userId] }),
   unique().on(t.tenantId, t.email),
@@ -2326,4 +2342,148 @@ export const oauthConsentTransactions = pgTable('oauth_consent_transactions', {
   createdAt: time('created_at').notNull().defaultNow(),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.id] }),
+]);
+
+// Batch2-A W3 SAML SSO (migration 0093). Single IdP per tenant,
+// SP-initiated; protocol processing is done by @node-saml/node-saml.
+export const tenantSamlConfigs = pgTable('tenant_saml_configs', {
+  tenantId: tenantId(),
+  enabled: boolean().notNull().default(false),
+  idpEntityId: text('idp_entity_id'),
+  idpSsoUrl: text('idp_sso_url'),
+  nameIdFormat: text('name_id_format').$type<'emailAddress' | 'persistent' | 'unspecified'>().notNull().default('emailAddress'),
+  enforceSamlOnly: boolean('enforce_saml_only').notNull().default(false),
+  publicBaseUrl: text('public_base_url'),
+  postLogoutRedirectUrl: text('post_logout_redirect_url'),
+  breakGlassAllowedCidrs: text('break_glass_allowed_cidrs').array().notNull().default(sql`'{}'`),
+  securityContactUserId: uuid('security_contact_user_id'),
+  version: integer().notNull().default(0),
+  updatedBy: uuid('updated_by'),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId] }),
+]);
+
+export const tenantSamlIdpCertificates = pgTable('tenant_saml_idp_certificates', {
+  tenantId: tenantId(),
+  slot: text().$type<'current' | 'next'>().notNull(),
+  certificatePem: text('certificate_pem').notNull(),
+  fingerprintSha256: text('fingerprint_sha256').notNull(),
+  notBefore: time('not_before').notNull(),
+  notAfter: time('not_after').notNull(),
+  activatedAt: time('activated_at').notNull(),
+  revokedAt: time('revoked_at'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.slot] }),
+]);
+
+export const samlAuthnRequests = pgTable('saml_authn_requests', {
+  tenantId: tenantId(),
+  requestId: text('request_id').notNull(),
+  relayStateHash: text('relay_state_hash').notNull(),
+  browserBindingHash: text('browser_binding_hash').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  expiresAt: time('expires_at').notNull(),
+  consumedAt: time('consumed_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.requestId] }),
+]);
+
+export const samlLoginHandoffs = pgTable('saml_login_handoffs', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  codeHash: text('code_hash').notNull(),
+  userId: uuid('user_id').notNull(),
+  sessionVersion: integer('session_version').notNull(),
+  factorFailures: integer('factor_failures').notNull().default(0),
+  expiresAt: time('expires_at').notNull(),
+  consumedAt: time('consumed_at'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+]);
+
+export const samlIdentityLinks = pgTable('saml_identity_links', {
+  tenantId: tenantId(),
+  idpEntityId: text('idp_entity_id').notNull(),
+  nameId: text('name_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.idpEntityId, t.nameId] }),
+]);
+
+// Batch2-A seg3 X-S1: Secure Access (client certificates). Public material
+// only -- the platform never holds a tenant CA private key.
+export const tenantSecureAccessConfigs = pgTable('tenant_secure_access_configs', {
+  tenantId: tenantId(),
+  mode: text().$type<'off' | 'ip_or_certificate'>().notNull().default('off'),
+  trustedCidrs: text('trusted_cidrs').array().notNull().default(sql`'{}'`),
+  maxCertificatesPerUser: integer('max_certificates_per_user').notNull().default(5),
+  version: integer().notNull().default(0),
+  updatedBy: uuid('updated_by'),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId] }),
+]);
+
+export const tenantClientCaAnchors = pgTable('tenant_client_ca_anchors', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  label: text().notNull(),
+  certificatePem: text('certificate_pem').notNull(),
+  fingerprintSha256: text('fingerprint_sha256').notNull(),
+  subject: text().notNull(),
+  notBefore: time('not_before').notNull(),
+  notAfter: time('not_after').notNull(),
+  status: text().$type<'active' | 'revoked'>().notNull().default('active'),
+  revokedAt: time('revoked_at'),
+  revokedBy: uuid('revoked_by'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+]);
+
+export const userDeviceCertificates = pgTable('user_device_certificates', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  userId: uuid('user_id').notNull(),
+  anchorId: uuid('anchor_id').notNull(),
+  deviceLabel: text('device_label').notNull(),
+  certificatePem: text('certificate_pem').notNull(),
+  serialNumber: text('serial_number').notNull(),
+  fingerprintSha256: text('fingerprint_sha256').notNull(),
+  subject: text().notNull(),
+  notBefore: time('not_before').notNull(),
+  notAfter: time('not_after').notNull(),
+  issuedAt: time('issued_at').notNull().defaultNow(),
+  expiresAt: time('expires_at').notNull(),
+  lastUsedAt: time('last_used_at'),
+  revokedAt: time('revoked_at'),
+  revokedBy: uuid('revoked_by'),
+  revokeReason: text('revoke_reason').$type<'admin' | 'member_disabled'>(),
+  createdBy: uuid('created_by').notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+]);
+
+// Batch2-A seg4 X-S2: BASIC perimeter gate (shared secret, NOT user
+// authentication). Only the salted scrypt hash of the system-generated
+// secret is stored; there is no plaintext column.
+export const tenantBasicGates = pgTable('tenant_basic_gates', {
+  tenantId: tenantId(),
+  enabled: boolean().notNull().default(false),
+  secretHash: text('secret_hash'),
+  secretId: uuid('secret_id'),
+  secretCreatedAt: time('secret_created_at'),
+  secretCreatedBy: uuid('secret_created_by'),
+  version: integer().notNull().default(0),
+  updatedBy: uuid('updated_by'),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId] }),
 ]);

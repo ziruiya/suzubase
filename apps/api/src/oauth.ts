@@ -15,6 +15,10 @@ import { IpPolicyService } from './ip-policy';
 import { clientIp } from './sample';
 import { writeTenantAudit } from './tenant-audit';
 import { identifier, parseInput } from './validation';
+import { WindowLimiter } from './window-limiter';
+
+// Re-exported for existing importers (saml.ts).
+export { WindowLimiter };
 
 // R7-J T7: OAuth 2.0 authorization server (frozen spec
 // suzubase-r7-t7-spec-r1-final-freeze-20261201). Authorization code flow
@@ -96,27 +100,6 @@ const REFRESH_IDLE_MS = 7 * 24 * 3_600_000;
 // Endpoint-specific sliding-window limits, in-process like the global
 // rate limiter in main.ts (frozen spec T7-08: per-endpoint budgets on
 // top of the global limiter and the sub-gate A IP policy).
-class WindowLimiter {
-  private windows = new Map<string, number[]>();
-  exceeded(key: string, limit: number): boolean {
-    const now = Date.now();
-    const fresh = (this.windows.get(key) ?? []).filter((at) => now - at < 60_000);
-    if (fresh.length >= limit) {
-      this.windows.set(key, fresh);
-      return true;
-    }
-    if (!this.windows.has(key) && this.windows.size >= 20_000) {
-      for (const [oldKey, entries] of this.windows) {
-        if (!entries.length || now - entries[entries.length - 1] >= 60_000) this.windows.delete(oldKey);
-        if (this.windows.size < 20_000) break;
-      }
-      if (this.windows.size >= 20_000) this.windows.delete(this.windows.keys().next().value!);
-    }
-    fresh.push(now);
-    this.windows.set(key, fresh);
-    return false;
-  }
-}
 const limiter = new WindowLimiter();
 function tooManyRequests(): HttpException {
   return new HttpException({ error: 'temporarily_unavailable', error_description: 'Rate limit exceeded' }, 429);

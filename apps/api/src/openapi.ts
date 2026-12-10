@@ -15,6 +15,9 @@ import { recordHttp } from './records';
 import { indexHttp } from './runtime-indexes';
 import { tenantHttp } from './tenant-admin';
 import { oauthHttp } from './oauth';
+import { samlHttp } from './saml';
+import { secureAccessHttp } from './secure-access';
+import { basicGateHttp } from './basic-gate-admin';
 import { appWebhookHttp, bulkDeleteHttp } from './admin-collab';
 import { workflowRuntimeHttp } from './workflow-runtime';
 import { workflowHttp } from './workflow-definitions';
@@ -253,11 +256,14 @@ const historyExport = history.extend({ recordId: id, recordNo, recordRevision: i
 const settings = z.object({
   id, name: text, allowAppCreation: flag, localDrafts: flag, timeZone: text, passwordMinimum: integer, passwordComplexity: flag,
 });
+const rolePasswordPolicy = z.object({ minimum: integer, complexity: flag, forbidLoginName: flag, maxAgeDays: integer.nullable(), history: integer });
+const passwordPolicyView = z.object({ member: rolePasswordPolicy, admin: rolePasswordPolicy, expiryGraceUntil: text.nullable() });
 const user = z.object({ id, email: text, loginName: text.nullable(), displayName: text.nullable() });
 const grants = z.object({ canManageRecycleBin: flag, canReadArchivedFields: flag, isAdmin: flag });
 const profile = user.pick({ email: true, displayName: true }).extend({
   tenantId: id, userId: id, ...grants.shape, canCreateApps: flag, allowAppCreation: flag, localDrafts: flag,
   timeZone: text, localDraftLogout: z.literal('clear'), draftExpiryHours: integer, sampleGuest: flag,
+  authMethod: z.enum(['password', 'saml']),
 });
 const organization = tenantId.extend({ id, name: text, parentId: nullableId });
 const group = tenantId.extend({ id, name: text });
@@ -288,7 +294,7 @@ const runtimeIndex = appId.extend({
 });
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
-type Media = 'application/json' | 'application/octet-stream' | 'application/zip' | 'text/csv' | 'image/png' | 'image/jpeg';
+type Media = 'application/json' | 'application/octet-stream' | 'application/zip' | 'text/csv' | 'image/png' | 'image/jpeg' | 'application/samlmetadata+xml';
 type Contract = {
   reply?: z.ZodType;
   body?: z.ZodType;
@@ -299,6 +305,7 @@ type Contract = {
   conflict?: z.ZodType;
   download?: Media[];
   binaryBody?: boolean;
+  formBody?: z.ZodType;
 };
 
 const exportJob = z.object({
@@ -402,7 +409,10 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     get: { query: z.object({ token: z.string() }), reply: text },
   },
   '/auth/login': { post: { status: 200, body: authHttp.loginInput, description: 'Supply exactly one email or login name. Supply a factor after a two-factor challenge.',
-    reply: z.union([z.object({ accessToken: text, expiresIn: integer }), z.object({ secondFactorRequired: z.literal(true) })]) } },
+    reply: z.union([z.object({ accessToken: text, expiresIn: integer }), z.object({ secondFactorRequired: z.literal(true) }),
+      z.object({ accessToken: text, expiresIn: integer, passwordChangeRequired: z.literal(true), reason: z.enum(['must_change', 'expired']) })]) } },
+  '/auth/password': { post: { status: 200, body: authHttp.changePasswordInput, reply: z.object({ accessToken: text, expiresIn: integer }),
+    description: 'Changes the signed-in user\'s own password under the tenant policy for the user\'s role. Allowed for restricted (password-change-required) sessions. Revokes every previous session and returns a new full session.' } },
   '/auth/profile': { get: { reply: profile } },
   '/auth/sample': { get: { reply: z.object({ enabled: flag, siteKey: text.optional() }),
     description: 'Public discovery for the optional public sample site: whether it is enabled and its public Turnstile site key.' } },
@@ -410,6 +420,16 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     reply: z.object({ accessToken: text, expiresIn: integer }),
     description: 'Exchanges a passing Cloudflare Turnstile token for a one-hour session of the designated sample guest. The guest can only write structured field values; free-text writes, deletes, uploads and comments are refused.' } },
   '/auth/totp': { get: { reply: z.object({ enabled: flag }) } },
+  '/auth/saml/{tenantId}/metadata': { get: { download: ['application/samlmetadata+xml'],
+    description: 'SAML 2.0 SP metadata (Entity ID, ACS URL, NameID format) for the tenant. URLs derive from the tenant public base URL (or the platform SUZUBASE_PUBLIC_BASE_URL), never from the request Host.' } },
+  '/auth/saml/{tenantId}/login': { get: { reply: samlHttp.location,
+    description: 'SP-initiated sign-in: redirects (302) to the IdP SSO URL with a SAML AuthnRequest (HTTP-Redirect binding) and a server-bound RelayState.' } },
+  '/auth/saml/{tenantId}/acs': { post: { status: 200, formBody: samlHttp.acsInput, reply: samlHttp.location,
+    description: 'Assertion consumer service (HTTP-POST binding). Validates the response with @node-saml/node-saml (signature, Issuer, Audience, InResponseTo one-time, time window) plus Destination and Recipient, maps the NameID to an existing member, and redirects (303) to the web app with a one-time handoff code (#saml-handoff=) or a generic failure marker (#saml-error=). Never returns a session.' } },
+  '/auth/saml/exchange': { post: { status: 200, body: samlHttp.exchangeInput, reply: samlHttp.exchangeReply,
+    description: 'Exchanges the one-time SAML handoff code for a session. TOTP-protected administrators receive secondFactorRequired first and must resubmit with the local TOTP factor.' } },
+  '/auth/saml/{tenantId}/logout': { get: { reply: samlHttp.location,
+    description: 'Controlled redirect (303) after local sign-out to the tenant post-logout URL. Not SAML Single Logout.' } },
   '/auth/totp/enrollment': { post: { body: authHttp.enrollTotpInput, reply: z.object({ secret: text, expiresIn: integer }) } },
   '/auth/totp/enable': { post: { body: authHttp.changeTotpInput, reply: z.object({ enabled: z.literal(true), recoveryCodes: z.array(text).length(10) }),
     description: 'Enables two-factor authentication and revokes previous sessions. Store the one-time recovery codes before leaving this screen.' } },
@@ -797,6 +817,14 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     description: 'Include deleted field definitions and values only with the independent archived-field grant.' } },
   [tenant + '/directory']: { get: { reply: directory } },
   [tenant + '/settings']: { put: { body: tenantHttp.policy, reply: settings } },
+  [tenant + '/password-policy']: {
+    get: { reply: passwordPolicyView },
+    put: { body: tenantHttp.passwordPolicyInput, reply: passwordPolicyView, conflict: errorSchema,
+      description: 'Saves the member and administrator password policies. The administrator policy may not be weaker than the member policy on any field. Shortening a validity period requires the previewed immediately-expired count and optionally a grace period.' },
+  },
+  [tenant + '/password-policy/preview']: { post: { status: 200, body: tenantHttp.passwordPolicyPreviewInput, reply: z.object({
+    expiredMembers: integer, expiredAdmins: integer, expiredTotal: integer, newlyExpired: integer,
+  }), description: 'Counts enabled users whose password would be expired immediately under the proposed validity periods (measured from each current password change time).' } },
   [tenant + '/users']: { post: { body: tenantHttp.newUser, reply: tenantId.extend(user.shape), conflict: errorSchema } },
   [tenant + '/users/{id}']: { patch: { body: tenantHttp.userPatch, reply: tenantId.extend(user.shape) } },
   [tenant + '/users/{id}/password']: { put: { body: tenantHttp.resetInput, reply: result('updated') } },
@@ -842,6 +870,50 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [tenant + '/oauth-clients/{id}/disable']: {
     post: { reply: tenantHttp.oauthClientSummary, description: 'Disables the client and revokes every grant and token immediately.' },
   },
+  '/tenant/saml': {
+    get: { reply: samlHttp.configView },
+    put: { body: samlHttp.configInput, reply: samlHttp.configView, conflict: errorSchema,
+      description: 'Tenant SAML settings (single IdP). enforceSamlOnly refuses password login for ordinary users and administrators; the break-glass administrator is the only exception (local TOTP + source CIDR allow-list).' },
+  },
+  '/tenant/saml/certificates': { put: { body: samlHttp.certificateInput, reply: samlHttp.configView,
+    description: 'Registers the IdP public signing certificate in the current or next (rotation) slot. Fingerprint and validity are parsed from the certificate.' } },
+  '/tenant/saml/certificates/revoke': { post: { status: 200, body: samlHttp.revokeInput, reply: samlHttp.configView } },
+  '/tenant/saml/identity-links': {
+    get: { reply: samlHttp.linksReply },
+    put: { body: samlHttp.linkInput, reply: z.object({ userId: id, nameId: text }), conflict: errorSchema,
+      description: 'Binds a persistent NameID of the configured IdP to an existing member (immutable user id).' },
+  },
+  '/tenant/saml/identity-links/{userId}': { delete: { reply: z.object({ removed: z.literal(true) }) } },
+  '/tenant/saml/break-glass/{userId}': { put: { body: samlHttp.breakGlassInput, reply: samlHttp.configView,
+    description: 'Marks or unmarks a tenant administrator as the break-glass emergency account.' } },
+  '/tenant/secure-access': {
+    get: { reply: secureAccessHttp.configView },
+    put: { body: secureAccessHttp.configInput, reply: secureAccessHttp.configView, conflict: errorSchema,
+      description: 'Tenant Secure Access (X-S1) admission policy: off, or ip_or_certificate (a human-path request passes from a trusted CIDR or with a valid device certificate of the signed-in user). maxCertificatesPerUser is 1-20 (default 5). Refused with secure_access_lockout when the saving request itself would not be admitted. See docs/secure-access.md.' },
+  },
+  '/tenant/secure-access/anchors': { post: { body: secureAccessHttp.anchorInput, reply: secureAccessHttp.configView, conflict: errorSchema,
+    description: 'Registers a tenant client-CA trust anchor (public CA certificate only; never a private key). At most two anchors may be active at once. Fingerprint and validity are parsed from the certificate.' } },
+  '/tenant/secure-access/anchors/{id}/revoke': { post: { status: 200, reply: secureAccessHttp.configView,
+    description: 'Revokes a trust anchor; every device certificate chained to it stops admitting immediately.' } },
+  '/tenant/secure-access/certificates': {
+    get: { query: secureAccessHttp.listQuery, reply: secureAccessHttp.certificatesReply },
+    post: { body: secureAccessHttp.certificateInput, reply: secureAccessHttp.certificateView, conflict: errorSchema,
+      description: 'Registers a user device certificate (public certificate). Serial number, SHA-256 fingerprint and validity are parsed from the certificate, which must be signed by an active trust anchor of the tenant. Effective expiry is the certificate notAfter capped at validityDays (default 365). Refused with certificate_limit_exceeded beyond the per-user limit (default 5, hard cap 20).' },
+  },
+  '/tenant/secure-access/certificates/{id}/revoke': { post: { status: 200, reply: secureAccessHttp.certificateView,
+    description: 'Revokes one device certificate (other devices of the user are unaffected). Success is reported only after the revocation is committed.' } },
+  '/tenant/basic-gate': {
+    get: { reply: basicGateHttp.gateView,
+      description: 'Tenant BASIC perimeter gate (X-S2): a shared-secret access gate in front of the human ingress. Not user authentication and not an OAuth password grant. The secret is never returned here. See docs/secure-access.md.' },
+    put: { body: basicGateHttp.toggleInput, reply: basicGateHttp.gateView, conflict: errorSchema,
+      description: 'Switches the gate on or off. Enabling requires a generated secret (basic_gate_secret_missing). Audited.' },
+  },
+  '/tenant/basic-gate/secret': { post: { body: basicGateHttp.secretInput, reply: basicGateHttp.secretReply, conflict: errorSchema,
+    description: 'Generates the system-generated access password (first time) or replaces it (reason rotation, or compromised for a forced replacement after a leak). The plaintext secret appears in this response only; only its salted scrypt hash is stored, and the old secret stops working immediately. Audited without the secret.' } },
+  '/tenant/basic-gate/revoke': { post: { status: 200, body: basicGateHttp.revokeInput, reply: basicGateHttp.gateView, conflict: errorSchema,
+    description: 'Revokes the access password: the hash is erased and the gate is switched off. Audited.' } },
+  '/auth/perimeter/{tenantId}': { get: { reply: z.object({ admitted: z.literal(true) }),
+    description: 'Human-ingress perimeter probe (reverse-proxy forward_auth before the Web UI). 200 when the request passes the tenant entry policy: Secure Access admission (else 403, never a Basic challenge), then the BASIC gate (trusted CIDRs exempt; otherwise 401 with WWW-Authenticate: Basic, 429 after repeated wrong secrets). Issues nothing; passing it is not a sign-in.' } },
   '/oauth/authorize': {
     get: { query: oauthHttp.authorizeQuery, reply: oauthHttp.consentReply, description: 'Begins an authorization-code + PKCE consent transaction for the signed-in member. Errors never redirect.' },
   },
@@ -1014,6 +1086,9 @@ function apply(path: string, method: Method, operation: OperationObject) {
       ? { type: 'integer', minimum: 1, maximum: 2147483647 } : { type: 'string', format: 'uuid' };
   }
   const binary: SchemaObject = { type: 'string', format: 'binary' };
+  if (contract.formBody) {
+    operation.requestBody = { required: true, content: { 'application/x-www-form-urlencoded': { schema: schema(contract.formBody, 'input') } } };
+  }
   if (contract.body || contract.binaryBody) {
     operation.requestBody = {
       required: !contract.optionalBody, content: contract.binaryBody
@@ -1030,7 +1105,7 @@ function apply(path: string, method: Method, operation: OperationObject) {
     ])),
   } : jsonResponse('Success', contract.reply!);
   operation.responses[String(status)] = success;
-  if (contract.body || contract.binaryBody || contract.query || path.includes('{')) operation.responses['400'] = jsonResponse('Invalid input', errorSchema);
+  if (contract.body || contract.binaryBody || contract.formBody || contract.query || path.includes('{')) operation.responses['400'] = jsonResponse('Invalid input', errorSchema);
   if (operation.security?.length) {
     operation.responses['401'] = jsonResponse('Invalid or expired credentials', errorSchema);
     operation.responses['403'] = jsonResponse('Permission denied', errorSchema);

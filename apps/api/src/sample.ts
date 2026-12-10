@@ -1,6 +1,6 @@
 import {
   Body, Controller, ForbiddenException, Get, Header, HttpCode, HttpException, HttpStatus,
-  Injectable, NotFoundException, Post, Req, UnauthorizedException,
+  Injectable, NotFoundException, Post, Req, Res, UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ApiTags } from '@nestjs/swagger';
@@ -11,6 +11,7 @@ import {
 import { z } from 'zod';
 import { parseInput } from './validation';
 import { IpPolicyService } from './ip-policy';
+import { PerimeterService, type ReplyLike } from './basic-gate';
 
 // Public sample site (migration 0052): one designated tenant + guest member
 // is reachable without a password. The guest member never holds login
@@ -129,6 +130,7 @@ export class SampleController {
     private readonly sessions: JwtService,
     private readonly policy: SamplePolicy,
     private readonly ipPolicy: IpPolicyService,
+    private readonly perimeter: PerimeterService,
   ) {}
 
   @Get('sample')
@@ -142,7 +144,8 @@ export class SampleController {
   @Post('sample-session')
   @Header('Cache-Control', 'no-store')
   @HttpCode(200)
-  async sampleSession(@Body() body: unknown, @Req() request: { ip?: string; headers: Record<string, string | string[] | undefined> }) {
+  async sampleSession(@Body() body: unknown, @Req() request: { ip?: string; headers: Record<string, string | string[] | undefined> },
+    @Res({ passthrough: true }) reply: ReplyLike) {
     const site = await this.policy.site();
     if (!site) throw new NotFoundException('Sample site is not enabled');
     const ip = clientIp(request);
@@ -153,6 +156,10 @@ export class SampleController {
     if (!await this.ipPolicy.decide(site.tenantId, ip)) {
       throw new ForbiddenException('Access denied');
     }
+    // Batch2-A X-S1 / X-S2: the sample tenant's human entry policy
+    // (Secure Access admission, then the BASIC perimeter gate) applies
+    // before a session is signed, like any other tenant's.
+    await this.perimeter.enforce(site.tenantId, request, null, reply);
     if (sessionRateLimited(ip)) {
       throw new HttpException('Too many sample session requests', HttpStatus.TOO_MANY_REQUESTS);
     }

@@ -10,10 +10,8 @@
  * it without an import cycle; sample.ts re-exports it for existing callers.
  */
 export function clientIp(request: { ip?: string; headers: Record<string, string | string[] | undefined> }): string {
-  const peer = (request.ip ?? 'unknown').replace(/^::ffff:/, '');
-  const trusted = new Set((process.env.TRUSTED_PROXY_IPS ?? '127.0.0.1,::1')
-    .split(',').map((entry) => entry.trim().replace(/^::ffff:/, '')).filter(Boolean));
-  if (trusted.has(peer)) {
+  const peer = directPeer(request);
+  if (isTrustedProxyPeer(request)) {
     const cf = request.headers['cf-connecting-ip'];
     if (typeof cf === 'string' && cf) return cf;
     const forwarded = request.headers['x-forwarded-for'];
@@ -21,4 +19,20 @@ export function clientIp(request: { ip?: string; headers: Record<string, string 
     if (first?.trim()) return first.trim();
   }
   return peer;
+}
+
+function directPeer(request: { ip?: string }): string {
+  return (request.ip ?? 'unknown').replace(/^::ffff:/, '');
+}
+
+/**
+ * True when the direct TCP peer is in TRUSTED_PROXY_IPS. The single source
+ * of truth for "may this request's proxy-injected headers be believed":
+ * forwarded client IPs (clientIp above) and, since Batch2-A X-S1, the
+ * client-certificate fingerprint header (secure-access.ts).
+ */
+export function isTrustedProxyPeer(request: { ip?: string }): boolean {
+  const trusted = new Set((process.env.TRUSTED_PROXY_IPS ?? '127.0.0.1,::1')
+    .split(',').map((entry) => entry.trim().replace(/^::ffff:/, '')).filter(Boolean));
+  return trusted.has(directPeer(request));
 }
