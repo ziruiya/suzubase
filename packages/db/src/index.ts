@@ -4,7 +4,7 @@ import { Pool } from 'pg';
 import { createHash } from 'node:crypto';
 import type { ApiTokenAction } from '@suzubase/shared-types';
 
-export { and, eq, inArray, or, isNull, lt, lte, gt, sql } from 'drizzle-orm';
+export { and, asc, desc, eq, inArray, or, isNull, lt, lte, gt, sql } from 'drizzle-orm';
 export {
   apiTokens, apps, appCounters, autoNumberCounters, issuedAutoNumbers, appVersions, csvImportMappings, csvJobs, deploymentInstance, exportJobs, importJobs, migrationAuditLog, migrationTokens, permissionAudit, fields, fileReferences, tableFileReferences, files, outbox, recordCategories, recordCreateKeys, recordEvents, recordSearchValues, recordUniqueValues, records, recordReferences, recordTableRows, runtimeIndexes, type SourceIdMapRow,
   automationRules, automationRuleVersions, automationGrants, automationRuns, automationRunActions, automationSchedules,
@@ -25,6 +25,7 @@ export {
   organizationReservations, tenantBrandingAssets, mailSendFailures, tenantMailConfigs, type OrganizationReservationStatus, type OrganizationReservationOperation, type OrganizationReservationBaseline,
   appRequestCountersMinute, appRequestCountersHourly, appRequestCountersDaily, statisticsMeteringState, NO_APP_ID, type RequestAttribution,
   governanceRules, governanceRuleExemptions, governanceCodeApprovals, governanceRuns, governanceAppSnapshots, governanceWeeklySnapshots, governanceViolations, governanceViolationEvents, type GovernanceSeverity, type GovernanceRunStatus, type GovernanceViolationStatus,
+  siemDestinations, siemDestinationState, siemDeliveries, siemPullTokens, type SiemDestinationKind, type SiemDeliveryPolicy, type SiemDeliveryStatus, type SiemDestinationFilter, type SiemRedactionPolicy,
 } from './schema';
 
 export interface TenantContext {
@@ -255,6 +256,21 @@ export async function verifyDirectoryToken(token: string) {
 export async function verifyScimToken(token: string) {
   const result = await pool.query<TenantContext & { tokenId: string; connectorId: string; connectorName: string }>(
     'SELECT tenant_id AS "tenantId", user_id AS "userId", id AS "tokenId", connector_id AS "connectorId", connector_name AS "connectorName" FROM authentication.verify_scim_token($1)',
+    [apiTokenHash(token)],
+  );
+  const identity = result.rows[0];
+  if (!identity) return undefined;
+  if (await isSystemPrincipal(identity.tenantId, identity.userId)) return undefined;
+  return identity;
+}
+
+
+// B2-E X-W7: SIEM Pull token (sba1_) verification. The definer function
+// only returns live tokens issued by an active human tenant
+// administrator and stamps last_used_at (migration 0107).
+export async function verifySiemToken(token: string) {
+  const result = await pool.query<TenantContext & { tokenId: string }>(
+    'SELECT tenant_id AS "tenantId", user_id AS "userId", id AS "tokenId" FROM authentication.verify_siem_token($1)',
     [apiTokenHash(token)],
   );
   const identity = result.rows[0];

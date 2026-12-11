@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { and, eq, findLoginAccount, getMemberKind, isSystemPrincipal, loginCredentials, loginEvents, oauthClients, oauthGrants, oauthTokens, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyDirectoryToken, verifyLogin, verifyOAuthToken, verifyScimToken, withTenantTransaction, type DirectoryScope } from '@suzubase/db';
+import { and, eq, findLoginAccount, getMemberKind, isSystemPrincipal, loginCredentials, loginEvents, oauthClients, oauthGrants, oauthTokens, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyDirectoryToken, verifyLogin, verifyOAuthToken, verifyScimToken, verifySiemToken, withTenantTransaction, type DirectoryScope } from '@suzubase/db';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { ApiTokenAction } from '@suzubase/shared-types';
@@ -111,6 +111,21 @@ export type ScimTokenContext = TenantContext & {
 };
 export function isScimToken(context: TenantContext): context is ScimTokenContext {
   return (context as ScimTokenContext).credentialKind === 'scim-token';
+}
+// B2-E X-W7: the SIEM Pull API is a machine entrance with its own
+// credential family (sba1_). Closed mapping in both directions: routes
+// carrying SiemPullEndpoint accept ONLY a SIEM pull token (the service
+// additionally refuses session contexts), and an sba1_ token is refused
+// on every route without the marker. The token's only power is the
+// read-only audit Pull stream; verification reads current DB state on
+// every request, then the IP policy decides before business logic.
+const siemPullEndpoint = Symbol('SIEM pull endpoint');
+export const SiemPullEndpoint = () => SetMetadata(siemPullEndpoint, true);
+export type SiemTokenContext = TenantContext & {
+  readonly credentialKind?: string; readonly siemTokenId?: string;
+};
+export function isSiemToken(context: TenantContext): context is SiemTokenContext {
+  return (context as SiemTokenContext).credentialKind === 'siem-token';
 }
 const SCIM_TOKEN = /^sbs1_[A-Za-z0-9_-]{43}$/;
 
@@ -349,6 +364,21 @@ export class SessionGuard implements CanActivate {
       return true;
     }
     if (match && SCIM_TOKEN.test(match[1])) throw new UnauthorizedException('无权限');
+    if (match && /^sba1_[A-Za-z0-9_-]{43}$/.test(match[1])) {
+      const siemRoute: boolean = Reflect.getMetadata(siemPullEndpoint, executionContext.getHandler())
+        ?? Reflect.getMetadata(siemPullEndpoint, executionContext.getClass()) ?? false;
+      if (!siemRoute) throw new UnauthorizedException('无权限');
+      const token = await verifySiemToken(match[1]);
+      if (!token) throw new UnauthorizedException('Invalid SIEM pull token');
+      const siemContext: TenantContext = { tenantId: token.tenantId, userId: token.userId };
+      Object.defineProperty(siemContext, 'credentialKind', { value: 'siem-token' });
+      Object.defineProperty(siemContext, 'siemTokenId', { value: token.tokenId });
+      request.tenantContext = Object.freeze(siemContext);
+      if (!await this.ipPolicy.decide(token.tenantId, clientIp(request))) {
+        throw new ForbiddenException('Access denied');
+      }
+      return true;
+    }
     if (!match) {
       if (request.headers[PASSWORD_AUTH_HEADER] !== undefined) {
         throw new UnauthorizedException({ code: 'password_auth_not_supported',

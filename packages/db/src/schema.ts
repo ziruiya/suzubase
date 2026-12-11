@@ -2965,3 +2965,112 @@ export const governanceViolationEvents = pgTable('governance_violation_events', 
   check('governance_violation_events_event_check', sql`${t.event} IN ('detected','persisted','acknowledged','exempted','resolved','reopened')`),
   foreignKey({ columns: [t.tenantId, t.violationId], foreignColumns: [governanceViolations.tenantId, governanceViolations.id] }),
 ]);
+
+// ---------------------------------------------------------------------------
+// B2-E X-W7 (migration 0107): SIEM integration. The delivery layer for the
+// T5 authoritative tenant audit trail: destinations, the per-destination
+// fan-out scan cursor, and per (destination, event) delivery state. The
+// audit body (tenantAuditEvents above) is consumed read-only; secrets at
+// rest reuse the webhook AES-256-GCM envelope (automation-webhook.ts).
+// ---------------------------------------------------------------------------
+
+export type SiemDestinationKind = 'splunk_hec' | 'sentinel_logs' | 'https_json';
+export type SiemDeliveryPolicy = 'AUTO_RETRY_AT_LEAST_ONCE' | 'MANUAL_ON_UNCERTAIN';
+export type SiemDeliveryStatus = 'pending' | 'sending' | 'sent' | 'acknowledged' | 'indexed'
+  | 'uncertain' | 'dead' | 'permanent_failure';
+
+export interface SiemDestinationFilter {
+  modules?: string[];
+  actions?: string[];
+  severities?: string[];
+  results?: string[];
+  sourceCategories?: string[];
+  targetTypes?: string[];
+}
+
+export interface SiemRedactionPolicy {
+  email?: 'keep' | 'mask' | 'drop';
+  displayName?: 'keep' | 'mask' | 'drop';
+  ip?: 'keep' | 'mask' | 'drop';
+}
+
+export const siemDestinations = pgTable('siem_destinations', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  name: text().notNull(),
+  kind: text().$type<SiemDestinationKind>().notNull(),
+  enabled: boolean().notNull().default(true),
+  endpointUrl: text('endpoint_url').notNull(),
+  config: jsonb().$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  secretCiphertext: text('secret_ciphertext'),
+  filter: jsonb().$type<SiemDestinationFilter>().notNull().default(sql`'{}'::jsonb`),
+  redaction: jsonb().$type<SiemRedactionPolicy>().notNull().default(sql`'{}'::jsonb`),
+  policy: text().$type<SiemDeliveryPolicy>().notNull().default('AUTO_RETRY_AT_LEAST_ONCE'),
+  rateLimitPerMinute: integer('rate_limit_per_minute').notNull().default(300),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  check('siem_destinations_kind_check', sql`${t.kind} IN ('splunk_hec','sentinel_logs','https_json')`),
+  check('siem_destinations_policy_check', sql`${t.policy} IN ('AUTO_RETRY_AT_LEAST_ONCE','MANUAL_ON_UNCERTAIN')`),
+]);
+
+export const siemDestinationState = pgTable('siem_destination_state', {
+  tenantId: tenantId(),
+  destinationId: uuid('destination_id').notNull(),
+  scanCreatedAt: time('scan_created_at').notNull(),
+  scanId: uuid('scan_id').notNull(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.destinationId] }),
+  foreignKey({ columns: [t.tenantId, t.destinationId], foreignColumns: [siemDestinations.tenantId, siemDestinations.id] }),
+]);
+
+export const siemDeliveries = pgTable('siem_deliveries', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  destinationId: uuid('destination_id').notNull(),
+  eventId: uuid('event_id').notNull(),
+  eventCreatedAt: time('event_created_at').notNull(),
+  payload: jsonb().$type<Record<string, unknown>>().notNull(),
+  status: text().$type<SiemDeliveryStatus>().notNull().default('pending'),
+  attempts: integer().notNull().default(0),
+  nextAttemptAt: time('next_attempt_at').notNull().defaultNow(),
+  claimUntil: time('claim_until'),
+  lastError: text('last_error'),
+  lastHttpStatus: integer('last_http_status'),
+  ackChannel: text('ack_channel'),
+  ackId: text('ack_id'),
+  sentAt: time('sent_at'),
+  acknowledgedAt: time('acknowledged_at'),
+  indexedAt: time('indexed_at'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique().on(t.tenantId, t.destinationId, t.eventId),
+  foreignKey({ columns: [t.tenantId, t.destinationId], foreignColumns: [siemDestinations.tenantId, siemDestinations.id] }),
+  check('siem_deliveries_status_check', sql`${t.status} IN ('pending','sending','sent','acknowledged','indexed','uncertain','dead','permanent_failure')`),
+]);
+
+// B2-E X-W7: SIEM Pull API token (sba1_). Independent credential family
+// (never sb1_ / sbd1_ / sbs1_ / sbo1_): own table in the authentication
+// schema, own definer verification function (migration 0107), closed route
+// mapping in SessionGuard (@SiemPullEndpoint handlers only). The token's
+// only power is reading the tenant's audit-event Pull stream.
+export const siemPullTokens = authentication.table('siem_pull_tokens', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  issuedBy: uuid('issued_by').notNull(),
+  label: text().notNull(),
+  secretHash: text('secret_hash').notNull(),
+  expiresAt: time('expires_at'),
+  lastUsedAt: time('last_used_at'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  revokedAt: time('revoked_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique('siem_pull_tokens_secret_hash_unique').on(t.secretHash),
+  foreignKey({ columns: [t.tenantId, t.issuedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
