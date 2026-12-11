@@ -23,6 +23,8 @@ export {
   directoryTokens, directoryCsvJobs, directoryScopes, type DirectoryScope, type DirectoryCsvTarget,
   scimConnectors, scimTokens, scimUsers, memberLocalLoginInvitations,
   organizationReservations, tenantBrandingAssets, mailSendFailures, tenantMailConfigs, type OrganizationReservationStatus, type OrganizationReservationOperation, type OrganizationReservationBaseline,
+  appRequestCountersMinute, appRequestCountersHourly, appRequestCountersDaily, statisticsMeteringState, NO_APP_ID, type RequestAttribution,
+  governanceRules, governanceRuleExemptions, governanceCodeApprovals, governanceRuns, governanceAppSnapshots, governanceWeeklySnapshots, governanceViolations, governanceViolationEvents, type GovernanceSeverity, type GovernanceRunStatus, type GovernanceViolationStatus,
 } from './schema';
 
 export interface TenantContext {

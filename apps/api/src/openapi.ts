@@ -20,6 +20,8 @@ import { samlHttp } from './saml';
 import { secureAccessHttp } from './secure-access';
 import { basicGateHttp } from './basic-gate-admin';
 import { brandingHttp } from './branding';
+import { statisticsHttp } from './statistics';
+import { governanceHttp } from './governance';
 import { appWebhookHttp, bulkDeleteHttp } from './admin-collab';
 import { workflowRuntimeHttp } from './workflow-runtime';
 import { workflowHttp } from './workflow-definitions';
@@ -466,6 +468,39 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   '/auth/profile': { get: { reply: profile } },
   '/auth/profile/locale': { put: { body: authHttp.localeInput, reply: authHttp.localeReply,
     description: 'B2-C X-M1-L: the member maintains their own locale (language and display time zone); null clears back to inheriting the tenant system values.' } },
+  '/api/v1/apps/statistics': { get: { query: statisticsHttp.query, reply: statisticsHttp.appStatisticsReply,
+    description: 'B2-D X-W8: application statistics for the applications the caller manages (U-12 shape: string counts, limit 1..100 default 100, offset default 0). dailyRequestCount is null while metering has never covered the tenant; the statistics block reports coverage (ok / partial / unknown). modifier is always null: last-modifier is not tracked.' } },
+  '/api/v1/spaces/statistics': { get: { query: statisticsHttp.query, reply: statisticsHttp.spaceStatisticsReply,
+    description: 'B2-D X-W8: space statistics for the spaces visible to the caller (tenant administrators see all; members see public and joined spaces; guests only their guest spaces). memberCount expands user / group / organization subjects and excludes space guests. modifier is always null: last-modifier is not tracked.' } },
+  '/api/v1/governance/overview': { get: { reply: governanceHttp.overviewReply,
+    description: 'B2-D X-W2: governance overview -- latest and latest completed analysis runs, active violation counts, rule count. Tenant administrators only (governance.read).' } },
+  '/api/v1/governance/apps': { get: { reply: governanceHttp.appsReply,
+    description: 'B2-D X-W2: per-application governance results of the latest completed run (fact metrics + governance scores + active violations). Tenant administrators only.' } },
+  '/api/v1/governance/apps/{appId}': { get: { reply: governanceHttp.appDetailReply,
+    description: 'B2-D X-W2: one application -- latest snapshot, score/metric trend over recent runs, and its violations. Tenant administrators only.' } },
+  '/api/v1/governance/violations': { get: { reply: governanceHttp.violationsReply,
+    description: 'B2-D X-W2: governance violations (lifecycle: open / acknowledged / exempted / resolved), optionally filtered by ?status=. Tenant administrators only.' } },
+  '/api/v1/governance/violations/{violationId}/acknowledge': { post: { status: 200, reply: governanceHttp.violationReply,
+    description: 'B2-D X-W2: acknowledge an open violation (it stays visible, marked acknowledged, until it resolves or reopens). Tenant administrators only.' } },
+  '/api/v1/governance/rules': {
+    get: { reply: governanceHttp.rulesReply, description: 'B2-D X-W2: the effective governance rule set (presets with tenant overrides applied, plus tenant-defined rules) and its rules version. Tenant administrators only.' },
+    post: { status: 201, body: governanceHttp.ruleCreateInput, reply: governanceHttp.rulesReply,
+      description: 'B2-D X-W2: define a tenant governance rule in the restricted rule DSL (metric conditions only; no SQL, no scripts). Tenant administrators only.' } },
+  '/api/v1/governance/rules/{code}': {
+    put: { body: governanceHttp.ruleUpsertInput, reply: governanceHttp.rulesReply,
+      description: 'B2-D X-W2: override a preset rule (thresholds, severity, scope, enablement) or update a tenant rule. Tenant administrators only.' },
+    delete: { reply: governanceHttp.rulesReply,
+      description: 'B2-D X-W2: remove a tenant override (restoring the preset) or delete a tenant rule. Tenant administrators only.' } },
+  '/api/v1/governance/exemptions': { post: { status: 201, body: governanceHttp.exemptionCreateInput, reply: governanceHttp.exemptionReply,
+    description: 'B2-D X-W2: grant a time-boxed exemption for a rule (optionally for one application). Tenant administrators only.' } },
+  '/api/v1/governance/exemptions/{exemptionId}': { delete: { reply: governanceHttp.deletedReply,
+    description: 'B2-D X-W2: revoke an exemption. Tenant administrators only.' } },
+  '/api/v1/governance/approvals': { post: { status: 201, body: governanceHttp.approvalCreateInput, reply: governanceHttp.approvalReply,
+    description: 'B2-D X-W2: record a governance approval for an application custom code. Tenant administrators only.' } },
+  '/api/v1/governance/approvals/{approvalId}': { delete: { reply: governanceHttp.deletedReply,
+    description: 'B2-D X-W2: revoke a custom-code approval. Tenant administrators only.' } },
+  '/api/v1/governance/analysis-runs': { post: { status: 201, reply: governanceHttp.runCreatedReply,
+    description: 'B2-D X-W2: queue a manual governance analysis run; the worker executes it under the per-tenant run lock. Tenant administrators only.' } },
   '/tenant/branding': { get: { reply: brandingHttp.view,
     description: 'B2-C X-S4: the tenant branding view (asset metadata, logo link target, upload limits). Tenant administrators only.' } },
   '/tenant/branding/logo': {

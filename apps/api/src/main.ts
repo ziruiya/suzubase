@@ -19,6 +19,9 @@ import { SecureAccessAdminController, SecureAccessAdminService } from './secure-
 import { PerimeterController, PerimeterService } from './basic-gate';
 import { BasicGateAdminController, BasicGateAdminService } from './basic-gate-admin';
 import { BrandingService, PublicBrandingController, TenantBrandingController } from './branding';
+import { installRequestMetering } from './request-metering';
+import { AppStatisticsController, SpaceStatisticsController, StatisticsService } from './statistics';
+import { GovernanceController, GovernanceService } from './governance';
 import { ApiErrorShapeFilter } from './locale';
 import { NotificationPlanner } from './notification-planner';
 import { CommentController, CommentService } from './comments';
@@ -84,8 +87,8 @@ class HealthController {
     signOptions: { algorithm: 'HS256', expiresIn: '1h', issuer: 'suzubase', audience: 'suzubase-session' },
     verifyOptions: { algorithms: ['HS256'], issuer: 'suzubase', audience: 'suzubase-session' },
   })],
-  controllers: [TenantBrandingController, PublicBrandingController, OAuthController, HealthController, SessionController, SessionProfileController, SamlController, SamlAdminController, SecureAccessAdminController, PerimeterController, BasicGateAdminController, SampleController, PortalController, SpacesController, SpaceFilesController, SpaceFileCleanupController, AppSchemaController, DesignerEntryController, RecordsController, ChartsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, DirectoryController, DirectoryCompatController, ScimController, LocalLoginInvitationController, FileController, NotificationController, NotificationPreferencesController, SystemNotificationController, CommentController, CsvController, AppCreationController, SpaceTemplatesController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController, GlobalSearchController, GlobalSearchAdminController, AppGroupController, BulkDeleteController, AppWebhookController, SpaceGuestsController, GuestInvitationController, AppPurgeController, CustomizationController, CustomizationResourceController, TestrunController],
-  providers: [{ provide: APP_FILTER, useClass: ApiErrorShapeFilter }, BrandingService, AuthorizationService, SessionGuard, IpPolicyService, SecureAccessService, SecureAccessAdminService, PerimeterService, BasicGateAdminService, SamlAdminService, SamplePolicy, PortalService, PortalsService, WidgetDataService, SpacesService, SpaceFilesService, AppSchemaService, RecordService, RecordQueryService, AggregationService, ChartsService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, DirectoryCsvService, ScimService, FileService, SearchService, GlobalSearchService, SearchIndexer, AttachmentExtractionService, OAuthService, NotificationService, NotificationPlanner, CommentService, CsvService, AppCreationService, SpaceTemplatesService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard, AppGroupService, BulkDeleteService, AppWebhookService, GuestsService, AppPurgeService, CustomizationService, TestrunService],
+  controllers: [TenantBrandingController, PublicBrandingController, OAuthController, HealthController, SessionController, SessionProfileController, SamlController, SamlAdminController, SecureAccessAdminController, PerimeterController, BasicGateAdminController, SampleController, PortalController, SpacesController, SpaceFilesController, SpaceFileCleanupController, AppSchemaController, DesignerEntryController, RecordsController, ChartsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, DirectoryController, DirectoryCompatController, ScimController, LocalLoginInvitationController, FileController, NotificationController, NotificationPreferencesController, SystemNotificationController, CommentController, CsvController, AppCreationController, SpaceTemplatesController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController, GlobalSearchController, GlobalSearchAdminController, AppGroupController, BulkDeleteController, AppWebhookController, SpaceGuestsController, GuestInvitationController, AppPurgeController, CustomizationController, CustomizationResourceController, TestrunController, AppStatisticsController, SpaceStatisticsController, GovernanceController],
+  providers: [{ provide: APP_FILTER, useClass: ApiErrorShapeFilter }, BrandingService, AuthorizationService, SessionGuard, IpPolicyService, SecureAccessService, SecureAccessAdminService, PerimeterService, BasicGateAdminService, SamlAdminService, SamplePolicy, PortalService, PortalsService, WidgetDataService, SpacesService, SpaceFilesService, AppSchemaService, RecordService, RecordQueryService, AggregationService, ChartsService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, DirectoryCsvService, ScimService, FileService, SearchService, GlobalSearchService, SearchIndexer, AttachmentExtractionService, OAuthService, NotificationService, NotificationPlanner, CommentService, CsvService, AppCreationService, SpaceTemplatesService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard, AppGroupService, BulkDeleteService, AppWebhookService, GuestsService, AppPurgeService, CustomizationService, TestrunService, StatisticsService, GovernanceService],
 
 })
 class AppModule {}
@@ -230,6 +233,10 @@ function installRateLimit(adapter: FastifyAdapter) {
 
 async function main() {
   const adapter = new FastifyAdapter();
+  // B2-D X-W8: metering hooks are installed BEFORE the rate limiter
+  // so a request the limiter short-circuits with 429 still has its
+  // attribution captured for the onResponse outcome classification.
+  installRequestMetering(adapter.getInstance(), sessionSecret);
   installRateLimit(adapter);
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter);
   // Route-scoped body limits (Wave C gap fix): a single global parser limit
