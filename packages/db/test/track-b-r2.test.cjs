@@ -379,7 +379,7 @@ test('B-M03 published side reports indeterminate symmetrically; disabled member 
   const sql = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
   await sql.connect();
   try {
-    await sql.query('UPDATE tenant_members SET disabled_at = now() WHERE tenant_id = $1 AND user_id = $2', [owner.tenantId, sato.userId]);
+    await sql.query('UPDATE tenant_members SET disabled_at = now(), status = \'inactive\' WHERE tenant_id = $1 AND user_id = $2', [owner.tenantId, sato.userId]);
     const disabled = await expectRequest(201, base + '/permissions/compare', {
       method: 'POST', token, body: { userId: sato.userId, recordId: record.id },
     });

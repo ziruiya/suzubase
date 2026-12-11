@@ -37,9 +37,13 @@ export const organizations = pgTable('organizations', {
   id: uuid().notNull().defaultRandom(),
   name: text().notNull(),
   parentId: uuid('parent_id'),
+  // B2-B seg2 (X-S5, migration 0097): tenant-unique external code; a
+  // locator only -- internal references stay on the immutable id.
+  code: text().notNull().default(sql`(gen_random_uuid())::text`),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.id] }),
   foreignKey({ columns: [t.tenantId, t.parentId], foreignColumns: [t.tenantId, t.id] }),
+  unique('organizations_tenant_code_unique').on(t.tenantId, t.code),
 ]);
 
 export const users = pgTable('users', {
@@ -55,6 +59,8 @@ export const users = pgTable('users', {
   unique().on(t.tenantId, t.loginName),
   check('users_principal_type_check', sql`${t.principalType} IN ('human','system')`),
 ]);
+
+export type MemberStatus = 'active' | 'deactivation_pending_transfer' | 'inactive';
 
 export const tenantMembers = pgTable('tenant_members', {
   tenantId: tenantId(),
@@ -73,6 +79,13 @@ export const tenantMembers = pgTable('tenant_members', {
   notificationEmailFormat: text('notification_email_format').$type<'text' | 'html'>().notNull().default('text'),
   // Batch2-A W3 (migration 0093): break-glass emergency administrator.
   breakGlass: boolean('break_glass').notNull().default(false),
+  // B2-B seg1 (U-01, migration 0096): three-state deactivation. disabledAt
+  // stays the access-revocation marker; status = 'active' iff disabledAt IS NULL.
+  status: text().$type<MemberStatus>().notNull().default('active'),
+  transfereeUserId: uuid('transferee_user_id'),
+  // B2-B seg3 (X-S6 closure ③, migration 0098): explicit identity-provisioning
+  // connector permission; never implied by isAdmin.
+  canManageProvisioning: boolean('can_manage_provisioning').notNull().default(false),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.userId] }),
   foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [users.tenantId, users.id] }),
@@ -1329,7 +1342,9 @@ export const memberGroups = pgTable('member_groups', {
   tenantId: tenantId(),
   id: uuid().notNull().defaultRandom(),
   name: text().notNull(),
-}, (t) => [primaryKey({ columns: [t.tenantId, t.id] })]);
+  // B2-B seg2 (X-S5, migration 0097): tenant-unique external code.
+  code: text().notNull().default(sql`(gen_random_uuid())::text`),
+}, (t) => [primaryKey({ columns: [t.tenantId, t.id] }), unique('member_groups_tenant_code_unique').on(t.tenantId, t.code)]);
 
 export const groupMembers = pgTable('group_members', {
   tenantId: tenantId(),
@@ -2124,6 +2139,27 @@ export const tenantAuditEvents = pgTable('tenant_audit_events', {
   primaryKey({ columns: [t.tenantId, t.id] }),
 ]);
 
+// B2-B seg1 (U-01, migration 0096): management exception queue for
+// responsibility items of a deactivated member that could not be handed over
+// automatically. The original responsible subject is kept as-is.
+export const memberTransferExceptions = pgTable('member_transfer_exceptions', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  userId: uuid('user_id').notNull(),
+  itemKind: text('item_kind').$type<'workflow_assignment'>().notNull().default('workflow_assignment'),
+  appId: uuid('app_id').notNull(),
+  recordId: uuid('record_id').notNull(),
+  reason: text().$type<'no_preset_transferee' | 'preset_transferee_unavailable' | 'transfer_rejected'>().notNull(),
+  status: text().$type<'open' | 'resolved'>().notNull().default('open'),
+  resolution: text().$type<'transferred' | 'handled_elsewhere' | 'reactivated'>(),
+  resolvedBy: uuid('resolved_by'),
+  resolvedToUserId: uuid('resolved_to_user_id'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  resolvedAt: time('resolved_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+]);
+
 // R2: isolated desktop customization resources. Content is immutable per
 // version and addressed by a tenant/app/resource hash binding. Runtime
 // loading is mediated by short-lived server-issued capability tokens.
@@ -2486,4 +2522,156 @@ export const tenantBasicGates = pgTable('tenant_basic_gates', {
   updatedAt: time('updated_at').notNull().defaultNow(),
 }, (t) => [
   primaryKey({ columns: [t.tenantId] }),
+]);
+
+// B2-B seg2 (X-S5 closure ④, migration 0097): directory management
+// credential (sbd1_). Independent credential type with fixed scopes.
+export const directoryScopes = [
+  'directory.users.read', 'directory.users.write', 'directory.organizations.read', 'directory.organizations.write',
+  'directory.groups.read', 'directory.groups.write', 'directory.csv.import', 'directory.csv.export',
+] as const;
+export type DirectoryScope = (typeof directoryScopes)[number];
+export const directoryTokens = authentication.table('directory_tokens', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  issuedBy: uuid('issued_by').notNull(),
+  label: text().notNull(),
+  secretHash: text('secret_hash').notNull(),
+  scopes: jsonb().$type<DirectoryScope[]>().notNull(),
+  expiresAt: time('expires_at'),
+  lastUsedAt: time('last_used_at'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  revokedAt: time('revoked_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique('directory_tokens_secret_hash_unique').on(t.secretHash),
+  foreignKey({ columns: [t.tenantId, t.issuedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+export type DirectoryCsvTarget = 'users' | 'organizations' | 'groups' | 'user_organizations' | 'user_groups' | 'user_services';
+export const directoryCsvJobs = pgTable('directory_csv_jobs', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  target: text().$type<DirectoryCsvTarget>().notNull(),
+  requestKey: text('request_key'),
+  contentSha256: text('content_sha256').notNull(),
+  status: text().$type<'previewed' | 'completed' | 'completed_with_errors' | 'failed'>().notNull().default('previewed'),
+  mode: text().$type<'atomic' | 'partial'>(),
+  impactDigest: text('impact_digest').notNull(),
+  preview: jsonb().$type<unknown>().notNull(),
+  errors: jsonb().$type<unknown[]>().notNull(),
+  result: jsonb().$type<unknown>(),
+  createdBy: uuid('created_by').notNull(),
+  executedBy: uuid('executed_by'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  expiresAt: time('expires_at').notNull(),
+  executedAt: time('executed_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+]);
+
+// B2-B seg3 (X-S6 SCIM, migration 0098): provisioning connectors, the
+// independent SCIM credential (sbs1_), the SCIM identity binding and the
+// local sign-in invitation of externally managed members.
+export const scimConnectors = pgTable('scim_connectors', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  name: text().notNull(),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  disabledAt: time('disabled_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+export const scimTokens = authentication.table('scim_tokens', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  connectorId: uuid('connector_id').notNull(),
+  issuedBy: uuid('issued_by').notNull(),
+  secretHash: text('secret_hash').notNull(),
+  expiresAt: time('expires_at').notNull(),
+  lastUsedAt: time('last_used_at'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  revokedAt: time('revoked_at'),
+  rotatedFrom: uuid('rotated_from'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique('scim_tokens_secret_hash_unique').on(t.secretHash),
+  foreignKey({ columns: [t.tenantId, t.connectorId], foreignColumns: [scimConnectors.tenantId, scimConnectors.id] }),
+  foreignKey({ columns: [t.tenantId, t.issuedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+export const scimUsers = pgTable('scim_users', {
+  tenantId: tenantId(),
+  userId: uuid('user_id').notNull(),
+  connectorId: uuid('connector_id').notNull(),
+  externalId: text('external_id'),
+  userName: text('user_name').notNull(),
+  givenName: text('given_name'),
+  familyName: text('family_name'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+  deprovisionedAt: time('deprovisioned_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.userId] }),
+  foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  foreignKey({ columns: [t.tenantId, t.connectorId], foreignColumns: [scimConnectors.tenantId, scimConnectors.id] }),
+]);
+
+export const memberLocalLoginInvitations = pgTable('member_local_login_invitations', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  userId: uuid('user_id').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  invitedBy: uuid('invited_by').notNull(),
+  status: text().$type<'pending' | 'accepted' | 'revoked' | 'expired'>().notNull().default('pending'),
+  expiresAt: time('expires_at').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  acceptedAt: time('accepted_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+]);
+
+
+// B2-B seg4 (X-S8, migration 0099): organization advance scheduling. One
+// active reservation per tenant (partial unique index in the migration).
+// baseline = snapshot of the organization tree + member relations at
+// creation; operations = the structured change set edited while DRAFT.
+export type OrganizationReservationStatus = 'DRAFT' | 'SCHEDULED' | 'APPLYING' | 'APPLIED' | 'FAILED' | 'CANCELED';
+
+export type OrganizationReservationOperation =
+  | { op: 'createOrganization'; ref: string; name: string; parentId?: string | null; parentRef?: string; code?: string }
+  | { op: 'renameOrganization'; organizationId: string; name: string }
+  | { op: 'moveOrganization'; organizationId: string; parentId?: string | null; parentRef?: string }
+  | { op: 'deleteOrganization'; organizationId: string }
+  | { op: 'moveMember'; userId: string; organizationId?: string | null; organizationRef?: string }
+  | { op: 'setMemberGroups'; userId: string; groupIds: string[] };
+
+export interface OrganizationReservationBaseline {
+  organizations: { id: string; name: string; parentId: string | null; code: string }[];
+  members: { userId: string; organizationId: string | null; memberKind: 'member' | 'guest'; status: MemberStatus; groupIds: string[] }[];
+  groups: { id: string; name: string; code: string }[];
+}
+
+export const organizationReservations = pgTable('organization_reservations', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  status: text().$type<OrganizationReservationStatus>().notNull().default('DRAFT'),
+  executeAt: time('execute_at'),
+  timeZone: text('time_zone').notNull(),
+  baseline: jsonb().$type<OrganizationReservationBaseline>().notNull(),
+  baselineHash: text('baseline_hash').notNull(),
+  operations: jsonb().$type<OrganizationReservationOperation[]>().notNull().default([]),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+  claimedAt: time('claimed_at'),
+  appliedAt: time('applied_at'),
+  failureReason: text('failure_reason'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  check('organization_reservations_status_check', sql`${t.status} IN ('DRAFT','SCHEDULED','APPLYING','APPLIED','FAILED','CANCELED')`),
 ]);

@@ -17,9 +17,12 @@ export {
   searchDocuments, searchIndexOutbox, searchIndexState, searchReprojectionTasks, spaceTemplates, oauthClients, oauthGrants, oauthAuthorizationCodes, oauthTokens, oauthConsentTransactions, fileExtractions,
   workflowDefinitions, workflowStates, workflowActions, recordWorkflowState, workflowAssignments, workflowEvents,
   workflowCountersignInstances, workflowCountersignDecisions, appGroups, appFavorites, testrunSessions, testrunRecords, testrunActions, bulkDeleteTasks, appPurgeTasks, appPurgeTaskFiles, type AppPurgeTaskStatus, type AppPurgeTaskStep, loginEvents, tenantAuditEvents, appCustomizationResources, appCustomizationResourceVersions, appWebhookConfigs, workerHealth,
-  groupMembers, guestFileBindings, guestInvitations, guestMemberships, loginCredentials, memberGroups, organizations, sampleSite, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users,
+  groupMembers, guestFileBindings, guestInvitations, guestMemberships, loginCredentials, memberGroups, organizations, sampleSite, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users, memberTransferExceptions, type MemberStatus,
   tenantSamlConfigs, tenantSamlIdpCertificates, samlAuthnRequests, samlLoginHandoffs, samlIdentityLinks,
   tenantSecureAccessConfigs, tenantClientCaAnchors, userDeviceCertificates, tenantBasicGates,
+  directoryTokens, directoryCsvJobs, directoryScopes, type DirectoryScope, type DirectoryCsvTarget,
+  scimConnectors, scimTokens, scimUsers, memberLocalLoginInvitations,
+  organizationReservations, type OrganizationReservationStatus, type OrganizationReservationOperation, type OrganizationReservationBaseline,
 } from './schema';
 
 export interface TenantContext {
@@ -192,6 +195,45 @@ export async function oauthCodeContext(code: string): Promise<OAuthCodeLookup | 
   const result = await pool.query<OAuthCodeLookup>(
     'SELECT tenant_id AS "tenantId", code_id AS "codeId", grant_id AS "grantId", client_row_id AS "clientRowId", user_id AS "userId", redirect_uri AS "redirectUri", pkce_challenge AS "pkceChallenge", expires_at AS "expiresAt", consumed_at AS "consumedAt" FROM authentication.oauth_code_context($1)',
     [oauthHash(code)],
+  );
+  return result.rows[0];
+}
+
+// B2-B seg2 (X-S5): directory management token (sbd1_) verification. The
+// definer function only returns live tokens of active human tenant
+// administrators and stamps last_used_at.
+export async function verifyDirectoryToken(token: string) {
+  const result = await pool.query<TenantContext & { tokenId: string; scopes: string[] }>(
+    'SELECT tenant_id AS "tenantId", user_id AS "userId", id AS "tokenId", scopes FROM authentication.verify_directory_token($1)',
+    [apiTokenHash(token)],
+  );
+  const identity = result.rows[0];
+  if (!identity) return undefined;
+  if (await isSystemPrincipal(identity.tenantId, identity.userId)) return undefined;
+  return identity;
+}
+
+// B2-B seg3 (X-S6): SCIM token (sbs1_) verification. Current DB state on
+// every request via the definer function (migration 0098); the acting user
+// is the issuing administrator, the connector is the provisioning identity.
+export async function verifyScimToken(token: string) {
+  const result = await pool.query<TenantContext & { tokenId: string; connectorId: string; connectorName: string }>(
+    'SELECT tenant_id AS "tenantId", user_id AS "userId", id AS "tokenId", connector_id AS "connectorId", connector_name AS "connectorName" FROM authentication.verify_scim_token($1)',
+    [apiTokenHash(token)],
+  );
+  const identity = result.rows[0];
+  if (!identity) return undefined;
+  if (await isSystemPrincipal(identity.tenantId, identity.userId)) return undefined;
+  return identity;
+}
+
+export interface LocalLoginInvitationLookup {
+  tenantId: string; id: string; userId: string; status: string; expiresAt: string; invitedBy: string;
+}
+export async function findLocalLoginInvitation(tokenHash: string): Promise<LocalLoginInvitationLookup | undefined> {
+  const result = await pool.query<LocalLoginInvitationLookup>(
+    'SELECT tenant_id AS "tenantId", id, user_id AS "userId", status, expires_at AS "expiresAt", invited_by AS "invitedBy" FROM authentication.local_login_invitation_by_hash($1)',
+    [tokenHash],
   );
   return result.rows[0];
 }

@@ -184,13 +184,19 @@ test('G2-06 disable wizard requires active assignments to be transferred with hi
   const disable = '/tenant/users/' + old.userId + '/disable';
   const preview = await send(disable, undefined, 'GET', 200);
   assert.deepEqual(preview.assignments.map(({ id }) => id), [record.id]);
-  assert.equal((await send(disable, undefined, 'POST', 409)).assignments[0].id, record.id);
+  // B2-B seg1 (U-01): pending assignments no longer block deactivation (access is
+  // revoked first, handover follows -- see b2b-seg1-deactivation.test.cjs); the
+  // wizard still offers the explicit handover before confirming.
   const transfer = await send(base + '/records/' + record.id + '/workflow/handoff', {
     revision: record.revision, fromUserId: old.userId, toUserId: recipient.userId,
   });
   assert.deepEqual(transfer.assigneeIds, [recipient.userId]);
-  assert.deepEqual(await send(disable, undefined, 'GET', 200), { records: [], assignments: [] });
-  assert.deepEqual(await send(disable), { disabled: true });
+  const settled = await send(disable, undefined, 'GET', 200);
+  assert.deepEqual({ records: settled.records, assignments: settled.assignments }, { records: [], assignments: [] });
+  const disabled = await send(disable);
+  assert.equal(disabled.disabled, true);
+  assert.equal(disabled.status, 'inactive');
+  assert.deepEqual(disabled.transfer, { transferred: 0, queued: 0 });
   const { events } = await send(base + '/records/' + record.id + '/history', undefined, 'GET', 200);
   assert.equal(events.find(({ eventId }) => eventId === transfer.eventId).kind, 'workflow-reassigned');
   t.diagnostic(JSON.stringify({ blockedRecordId: record.id, transferredTo: recipient.userId, eventId: transfer.eventId }));

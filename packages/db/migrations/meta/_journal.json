@@ -673,6 +673,34 @@
       "when": 1796271600010,
       "tag": "0095_xs2_basic_gate",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1796271600011,
+      "tag": "0096_member_deactivation_states",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1796271600012,
+      "tag": "0097_directory_user_api",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1796271600013,
+      "tag": "0098_scim_users",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1796271600014,
+      "tag": "0099_organization_reservations",
+      "breakpoints": true
     }
   ]
 }

@@ -15,6 +15,7 @@ import { NotificationPlanner } from './notification-planner';
 import { serializeRecord, writeRecordEvent, type EventCausation } from './record-events';
 import { assignmentScope, resolveAssignees, setAssignees, workStateScope } from './workflow-data';
 import { identifier, parseInput } from './validation';
+import { settleAssignmentChange } from './member-deactivation';
 
 const revision = z.int().min(1).max(2147483647);
 const executeInput = z.strictObject({ action_id: identifier, revision });
@@ -539,6 +540,42 @@ export class WorkflowRuntimeService {
     });
   }
 
+  /**
+   * B2-B seg1 (U-01): handover of one active assignment of a deactivated
+   * member, run inside the tenant administrator's deactivation transaction.
+   * This is an identity-governance action, not a record operation of the
+   * administrator: it does not depend on the administrator's record ACL,
+   * keeps every other assignee, and is recorded as a normal
+   * 'workflow-reassigned' event (history preserved). Returns false when the
+   * item cannot be handed over (caller queues it as an exception).
+   */
+  async transferForDeactivation(tx: TenantTransaction, context: TenantContext, appId: string, recordId: string,
+    fromUserId: string, toUserId: string) {
+    if (fromUserId === toUserId) return false;
+    const scope = { tenantId: context.tenantId, appId, recordId };
+    const [row] = await tx.select({ record: records, workflow: recordWorkflowState }).from(records)
+      .innerJoin(recordWorkflowState, and(eq(recordWorkflowState.tenantId, records.tenantId),
+        eq(recordWorkflowState.appId, records.appId), eq(recordWorkflowState.recordId, records.id)))
+      .where(and(eq(records.tenantId, context.tenantId), eq(records.appId, appId), eq(records.id, recordId), isNull(records.deletedAt)))
+      .for('update', { of: records });
+    if (!row) return false;
+    const [app] = await tx.select().from(apps).where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, appId)));
+    if (!app) return false;
+    const [state] = await tx.select(stateColumns).from(workflowStates).where(and(eq(workflowStates.tenantId, context.tenantId),
+      eq(workflowStates.appId, appId), eq(workflowStates.workflowId, row.workflow.workflowId), eq(workflowStates.id, row.workflow.stateId)));
+    if (!state || state.terminal) return false;
+    const current = await tx.select({ userId: workflowAssignments.userId }).from(workflowAssignments)
+      .where(and(assignmentScope(scope), eq(workflowAssignments.active, true)));
+    if (!current.some(({ userId }) => userId === fromUserId)) return false;
+    const resolved = await resolveAssignees(tx, context.tenantId, serializeRecord(row.record), [{ kind: 'user', id: toUserId }]);
+    if (resolved.length !== 1) return false;
+    const ids = [...new Set([...current.map(({ userId }) => userId).filter((id) => id !== fromUserId), ...resolved])];
+    const loaded = { scope, workflow: row.workflow, app } as unknown as Awaited<ReturnType<WorkflowRuntimeService['load']>>;
+    await this.persist(tx, context, loaded, row.record.revision, state, ids, 'workflow-reassigned', undefined,
+      'member-deactivation-transfer');
+    return true;
+  }
+
   repair(context: TenantContext, appId: string, recordId: string, input: z.infer<typeof repairInput>) {
     return withTenantTransaction(context, async (tx) => {
       const { loaded, runtime } = await this.available(tx, context, appId, recordId, true);
@@ -581,7 +618,12 @@ export class WorkflowRuntimeService {
       eq(records.revision, revision), isNull(records.deletedAt))).returning();
     if (!updated) throw new ConflictException('Workflow state changed. Refresh the record.');
     await tx.update(recordWorkflowState).set({ stateId: target.id, revision: updated.revision, attentionReason: null }).where(workStateScope(scope));
+    const previous = await tx.select({ userId: workflowAssignments.userId }).from(workflowAssignments)
+      .where(and(assignmentScope(scope), eq(workflowAssignments.active, true)));
     await setAssignees(tx, scope, ids, kind);
+    // B2-B seg1 (U-01): an item leaving a member who waits for handover
+    // settles that member's deactivation the same way on every path.
+    await settleAssignmentChange(tx, context, scope, previous.map(({ userId }) => userId), ids, kind);
     const record = serializeRecord(updated);
     const eventId = await writeRecordEvent(tx, context, record, kind, [], 'api', undefined, causation);
     await tx.insert(workflowEvents).values({
