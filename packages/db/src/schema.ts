@@ -30,6 +30,12 @@ export const tenants = pgTable('tenants', {
   adminPasswordHistory: integer('admin_password_history').notNull().default(5),
   passwordExpiryGraceUntil: time('password_expiry_grace_until'),
   notificationEmailDisabled: boolean('notification_email_disabled').notNull().default(false),
+  // B2-C X-S4 (migration 0100): optional link target for the tenant logo.
+  brandLogoLinkUrl: text('brand_logo_link_url'),
+  // B2-C X-M1-L (migration 0101): the tenant system language -- the
+  // initial language copied onto NEW member rows. Existing members keep
+  // their own snapshot; this value never rewrites them.
+  systemLanguage: text('system_language').$type<'ja' | 'zh'>().notNull().default('ja'),
 });
 
 export const organizations = pgTable('organizations', {
@@ -86,6 +92,13 @@ export const tenantMembers = pgTable('tenant_members', {
   // B2-B seg3 (X-S6 closure ③, migration 0098): explicit identity-provisioning
   // connector permission; never implied by isAdmin.
   canManageProvisioning: boolean('can_manage_provisioning').notNull().default(false),
+  // B2-C X-M1-L (migration 0101): per-member locale snapshot, copied
+  // from the tenant system language / system time zone at member
+  // creation and independent of later tenant changes. NULL on rows
+  // created before the snapshot existed means "inherit the tenant
+  // system values".
+  language: text().$type<'ja' | 'zh'>(),
+  displayTimeZone: text('display_time_zone'),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.userId] }),
   foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [users.tenantId, users.id] }),
@@ -2510,6 +2523,48 @@ export const userDeviceCertificates = pgTable('user_device_certificates', {
 // Batch2-A seg4 X-S2: BASIC perimeter gate (shared secret, NOT user
 // authentication). Only the salted scrypt hash of the system-generated
 // secret is stored; there is no plaintext column.
+// B2-C X-M1-P (migration 0102): platform-relay send failure history.
+// One row per failed send attempt; the tenant view reads the last 10
+// rows within one month.
+export const mailSendFailures = pgTable('mail_send_failures', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  notificationId: uuid('notification_id'),
+  recipient: text().notNull(),
+  attemptedAt: time('attempted_at').notNull().defaultNow(),
+  server: text().notNull(),
+  error: text().notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }),
+  index('mail_send_failures_recent_idx').on(t.tenantId, t.attemptedAt),
+]);
+
+// B2-C X-S4 (migration 0100): tenant branding asset metadata (logo /
+// login background). Bytes live in file storage under a branding key;
+// only raster formats are ever accepted (PNG / JPEG / WebP, never SVG).
+export const tenantBrandingAssets = pgTable('tenant_branding_assets', {
+  tenantId: tenantId(),
+  kind: text().notNull(),
+  storageKey: text('storage_key').notNull(),
+  contentType: text('content_type').notNull(),
+  byteSize: integer('byte_size').notNull(),
+  width: integer().notNull(),
+  height: integer().notNull(),
+  sha256: text().notNull(),
+  updatedBy: uuid('updated_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.kind] }),
+  foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }),
+  foreignKey({ columns: [t.tenantId, t.updatedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  check('tenant_branding_assets_kind_check', sql`${t.kind} IN ('logo','background')`),
+  check('tenant_branding_assets_type_check', sql`${t.contentType} IN ('image/png','image/jpeg','image/webp')`),
+  check('tenant_branding_assets_size_check', sql`${t.byteSize} > 0`),
+  check('tenant_branding_assets_sha_check', sql`${t.sha256} ~ '^[a-f0-9]{64}$'`),
+]);
+
 export const tenantBasicGates = pgTable('tenant_basic_gates', {
   tenantId: tenantId(),
   enabled: boolean().notNull().default(false),

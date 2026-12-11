@@ -19,6 +19,7 @@ import { oauthHttp } from './oauth';
 import { samlHttp } from './saml';
 import { secureAccessHttp } from './secure-access';
 import { basicGateHttp } from './basic-gate-admin';
+import { brandingHttp } from './branding';
 import { appWebhookHttp, bulkDeleteHttp } from './admin-collab';
 import { workflowRuntimeHttp } from './workflow-runtime';
 import { workflowHttp } from './workflow-definitions';
@@ -204,7 +205,7 @@ const page = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item), 
 const recycle = z.object({ id, recordNo, revision: integer, deletedAt: timestamp });
 const rowIssue = z.object({ field: text, message: text });
 const errorSchema = z.looseObject({
-  statusCode: integer.optional(), error: text.optional(),
+  statusCode: integer.optional(), error: text.optional(), code: text.optional(),
   message: z.union([text, z.array(text), z.array(rowIssue)]).optional(),
 });
 const rowError = z.union([text, errorSchema]);
@@ -265,6 +266,9 @@ const profile = user.pick({ email: true, displayName: true }).extend({
   tenantId: id, userId: id, ...grants.shape, canCreateApps: flag, allowAppCreation: flag, localDrafts: flag,
   timeZone: text, localDraftLogout: z.literal('clear'), draftExpiryHours: integer, sampleGuest: flag,
   authMethod: z.enum(['password', 'saml']),
+  // B2-C X-M1-L: effective member locale + tenant system values.
+  language: z.enum(['ja', 'zh']), systemLanguage: z.enum(['ja', 'zh']),
+  displayTimeZone: text.nullable(), systemTimeZone: text,
 });
 const organization = tenantId.extend({ id, name: text, parentId: nullableId, code: text });
 const organizationReservation = tenantId.extend({
@@ -305,7 +309,7 @@ const runtimeIndex = appId.extend({
 });
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
-type Media = 'application/json' | 'application/octet-stream' | 'application/zip' | 'text/csv' | 'image/png' | 'image/jpeg' | 'application/samlmetadata+xml';
+type Media = 'application/json' | 'application/octet-stream' | 'application/zip' | 'text/csv' | 'image/png' | 'image/jpeg' | 'image/webp' | 'application/samlmetadata+xml';
 type Contract = {
   reply?: z.ZodType;
   body?: z.ZodType;
@@ -460,6 +464,30 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   '/auth/password': { post: { status: 200, body: authHttp.changePasswordInput, reply: z.object({ accessToken: text, expiresIn: integer }),
     description: 'Changes the signed-in user\'s own password under the tenant policy for the user\'s role. Allowed for restricted (password-change-required) sessions. Revokes every previous session and returns a new full session.' } },
   '/auth/profile': { get: { reply: profile } },
+  '/auth/profile/locale': { put: { body: authHttp.localeInput, reply: authHttp.localeReply,
+    description: 'B2-C X-M1-L: the member maintains their own locale (language and display time zone); null clears back to inheriting the tenant system values.' } },
+  '/tenant/branding': { get: { reply: brandingHttp.view,
+    description: 'B2-C X-S4: the tenant branding view (asset metadata, logo link target, upload limits). Tenant administrators only.' } },
+  '/tenant/branding/logo': {
+    put: { binaryBody: true, reply: brandingHttp.asset,
+      description: 'B2-C X-S4: upload or replace the tenant logo. The body is the raw image (PNG, JPEG or WebP, sent as its image media type or application/octet-stream); the real format is sniffed from the content and SVG is always rejected.' },
+    delete: { reply: brandingHttp.removed, description: 'B2-C X-S4: remove the tenant logo.' } },
+  '/tenant/branding/background': {
+    put: { binaryBody: true, reply: brandingHttp.asset,
+      description: 'B2-C X-S4: upload or replace the login background image (same sniffing rules as the logo).' },
+    delete: { reply: brandingHttp.removed, description: 'B2-C X-S4: remove the login background image.' } },
+  '/tenant/branding/link': { put: { body: brandingHttp.linkInput, reply: brandingHttp.link,
+    description: 'B2-C X-S4: set or clear (null) the logo link target; https URLs without credentials only.' } },
+  '/tenant/mail-settings': { get: { reply: tenantHttp.mailSettingsReply,
+    description: 'B2-C X-M1-P: platform mail status (Relay mode, sender, relay authorization state; never credentials).' } },
+  '/tenant/mail-failures': { get: { reply: tenantHttp.mailFailuresReply,
+    description: 'B2-C X-M1-P: the send failure history -- the last 10 failed attempts within the last month (recipient, time, server, error).' } },
+  '/public-branding/{tenantId}': { get: { reply: brandingHttp.publicView,
+    description: 'B2-C X-S4: public (pre-login) branding for one tenant: display name, logo link target and asset URLs.' } },
+  '/public-branding/{tenantId}/logo': { get: { download: ['image/png', 'image/jpeg', 'image/webp'],
+    description: 'B2-C X-S4: the tenant logo image bytes (public, pre-login).' } },
+  '/public-branding/{tenantId}/background': { get: { download: ['image/png', 'image/jpeg', 'image/webp'],
+    description: 'B2-C X-S4: the tenant login background image bytes (public, pre-login).' } },
   '/auth/sample': { get: { reply: z.object({ enabled: flag, siteKey: text.optional() }),
     description: 'Public discovery for the optional public sample site: whether it is enabled and its public Turnstile site key.' } },
   '/auth/sample-session': { post: { status: 200, body: sampleHttp.sampleSessionInput,

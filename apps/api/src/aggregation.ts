@@ -554,9 +554,16 @@ export class AggregationService {
       predicate = this.keysetPredicate(sortElements, sort.direction, cursor.v, cursor.k);
     }
 
+    // B2B-MERGE-1: the canon tiebreak compares under COLLATE "C" (byte
+    // order). Under a linguistic database collation (e.g. en_US.UTF-8)
+    // punctuation is ignored at the primary level, so '["won"]' sorts
+    // AFTER '[null]' there but before it under C -- tied measure groups
+    // flipped order depending on the database's collation, which made
+    // the planner's ordering differ between environments. The keyset
+    // predicate's canon comparison uses the same collation.
     const order = sql.join([
       ...sortElements.map((_, i) => sql`${sql.raw('s' + i)} ${sql.raw(sort.direction === 'desc' ? 'DESC' : 'ASC')} NULLS LAST`),
-      sql`canon ASC`,
+      sql`canon COLLATE "C" ASC`,
     ], sql`, `);
     const { rows } = await tx.execute(sql`
       SELECT * FROM ${inner} AS g
@@ -665,7 +672,7 @@ export class AggregationService {
     const allEqual = elements.map((element, i) => values[i] === null
       ? sql`${sql.raw('s' + i)} IS NULL`
       : sql`${sql.raw('s' + i)} = ${cast(element.kind, values[i]!)}`);
-    branches.push(sql`(${sql.join([...allEqual, sql`canon > ${canonical}`], sql` AND `)})`);
+    branches.push(sql`(${sql.join([...allEqual, sql`canon COLLATE "C" > ${canonical}`], sql` AND `)})`);
     return sql`(${sql.join(branches, sql` OR `)})`;
   }
 }

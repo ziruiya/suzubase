@@ -9,11 +9,12 @@ import {
   spaceFiles, spaceMembers, spaceTemplates, spaceTopics, spaces, sql, tenantAuditEvents, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users, workflowAssignments, type TenantContext, type TenantTransaction, withTenantTransaction,
   inArray, memberTransferExceptions, oauthAuthorizationCodes, directoryTokens, directoryScopes, apiTokenHash, type DirectoryScope,
   scimConnectors, scimTokens, scimUsers, memberLocalLoginInvitations, findLocalLoginInvitation,
-  or, lt, lte, organizationReservations, type OrganizationReservationBaseline, type OrganizationReservationOperation,
+  or, lt, lte, organizationReservations, mailSendFailures, type OrganizationReservationBaseline, type OrganizationReservationOperation,
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { requestDirectoryReprojection, requestFieldTypeReprojection } from './search-reprojection';
+import { platformMailConfig } from './notification-worker';
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, isDirectoryToken, isScimToken, SessionGuard } from './identity';
 import { identifier, parseInput, postgresErrorCode } from './validation';
@@ -78,6 +79,9 @@ const policy = z.strictObject({
     }
   }).optional(),
   allowAppCreation: z.boolean(),
+  // B2-C X-M1-L: the tenant system language (initial language for new
+  // members only; existing members keep their snapshot).
+  systemLanguage: z.enum(['ja', 'zh']).optional(),
   // Legacy single-policy fields (pre X-S3). Optional; when sent they set
   // the MEMBER policy and raise (never lower) the administrator policy so
   // it is never weaker. The full policy lives at /tenant/password-policy.
@@ -175,7 +179,16 @@ const ipPolicyInput = z.strictObject({
 });
 export const tenantHttp = { scimConnectorInput, scimRotateInput, provisioningPermissionInput, localLoginAcceptInput, policy, passwordPolicyInput, passwordPolicyPreviewInput: passwordPolicyShape, newUser, organizationCreate, groupCreate, codeChange, userCodeChange, servicesInput, directoryTokenInput, userPatch, resetInput, transfereeInput, transferInput, exceptionQuery, organization, organizationReservationOperations, organizationReservationSchedule, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput,
   oauthClientCreateInput, oauthClientSummary, oauthClientCreated, oauthClientRotated,
-  oauthClientsReply: z.object({ clients: z.array(oauthClientSummary) }) };
+  oauthClientsReply: z.object({ clients: z.array(oauthClientSummary) }),
+  // B2-C X-M1-P: platform mail status + send failure history replies.
+  mailSettingsReply: z.object({
+    mode: z.literal('platform-relay'), host: z.string().nullable(), port: z.number().int().nullable(),
+    from: z.string().nullable(), fromDomain: z.string().nullable(), relayAuthorized: z.boolean().nullable(),
+  }),
+  mailFailuresReply: z.object({ failures: z.array(z.object({
+    id: identifier, notificationId: identifier.nullable(), recipient: z.string(),
+    attemptedAt: z.string(), server: z.string(), error: z.string(),
+  })) }) };
 
 @Injectable()
 export class TenantAdminService {
@@ -244,6 +257,27 @@ export class TenantAdminService {
         await requestFieldTypeReprojection(tx, context, 'datetime', 'tenant-timezone');
       }
       return settings;
+    });
+  }
+
+  // B2-C X-M1-P: platform mail status + send failure history. The
+  // history is the official one-month / last-10 window; the status view
+  // shows the platform Relay configuration (never credentials).
+  mailSettings() {
+    return platformMailConfig();
+  }
+
+  mailFailures(context: TenantContext) {
+    return this.run(context, async (tx) => {
+      const rows = await tx.select({
+        id: mailSendFailures.id, notificationId: mailSendFailures.notificationId,
+        recipient: mailSendFailures.recipient, attemptedAt: mailSendFailures.attemptedAt,
+        server: mailSendFailures.server, error: mailSendFailures.error,
+      }).from(mailSendFailures).where(and(
+        eq(mailSendFailures.tenantId, context.tenantId),
+        sql`${mailSendFailures.attemptedAt} >= clock_timestamp() - interval '1 month'`,
+      )).orderBy(sql`${mailSendFailures.attemptedAt} DESC`).limit(10);
+      return { failures: rows };
     });
   }
 
@@ -805,7 +839,12 @@ export class TenantAdminService {
     if (duplicates.length) throw new ConflictException({ code: 'directory_duplicate', duplicates });
     const [user] = await tx.insert(users).values({ ...input, tenantId: context.tenantId }).returning();
     const identity = { tenantId: context.tenantId, userId: user.id };
-    await tx.insert(tenantMembers).values({ ...identity, organizationId: organizationId ?? null });
+    // B2-C X-M1-L: snapshot the tenant system locale onto the new
+    // member; from here on the member's locale is independent.
+    await tx.insert(tenantMembers).values({
+      ...identity, organizationId: organizationId ?? null,
+      language: settings.systemLanguage, displayTimeZone: settings.timeZone,
+    });
     if (passwordHash !== undefined) {
       await tx.insert(loginCredentials).values({ ...identity, email: user.email, passwordHash });
       await commitPasswordChange(tx, settings, { ...identity, isAdmin: false }, true);
@@ -2573,6 +2612,16 @@ export class TenantAdminController {
   @Put('settings')
   settings(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
     return this.admin.settings(context, parseInput(policy, body));
+  }
+
+  @Get('mail-settings')
+  mailSettings() {
+    return this.admin.mailSettings();
+  }
+
+  @Get('mail-failures')
+  mailFailures(@AuthenticatedTenant() context: TenantContext) {
+    return this.admin.mailFailures(context);
   }
 
   @Post('users')

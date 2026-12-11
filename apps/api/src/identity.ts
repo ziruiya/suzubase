@@ -1,6 +1,6 @@
 import {
   BadRequestException, Body, ConflictException, ForbiddenException, Header, CanActivate, Controller, createParamDecorator, ExecutionContext, HttpCode,
-  Get, Injectable, Post, Req, SetMetadata, UnauthorizedException, UseGuards,
+  Get, Injectable, Post, Put, Req, SetMetadata, UnauthorizedException, UseGuards,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -31,7 +31,23 @@ const loginInput = z.strictObject({
 const enrollTotpInput = z.strictObject({ password: passwordInput });
 const changeTotpInput = enrollTotpInput.extend({ factor: factorInput });
 const changePasswordInput = z.strictObject({ currentPassword: passwordInput, newPassword: passwordInput });
-export const authHttp = { loginInput, enrollTotpInput, changeTotpInput, changePasswordInput };
+const localeInput = z.strictObject({
+  language: z.enum(['ja', 'zh']).nullable().optional(),
+  displayTimeZone: z.string().max(64).nullable().optional().refine((value) => {
+    if (value === undefined || value === null) return true;
+    try {
+      return /^[A-Za-z0-9_+/-]+$/.test(value) && Boolean(new Intl.DateTimeFormat('en', { timeZone: value }));
+    } catch {
+      return false;
+    }
+  }),
+});
+
+const localeReply = z.object({
+  language: z.enum(['ja', 'zh']), systemLanguage: z.enum(['ja', 'zh']),
+  timeZone: z.string(), displayTimeZone: z.string().nullable(), systemTimeZone: z.string(),
+});
+export const authHttp = { loginInput, enrollTotpInput, changeTotpInput, changePasswordInput, localeInput, localeReply };
 
 // Batch2-A X-S3: `restricted` marks a password-change-only session. The
 // claim can only narrow a session; the guard additionally re-derives the
@@ -509,6 +525,7 @@ export const AuthenticatedTenant = createParamDecorator(
     context.switchToHttp().getRequest<AuthenticatedRequest>().tenantContext,
 );
 
+
 @ApiTags('session')
 @ApiBearerAuth()
 @UseGuards(SessionGuard)
@@ -639,17 +656,60 @@ export class SessionProfileController {
         displayName: users.displayName, email: users.email, isAdmin: tenantMembers.isAdmin,
         canManageRecycleBin: tenantMembers.canManageRecycleBin, canReadArchivedFields: tenantMembers.canReadArchivedFields, canCreateApps: tenantMembers.canCreateApps,
         allowAppCreation: tenants.allowAppCreation, timeZone: tenants.timeZone, localDrafts: tenants.localDrafts,
+        memberLanguage: tenantMembers.language, displayTimeZone: tenantMembers.displayTimeZone,
+        systemLanguage: tenants.systemLanguage,
       }).from(tenantMembers).innerJoin(users, and(
         eq(users.tenantId, tenantMembers.tenantId), eq(users.id, tenantMembers.userId),
       )).innerJoin(tenants, eq(tenants.id, tenantMembers.tenantId)).where(and(
         eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId),
       ));
       if (!profile) throw new UnauthorizedException('无权限');
+      const { memberLanguage, displayTimeZone, systemLanguage, timeZone: systemTimeZone, ...rest } = profile;
       return {
-        ...profile, ...context, localDraftLogout: 'clear', draftExpiryHours: 168,
+        ...rest, ...context, localDraftLogout: 'clear', draftExpiryHours: 168,
         guest: context.principalKind === 'guest',
         authMethod: (context as TenantContext & { authMethod?: string }).authMethod ?? 'password',
         sampleGuest: await isSampleGuest(context),
+        // B2-C X-M1-L: the three locale concepts, kept distinct.
+        // language / timeZone are the member's EFFECTIVE values (the
+        // member snapshot, falling back to the tenant system values for
+        // rows created before snapshots existed); systemLanguage /
+        // systemTimeZone are the tenant system values themselves.
+        language: memberLanguage ?? systemLanguage,
+        systemLanguage,
+        timeZone: displayTimeZone ?? systemTimeZone,
+        displayTimeZone,
+        systemTimeZone,
+      };
+    });
+  }
+
+  // B2-C X-M1-L: a member maintains their OWN locale (language and
+  // display time zone). Null clears back to inheriting the tenant
+  // system values. This never touches the tenant system settings and
+  // never rewrites execution-relevant state (already-scheduled work
+  // keeps the values it captured at creation).
+  @Put('profile/locale')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  async updateLocale(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
+    const input = parseInput(localeInput, body);
+    return withTenantTransaction(context, async (tx) => {
+      const [updated] = await tx.update(tenantMembers).set({
+        ...(input.language !== undefined && { language: input.language }),
+        ...(input.displayTimeZone !== undefined && { displayTimeZone: input.displayTimeZone }),
+      }).where(and(
+        eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId),
+      )).returning({ language: tenantMembers.language, displayTimeZone: tenantMembers.displayTimeZone });
+      if (!updated) throw new UnauthorizedException('无权限');
+      const [tenant] = await tx.select({ systemLanguage: tenants.systemLanguage, timeZone: tenants.timeZone })
+        .from(tenants).where(eq(tenants.id, context.tenantId));
+      return {
+        language: updated.language ?? tenant.systemLanguage,
+        systemLanguage: tenant.systemLanguage,
+        timeZone: updated.displayTimeZone ?? tenant.timeZone,
+        displayTimeZone: updated.displayTimeZone,
+        systemTimeZone: tenant.timeZone,
       };
     });
   }

@@ -701,6 +701,27 @@
       "when": 1796271600014,
       "tag": "0099_organization_reservations",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1796271600015,
+      "tag": "0100_tenant_branding",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1796271600016,
+      "tag": "0101_tenant_locale",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1796271600017,
+      "tag": "0102_mail_send_failures",
+      "breakpoints": true
     }
   ]
 }

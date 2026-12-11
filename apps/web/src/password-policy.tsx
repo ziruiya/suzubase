@@ -1,6 +1,7 @@
 import { useLanguage } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, json, message, type Session } from './api';
+import { TenantBrand, tenantIdFromToken } from './branding';
 
 // Batch2-A X-S3: tenant password policy panel (Directory tab) and the
 // restricted-session password change screen shown after login.
@@ -163,7 +164,7 @@ export function ChangePasswordRequired({ token, reason, onChanged, onCancel }: {
   }
   return <main className="login">
     <section className="panel stack">
-      <div className="brand"><span aria-hidden="true">S</span> SuzuBase</div>
+      <TenantBrand tenantId={tenantIdFromToken(token)} />
       <h1>{t('xs3ChangeTitle')}</h1>
       <p role="status">{reason === 'expired' ? t('xs3ReasonExpired') : t('xs3ReasonMustChange')}</p>
       <form className="stack" onSubmit={(event) => void submit(event)}>

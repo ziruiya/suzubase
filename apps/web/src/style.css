@@ -249,3 +249,7 @@ legend { font-weight: 600; padding: 0 .4rem; }
 .designed-list .view-columns { display: flex; flex-wrap: nowrap; gap: .6rem; }
 .designed-list .view-columns > div { flex-shrink: 0; max-width: none; overflow-wrap: anywhere; }
 .designed-list .list-totals { padding: .8rem calc(.85rem + 1px); border-top: 2px solid var(--line, #d8dee7); margin: 0; }
+
+/* B2-C X-S4 tenant branding */
+.brand-logo { max-height: 40px; max-width: 220px; object-fit: contain; }
+.brand-preview { max-width: 320px; max-height: 160px; object-fit: contain; }

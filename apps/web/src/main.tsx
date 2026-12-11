@@ -1,5 +1,6 @@
 import { RecordList, recordTitle, type ListPage, type ListTotals } from './record-list';
 import { LanguageProvider, LanguageSwitcher, localizedField, useLanguage } from './i18n';
+import { TenantBrand, usePublicBranding } from './branding';
 import { CsvExport } from './csv-export';
 import { formatDecimal } from './decimal-format';
 import { categoryPath, fieldContract, isRecordInput, type FormLayout, type RecordData, type RecordResponse } from '@suzubase/shared-types';
@@ -97,14 +98,24 @@ function useNarrow() {
 }
 
 function Login({ onLogin, notice }: { onLogin: (session: Session) => void; notice: string }) {
-  const { t } = useLanguage();
+  const { t, choose } = useLanguage();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [challenge, setChallenge] = useState(false);
   // Batch2-A X-S3: a restricted (password-change-only) session.
   const [restricted, setRestricted] = useState<{ token: string; reason: 'must_change' | 'expired' }>();
+  // B2-C X-S4: an optional ?tenant= hint lets the login page render the
+  // tenant's own branding before any session exists.
+  const loginTenantHint = new URLSearchParams(location.search).get('tenant') ?? undefined;
+  const loginBranding = usePublicBranding(loginTenantHint);
   async function complete(accessToken: string) {
     const profile = await api<Profile>('/auth/profile', accessToken);
+    // B2-C X-M1-L: the member's profile language is the initial UI
+    // language until the user picks one explicitly (stored preference
+    // always wins).
+    try {
+      if (!localStorage.getItem('suzubase.language') && profile.language) choose(profile.language);
+    } catch { /* Storage may be unavailable. */ }
     onLogin({ token: accessToken, profile, draftAllowed: { current: true } });
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -139,9 +150,11 @@ function Login({ onLogin, notice }: { onLogin: (session: Session) => void; notic
         onCancel={() => { setRestricted(undefined); setChallenge(false); }} />
     </Suspense>;
   }
-  return <main className="login">
+  return <main className="login" style={loginBranding?.backgroundUrl
+    ? { backgroundImage: `url(/api${loginBranding.backgroundUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }
+    : undefined}>
     <section className="panel stack">
-      <div className="brand"><span aria-hidden="true">S</span> SuzuBase</div>
+      <TenantBrand tenantId={loginTenantHint} />
       <h1>{t('f1Login')}</h1>
       <LanguageSwitcher />
       {notice && <p role="status">{notice}</p>}
@@ -799,7 +812,7 @@ function Root() {
   return session ? <>
     {session.profile.sampleGuest && <SampleWatermark />}
     <header className="top"><div className="top-inner inline spread">
-      <button className="brand" onClick={() => { setCurrent(undefined); setSpaceId(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); setGlobalSearch(undefined); }}><span aria-hidden="true">S</span> SuzuBase</button>
+      <TenantBrand tenantId={session.profile.tenantId} onHome={() => { setCurrent(undefined); setSpaceId(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); setGlobalSearch(undefined); }} />
       <form className="global-search-form" onSubmit={(event) => {
         event.preventDefault();
         const value = String(new FormData(event.currentTarget).get('q') ?? '').trim();

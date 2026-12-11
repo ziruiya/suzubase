@@ -2,6 +2,7 @@ import { useLanguage } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, appPath, ApiError, json, message, type Session } from './api';
 import { PasswordPolicyPanel } from './password-policy';
+import { BrandingPanel } from './branding-settings';
 import { SamlPanel } from './saml';
 import { SecureAccessPanel } from './secure-access';
 import { BasicGatePanel } from './basic-gate';
@@ -23,7 +24,7 @@ interface DirectoryMember {
 }
 
 export interface DirectoryData {
-  settings: { timeZone: string; localDrafts: boolean; allowAppCreation: boolean; passwordMinimum: number; passwordComplexity: boolean; notificationEmailDisabled: boolean };
+  settings: { timeZone: string; localDrafts: boolean; allowAppCreation: boolean; passwordMinimum: number; passwordComplexity: boolean; notificationEmailDisabled: boolean; systemLanguage: 'ja' | 'zh' };
   members: DirectoryMember[];
   organizations: { id: string; name: string; parentId: string | null }[];
   groups: { id: string; name: string }[];
@@ -204,8 +205,36 @@ const directoryTabs = {
   "OAuth clients": 'f1OAuthClients',
   "Connected apps": 'f1ConnectedApps',
   "Transfer exceptions": 'b2bTransferExceptions',
+  "Branding": 'b2cBranding',
   "Tenant settings": 'f1TenantSettings',
 } as const;
+
+// B2-C X-M1-P: platform mail status + send failure history (read-only).
+function MailStatusPanel({ token }: { token: string }) {
+  const { t } = useLanguage();
+  const [status, setStatus] = useState<{ mode: string; host: string | null; port: number | null; from: string | null; relayAuthorized: boolean | null }>();
+  const [failures, setFailures] = useState<{ id: string; recipient: string; attemptedAt: string; server: string; error: string }[]>([]);
+  useEffect(() => {
+    api<typeof status>('/tenant/mail-settings', token).then(setStatus).catch(() => undefined);
+    api<{ failures: typeof failures }>('/tenant/mail-failures', token).then((value) => setFailures(value.failures)).catch(() => undefined);
+  }, [token]);
+  return <fieldset className="panel stack">
+    <legend>{t('b2cMailTitle')}</legend>
+    {status && <>
+      <p>{t('b2cMailMode')}: {status.mode}</p>
+      <p>{t('b2cMailFrom')}: {status.from ?? '-'}</p>
+      <p>{t('b2cMailServer')}: {status.host ? `${status.host}:${status.port}` : '-'}</p>
+      <p>{t('b2cMailAuthorized')}: {status.relayAuthorized === null ? t('b2cMailAuthorizedUnknown')
+        : status.relayAuthorized ? t('b2cMailAuthorizedYes') : t('b2cMailAuthorizedNo')}</p>
+    </>}
+    <h3>{t('b2cMailFailures')}</h3>
+    {failures.length === 0 ? <p>{t('b2cMailNoFailures')}</p> : <ul>
+      {failures.map((failure) => <li key={failure.id}>
+        {failure.attemptedAt} · {t('b2cMailRecipient')}: {failure.recipient} · {failure.server} · {t('b2cMailError')}: {failure.error}
+      </li>)}
+    </ul>}
+  </fieldset>;
+}
 
 export function Directory({ session, back }: { session: Session; back: () => void }) {
   const { t } = useLanguage();
@@ -324,16 +353,20 @@ export function Directory({ session, back }: { session: Session; back: () => voi
       {tab === 'OAuth clients' && <OAuthClientsPanel session={session} />}
       {tab === 'Connected apps' && <OAuthGrantsPanel session={session} />}
       {tab === 'Transfer exceptions' && <TransferExceptionsPanel token={token} members={directory.members} run={run} />}
+      {tab === 'Branding' && <BrandingPanel session={session} />}
       {tab === 'Tenant settings' && <Form onSubmit={(data) => mutate('settings', 'PUT', {
         timeZone: data.get('timeZone'), localDrafts: data.has('localDrafts'), allowAppCreation: data.has('allowAppCreation'),
-        notificationEmailDisabled: data.has('notificationEmailDisabled'),
+        notificationEmailDisabled: data.has('notificationEmailDisabled'), systemLanguage: data.get('systemLanguage'),
       })}>
         <label>{t('f1TimeZone')} <input name="timeZone" defaultValue={directory.settings.timeZone} required /></label>
+        <label>{t('b2cSystemLanguage')} <select name="systemLanguage" defaultValue={directory.settings.systemLanguage ?? 'ja'}>
+          <option value="ja">日本語</option><option value="zh">简体中文</option></select></label>
         <label className="option"><input name="localDrafts" type="checkbox" defaultChecked={directory.settings.localDrafts} /> {t('f1LocalDrafts')}</label>
         <label className="option"><input name="allowAppCreation" type="checkbox" defaultChecked={directory.settings.allowAppCreation} /> {t('f1MembersMayCreateApps')}</label>
         <label className="option"><input name="notificationEmailDisabled" type="checkbox" defaultChecked={directory.settings.notificationEmailDisabled} /> {t('f1DisableTenantEmail')}</label>
         <button>{t('f1SaveTenantSettings')}</button>
       </Form>}
+      {tab === 'Tenant settings' && <MailStatusPanel token={token} />}
     </fieldset>}
   </section>;
 }
