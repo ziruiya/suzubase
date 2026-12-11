@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
 import { NotFoundException } from '@nestjs/common';
-import { and, eq, isNull, notifications, outbox, recordEvents, records, sql, tenantMembers, tenants, users,
+import { and, eq, isNull, mailSendFailures, notifications, outbox, recordEvents, records, sql, tenantMembers, tenants, users,
   withTenantTransaction, type TenantContext } from '@suzubase/db';
 import { AppSchemaService } from './app-schema';
 import { AuthorizationService } from './authorization';
@@ -56,10 +56,45 @@ export interface NotificationEmailContent {
   html?: string;
 }
 
+// B2-C X-M1-P: the platform sender runs in Relay mode only -- tenants
+// never relay through their own servers on this path (a tenant's own
+// SMTP is X-M1-S, a separate frozen item). The platform operator
+// declares the From domains authorized for the relay in
+// MAIL_AUTHORIZED_FROM_DOMAINS after confirming SPF / DKIM / DMARC
+// alignment for them (docs/system-mail.md); when the allowlist is set
+// and the configured From domain is not on it, no sender is built and
+// the worker logs the misconfiguration instead of sending mail that
+// would fail authentication downstream.
+export function platformMailConfig() {
+  const { SMTP_HOST, SMTP_FROM } = process.env;
+  const port = Number(process.env.SMTP_PORT ?? '587');
+  const authorizedDomains = (process.env.MAIL_AUTHORIZED_FROM_DOMAINS ?? '')
+    .split(',').map((domain) => domain.trim().toLowerCase()).filter(Boolean);
+  let fromDomain: string | undefined;
+  if (SMTP_FROM) {
+    const match = /@([^@>\s]+)>?$/.exec(SMTP_FROM.trim());
+    fromDomain = match?.[1]?.toLowerCase();
+  }
+  const relayAuthorized = authorizedDomains.length === 0 ? null
+    : Boolean(fromDomain && authorizedDomains.includes(fromDomain));
+  return {
+    mode: 'platform-relay' as const,
+    host: SMTP_HOST ?? null,
+    port: SMTP_HOST ? port : null,
+    from: SMTP_FROM ?? null,
+    fromDomain: fromDomain ?? null,
+    relayAuthorized,
+  };
+}
+
 export function smtpSender() {
   const { SMTP_HOST, SMTP_FROM, SMTP_USER, SMTP_PASSWORD } = process.env;
   if (!SMTP_HOST || !SMTP_FROM) return undefined;
-  const port = Number(process.env.SMTP_PORT ?? '587');
+  const config = platformMailConfig();
+  if (config.relayAuthorized === false) {
+    throw new Error(`Platform relay is not authorized for sender domain ${config.fromDomain ?? '(unknown)'}`);
+  }
+  const port = config.port!;
   if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new Error('Invalid SMTP_PORT');
   const secure = port === 465;
   const transport = nodemailer.createTransport({
@@ -68,7 +103,7 @@ export function smtpSender() {
     connectionTimeout: 5000, greetingTimeout: 5000, socketTimeout: 10000,
     disableFileAccess: true, disableUrlAccess: true,
   });
-  return (email: string, deliveryId: string, content?: NotificationEmailContent) => transport.sendMail({
+  const send = (email: string, deliveryId: string, content?: NotificationEmailContent) => transport.sendMail({
     from: SMTP_FROM, to: email,
     subject: content?.subject ?? 'SuzuBase notification',
     text: content?.text ?? 'Open SuzuBase to view your notification.',
@@ -77,6 +112,9 @@ export function smtpSender() {
     // mail retries of one logical notification can never duplicate a send.
     messageId: '<' + deliveryId + '@suzubase.local>',
   });
+  // B2-C X-M1-P: the send-failure history names the sending server; the
+  // worker reads it off the sender instead of re-reading configuration.
+  return Object.assign(send, { server: `${SMTP_HOST}:${port}`, from: SMTP_FROM });
 }
 
 const auth = new AuthorizationService();
@@ -159,7 +197,15 @@ export async function deliverNotificationEmail(context: TenantContext, send: Non
       try {
         await send(row.email, row.id, content);
         await tx.update(notifications).set({ emailState: 'sent', emailAttempts: attempts }).where(scope);
-      } catch {
+      } catch (error) {
+        // B2-C X-M1-P: every failed attempt lands in the tenant's send
+        // failure history (recipient, time, server, error) in the same
+        // transaction as the retry bookkeeping.
+        await tx.insert(mailSendFailures).values({
+          tenantId: context.tenantId, notificationId: row.id, recipient: row.email,
+          server: (send as { server?: string }).server ?? 'unknown',
+          error: (error instanceof Error ? error.message : String(error)).slice(0, 500),
+        });
         await tx.update(notifications).set({
           emailState: attempts >= 5 ? 'failed' : 'pending', emailAttempts: attempts,
           emailNextAt: sql`clock_timestamp() + (${2 ** attempts} * interval '1 minute')`,

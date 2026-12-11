@@ -9,11 +9,12 @@ import {
   spaceFiles, spaceMembers, spaceTemplates, spaceTopics, spaces, sql, tenantAuditEvents, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users, workflowAssignments, type TenantContext, type TenantTransaction, withTenantTransaction,
   inArray, memberTransferExceptions, oauthAuthorizationCodes, directoryTokens, directoryScopes, apiTokenHash, type DirectoryScope,
   scimConnectors, scimTokens, scimUsers, memberLocalLoginInvitations, findLocalLoginInvitation,
-  or, lt, lte, organizationReservations, type OrganizationReservationBaseline, type OrganizationReservationOperation,
+  or, lt, lte, organizationReservations, mailSendFailures, type OrganizationReservationBaseline, type OrganizationReservationOperation,
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { requestDirectoryReprojection, requestFieldTypeReprojection } from './search-reprojection';
+import { platformMailConfig } from './notification-worker';
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, isDirectoryToken, isScimToken, SessionGuard } from './identity';
 import { identifier, parseInput, postgresErrorCode } from './validation';
@@ -247,6 +248,27 @@ export class TenantAdminService {
         await requestFieldTypeReprojection(tx, context, 'datetime', 'tenant-timezone');
       }
       return settings;
+    });
+  }
+
+  // B2-C X-M1-P: platform mail status + send failure history. The
+  // history is the official one-month / last-10 window; the status view
+  // shows the platform Relay configuration (never credentials).
+  mailSettings() {
+    return platformMailConfig();
+  }
+
+  mailFailures(context: TenantContext) {
+    return this.run(context, async (tx) => {
+      const rows = await tx.select({
+        id: mailSendFailures.id, notificationId: mailSendFailures.notificationId,
+        recipient: mailSendFailures.recipient, attemptedAt: mailSendFailures.attemptedAt,
+        server: mailSendFailures.server, error: mailSendFailures.error,
+      }).from(mailSendFailures).where(and(
+        eq(mailSendFailures.tenantId, context.tenantId),
+        sql`${mailSendFailures.attemptedAt} >= clock_timestamp() - interval '1 month'`,
+      )).orderBy(sql`${mailSendFailures.attemptedAt} DESC`).limit(10);
+      return { failures: rows };
     });
   }
 
@@ -2581,6 +2603,16 @@ export class TenantAdminController {
   @Put('settings')
   settings(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
     return this.admin.settings(context, parseInput(policy, body));
+  }
+
+  @Get('mail-settings')
+  mailSettings() {
+    return this.admin.mailSettings();
+  }
+
+  @Get('mail-failures')
+  mailFailures(@AuthenticatedTenant() context: TenantContext) {
+    return this.admin.mailFailures(context);
   }
 
   @Post('users')

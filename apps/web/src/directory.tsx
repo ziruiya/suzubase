@@ -209,6 +209,33 @@ const directoryTabs = {
   "Tenant settings": 'f1TenantSettings',
 } as const;
 
+// B2-C X-M1-P: platform mail status + send failure history (read-only).
+function MailStatusPanel({ token }: { token: string }) {
+  const { t } = useLanguage();
+  const [status, setStatus] = useState<{ mode: string; host: string | null; port: number | null; from: string | null; relayAuthorized: boolean | null }>();
+  const [failures, setFailures] = useState<{ id: string; recipient: string; attemptedAt: string; server: string; error: string }[]>([]);
+  useEffect(() => {
+    api<typeof status>('/tenant/mail-settings', token).then(setStatus).catch(() => undefined);
+    api<{ failures: typeof failures }>('/tenant/mail-failures', token).then((value) => setFailures(value.failures)).catch(() => undefined);
+  }, [token]);
+  return <fieldset className="panel stack">
+    <legend>{t('b2cMailTitle')}</legend>
+    {status && <>
+      <p>{t('b2cMailMode')}: {status.mode}</p>
+      <p>{t('b2cMailFrom')}: {status.from ?? '-'}</p>
+      <p>{t('b2cMailServer')}: {status.host ? `${status.host}:${status.port}` : '-'}</p>
+      <p>{t('b2cMailAuthorized')}: {status.relayAuthorized === null ? t('b2cMailAuthorizedUnknown')
+        : status.relayAuthorized ? t('b2cMailAuthorizedYes') : t('b2cMailAuthorizedNo')}</p>
+    </>}
+    <h3>{t('b2cMailFailures')}</h3>
+    {failures.length === 0 ? <p>{t('b2cMailNoFailures')}</p> : <ul>
+      {failures.map((failure) => <li key={failure.id}>
+        {failure.attemptedAt} · {t('b2cMailRecipient')}: {failure.recipient} · {failure.server} · {t('b2cMailError')}: {failure.error}
+      </li>)}
+    </ul>}
+  </fieldset>;
+}
+
 export function Directory({ session, back }: { session: Session; back: () => void }) {
   const { t } = useLanguage();
   const [directory, setDirectory] = useState<DirectoryData>();
@@ -339,6 +366,7 @@ export function Directory({ session, back }: { session: Session; back: () => voi
         <label className="option"><input name="notificationEmailDisabled" type="checkbox" defaultChecked={directory.settings.notificationEmailDisabled} /> {t('f1DisableTenantEmail')}</label>
         <button>{t('f1SaveTenantSettings')}</button>
       </Form>}
+      {tab === 'Tenant settings' && <MailStatusPanel token={token} />}
     </fieldset>}
   </section>;
 }

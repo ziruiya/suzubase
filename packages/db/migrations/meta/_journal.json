@@ -715,6 +715,13 @@
       "when": 1796271600016,
       "tag": "0101_tenant_locale",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1796271600017,
+      "tag": "0102_mail_send_failures",
+      "breakpoints": true
     }
   ]
 }

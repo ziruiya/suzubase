@@ -2523,6 +2523,23 @@ export const userDeviceCertificates = pgTable('user_device_certificates', {
 // Batch2-A seg4 X-S2: BASIC perimeter gate (shared secret, NOT user
 // authentication). Only the salted scrypt hash of the system-generated
 // secret is stored; there is no plaintext column.
+// B2-C X-M1-P (migration 0102): platform-relay send failure history.
+// One row per failed send attempt; the tenant view reads the last 10
+// rows within one month.
+export const mailSendFailures = pgTable('mail_send_failures', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  notificationId: uuid('notification_id'),
+  recipient: text().notNull(),
+  attemptedAt: time('attempted_at').notNull().defaultNow(),
+  server: text().notNull(),
+  error: text().notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }),
+  index('mail_send_failures_recent_idx').on(t.tenantId, t.attemptedAt),
+]);
+
 // B2-C X-S4 (migration 0100): tenant branding asset metadata (logo /
 // login background). Bytes live in file storage under a branding key;
 // only raster formats are ever accepted (PNG / JPEG / WebP, never SVG).
