@@ -212,7 +212,7 @@ export async function verifyDirectoryToken(token: string) {
 }
 
 // B2-B seg3 (X-S6): SCIM token (sbs1_) verification. Current DB state on
-// every request via the definer function (migration 0094); the acting user
+// every request via the definer function (migration 0098); the acting user
 // is the issuing administrator, the connector is the provisioning identity.
 export async function verifyScimToken(token: string) {
   const result = await pool.query<TenantContext & { tokenId: string; connectorId: string; connectorName: string }>(

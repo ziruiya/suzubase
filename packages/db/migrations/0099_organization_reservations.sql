@@ -1,4 +1,4 @@
--- 0095: B2-B segment 4 (X-S8 organization advance scheduling; contract ②).
+-- 0099: B2-B segment 4 (X-S8 organization advance scheduling; contract ②).
 --
 -- One scheduled organization change set per tenant: a baseline snapshot of
 -- the organization tree and member relations taken at creation, a structured

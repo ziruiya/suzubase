@@ -1,4 +1,4 @@
--- 0093: B2-B segment 2 (X-S5 User API, contract ②) -- directory API on the
+-- 0097: B2-B segment 2 (X-S5 User API, contract ②) -- directory API on the
 -- existing TenantAdminService write channel.
 --
 -- 1. External codes (closure ①): organizations and member groups gain a

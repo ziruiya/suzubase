@@ -1,4 +1,4 @@
--- 0092: B2-B segment 1 (contract ② foundation) -- member deactivation
+-- 0096: B2-B segment 1 (contract ② foundation) -- member deactivation
 -- three-state machine (U-01 ruling: access revocation is separated from the
 -- business-responsibility handover).
 --

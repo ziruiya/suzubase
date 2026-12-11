@@ -1,4 +1,4 @@
--- 0094: B2-B segment 3 (X-S6 SCIM 2.0, Users only; contract ① / ②).
+-- 0098: B2-B segment 3 (X-S6 SCIM 2.0, Users only; contract ① / ②).
 --
 -- 1. Identity-provisioning connector permission (closure ③): only a tenant
 --    administrator who also holds this explicit permission may issue,

@@ -26,7 +26,7 @@ export const organizations = pgTable('organizations', {
   id: uuid().notNull().defaultRandom(),
   name: text().notNull(),
   parentId: uuid('parent_id'),
-  // B2-B seg2 (X-S5, migration 0093): tenant-unique external code; a
+  // B2-B seg2 (X-S5, migration 0097): tenant-unique external code; a
   // locator only -- internal references stay on the immutable id.
   code: text().notNull().default(sql`(gen_random_uuid())::text`),
 }, (t) => [
@@ -66,11 +66,11 @@ export const tenantMembers = pgTable('tenant_members', {
   notificationDesktopEnabled: boolean('notification_desktop_enabled').notNull().default(false),
   notificationEmailScope: text('notification_email_scope').$type<'all' | 'direct'>().notNull().default('all'),
   notificationEmailFormat: text('notification_email_format').$type<'text' | 'html'>().notNull().default('text'),
-  // B2-B seg1 (U-01, migration 0092): three-state deactivation. disabledAt
+  // B2-B seg1 (U-01, migration 0096): three-state deactivation. disabledAt
   // stays the access-revocation marker; status = 'active' iff disabledAt IS NULL.
   status: text().$type<MemberStatus>().notNull().default('active'),
   transfereeUserId: uuid('transferee_user_id'),
-  // B2-B seg3 (X-S6 closure ③, migration 0094): explicit identity-provisioning
+  // B2-B seg3 (X-S6 closure ③, migration 0098): explicit identity-provisioning
   // connector permission; never implied by isAdmin.
   canManageProvisioning: boolean('can_manage_provisioning').notNull().default(false),
 }, (t) => [
@@ -1326,7 +1326,7 @@ export const memberGroups = pgTable('member_groups', {
   tenantId: tenantId(),
   id: uuid().notNull().defaultRandom(),
   name: text().notNull(),
-  // B2-B seg2 (X-S5, migration 0093): tenant-unique external code.
+  // B2-B seg2 (X-S5, migration 0097): tenant-unique external code.
   code: text().notNull().default(sql`(gen_random_uuid())::text`),
 }, (t) => [primaryKey({ columns: [t.tenantId, t.id] }), unique('member_groups_tenant_code_unique').on(t.tenantId, t.code)]);
 
@@ -2123,7 +2123,7 @@ export const tenantAuditEvents = pgTable('tenant_audit_events', {
   primaryKey({ columns: [t.tenantId, t.id] }),
 ]);
 
-// B2-B seg1 (U-01, migration 0092): management exception queue for
+// B2-B seg1 (U-01, migration 0096): management exception queue for
 // responsibility items of a deactivated member that could not be handed over
 // automatically. The original responsible subject is kept as-is.
 export const memberTransferExceptions = pgTable('member_transfer_exceptions', {
@@ -2364,7 +2364,7 @@ export const oauthConsentTransactions = pgTable('oauth_consent_transactions', {
   primaryKey({ columns: [t.tenantId, t.id] }),
 ]);
 
-// B2-B seg2 (X-S5 closure ④, migration 0093): directory management
+// B2-B seg2 (X-S5 closure ④, migration 0097): directory management
 // credential (sbd1_). Independent credential type with fixed scopes.
 export const directoryScopes = [
   'directory.users.read', 'directory.users.write', 'directory.organizations.read', 'directory.organizations.write',
@@ -2410,7 +2410,7 @@ export const directoryCsvJobs = pgTable('directory_csv_jobs', {
   primaryKey({ columns: [t.tenantId, t.id] }),
 ]);
 
-// B2-B seg3 (X-S6 SCIM, migration 0094): provisioning connectors, the
+// B2-B seg3 (X-S6 SCIM, migration 0098): provisioning connectors, the
 // independent SCIM credential (sbs1_), the SCIM identity binding and the
 // local sign-in invitation of externally managed members.
 export const scimConnectors = pgTable('scim_connectors', {
@@ -2475,7 +2475,7 @@ export const memberLocalLoginInvitations = pgTable('member_local_login_invitatio
 ]);
 
 
-// B2-B seg4 (X-S8, migration 0095): organization advance scheduling. One
+// B2-B seg4 (X-S8, migration 0099): organization advance scheduling. One
 // active reservation per tenant (partial unique index in the migration).
 // baseline = snapshot of the organization tree + member relations at
 // creation; operations = the structured change set edited while DRAFT.

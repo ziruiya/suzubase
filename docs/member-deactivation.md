@@ -6,7 +6,7 @@ for member deactivation. Code: `apps/api/src/tenant-admin.ts`
 (`TenantAdminService.disable` / `revokeAccess` / `transferResponsibilities` /
 `resolveTransfer` / `reactivate` / `transferExceptions`),
 `apps/api/src/member-deactivation.ts` (settlement shared with the workflow
-runtime), migration `packages/db/migrations/0092_member_deactivation_states.sql`.
+runtime), migration `packages/db/migrations/0096_member_deactivation_states.sql`.
 Tests: `packages/db/test/b2b-seg1-deactivation.test.cjs`,
 `packages/db/test/b2b-seg1b-redaction.test.cjs`,
 `test/browser/b2b-seg1-deactivation.test.cjs`.
