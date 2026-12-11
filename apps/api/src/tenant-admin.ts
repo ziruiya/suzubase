@@ -1462,9 +1462,13 @@ export class TenantAdminService {
         filter.groupId ? sql`EXISTS (SELECT 1 FROM ${groupMembers} WHERE ${groupMembers.tenantId} = ${users.tenantId}
           AND ${groupMembers.userId} = ${users.id} AND ${groupMembers.groupId} = ${filter.groupId})` : undefined))
       .orderBy(users.loginName, users.id).offset(filter.offset ?? 0).limit(filter.size ?? 100);
+    // Deterministic group order (code, then id): without it the order is the
+    // heap order, i.e. the random-UUID insertion order of setUserGroupsTx,
+    // and the user_groups CSV export / User API reply would flip between runs.
     const memberships = rows.length ? await tx.select({ userId: groupMembers.userId, id: memberGroups.id, code: memberGroups.code })
       .from(groupMembers).innerJoin(memberGroups, and(eq(memberGroups.tenantId, groupMembers.tenantId), eq(memberGroups.id, groupMembers.groupId)))
-      .where(and(eq(groupMembers.tenantId, context.tenantId), inArray(groupMembers.userId, rows.map(({ id }) => id)))) : [];
+      .where(and(eq(groupMembers.tenantId, context.tenantId), inArray(groupMembers.userId, rows.map(({ id }) => id))))
+      .orderBy(memberGroups.code, memberGroups.id) : [];
     return rows.map(({ organizationId, organizationCode, canCreateApps, canManageRecycleBin, canReadArchivedFields, ...row }) => ({
       ...row, valid: row.status === 'active',
       primaryOrganization: organizationId ? { id: organizationId, code: organizationCode! } : null,
