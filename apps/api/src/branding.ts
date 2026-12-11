@@ -204,6 +204,29 @@ export class BrandingService {
   }
 }
 
+const assetSchema = z.object({
+  kind: z.enum(['logo', 'background']), contentType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+  byteSize: z.number().int(), width: z.number().int(), height: z.number().int(),
+  sha256: z.string(), updatedAt: z.string(),
+});
+export const brandingHttp = {
+  linkInput,
+  asset: assetSchema,
+  view: z.object({
+    logoLinkUrl: z.string().nullable(), assets: z.array(assetSchema),
+    limits: z.object({
+      logo: z.object({ maxBytes: z.number().int(), maxWidth: z.number().int(), maxHeight: z.number().int() }),
+      background: z.object({ maxBytes: z.number().int(), maxWidth: z.number().int(), maxHeight: z.number().int() }),
+    }),
+  }),
+  removed: z.object({ removed: z.boolean() }),
+  link: z.object({ logoLinkUrl: z.string().nullable() }),
+  publicView: z.object({
+    tenantName: z.string(), logoLinkUrl: z.string().nullable(),
+    logoUrl: z.string().nullable(), backgroundUrl: z.string().nullable(),
+  }),
+};
+
 interface RawRequest { body?: unknown; headers: Record<string, string | string[] | undefined> }
 
 @ApiTags('tenant-branding')

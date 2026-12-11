@@ -179,7 +179,16 @@ const ipPolicyInput = z.strictObject({
 });
 export const tenantHttp = { scimConnectorInput, scimRotateInput, provisioningPermissionInput, localLoginAcceptInput, policy, passwordPolicyInput, passwordPolicyPreviewInput: passwordPolicyShape, newUser, organizationCreate, groupCreate, codeChange, userCodeChange, servicesInput, directoryTokenInput, userPatch, resetInput, transfereeInput, transferInput, exceptionQuery, organization, organizationReservationOperations, organizationReservationSchedule, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput,
   oauthClientCreateInput, oauthClientSummary, oauthClientCreated, oauthClientRotated,
-  oauthClientsReply: z.object({ clients: z.array(oauthClientSummary) }) };
+  oauthClientsReply: z.object({ clients: z.array(oauthClientSummary) }),
+  // B2-C X-M1-P: platform mail status + send failure history replies.
+  mailSettingsReply: z.object({
+    mode: z.literal('platform-relay'), host: z.string().nullable(), port: z.number().int().nullable(),
+    from: z.string().nullable(), fromDomain: z.string().nullable(), relayAuthorized: z.boolean().nullable(),
+  }),
+  mailFailuresReply: z.object({ failures: z.array(z.object({
+    id: identifier, notificationId: identifier.nullable(), recipient: z.string(),
+    attemptedAt: z.string(), server: z.string(), error: z.string(),
+  })) }) };
 
 @Injectable()
 export class TenantAdminService {

@@ -94,6 +94,21 @@ export class ApiErrorShapeFilter implements ExceptionFilter {
       if (typeof body.message === 'string') body.message = localizeMessage(body.message, language);
       return reply.status(status).send(body);
     }
+    // Errors that carry their own HTTP status (e.g. the raw-body
+    // parser's 413) keep it: the stable code is derived from the status
+    // exactly like for HttpExceptions.
+    const carried = exception as { statusCode?: unknown; status?: unknown } | null;
+    const carriedStatus = typeof carried?.statusCode === 'number' ? carried.statusCode
+      : typeof carried?.status === 'number' ? carried.status : undefined;
+    if (carriedStatus !== undefined && carriedStatus >= 400 && carriedStatus < 500) {
+      const language = parseAcceptLanguage(request.headers['accept-language']);
+      return reply.status(carriedStatus).send({
+        statusCode: carriedStatus,
+        code: codeForStatus(carriedStatus),
+        message: localizeMessage(
+          carriedStatus === 413 ? 'Payload too large' : (exception as Error)?.message ?? 'Error', language),
+      });
+    }
     // Unknown failures: log the real error server-side and answer with
     // the stable 500 shape (never leak internals to the client).
     console.error('Unhandled API error on', url, exception);

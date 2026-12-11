@@ -31,7 +31,23 @@ const loginInput = z.strictObject({
 const enrollTotpInput = z.strictObject({ password: passwordInput });
 const changeTotpInput = enrollTotpInput.extend({ factor: factorInput });
 const changePasswordInput = z.strictObject({ currentPassword: passwordInput, newPassword: passwordInput });
-export const authHttp = { loginInput, enrollTotpInput, changeTotpInput, changePasswordInput };
+const localeInput = z.strictObject({
+  language: z.enum(['ja', 'zh']).nullable().optional(),
+  displayTimeZone: z.string().max(64).nullable().optional().refine((value) => {
+    if (value === undefined || value === null) return true;
+    try {
+      return /^[A-Za-z0-9_+/-]+$/.test(value) && Boolean(new Intl.DateTimeFormat('en', { timeZone: value }));
+    } catch {
+      return false;
+    }
+  }),
+});
+
+const localeReply = z.object({
+  language: z.enum(['ja', 'zh']), systemLanguage: z.enum(['ja', 'zh']),
+  timeZone: z.string(), displayTimeZone: z.string().nullable(), systemTimeZone: z.string(),
+});
+export const authHttp = { loginInput, enrollTotpInput, changeTotpInput, changePasswordInput, localeInput, localeReply };
 
 // Batch2-A X-S3: `restricted` marks a password-change-only session. The
 // claim can only narrow a session; the guard additionally re-derives the
@@ -509,17 +525,6 @@ export const AuthenticatedTenant = createParamDecorator(
     context.switchToHttp().getRequest<AuthenticatedRequest>().tenantContext,
 );
 
-const localeInput = z.strictObject({
-  language: z.enum(['ja', 'zh']).nullable().optional(),
-  displayTimeZone: z.string().max(64).nullable().optional().refine((value) => {
-    if (value === undefined || value === null) return true;
-    try {
-      return /^[A-Za-z0-9_+/-]+$/.test(value) && Boolean(new Intl.DateTimeFormat('en', { timeZone: value }));
-    } catch {
-      return false;
-    }
-  }),
-});
 
 @ApiTags('session')
 @ApiBearerAuth()
