@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { createHash, randomBytes, randomUUID } = require('node:crypto');
-const { mkdtempSync, readFileSync } = require('node:fs');
+const { existsSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { Client } = require('pg');
@@ -29,7 +29,25 @@ function rootOnlySpawn(args, options) {
   }
   try {
     require('node:child_process').execFileSync('sudo', ['-n', 'true'], { stdio: 'ignore' });
-    return spawn('sudo', ['-n', process.execPath, ...args], options);
+    // sudo resets the environment (env_reset), discarding the env handed to
+    // spawn, so the intended child environment (options.env) is re-applied
+    // explicitly via env(1) on the far side of sudo. Without this the CLI
+    // child never sees ADMIN_DATABASE_URL / SUZUBASE_OPS_LOG and exits 2
+    // with "ADMIN_DATABASE_URL is not set" (the GitHub-hosted CI failure).
+    const childEnv = options?.env ?? process.env;
+    const assignments = Object.entries(childEnv)
+      .filter(([, value]) => typeof value === 'string')
+      .map(([key, value]) => `${key}=${value}`);
+    const { env: _childEnv, ...spawnOptions } = options ?? {};
+    // The CLI creates its ops log with mode 0600; created by root (via
+    // sudo) the non-root test process cannot read it back afterwards.
+    // Pre-create it test-owned so the CLI appends to the existing file
+    // (the file lives inside a 0700 mkdtemp dir, so this exposes nothing).
+    const opsLog = childEnv.SUZUBASE_OPS_LOG;
+    if (typeof opsLog === 'string' && opsLog && !existsSync(opsLog)) {
+      writeFileSync(opsLog, '', { mode: 0o644 });
+    }
+    return spawn('sudo', ['-n', 'env', ...assignments, process.execPath, ...args], spawnOptions);
   } catch {
     const error = new Error('root-only test cannot be elevated');
     error.code = 'ROOT_REQUIRED';
