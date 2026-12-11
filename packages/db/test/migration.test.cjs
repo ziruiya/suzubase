@@ -41,11 +41,11 @@ test('all Drizzle migrations run from an empty PostgreSQL database and can be re
       ORDER BY c.relname
     `);
     assert.deepEqual(rows.map(({ relname }) => relname), [
-      'api_tokens', 'app_counters', 'app_customization_resource_versions', 'app_customization_resources', 'app_favorites', 'app_groups', 'app_purge_task_files', 'app_purge_tasks', 'app_versions', 'app_webhook_configs', 'apps', 'auto_number_counters',
+      'api_tokens', 'app_counters', 'app_customization_resource_versions', 'app_customization_resources', 'app_favorites', 'app_groups', 'app_purge_task_files', 'app_purge_tasks', 'app_request_counters_daily', 'app_request_counters_hourly', 'app_request_counters_minute', 'app_versions', 'app_webhook_configs', 'apps', 'auto_number_counters',
       'automation_audit_events', 'automation_cadence_plans', 'automation_cadence_slots', 'automation_date_backfills', 'automation_grants', 'automation_problem_chains', 'automation_rule_versions', 'automation_rules',
       'automation_run_actions', 'automation_runs', 'automation_schedules', 'automation_webhook_attempts', 'automation_webhook_deliveries', 'automation_webhook_endpoints',
       'bulk_delete_tasks', 'chart_snapshots', 'comment_mentions', 'csv_import_mappings', 'csv_jobs', 'deployment_instance', 'directory_csv_jobs', 'directory_tokens', 'export_jobs',
-      'fields', 'file_extractions', 'file_references', 'files', 'group_members', 'guest_file_bindings', 'guest_invitations', 'guest_memberships', 'import_jobs',
+      'fields', 'file_extractions', 'file_references', 'files', 'governance_app_snapshots', 'governance_code_approvals', 'governance_rule_exemptions', 'governance_rules', 'governance_runs', 'governance_violation_events', 'governance_violations', 'governance_weekly_snapshots', 'group_members', 'guest_file_bindings', 'guest_invitations', 'guest_memberships', 'import_jobs',
       'issued_auto_numbers', 'login_credentials', 'login_events', 'mail_send_failures', 'member_groups', 'member_local_login_invitations', 'member_transfer_exceptions',
       'migration_audit_log', 'migration_tokens', 'notifications', 'oauth_authorization_codes', 'oauth_clients', 'oauth_consent_transactions', 'oauth_grants',
       'oauth_tokens', 'organization_reservations', 'organizations', 'outbox', 'password_history', 'permission_audit', 'portal_audit_events',
@@ -53,7 +53,7 @@ test('all Drizzle migrations run from an empty PostgreSQL database and can be re
       'record_search_values', 'record_table_rows', 'record_unique_values', 'record_workflow_state', 'records', 'runtime_indexes', 'saml_authn_requests',
       'saml_identity_links', 'saml_login_handoffs', 'sample_site', 'scim_connectors', 'scim_tokens', 'scim_users', 'search_documents', 'search_index_outbox',
       'search_index_state', 'search_reprojection_tasks', 'space_audit_events', 'space_covers', 'space_file_cleanup_tasks', 'space_files',
-      'space_members', 'space_post_attachments', 'space_templates', 'space_topic_posts', 'space_topic_reactions', 'space_topics', 'spaces', 'table_file_references',
+      'space_members', 'space_post_attachments', 'space_templates', 'space_topic_posts', 'space_topic_reactions', 'space_topics', 'spaces', 'statistics_metering_state', 'table_file_references',
       'tenant_announcements', 'tenant_audit_events', 'tenant_basic_gates', 'tenant_branding_assets', 'tenant_client_ca_anchors', 'tenant_ip_policies', 'tenant_ip_rules', 'tenant_mail_configs', 'tenant_members', 'tenant_saml_configs', 'tenant_saml_idp_certificates', 'tenant_secure_access_configs', 'tenants', 'testrun_actions', 'testrun_records', 'testrun_sessions', 'user_device_certificates', 'users', 'worker_health', 'workflow_actions',
       'workflow_assignments', 'workflow_countersign_decisions', 'workflow_countersign_instances', 'workflow_definitions', 'workflow_events', 'workflow_states',
     ]);

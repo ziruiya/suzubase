@@ -729,6 +729,20 @@
       "when": 1796271600018,
       "tag": "0103_tenant_mail_configs",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1796271600019,
+      "tag": "0105_statistics_metering",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1796271600020,
+      "tag": "0106_governance",
+      "breakpoints": true
     }
   ]
 }

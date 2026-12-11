@@ -155,6 +155,17 @@ export class AuthorizationService {
       this.spaceBoundary(context), this.appAction(context, 'manage'));
   }
 
+  // B2-D X-W8: applications the caller manages, for the statistics
+  // surface. Unlike appManagementScope this deliberately does NOT
+  // filter on activationState -- statistics must report NOT_ACTIVATED
+  // applications too (the U-12 status triple) -- and it excludes
+  // soft-deleted applications. Space boundary and the manage action
+  // keep the official "management authority" semantics.
+  appStatisticsScope(context: TenantContext) {
+    return and(eq(apps.tenantId, context.tenantId), isNull(apps.deletedAt),
+      this.spaceBoundary(context), this.appAction(context, 'manage'));
+  }
+
   async requireRecycleAccess(tx: TenantTransaction, context: TenantContext) {
     const [member] = await tx.select({ allowed: tenantMembers.canManageRecycleBin }).from(tenantMembers)
       .where(this.membership(context));

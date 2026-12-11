@@ -1,7 +1,7 @@
 import { fieldTypes, workflowInstructionsMaxLength, type AclConfiguration, type ApiTokenAction, type AutoNumberConfiguration, type CategoryConfiguration, type FieldChange, type FieldOption, type RecordData, type RecordResponse, type ViewConfiguration, type AppRecordAction, type TextSearchMode, type Formula, type LayoutElement, type FieldDefinition, type FormLayout, type IndexPurpose, type FieldType, type LookupConfiguration, type RelatedConfiguration, type TableConfiguration, type FieldAttributes, type NotificationRule, type NotificationDelivery, type WorkflowCondition, type AssigneeSource, type ViewCondition, type ChartConfiguration } from '@suzubase/shared-types';
 import { sql } from 'drizzle-orm';
 import {
-  bigint, boolean, check, customType, foreignKey, index, integer, jsonb, pgEnum, pgSchema, pgTable, primaryKey, uniqueIndex,
+  bigint, boolean, check, customType, date, foreignKey, index, integer, jsonb, pgEnum, pgSchema, pgTable, primaryKey, uniqueIndex,
   text, timestamp, unique, uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -277,6 +277,13 @@ export const apps = pgTable('apps', {
   draftLayoutRevision: integer('draft_layout_revision').notNull().default(0),
   groupId: uuid('group_id'),
   bulkDeleteEnabled: boolean('bulk_delete_enabled').notNull().default(false),
+  // B2-D X-W8 (migration 0105): creation / last-modification instants
+  // for the statistics surface. Nullable on purpose: rows created
+  // before 0105 have no trustworthy instant and stay NULL (unknown);
+  // the database default stamps new rows and a trigger maintains
+  // updated_at on every UPDATE.
+  createdAt: time('created_at'),
+  updatedAt: time('updated_at'),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.id] }),
   unique().on(t.tenantId, t.code),
@@ -2752,4 +2759,209 @@ export const organizationReservations = pgTable('organization_reservations', {
   primaryKey({ columns: [t.tenantId, t.id] }),
   foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
   check('organization_reservations_status_check', sql`${t.status} IN ('DRAFT','SCHEDULED','APPLYING','APPLIED','FAILED','CANCELED')`),
+]);
+
+// B2-D X-W8 (migration 0105): persistent per-application request
+// metering -- the single statistics store of contract III, shared by
+// the public statistics endpoints and the X-W2 governance analyzer.
+// attribution: 'app' (exactly one application), 'multi' (one request
+// spanning several applications, counted once here and never fanned
+// out) or 'none' (authenticated tenant request without an application
+// context). Non-'app' rows carry the zero UUID in appId.
+export type RequestAttribution = 'app' | 'multi' | 'none';
+export const NO_APP_ID = '00000000-0000-0000-0000-000000000000';
+
+const requestCounterColumns = {
+  tenantId: tenantId(),
+  attribution: text().$type<RequestAttribution>().notNull(),
+  appId: uuid('app_id').notNull().default(NO_APP_ID),
+  bucketStart: time('bucket_start').notNull(),
+  total: bigint('total', { mode: 'bigint' }).notNull().default(sql`0`),
+  succeeded: bigint('succeeded', { mode: 'bigint' }).notNull().default(sql`0`),
+  failed: bigint('failed', { mode: 'bigint' }).notNull().default(sql`0`),
+  throttled: bigint('throttled', { mode: 'bigint' }).notNull().default(sql`0`),
+};
+
+export const appRequestCountersMinute = pgTable('app_request_counters_minute', requestCounterColumns, (t) => [
+  primaryKey({ columns: [t.tenantId, t.attribution, t.appId, t.bucketStart] }),
+  check('app_request_counters_minute_attribution_check', sql`${t.attribution} IN ('app','multi','none')`),
+  check('app_request_counters_minute_app_check', sql`(${t.attribution} = 'app') = (${t.appId} <> '00000000-0000-0000-0000-000000000000'::uuid)`),
+  check('app_request_counters_minute_split_check', sql`${t.total} = ${t.succeeded} + ${t.failed} + ${t.throttled}`),
+]);
+
+export const appRequestCountersHourly = pgTable('app_request_counters_hourly', requestCounterColumns, (t) => [
+  primaryKey({ columns: [t.tenantId, t.attribution, t.appId, t.bucketStart] }),
+  check('app_request_counters_hourly_attribution_check', sql`${t.attribution} IN ('app','multi','none')`),
+  check('app_request_counters_hourly_app_check', sql`(${t.attribution} = 'app') = (${t.appId} <> '00000000-0000-0000-0000-000000000000'::uuid)`),
+  check('app_request_counters_hourly_split_check', sql`${t.total} = ${t.succeeded} + ${t.failed} + ${t.throttled}`),
+]);
+
+export const appRequestCountersDaily = pgTable('app_request_counters_daily', {
+  tenantId: tenantId(),
+  attribution: text().$type<RequestAttribution>().notNull(),
+  appId: uuid('app_id').notNull().default(NO_APP_ID),
+  localDate: date('local_date').notNull(),
+  dayStartUtc: time('day_start_utc').notNull(),
+  timeZone: text('time_zone').notNull(),
+  total: bigint('total', { mode: 'bigint' }).notNull().default(sql`0`),
+  succeeded: bigint('succeeded', { mode: 'bigint' }).notNull().default(sql`0`),
+  failed: bigint('failed', { mode: 'bigint' }).notNull().default(sql`0`),
+  throttled: bigint('throttled', { mode: 'bigint' }).notNull().default(sql`0`),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.attribution, t.appId, t.localDate] }),
+  check('app_request_counters_daily_attribution_check', sql`${t.attribution} IN ('app','multi','none')`),
+  check('app_request_counters_daily_app_check', sql`(${t.attribution} = 'app') = (${t.appId} <> '00000000-0000-0000-0000-000000000000'::uuid)`),
+  check('app_request_counters_daily_split_check', sql`${t.total} = ${t.succeeded} + ${t.failed} + ${t.throttled}`),
+]);
+
+// Per-tenant metering coverage: the first bucket ever persisted.
+// Statistics readers compare it with the requested day window to
+// answer ok / partial / unknown instead of fabricating zeroes for
+// history that was never metered.
+export const statisticsMeteringState = pgTable('statistics_metering_state', {
+  tenantId: tenantId(),
+  coverageStart: time('coverage_start').notNull(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId] }),
+]);
+
+// B2-D X-W2 (migration 0106): application governance analysis store.
+// Preset rule definitions live in code (apps/api governance.ts); a
+// governance_rules row is a tenant override of a preset (same code) or
+// a tenant-defined custom rule. Retention: daily snapshots 90 days,
+// weekly snapshots 52 weeks, violations and their events 365 days.
+export type GovernanceSeverity = 'low' | 'medium' | 'high' | 'critical';
+export type GovernanceRunStatus = 'queued' | 'running' | 'succeeded' | 'partial' | 'failed';
+export type GovernanceViolationStatus = 'open' | 'acknowledged' | 'exempted' | 'resolved';
+
+export const governanceRules = pgTable('governance_rules', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  code: text().notNull(),
+  name: text().notNull(),
+  enabled: boolean().notNull().default(true),
+  severity: text().$type<GovernanceSeverity>().notNull(),
+  definition: jsonb().$type<Record<string, unknown>>().notNull(),
+  scope: jsonb().$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  version: integer().notNull().default(1),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique().on(t.tenantId, t.code),
+  check('governance_rules_severity_check', sql`${t.severity} IN ('low','medium','high','critical')`),
+  check('governance_rules_version_check', sql`${t.version} >= 1`),
+]);
+
+export const governanceRuleExemptions = pgTable('governance_rule_exemptions', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  ruleCode: text('rule_code').notNull(),
+  appId: uuid('app_id'),
+  expiresAt: time('expires_at').notNull(),
+  reason: text().notNull(),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+]);
+
+export const governanceCodeApprovals = pgTable('governance_code_approvals', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  appId: uuid('app_id').notNull(),
+  kind: text().notNull().default('custom-code'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique().on(t.tenantId, t.appId, t.kind),
+]);
+
+export const governanceRuns = pgTable('governance_runs', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  trigger: text().$type<'scheduled' | 'manual'>().notNull(),
+  status: text().$type<GovernanceRunStatus>().notNull().default('queued'),
+  startedAt: time('started_at'),
+  finishedAt: time('finished_at'),
+  analyzerVersion: text('analyzer_version').notNull(),
+  rulesVersion: text('rules_version'),
+  coverage: jsonb().$type<Record<string, unknown>>(),
+  createdBy: uuid('created_by'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  check('governance_runs_trigger_check', sql`${t.trigger} IN ('scheduled','manual')`),
+  check('governance_runs_status_check', sql`${t.status} IN ('queued','running','succeeded','partial','failed')`),
+  uniqueIndex('governance_runs_one_running').on(t.tenantId).where(sql`${t.status} = 'running'`),
+]);
+
+export const governanceAppSnapshots = pgTable('governance_app_snapshots', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  runId: uuid('run_id').notNull(),
+  appId: uuid('app_id').notNull(),
+  metrics: jsonb().$type<Record<string, unknown>>().notNull(),
+  scores: jsonb().$type<Record<string, unknown>>().notNull(),
+  appConfigVersion: integer('app_config_version'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique().on(t.tenantId, t.runId, t.appId),
+  foreignKey({ columns: [t.tenantId, t.runId], foreignColumns: [governanceRuns.tenantId, governanceRuns.id] }),
+]);
+
+export const governanceWeeklySnapshots = pgTable('governance_weekly_snapshots', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  weekStart: date('week_start').notNull(),
+  appId: uuid('app_id').notNull(),
+  metrics: jsonb().$type<Record<string, unknown>>().notNull(),
+  scores: jsonb().$type<Record<string, unknown>>().notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique().on(t.tenantId, t.weekStart, t.appId),
+]);
+
+export const governanceViolations = pgTable('governance_violations', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  ruleCode: text('rule_code').notNull(),
+  appId: uuid('app_id').notNull(),
+  status: text().$type<GovernanceViolationStatus>().notNull().default('open'),
+  severity: text().$type<GovernanceSeverity>().notNull(),
+  firstSeenRunId: uuid('first_seen_run_id'),
+  lastSeenRunId: uuid('last_seen_run_id'),
+  firstSeenAt: time('first_seen_at').notNull(),
+  lastSeenAt: time('last_seen_at').notNull(),
+  resolvedAt: time('resolved_at'),
+  acknowledgedBy: uuid('acknowledged_by'),
+  acknowledgedAt: time('acknowledged_at'),
+  exemptionId: uuid('exemption_id'),
+  detail: jsonb().$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique().on(t.tenantId, t.ruleCode, t.appId),
+  check('governance_violations_status_check', sql`${t.status} IN ('open','acknowledged','exempted','resolved')`),
+  check('governance_violations_severity_check', sql`${t.severity} IN ('low','medium','high','critical')`),
+]);
+
+export const governanceViolationEvents = pgTable('governance_violation_events', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  violationId: uuid('violation_id').notNull(),
+  runId: uuid('run_id'),
+  event: text().notNull(),
+  actorId: uuid('actor_id'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  check('governance_violation_events_event_check', sql`${t.event} IN ('detected','persisted','acknowledged','exempted','resolved','reopened')`),
+  foreignKey({ columns: [t.tenantId, t.violationId], foreignColumns: [governanceViolations.tenantId, governanceViolations.id] }),
 ]);
