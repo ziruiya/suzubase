@@ -321,7 +321,7 @@ describe('Batch2-A seg3 X-S1 Secure Access', () => {
     await enable(ctx);
     await expectCall(404, `/auth/saml/${ctx.tenantId}/login`, { ip: OUTSIDE_IP, fp: device.fingerprint }); // gate passed (SAML unconfigured)
     // Dynamic check alone: membership disabled underneath, certificate row untouched.
-    await adminQuery('UPDATE tenant_members SET disabled_at = now() WHERE tenant_id = $1 AND user_id = $2', [ctx.tenantId, other.userId]);
+    await adminQuery('UPDATE tenant_members SET disabled_at = now(), status = \'inactive\' WHERE tenant_id = $1 AND user_id = $2', [ctx.tenantId, other.userId]);
     const dynamic = await expectCall(403, `/auth/saml/${ctx.tenantId}/login`, { ip: OUTSIDE_IP, fp: otherDevice.fingerprint });
     assert.equal(dynamic.code, 'secure_access_denied');
     const [untouched] = await adminQuery('SELECT revoked_at FROM user_device_certificates WHERE tenant_id = $1 AND id = $2', [ctx.tenantId, otherRow.id]);
@@ -334,7 +334,7 @@ describe('Batch2-A seg3 X-S1 Secure Access', () => {
     assert.equal(audit.detail.revokedCertificates, 1);
     await expectCall(403, `/auth/saml/${ctx.tenantId}/login`, { ip: OUTSIDE_IP, fp: device.fingerprint });
     // Re-enabling the member does not revive the certificate.
-    await adminQuery('UPDATE tenant_members SET disabled_at = NULL WHERE tenant_id = $1 AND user_id = $2', [ctx.tenantId, user.userId]);
+    await adminQuery('UPDATE tenant_members SET disabled_at = NULL, status = \'active\' WHERE tenant_id = $1 AND user_id = $2', [ctx.tenantId, user.userId]);
     await expectCall(403, `/auth/saml/${ctx.tenantId}/login`, { ip: OUTSIDE_IP, fp: device.fingerprint });
   });
 

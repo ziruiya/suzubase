@@ -456,7 +456,7 @@ describe('Batch2-A seg1 U-15 disable revocation', () => {
 
     // Re-enable (no product route exists; done at the data layer, which is
     // exactly the "reactivated member" state the gap was about).
-    await adminQuery('UPDATE tenant_members SET disabled_at = NULL WHERE tenant_id = $1 AND user_id = $2',
+    await adminQuery('UPDATE tenant_members SET disabled_at = NULL, status = \'active\' WHERE tenant_id = $1 AND user_id = $2',
       [admin.tenantId, member.userId]);
     assert.equal((await request(recordsPath, { token: issued.token })).status, 401, 'old API token stays dead');
     assert.equal((await request(recordsPath, { token: oauth.access_token })).status, 401, 'old OAuth access token stays dead');
