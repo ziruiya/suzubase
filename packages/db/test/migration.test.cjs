@@ -52,7 +52,7 @@ test('all Drizzle migrations run from an empty PostgreSQL database and can be re
       'portal_versions', 'portals', 'record_categories', 'record_comments', 'record_create_keys', 'record_events', 'record_references',
       'record_search_values', 'record_table_rows', 'record_unique_values', 'record_workflow_state', 'records', 'runtime_indexes', 'saml_authn_requests',
       'saml_identity_links', 'saml_login_handoffs', 'sample_site', 'scim_connectors', 'scim_tokens', 'scim_users', 'search_documents', 'search_index_outbox',
-      'search_index_state', 'search_reprojection_tasks', 'space_audit_events', 'space_covers', 'space_file_cleanup_tasks', 'space_files',
+      'search_index_state', 'search_reprojection_tasks', 'siem_deliveries', 'siem_destination_state', 'siem_destinations', 'siem_pull_tokens', 'space_audit_events', 'space_covers', 'space_file_cleanup_tasks', 'space_files',
       'space_members', 'space_post_attachments', 'space_templates', 'space_topic_posts', 'space_topic_reactions', 'space_topics', 'spaces', 'statistics_metering_state', 'table_file_references',
       'tenant_announcements', 'tenant_audit_events', 'tenant_basic_gates', 'tenant_branding_assets', 'tenant_client_ca_anchors', 'tenant_ip_policies', 'tenant_ip_rules', 'tenant_mail_configs', 'tenant_members', 'tenant_saml_configs', 'tenant_saml_idp_certificates', 'tenant_secure_access_configs', 'tenants', 'testrun_actions', 'testrun_records', 'testrun_sessions', 'user_device_certificates', 'users', 'worker_health', 'workflow_actions',
       'workflow_assignments', 'workflow_countersign_decisions', 'workflow_countersign_instances', 'workflow_definitions', 'workflow_events', 'workflow_states',

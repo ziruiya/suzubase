@@ -22,6 +22,7 @@ import { basicGateHttp } from './basic-gate-admin';
 import { brandingHttp } from './branding';
 import { statisticsHttp } from './statistics';
 import { governanceHttp } from './governance';
+import { siemHttp } from './siem';
 import { appWebhookHttp, bulkDeleteHttp } from './admin-collab';
 import { workflowRuntimeHttp } from './workflow-runtime';
 import { workflowHttp } from './workflow-definitions';
@@ -501,6 +502,33 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     description: 'B2-D X-W2: revoke a custom-code approval. Tenant administrators only.' } },
   '/api/v1/governance/analysis-runs': { post: { status: 201, reply: governanceHttp.runCreatedReply,
     description: 'B2-D X-W2: queue a manual governance analysis run; the worker executes it under the per-tenant run lock. Tenant administrators only.' } },
+  '/api/v1/siem/destinations': {
+    get: { reply: siemHttp.destinationsReply,
+      description: 'B2-E X-W7: SIEM push destinations (Splunk HEC / Microsoft Sentinel / generic HTTPS JSON). Secrets are write-only: the view reports secretSet, never a value. Tenant administrators only.' },
+    post: { status: 201, body: siemHttp.destinationCreateInput, reply: siemHttp.destinationReply,
+      description: 'B2-E X-W7: create a SIEM destination. The endpoint passes the structural SSRF gate (HTTPS, no private targets; Sentinel must be a real DCE host). startFrom seeds the per-destination fan-out cursor (now, or epoch for a retention backfill). Tenant administrators only.' } },
+  '/api/v1/siem/destinations/{id}': {
+    patch: { body: siemHttp.destinationUpdateInput, reply: siemHttp.destinationReply,
+      description: 'B2-E X-W7: update a destination (secret: absent keeps, null clears, string replaces). Tenant administrators only.' },
+    delete: { reply: siemHttp.deletedReply,
+      description: 'B2-E X-W7: delete a destination; its deliveries cascade. Tenant administrators only.' } },
+  '/api/v1/siem/destinations/{id}/status': { get: { reply: siemHttp.destinationStatusReply,
+    description: 'B2-E X-W7: per-stage delivery counts for one destination. sent / acknowledged / indexed are distinct confirmation layers and are reported distinctly. Tenant administrators only.' } },
+  '/api/v1/siem/destinations/{id}/test': { post: { status: 200, reply: siemHttp.destinationTestReply,
+    description: 'B2-E X-W7: send one synthetic event through the real adapter (never an audit record, never stored as a delivery). For Splunk with acknowledgment enabled, ackConfirmed reports the live indexer acknowledgment. Tenant administrators only.' } },
+  '/api/v1/siem/deliveries': { get: { query: siemHttp.deliveriesQuery, reply: siemHttp.deliveriesReply,
+    description: 'B2-E X-W7: the delivery status surface -- durable per-event delivery rows with stage, attempts and last error. Tenant administrators only.' } },
+  '/api/v1/siem/deliveries/{id}/replay': { post: { status: 200, reply: siemHttp.replayReply,
+    description: 'B2-E X-W7: manually replay a dead, uncertain or permanently failed delivery (the only retry path for uncertain outcomes under the MANUAL_ON_UNCERTAIN policy). Tenant administrators only.' } },
+  '/api/v1/siem/pull-tokens': {
+    get: { reply: siemHttp.pullTokensReply,
+      description: 'B2-E X-W7: SIEM Pull tokens (sba1_); hashes are never read back. Tenant administrators only.' },
+    post: { status: 201, body: siemHttp.pullTokenCreateInput, reply: siemHttp.pullTokenCreatedReply,
+      description: 'B2-E X-W7: issue an sba1_ Pull token. The token value is returned exactly once; it opens only the Pull stream route. Tenant administrators only.' } },
+  '/api/v1/siem/pull-tokens/{id}': { delete: { reply: siemHttp.pullTokenRevokedReply,
+    description: 'B2-E X-W7: revoke a Pull token (effective immediately). Tenant administrators only.' } },
+  '/api/v1/siem/audit-events': { get: { query: siemHttp.pullQuery, reply: siemHttp.pullEventsReply,
+    description: 'B2-E X-W7: the read-only incremental Pull stream of the unified audit event model, (occurred_at, event_id) keyset order with an opaque cursor. Delivery is at-least-once; siem.* events are excluded. Authenticated ONLY by an sba1_ Pull token (closed route mapping in the session guard); sessions and API tokens are refused.' } },
   '/tenant/branding': { get: { reply: brandingHttp.view,
     description: 'B2-C X-S4: the tenant branding view (asset metadata, logo link target, upload limits). Tenant administrators only.' } },
   '/tenant/branding/logo': {

@@ -22,6 +22,7 @@ import { WorkflowRuntimeService } from './workflow-runtime';
 import { TenantAdminService } from './tenant-admin';
 import { rollupStatistics } from './statistics-rollup';
 import { processGovernance } from './governance-worker';
+import { processSiem } from './siem-worker';
 
 function configuredInteger(name: string, fallback: number) {
   const value = Number(process.env[name] ?? fallback);
@@ -221,6 +222,17 @@ async function main() {
         } catch (error) {
           console.error('Automation worker failed', { tenantId: context.tenantId, error });
               noteFailure(context.tenantId, 'automation', error);
+          if (once) process.exitCode = 1;
+        }
+        try {
+          // B2-E X-W7: SIEM fan-out enqueue, delivery and HEC ack polling.
+          const siem = await processSiem(context);
+          if (siem.enqueued || siem.attempted || siem.indexed) {
+            console.info('SIEM delivery', { tenantId: context.tenantId, ...siem });
+          }
+        } catch (error) {
+          console.error('SIEM worker failed', { tenantId: context.tenantId, error });
+          noteFailure(context.tenantId, 'siem', error);
           if (once) process.exitCode = 1;
         }
         try {

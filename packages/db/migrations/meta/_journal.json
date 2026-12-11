@@ -743,6 +743,13 @@
       "when": 1796271600020,
       "tag": "0106_governance",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1796271601020,
+      "tag": "0107_siem",
+      "breakpoints": true
     }
   ]
 }
