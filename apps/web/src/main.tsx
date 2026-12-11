@@ -226,6 +226,10 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   const view = app?.views.some(({ id }) => id === chosenView) ? chosenView : undefined;
   const listRequest = useRef<AbortController | undefined>(undefined);
   const [category, setCategory] = useState<string>();
+  // B2-F X-W9: workflow status-chip filter for the record list. Activating
+  // a chip releases the other list filters (view / category / search),
+  // mirroring the official status-filter linkage.
+  const [statusFilter, setStatusFilter] = useState<string>();
   const [items, setItems] = useState<Item[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [total, setTotal] = useState<string>();
@@ -307,6 +311,19 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     if (category) params.set('category', category);
     const target = app.views.find(({ id }) => id === (view ?? app.defaultId));
     try {
+      if (statusFilter) {
+        const chipParams = new URLSearchParams({ workflowState: statusFilter });
+        if (after) chipParams.set('after', after);
+        const result = await api<ListPage>(root + '?' + chipParams, token, { signal });
+        if (signal.aborted) return;
+        setItems((previous) => after ? [...previous, ...result.items] : result.items);
+        setCursor(result.nextCursor);
+        setSummary([]);
+        if (!result.nextCursor) {
+          setTotal(String((after ? items.length : 0) + result.items.length));
+        } else if (!after) setTotal(undefined);
+        return;
+      }
       if (search) {
         const output = await api<{ items: Item[]; count: string; totals?: ListTotals }>(root + '/search?' + new URLSearchParams({
           ...search, ...(view && { view }), ...(target?.list && category && { category }),
@@ -343,7 +360,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   useEffect(() => {
     if (screen === 'list' && app) void load();
     return () => listRequest.current?.abort();
-  }, [app, screen, view, search, category]);
+  }, [app, screen, view, search, category, statusFilter]);
 
   async function open(id: string, where: 'detail' | 'edit' = 'detail') {
     setError(''); setHistory(undefined); setArchive(undefined);
@@ -602,6 +619,20 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       {app.workflowStates.length > 0 && <div className="inline">
         <button type="button" onClick={() => setScreen('tasks')}>{t('f1MyTasks')}</button>
         {app.can.manage && <button type="button" onClick={() => setScreen('unassigned')}>{t('f1UnassignedRecords')}</button>}
+      </div>}
+      {app.workflowStates.length > 0 && <div className="inline workflow-status-filter" role="group" aria-label={t('f1WorkflowStatusFilter')}>
+        <span>{t('viewWorkflow')}</span>
+        {app.workflowStates.map(({ code, name }) => <button type="button" key={code}
+          aria-pressed={statusFilter === code} className={statusFilter === code ? 'primary' : undefined}
+          onClick={() => {
+            if (statusFilter === code) { setStatusFilter(undefined); return; }
+            // B2-F X-W9: choosing a status releases the existing list
+            // filters, per the official status-filter linkage.
+            setSearch(undefined);
+            setCategory(undefined);
+            setView(undefined);
+            setStatusFilter(code);
+          }}>{name}</button>)}
       </div>}
       <div className="heading inline spread">
         <div><h1>{app.name}</h1>{app.description && <p className="muted">{app.description}</p>}</div>

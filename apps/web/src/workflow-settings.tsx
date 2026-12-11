@@ -6,6 +6,7 @@ import {
 } from '@suzubase/shared-types';
 import { api, appPath, json, message, type App, type Field } from './api';
 import { directoryType, type SelectorOptions } from './selector-options';
+import { WorkflowDiagram } from './workflow-diagram';
 
 type Settings = { enabled: boolean; versions: Pick<WorkflowDefinition, 'version' | 'status'>[]; draft: WorkflowDefinition | null };
 type RuleProps = { fields: Field[]; directory?: SelectorOptions };
@@ -163,6 +164,10 @@ export function WorkflowSettings({ app, token, fields }: { app: App; token: stri
         });
       }}>
         <h3>{settings.draft ? t('f1WorkflowDraftVersion', { version: settings.draft.version }) : t('f1NewWorkflowDraft')}</h3>
+        {graph.states.length > 0 && <WorkflowDiagram
+          states={graph.states}
+          actions={graph.actions.map((action) => ({ ...action, eventType: action.eventType ?? 'transitioned' }))}
+          label={t('f1cWorkflowDiagram')} />}
         {graph.states.map((state) => <fieldset key={state.id} className="stack">
           <legend>{state.name || t('viewWorkflow')}</legend>
           <label>{t('f1Name')} <input required value={state.name} onChange={(event) => updateState({ ...state, name: event.target.value })} /></label>
@@ -206,6 +211,14 @@ export function WorkflowSettings({ app, token, fields }: { app: App; token: stri
           </select></label>
           <label className="option"><input type="checkbox" checked={action.automationAllowed ?? false} onChange={(event) =>
             updateAction({ ...action, automationAllowed: event.target.checked })} /> {t('f1AutomationMayRun')}</label>
+          <label>{t('f1cCommentMode')} <select value={action.commentMode ?? 'optional'} onChange={(event) =>
+            updateAction({ ...action, commentMode: event.target.value as WorkflowAction['commentMode'] })}>
+            <option value="optional">{t('f1cCommentOptional')}</option>
+            <option value="required">{t('f1cCommentRequired')}</option>
+            <option value="disabled">{t('f1cCommentDisabled')}</option>
+          </select></label>
+          <label className="option"><input type="checkbox" checked={action.buttonHidden ?? false} onChange={(event) =>
+            updateAction({ ...action, buttonHidden: event.target.checked })} /> {t('f1cHideActionButton')}</label>
           <ActionConditions conditions={action.conditions} fields={fields} change={(conditions) => updateAction({ ...action, conditions })} />
           <Rules rules={action.assignees} fields={fields} directory={directory} change={(assignees) => updateAction({ ...action, assignees })} />
           <button type="button" onClick={() => change({ ...graph, actions: graph.actions.filter(({ id }) => id !== action.id) })}>{t('f1RemoveAction')}</button>

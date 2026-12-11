@@ -27,6 +27,7 @@ export function WorkflowBatch({ app, rows, session, close }: {
   const base = appPath(app.id);
   const [definition, setDefinition] = useState<WorkflowDefinition>();
   const [actionId, setActionId] = useState('');
+  const [comment, setComment] = useState('');
   const [selection, setSelection] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -54,7 +55,10 @@ export function WorkflowBatch({ app, rows, session, close }: {
     try {
       const items = selection.flatMap((id) => {
         const row = rows.find((row) => row.id === id);
-        return row ? [{ recordId: row.id, revision: row.revision }] : [];
+        // B2-F X-W9: batch items carry the shared comment under the same
+        // server contract as single execution; a required-mode action
+        // fails per item when the comment is absent.
+        return row ? [{ recordId: row.id, revision: row.revision, ...(comment.trim() && { comment: comment.trim() }) }] : [];
       });
       const outcome = await api<{ results: BatchOutcome[]; summary: { done: number; alreadyDone: number; countersignPending: number; failed: number } }>(
         base + '/workflow/batch-actions', token, json('POST', { actionId, items }));
@@ -91,8 +95,16 @@ export function WorkflowBatch({ app, rows, session, close }: {
             definition.states.find(({ id }) => id === action.toStateId)?.name}){action.executorMode === 'all' ? t('f1CountersignSuffix') : ''}
         </option>)}
       </select></label>
+      {(() => {
+        const selected = definition.actions.find(({ id }) => id === actionId);
+        if (!selected || selected.commentMode === 'disabled') return null;
+        return <label>{t('f1cApprovalComment')}{selected.commentMode === 'required' && <span aria-hidden="true"> *</span>}
+          <textarea value={comment} maxLength={2000} required={selected.commentMode === 'required'}
+            onChange={(event) => setComment(event.target.value)} /></label>;
+      })()}
       <p className="muted">{t('f1BatchWorkflowHelp')}</p>
-      <button type="submit" disabled={!actionId || !selection.length || busy}>{t('f1RunSelected')}</button>
+      <button type="submit" disabled={!actionId || !selection.length || busy ||
+        (definition.actions.find(({ id }) => id === actionId)?.commentMode === 'required' && !comment.trim())}>{t('f1RunSelected')}</button>
     </form>}
     {error && <p role="alert">{error}</p>}
     {summary && <p role="status">{summary}</p>}

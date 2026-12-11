@@ -13,6 +13,8 @@ const selectAction = {
   instructions: workflowActions.instructions,
   automationAllowed: workflowActions.automationAllowed,
   executorMode: workflowActions.executorMode,
+  commentMode: workflowActions.commentMode,
+  buttonHidden: workflowActions.buttonHidden,
   fromStateId: workflowActions.fromStateId,
   toStateId: workflowActions.toStateId, conditions: workflowActions.conditions, assignees: workflowActions.assignees,
 };
@@ -39,7 +41,14 @@ export async function readWorkflowGraph(tx: TenantTransaction, definition: Defin
   return {
     version, status,
     states: states.map(({ instructions, ...state }) => instructions ? { ...state, instructions } : state),
-    actions: actions.map(({ instructions, ...action }) => instructions ? { ...action, instructions } : action),
+    actions: actions.map(({ instructions, commentMode, buttonHidden, ...action }) => ({
+      ...action,
+      ...(instructions ? { instructions } : {}),
+      // B2-F X-W9: defaults stay implicit so pre-X-W9 graphs keep their
+      // exact serialized shape; non-default values round-trip explicitly.
+      ...(commentMode !== 'optional' ? { commentMode } : {}),
+      ...(buttonHidden ? { buttonHidden } : {}),
+    })),
   };
 }
 

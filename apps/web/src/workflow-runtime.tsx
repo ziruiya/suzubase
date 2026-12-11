@@ -3,18 +3,33 @@ import { useEffect, useRef, useState } from 'react';
 import type { RecordResponse } from '@suzubase/shared-types';
 import { api, appPath, json, message, type AppSummary, type Session } from './api';
 import type { SelectorOptions } from './selector-options';
+import { WorkflowDiagram } from './workflow-diagram';
 
 type State = { id: string; code: string; name: string; terminal: boolean; instructions?: string };
-type Choice = { id: string; name: string; instructions?: string; target: State; reason: string | null };
+type Choice = {
+  id: string; name: string; instructions?: string; target: State; reason: string | null;
+  commentMode: 'optional' | 'required' | 'disabled'; buttonHidden: boolean;
+};
 type Member = { id: string; name: string; disabled: boolean };
 type Runtime = {
-  version: number; state: State; actions: Choice[]; canReassign: boolean; repairStates: State[]; attentionReason: string | null;
+  version: number; state: State; actions: Choice[]; canReassign: boolean; canManage: boolean; repairStates: State[]; attentionReason: string | null;
   assignees: Member[];
   countersign?: { instanceId: string; actionId: string; actionName: string; agreed: Member[]; pending: Member[] }[];
+  graph: {
+    version: number;
+    states: (State & { initial: boolean })[];
+    actions: { id: string; name: string; fromStateId: string; toStateId: string; eventType: 'transitioned' | 'rejected' }[];
+  };
 };
 type WorkflowEvent = {
   eventId: string; kind: string; occurredAt: string; actor: string; action: string | null; from: string | null;
   to: string; reason: string | null;
+  comment: { id: string; body: string | null; redacted: boolean } | null;
+};
+type ApprovalComment = {
+  id: string; authorId: string; author: string; body: string | null; redacted: boolean;
+  createdAt: string; actionName: string | null; eventId: string | null;
+  correctionOf: string | null; correctionReason: string | null;
 };
 type Task = { appId: string; appName: string; recordId: string; recordNo: string; state: string; stateName: string };
 type TaskPage = { items: Task[]; next: string | null };
@@ -29,6 +44,9 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
   const [assignees, setAssignees] = useState<string[]>();
   const [repairing, setRepairing] = useState(false);
   const [history, setHistory] = useState<WorkflowEvent[]>();
+  const [comments, setComments] = useState<ApprovalComment[]>();
+  const [commentDraft, setCommentDraft] = useState('');
+  const [correcting, setCorrecting] = useState<string>();
   const [notice, setNotice] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -42,7 +60,14 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
     }).catch((error) => { if (!abort.signal.aborted) setError(message(error)); });
     return () => abort.abort();
   }, [path, token, record.revision, reloadTick]);
-  useEffect(() => { if (choice) dialog.current?.showModal(); }, [choice]);
+  useEffect(() => {
+    const abort = new AbortController();
+    void api<ApprovalComment[]>(path + '/comments', token, { signal: abort.signal })
+      .then((rows) => { if (!abort.signal.aborted) setComments(rows); })
+      .catch(() => { /* the comments panel is auxiliary to the runtime panel */ });
+    return () => abort.abort();
+  }, [path, token, record.revision, reloadTick]);
+  useEffect(() => { if (choice) { setCommentDraft(''); dialog.current?.showModal(); } }, [choice]);
 
   async function submit(suffix: string, data: Record<string, unknown>) {
     setError('');
@@ -73,13 +98,19 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
   }
 
   if (!workflow) return error ? <p role="alert">{error}</p> : null;
+  // B2-F X-W9: actions whose button is hidden for this (action x
+  // pre-execution state) pair are not rendered as buttons at all.
+  const visibleActions = workflow.actions.filter((action) => !action.buttonHidden);
   // When every action is blocked for the same reason, show it once above the
   // buttons instead of repeating it under each button.
-  const sharedReason = workflow.actions.length > 1 && workflow.actions[0].reason
-    && workflow.actions.every((action) => action.reason === workflow.actions[0].reason)
-    ? workflow.actions[0].reason : null;
+  const sharedReason = visibleActions.length > 1 && visibleActions[0].reason
+    && visibleActions.every((action) => action.reason === visibleActions[0].reason)
+    ? visibleActions[0].reason : null;
   return <section className="stack" aria-label={t('f1TabWorkflow')}>
     <h2>{workflow.state.name}</h2>
+    {workflow.graph.states.length > 0 && <WorkflowDiagram
+      states={workflow.graph.states} actions={workflow.graph.actions}
+      currentStateId={workflow.state.id} label={t('f1cWorkflowDiagram')} />}
     {workflow.state.instructions && <p style={{ whiteSpace: 'pre-wrap' }}>{workflow.state.instructions}</p>}
     {workflow.attentionReason && <p role="status" className="notice">{workflow.attentionReason}</p>}
     <p>{t('f1AssigneeLabel')}{workflow.assignees.map(({ name, disabled }) => name + (disabled ? t('f1cInactive') : '')).join('、') || t('f1cNone')}</p>
@@ -91,8 +122,8 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
     </div>)}
     {error && !choice && <p role="alert">{error}</p>}
     {sharedReason && <p className="notice">{sharedReason}</p>}
-    {workflow.actions.length > 0 && <div className="workflow-actions inline">
-      {workflow.actions.map((action) => <div key={action.id} className="stack">
+    {visibleActions.length > 0 && <div className="workflow-actions inline">
+      {visibleActions.map((action) => <div key={action.id} className="stack">
         <button className="primary" type="button" disabled={!!action.reason || busy} onClick={() => {
           setError('');
           setChoice(action);
@@ -158,7 +189,49 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
       <time>{new Date(event.occurredAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</time>
       <div>{event.from ? event.from + ' → ' : ''}{event.to}</div>
       {event.reason && <p>{event.reason}</p>}
+      {event.comment && <p className="workflow-comment">{event.comment.redacted ? t('f1cCommentRedacted') : event.comment.body}</p>}
     </li>)}</ol>}
+    {!!comments?.length && <div className="stack">
+      <h3>{t('f1cApprovalComments')}</h3>
+      <ol className="history" aria-label={t('f1cApprovalComments')}>{comments.map((comment) => <li key={comment.id}>
+        <strong>{comment.actionName ?? t('f1cApprovalComment')}</strong> · {comment.author}
+        <time>{new Date(comment.createdAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</time>
+        {comment.correctionOf && <div className="muted">{t('f1cCorrectionOf')}</div>}
+        <p className="workflow-comment">{comment.redacted ? t('f1cCommentRedacted') : comment.body}</p>
+        {comment.correctionReason && <p className="muted">{t('f1cCorrectionReason')}：{comment.correctionReason}</p>}
+        {!comment.redacted && (comment.authorId === session.profile.userId || workflow.canManage) && correcting !== comment.id &&
+          <button type="button" disabled={busy} onClick={() => setCorrecting(comment.id)}>{t('f1cCorrectComment')}</button>}
+        {!comment.redacted && workflow.canManage &&
+          <button type="button" disabled={busy} onClick={() => {
+            const reason = window.prompt(t('f1cRedactReasonPrompt'));
+            if (!reason?.trim()) return;
+            setBusy(true);
+            void api(path + '/comments/' + comment.id + '/redact', token, json('POST', { reason: reason.trim() }))
+              .then(() => setReloadTick((value) => value + 1))
+              .catch((error) => setError(message(error)))
+              .finally(() => setBusy(false));
+          }}>{t('f1cRedactComment')}</button>}
+        {correcting === comment.id && <form className="stack" onSubmit={(event) => {
+          event.preventDefault();
+          const values = new FormData(event.currentTarget);
+          const body = String(values.get('body') ?? '').trim();
+          const reason = String(values.get('reason') ?? '').trim();
+          if (!body || !reason) return;
+          setBusy(true);
+          void api(path + '/comments/' + comment.id + '/corrections', token, json('POST', { body, reason }))
+            .then(() => { setCorrecting(undefined); setReloadTick((value) => value + 1); })
+            .catch((error) => setError(message(error)))
+            .finally(() => setBusy(false));
+        }}>
+          <label>{t('f1cCorrectionBody')}<textarea name="body" required maxLength={2000} /></label>
+          <label>{t('f1cCorrectionReason')}<textarea name="reason" required maxLength={2000} /></label>
+          <div className="inline">
+            <button type="submit" disabled={busy}>{t('f1cAppendCorrection')}</button>
+            <button type="button" disabled={busy} onClick={() => setCorrecting(undefined)}>{t('f1Cancel')}</button>
+          </div>
+        </form>}
+      </li>)}</ol>
+    </div>}
     {choice && <dialog className="workflow-confirm" aria-label={t('f1ConfirmWorkflowAction')} ref={dialog} onCancel={(event) => {
       event.preventDefault();
       if (!busy) setChoice(undefined);
@@ -167,11 +240,15 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
         <h2>{choice.name}</h2>
         {choice.instructions && <p style={{ whiteSpace: 'pre-wrap' }}>{choice.instructions}</p>}
         <p>{t('f1cConfirmRecordTransition', { recordNo: record.recordNo, from: workflow.state.name, to: choice.target.name })}</p>
+        {choice.commentMode !== 'disabled' && <label>{t('f1cApprovalComment')}
+          {choice.commentMode === 'required' && <span aria-hidden="true"> *</span>}
+          <textarea value={commentDraft} maxLength={2000} required={choice.commentMode === 'required'}
+            onChange={(event) => setCommentDraft(event.target.value)} /></label>}
         {error && <p role="alert">{error}</p>}
         <div className="inline">
           <button type="button" disabled={busy} onClick={() => setChoice(undefined)}>{t('f1Cancel')}</button>
-          <button type="button" className="primary" disabled={busy} onClick={() =>
-            void submit('/actions', { action_id: choice.id })}>{t('f1cConfirmAction', { action: choice.name })}</button>
+          <button type="button" className="primary" disabled={busy || (choice.commentMode === 'required' && !commentDraft.trim())} onClick={() =>
+            void submit('/actions', { action_id: choice.id, ...(commentDraft.trim() && { comment: commentDraft.trim() }) })}>{t('f1cConfirmAction', { action: choice.name })}</button>
         </div>
       </div>
     </dialog>}
