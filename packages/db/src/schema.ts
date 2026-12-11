@@ -30,6 +30,8 @@ export const tenants = pgTable('tenants', {
   adminPasswordHistory: integer('admin_password_history').notNull().default(5),
   passwordExpiryGraceUntil: time('password_expiry_grace_until'),
   notificationEmailDisabled: boolean('notification_email_disabled').notNull().default(false),
+  // B2-C X-S4 (migration 0100): optional link target for the tenant logo.
+  brandLogoLinkUrl: text('brand_logo_link_url'),
 });
 
 export const organizations = pgTable('organizations', {
@@ -2510,6 +2512,31 @@ export const userDeviceCertificates = pgTable('user_device_certificates', {
 // Batch2-A seg4 X-S2: BASIC perimeter gate (shared secret, NOT user
 // authentication). Only the salted scrypt hash of the system-generated
 // secret is stored; there is no plaintext column.
+// B2-C X-S4 (migration 0100): tenant branding asset metadata (logo /
+// login background). Bytes live in file storage under a branding key;
+// only raster formats are ever accepted (PNG / JPEG / WebP, never SVG).
+export const tenantBrandingAssets = pgTable('tenant_branding_assets', {
+  tenantId: tenantId(),
+  kind: text().notNull(),
+  storageKey: text('storage_key').notNull(),
+  contentType: text('content_type').notNull(),
+  byteSize: integer('byte_size').notNull(),
+  width: integer().notNull(),
+  height: integer().notNull(),
+  sha256: text().notNull(),
+  updatedBy: uuid('updated_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.kind] }),
+  foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }),
+  foreignKey({ columns: [t.tenantId, t.updatedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  check('tenant_branding_assets_kind_check', sql`${t.kind} IN ('logo','background')`),
+  check('tenant_branding_assets_type_check', sql`${t.contentType} IN ('image/png','image/jpeg','image/webp')`),
+  check('tenant_branding_assets_size_check', sql`${t.byteSize} > 0`),
+  check('tenant_branding_assets_sha_check', sql`${t.sha256} ~ '^[a-f0-9]{64}$'`),
+]);
+
 export const tenantBasicGates = pgTable('tenant_basic_gates', {
   tenantId: tenantId(),
   enabled: boolean().notNull().default(false),

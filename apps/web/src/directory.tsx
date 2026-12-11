@@ -2,6 +2,7 @@ import { useLanguage } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, appPath, ApiError, json, message, type Session } from './api';
 import { PasswordPolicyPanel } from './password-policy';
+import { BrandingPanel } from './branding-settings';
 import { SamlPanel } from './saml';
 import { SecureAccessPanel } from './secure-access';
 import { BasicGatePanel } from './basic-gate';
@@ -204,6 +205,7 @@ const directoryTabs = {
   "OAuth clients": 'f1OAuthClients',
   "Connected apps": 'f1ConnectedApps',
   "Transfer exceptions": 'b2bTransferExceptions',
+  "Branding": 'b2cBranding',
   "Tenant settings": 'f1TenantSettings',
 } as const;
 
@@ -324,6 +326,7 @@ export function Directory({ session, back }: { session: Session; back: () => voi
       {tab === 'OAuth clients' && <OAuthClientsPanel session={session} />}
       {tab === 'Connected apps' && <OAuthGrantsPanel session={session} />}
       {tab === 'Transfer exceptions' && <TransferExceptionsPanel token={token} members={directory.members} run={run} />}
+      {tab === 'Branding' && <BrandingPanel session={session} />}
       {tab === 'Tenant settings' && <Form onSubmit={(data) => mutate('settings', 'PUT', {
         timeZone: data.get('timeZone'), localDrafts: data.has('localDrafts'), allowAppCreation: data.has('allowAppCreation'),
         notificationEmailDisabled: data.has('notificationEmailDisabled'),

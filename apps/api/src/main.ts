@@ -18,6 +18,7 @@ import { SecureAccessService } from './secure-access-gate';
 import { SecureAccessAdminController, SecureAccessAdminService } from './secure-access';
 import { PerimeterController, PerimeterService } from './basic-gate';
 import { BasicGateAdminController, BasicGateAdminService } from './basic-gate-admin';
+import { BrandingService, PublicBrandingController, TenantBrandingController } from './branding';
 import { NotificationPlanner } from './notification-planner';
 import { CommentController, CommentService } from './comments';
 import { CsvController, CsvService } from './csv';
@@ -82,8 +83,8 @@ class HealthController {
     signOptions: { algorithm: 'HS256', expiresIn: '1h', issuer: 'suzubase', audience: 'suzubase-session' },
     verifyOptions: { algorithms: ['HS256'], issuer: 'suzubase', audience: 'suzubase-session' },
   })],
-  controllers: [OAuthController, HealthController, SessionController, SessionProfileController, SamlController, SamlAdminController, SecureAccessAdminController, PerimeterController, BasicGateAdminController, SampleController, PortalController, SpacesController, SpaceFilesController, SpaceFileCleanupController, AppSchemaController, DesignerEntryController, RecordsController, ChartsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, DirectoryController, DirectoryCompatController, ScimController, LocalLoginInvitationController, FileController, NotificationController, NotificationPreferencesController, SystemNotificationController, CommentController, CsvController, AppCreationController, SpaceTemplatesController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController, GlobalSearchController, GlobalSearchAdminController, AppGroupController, BulkDeleteController, AppWebhookController, SpaceGuestsController, GuestInvitationController, AppPurgeController, CustomizationController, CustomizationResourceController, TestrunController],
-  providers: [AuthorizationService, SessionGuard, IpPolicyService, SecureAccessService, SecureAccessAdminService, PerimeterService, BasicGateAdminService, SamlAdminService, SamplePolicy, PortalService, PortalsService, WidgetDataService, SpacesService, SpaceFilesService, AppSchemaService, RecordService, RecordQueryService, AggregationService, ChartsService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, DirectoryCsvService, ScimService, FileService, SearchService, GlobalSearchService, SearchIndexer, AttachmentExtractionService, OAuthService, NotificationService, NotificationPlanner, CommentService, CsvService, AppCreationService, SpaceTemplatesService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard, AppGroupService, BulkDeleteService, AppWebhookService, GuestsService, AppPurgeService, CustomizationService, TestrunService],
+  controllers: [TenantBrandingController, PublicBrandingController, OAuthController, HealthController, SessionController, SessionProfileController, SamlController, SamlAdminController, SecureAccessAdminController, PerimeterController, BasicGateAdminController, SampleController, PortalController, SpacesController, SpaceFilesController, SpaceFileCleanupController, AppSchemaController, DesignerEntryController, RecordsController, ChartsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, DirectoryController, DirectoryCompatController, ScimController, LocalLoginInvitationController, FileController, NotificationController, NotificationPreferencesController, SystemNotificationController, CommentController, CsvController, AppCreationController, SpaceTemplatesController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController, GlobalSearchController, GlobalSearchAdminController, AppGroupController, BulkDeleteController, AppWebhookController, SpaceGuestsController, GuestInvitationController, AppPurgeController, CustomizationController, CustomizationResourceController, TestrunController],
+  providers: [BrandingService, AuthorizationService, SessionGuard, IpPolicyService, SecureAccessService, SecureAccessAdminService, PerimeterService, BasicGateAdminService, SamlAdminService, SamplePolicy, PortalService, PortalsService, WidgetDataService, SpacesService, SpaceFilesService, AppSchemaService, RecordService, RecordQueryService, AggregationService, ChartsService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, DirectoryCsvService, ScimService, FileService, SearchService, GlobalSearchService, SearchIndexer, AttachmentExtractionService, OAuthService, NotificationService, NotificationPlanner, CommentService, CsvService, AppCreationService, SpaceTemplatesService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard, AppGroupService, BulkDeleteService, AppWebhookService, GuestsService, AppPurgeService, CustomizationService, TestrunService],
 
 })
 class AppModule {}
@@ -242,6 +243,14 @@ async function main() {
   const fastify = adapter.getInstance();
   fastify.addContentTypeParser('application/scim+json', { parseAs: 'string', bodyLimit: 1_048_576 },
     fastify.getDefaultJsonParser('error', 'error'));
+  // B2-C X-S4: tenant branding uploads send their natural image type;
+  // parse as a raw buffer (the service sniffs the real format itself and
+  // rejects anything that is not PNG / JPEG / WebP).
+  for (const imageType of ['image/png', 'image/jpeg', 'image/webp']) {
+    adapter.getInstance().addContentTypeParser(imageType,
+      { parseAs: 'buffer', bodyLimit: 5 * 1024 * 1024 },
+      (_request: unknown, body: Buffer, done: (error: Error | null, body?: Buffer) => void) => done(null, body));
+  }
   adapter.getInstance().addContentTypeParser('application/octet-stream',
     (request, payload, done) => {
       const limit = request.url.startsWith('/imports/upload')

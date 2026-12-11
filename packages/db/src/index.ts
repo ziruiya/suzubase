@@ -22,7 +22,7 @@ export {
   tenantSecureAccessConfigs, tenantClientCaAnchors, userDeviceCertificates, tenantBasicGates,
   directoryTokens, directoryCsvJobs, directoryScopes, type DirectoryScope, type DirectoryCsvTarget,
   scimConnectors, scimTokens, scimUsers, memberLocalLoginInvitations,
-  organizationReservations, type OrganizationReservationStatus, type OrganizationReservationOperation, type OrganizationReservationBaseline,
+  organizationReservations, tenantBrandingAssets, type OrganizationReservationStatus, type OrganizationReservationOperation, type OrganizationReservationBaseline,
 } from './schema';
 
 export interface TenantContext {
@@ -102,6 +102,40 @@ export async function getSampleSite(): Promise<SampleSiteConfiguration | undefin
     'SELECT tenant_id AS "tenantId", guest_user_id AS "guestUserId", site_key AS "siteKey" FROM authentication.sample_site()',
   );
   return result.rows[0];
+}
+
+export interface TenantBrandingConfiguration {
+  tenantName: string;
+  logoLinkUrl: string | null;
+  assets: {
+    kind: 'logo' | 'background'; storageKey: string; contentType: string;
+    byteSize: number; width: number; height: number; sha256: string;
+  }[];
+}
+
+// B2-C X-S4: public (pre-login) branding lookup for one tenant. Runs on
+// the global pool because the login page has no tenant context yet; it
+// exposes only the tenant's display name, the logo link target and the
+// asset metadata/keys -- never any member data.
+export async function getTenantBranding(tenantId: string): Promise<TenantBrandingConfiguration | undefined> {
+  // The read crosses the tenants RLS boundary (no tenant context exists
+  // before login), so it goes through the SECURITY DEFINER function
+  // authentication.tenant_branding (migration 0100).
+  const result = await pool.query<{
+    tenant_name: string; logo_link_url: string | null;
+    kind: 'logo' | 'background' | null; storage_key: string | null; content_type: string | null;
+    byte_size: number | null; width: number | null; height: number | null; sha256: string | null;
+  }>('SELECT * FROM authentication.tenant_branding($1)', [tenantId]);
+  const first = result.rows[0];
+  if (!first) return undefined;
+  return {
+    tenantName: first.tenant_name,
+    logoLinkUrl: first.logo_link_url,
+    assets: result.rows.filter((row) => row.kind !== null).map((row) => ({
+      kind: row.kind!, storageKey: row.storage_key!, contentType: row.content_type!,
+      byteSize: row.byte_size!, width: row.width!, height: row.height!, sha256: row.sha256!,
+    })),
+  };
 }
 
 // R7 sub-gate B: DB-authoritative identity kind for pre-context paths.

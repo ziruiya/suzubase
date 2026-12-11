@@ -1,6 +1,7 @@
 import { useLanguage } from './i18n';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, json, message, type Session } from './api';
+import { TenantBrand } from './branding';
 import { ChangePasswordRequired } from './password-policy';
 
 // Batch2-A W3: SAML SSO -- the tenant administration tab (Directory) and
@@ -199,7 +200,7 @@ export function SamlHandoff({ tenantId, code, onSession, onFailed }: {
   }
   return <main className="login">
     <section className="panel stack">
-      <div className="brand"><span aria-hidden="true">S</span> SuzuBase</div>
+      <TenantBrand tenantId={tenantId} />
       <h1>{t('w3SsoSignIn')}</h1>
       {challenge ? <form className="stack" onSubmit={(event) => void submit(event)}>
         <p>{t('w3TotpAfterSso')}</p>
