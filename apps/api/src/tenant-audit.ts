@@ -9,8 +9,12 @@ export async function writeTenantAudit(
   tx: TenantTransaction, context: TenantContext, action: string,
   targetType?: string, targetId?: string, detail: Record<string, unknown> = {},
 ) {
+  // B2-B seg2: writes made through a directory management token stay
+  // attributable to the concrete token (never its secret).
+  const via = (context as { credentialKind?: string; directoryTokenId?: string }).credentialKind === 'directory-token'
+    ? { credential: { kind: 'directory-token', tokenId: (context as { directoryTokenId?: string }).directoryTokenId } } : {};
   await tx.insert(tenantAuditEvents).values({
     tenantId: context.tenantId, actorId: context.userId, action,
-    targetType, targetId, detail,
+    targetType, targetId, detail: { ...detail, ...via },
   });
 }

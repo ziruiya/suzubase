@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { and, eq, findLoginAccount, getMemberKind, isSystemPrincipal, loginEvents, oauthClients, oauthGrants, oauthTokens, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyLogin, verifyOAuthToken, withTenantTransaction } from '@suzubase/db';
+import { and, eq, findLoginAccount, getMemberKind, isSystemPrincipal, loginEvents, oauthClients, oauthGrants, oauthTokens, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyDirectoryToken, verifyLogin, verifyOAuthToken, withTenantTransaction, type DirectoryScope } from '@suzubase/db';
 import { z } from 'zod';
 import { ApiTokenAction } from '@suzubase/shared-types';
 import { identifier, parseInput } from './validation';
@@ -48,6 +48,27 @@ export type OAuthContext = TenantContext & {
   readonly credentialKind?: string; readonly oauthClientId?: string;
   readonly oauthGrantId?: string; readonly oauthTokenId?: string;
 };
+
+// B2-B seg2 (X-S5 closure ④/⑤): directory management tokens (sbd1_) may
+// only enter handlers that declare the directory scope they serve; every
+// other route (application routes, /tenant administration, token issuance)
+// refuses them. Conversely the application token branch (sb1_) requires an
+// AllowApiToken action plus an appId, which directory routes never carry,
+// so an application token can never act as a directory token.
+const directoryScope = Symbol('directory scope');
+export const AllowDirectoryScope = (scope: DirectoryScope) => SetMetadata(directoryScope, scope);
+export type DirectoryTokenContext = TenantContext & {
+  readonly credentialKind?: string; readonly directoryTokenId?: string; readonly directoryScopes?: readonly string[];
+};
+export function isDirectoryToken(context: TenantContext): context is DirectoryTokenContext {
+  return (context as DirectoryTokenContext).credentialKind === 'directory-token';
+}
+// Official User API authentication methods (U-06): API token > password
+// (X-Cybozu-Authorization) > session. SuzuBase serves the token and session
+// forms; the historical password header is deliberately not replicated
+// (frozen X-S5 closure ⑤) and is refused explicitly when it is the only
+// credential, instead of being silently ignored.
+export const PASSWORD_AUTH_HEADER = 'x-cybozu-authorization';
 
 // R7 sub-gate B: guest sessions are default-deny at the capability layer.
 // Only handlers (or controllers) carrying this marker are reachable by a
@@ -144,7 +165,34 @@ export class SessionGuard implements CanActivate {
   async canActivate(executionContext: ExecutionContext) {
     const request = executionContext.switchToHttp().getRequest<AuthenticatedRequest>();
     const match = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? '');
-    if (!match) throw new UnauthorizedException();
+    if (!match) {
+      if (request.headers[PASSWORD_AUTH_HEADER] !== undefined) {
+        throw new UnauthorizedException({ code: 'password_auth_not_supported',
+          message: 'Password authentication (X-Cybozu-Authorization) is not supported; use a directory API token (Authorization: Bearer sbd1_...)' });
+      }
+      throw new UnauthorizedException();
+    }
+    if (/^sbd1_[A-Za-z0-9_-]{43}$/.test(match[1])) {
+      // B2-B seg2: closed route mapping, current DB state on every request
+      // (the definer function requires a live token of an active human
+      // tenant administrator), IP policy deny-before-business.
+      const requiredScope: DirectoryScope | undefined = Reflect.getMetadata(directoryScope, executionContext.getHandler());
+      if (!requiredScope) throw new UnauthorizedException('无权限');
+      const token = await verifyDirectoryToken(match[1]);
+      if (!token) throw new UnauthorizedException('无权限');
+      if (!token.scopes.includes(requiredScope)) {
+        throw new ForbiddenException({ code: 'directory_scope_required', scope: requiredScope, message: 'The directory token lacks the required scope' });
+      }
+      const directoryContext: TenantContext = { tenantId: token.tenantId, userId: token.userId };
+      Object.defineProperty(directoryContext, 'credentialKind', { value: 'directory-token' });
+      Object.defineProperty(directoryContext, 'directoryTokenId', { value: token.tokenId });
+      Object.defineProperty(directoryContext, 'directoryScopes', { value: Object.freeze([...token.scopes]) });
+      request.tenantContext = Object.freeze(directoryContext);
+      if (!await this.ipPolicy.decide(token.tenantId, clientIp(request))) {
+        throw new ForbiddenException('Access denied');
+      }
+      return true;
+    }
     if (/^sbo1_[A-Za-z0-9_-]{43}$/.test(match[1])) {
       // R7-J T7: OAuth access tokens. Closed route mapping: the handler
       // must declare the exact OAuth scope it serves, and the route must

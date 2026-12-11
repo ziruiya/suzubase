@@ -7,13 +7,13 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   and, apiTokens, apps, appVersions, eq, files, groupMembers, guestInvitations, guestMemberships, isNull, loginCredentials, loginEvents, workerHealth, memberGroups, notifications, oauthClients, oauthGrants, oauthHash, oauthTokens, organizations, records,
   spaceFiles, spaceMembers, spaceTemplates, spaceTopics, spaces, sql, tenantAuditEvents, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users, workflowAssignments, type TenantContext, type TenantTransaction, withTenantTransaction,
-  inArray, memberTransferExceptions, oauthAuthorizationCodes,
+  inArray, memberTransferExceptions, oauthAuthorizationCodes, directoryTokens, directoryScopes, apiTokenHash, type DirectoryScope,
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { requestDirectoryReprojection, requestFieldTypeReprojection } from './search-reprojection';
 import { AuthorizationService } from './authorization';
-import { AuthenticatedTenant, SessionGuard } from './identity';
+import { AuthenticatedTenant, isDirectoryToken, SessionGuard } from './identity';
 import { identifier, parseInput, postgresErrorCode } from './validation';
 import { OAUTH_SCOPES } from './oauth';
 import { writeTenantAudit } from './tenant-audit';
@@ -24,13 +24,20 @@ import { finalizeIfSettled, remainingAssignments } from './member-deactivation';
 
 const name = z.string().trim().min(1).max(120).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
 const password = z.string().min(1).max(1024).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
+const loginCode = z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,63}$/i).transform((value) => value.toLowerCase());
+// B2-B seg2 (X-S5 closure ①): external code of organizations and groups.
+// A locator only; changing it is a dedicated operation (changeCode below).
+export const directoryCode = z.string().min(1).max(100)
+  .refine((value) => value === value.trim() && !/[\x00-\x1f\x7f\p{Surrogate}]/u.test(value), 'Invalid code');
 const newUser = z.strictObject({
   email: z.email().max(254).transform((value) => value.toLowerCase()),
-  loginName: z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,63}$/i).transform((value) => value.toLowerCase()),
+  loginName: loginCode,
   displayName: name,
   password,
+  organizationId: identifier.nullable().optional(),
 });
 const organization = z.strictObject({ name, parentId: identifier.nullable() });
+const organizationCreate = organization.extend({ code: directoryCode.optional() });
 const policy = z.strictObject({
   localDrafts: z.boolean().optional(),
   timeZone: z.string().max(64).refine((value) => {
@@ -57,6 +64,19 @@ const transferInput = z.strictObject({
 });
 const exceptionQuery = z.strictObject({ status: z.enum(['open', 'resolved']).optional(), userId: identifier.optional() });
 const groupInput = z.strictObject({ name });
+const groupCreate = groupInput.extend({ code: directoryCode.optional() });
+// Dedicated code change (closure ①): the caller states the code it saw, so a
+// concurrent change is detected instead of silently overwritten.
+const codeChange = z.strictObject({ expectedCode: z.string().min(1).max(100), newCode: directoryCode });
+const userCodeChange = z.strictObject({ expectedCode: z.string().min(1).max(100), newCode: loginCode });
+const servicesInput = z.strictObject({
+  canCreateApps: z.boolean().optional(), canManageRecycleBin: z.boolean().optional(), canReadArchivedFields: z.boolean().optional(),
+}).refine((value) => Object.keys(value).length > 0, 'Set at least one service flag');
+const directoryTokenInput = z.strictObject({
+  label: z.string().trim().min(1).max(120).refine((value) => !/[\x00\p{Surrogate}]/u.test(value)),
+  scopes: z.array(z.enum(directoryScopes)).min(1).max(directoryScopes.length).refine((value) => new Set(value).size === value.length),
+  expiresInDays: z.number().int().min(1).max(366).nullable().optional(),
+});
 const membershipInput = z.strictObject({ included: z.boolean() });
 // Keyset cursor over (created_at, id): "<iso>|<uuid>" of the last row seen.
 const pageCursor = z.string().regex(/^[^|]{10,}\|[0-9a-f-]{36}$/i).optional();
@@ -109,7 +129,7 @@ const ipPolicyInput = z.strictObject({
   rulesDigest: z.string().regex(/^[a-f0-9]{64}$/),
   acknowledgeLockoutRisk: z.boolean().optional(),
 });
-export const tenantHttp = { policy, newUser, userPatch, resetInput, transfereeInput, transferInput, exceptionQuery, organization, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput,
+export const tenantHttp = { policy, newUser, organizationCreate, groupCreate, codeChange, userCodeChange, servicesInput, directoryTokenInput, userPatch, resetInput, transfereeInput, transferInput, exceptionQuery, organization, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput,
   oauthClientCreateInput, oauthClientSummary, oauthClientCreated, oauthClientRotated,
   oauthClientsReply: z.object({ clients: z.array(oauthClientSummary) }) };
 
@@ -654,49 +674,65 @@ export class TenantAdminService {
     }
   }
 
-  createUser(context: TenantContext, { password: value, ...input }: z.infer<typeof newUser>) {
-    return this.run(context, async (tx, settings) => {
-      const passwordHash = this.passwordHash(value, settings);
-      const [email] = await tx.select({ id: users.id }).from(users).where(and(
-        eq(users.tenantId, context.tenantId), sql`lower(${users.email}) = ${input.email}`,
-      ));
-      const [loginName] = await tx.select({ id: users.id }).from(users).where(and(
-        eq(users.tenantId, context.tenantId), eq(users.loginName, input.loginName),
-      ));
-      const duplicates = [email && 'email', loginName && 'loginName'].filter(Boolean);
-      if (duplicates.length) throw new ConflictException({ duplicates });
-      const [user] = await tx.insert(users).values({ ...input, tenantId: context.tenantId }).returning();
-      const identity = { tenantId: context.tenantId, userId: user.id };
-      await tx.insert(tenantMembers).values(identity);
-      await tx.insert(loginCredentials).values({ ...identity, email: user.email, passwordHash });
-      return user;
-    });
+  createUser(context: TenantContext, input: z.infer<typeof newUser>) {
+    return this.run(context, (tx, settings) => this.createUserTx(tx, context, settings, input)).catch(this.referenceError);
+  }
+
+  /**
+   * B2-B seg2 (contract ②): the single member-creation rule. UI, User API,
+   * its kintone compatibility adapter and directory CSV all end here, inside
+   * the caller's administration transaction.
+   */
+  async createUserTx(tx: TenantTransaction, context: TenantContext, settings: typeof tenants.$inferSelect,
+    { password: value, organizationId, ...input }: z.infer<typeof newUser>) {
+    const passwordHash = this.passwordHash(value, settings);
+    const [email] = await tx.select({ id: users.id }).from(users).where(and(
+      eq(users.tenantId, context.tenantId), sql`lower(${users.email}) = ${input.email}`,
+    ));
+    const [loginName] = await tx.select({ id: users.id }).from(users).where(and(
+      eq(users.tenantId, context.tenantId), eq(users.loginName, input.loginName),
+    ));
+    const duplicates = [email && 'email', loginName && 'loginName'].filter(Boolean);
+    if (duplicates.length) throw new ConflictException({ code: 'directory_duplicate', duplicates });
+    const [user] = await tx.insert(users).values({ ...input, tenantId: context.tenantId }).returning();
+    const identity = { tenantId: context.tenantId, userId: user.id };
+    await tx.insert(tenantMembers).values({ ...identity, organizationId: organizationId ?? null });
+    await tx.insert(loginCredentials).values({ ...identity, email: user.email, passwordHash });
+    await writeTenantAudit(tx, context, 'member.created', 'user', user.id,
+      { loginName: user.loginName, organizationId: organizationId ?? null });
+    return user;
   }
 
   updateUser(context: TenantContext, id: string, input: { displayName?: string; organizationId?: string | null; canManageRecycleBin?: boolean; canReadArchivedFields?: boolean }) {
-    return this.run(context, async (tx) => {
-      await this.assertNotSystemPrincipal(tx, context, id);
-      await this.assertNotGuest(tx, context, id);
-      const [before] = await tx.select().from(users).where(and(
-        eq(users.tenantId, context.tenantId), eq(users.id, id)));
-      if (!before) throw new NotFoundException();
-      const [user] = input.displayName === undefined
-        ? [before]
-        : await tx.update(users).set({ displayName: input.displayName })
-          .where(and(eq(users.tenantId, context.tenantId), eq(users.id, id))).returning();
-      if (!user) throw new NotFoundException();
-      // O4: a display-name change alters projected search text for every
-      // record that references this user -- queue the reprojection.
-      if (input.displayName !== undefined && input.displayName !== before.displayName) {
-        await requestDirectoryReprojection(tx, context, 'user', 'directory-user');
-      }
-      if (input.organizationId !== undefined || input.canManageRecycleBin !== undefined || input.canReadArchivedFields !== undefined) {
-        await tx.update(tenantMembers).set({ organizationId: input.organizationId, canManageRecycleBin: input.canManageRecycleBin, canReadArchivedFields: input.canReadArchivedFields }).where(and(
-          eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id),
-        ));
-      }
-      return user;
-    }).catch(this.referenceError);
+    return this.run(context, (tx) => this.updateUserTx(tx, context, id, input)).catch(this.referenceError);
+  }
+
+  async updateUserTx(tx: TenantTransaction, context: TenantContext, id: string,
+    input: { displayName?: string; organizationId?: string | null; canManageRecycleBin?: boolean; canReadArchivedFields?: boolean }) {
+    await this.assertNotSystemPrincipal(tx, context, id);
+    await this.assertNotGuest(tx, context, id);
+    await this.assertDirectoryTarget(tx, context, id);
+    const [before] = await tx.select().from(users).where(and(
+      eq(users.tenantId, context.tenantId), eq(users.id, id)));
+    if (!before) throw new NotFoundException();
+    const [user] = input.displayName === undefined
+      ? [before]
+      : await tx.update(users).set({ displayName: input.displayName })
+        .where(and(eq(users.tenantId, context.tenantId), eq(users.id, id))).returning();
+    if (!user) throw new NotFoundException();
+    // O4: a display-name change alters projected search text for every
+    // record that references this user -- queue the reprojection.
+    if (input.displayName !== undefined && input.displayName !== before.displayName) {
+      await requestDirectoryReprojection(tx, context, 'user', 'directory-user');
+    }
+    if (input.organizationId !== undefined || input.canManageRecycleBin !== undefined || input.canReadArchivedFields !== undefined) {
+      await tx.update(tenantMembers).set({ organizationId: input.organizationId, canManageRecycleBin: input.canManageRecycleBin, canReadArchivedFields: input.canReadArchivedFields }).where(and(
+        eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id),
+      ));
+    }
+    const keys = Object.keys(input).filter((key) => input[key as keyof typeof input] !== undefined);
+    if (keys.length) await writeTenantAudit(tx, context, 'member.updated', 'user', id, { keys, organizationId: input.organizationId });
+    return user;
   }
 
   resetPassword(context: TenantContext, id: string, value: string) {
@@ -789,20 +825,23 @@ export class TenantAdminService {
    * is ever picked as a default recipient.
    */
   disable(context: TenantContext, id: string) {
-    return this.run(context, async (tx) => {
-      if (id === context.userId) throw new ConflictException('Cannot disable the current administrator');
-      await this.assertNotSystemPrincipal(tx, context, id);
-      const memberScope = and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id));
-      const [member] = await tx.select().from(tenantMembers).where(memberScope).for('update');
-      if (!member) throw new NotFoundException();
-      if (member.status !== 'active') {
-        const open = await this.openExceptionCount(tx, context, id);
-        return { disabled: true, status: member.status, alreadyDeactivated: true, openExceptions: open };
-      }
-      const revoked = await this.revokeAccess(tx, context, id);
-      const transfer = await this.transferResponsibilities(tx, context, id, member.transfereeUserId, 'disable');
-      return { disabled: true, status: transfer.status, revoked, transfer: { transferred: transfer.transferred, queued: transfer.queued } };
-    });
+    return this.run(context, (tx) => this.disableTx(tx, context, id));
+  }
+
+  async disableTx(tx: TenantTransaction, context: TenantContext, id: string) {
+    if (id === context.userId) throw new ConflictException('Cannot disable the current administrator');
+    await this.assertNotSystemPrincipal(tx, context, id);
+    await this.assertDirectoryTarget(tx, context, id);
+    const memberScope = and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id));
+    const [member] = await tx.select().from(tenantMembers).where(memberScope).for('update');
+    if (!member) throw new NotFoundException();
+    if (member.status !== 'active') {
+      const open = await this.openExceptionCount(tx, context, id);
+      return { disabled: true, status: member.status, alreadyDeactivated: true, openExceptions: open };
+    }
+    const revoked = await this.revokeAccess(tx, context, id);
+    const transfer = await this.transferResponsibilities(tx, context, id, member.transfereeUserId, 'disable');
+    return { disabled: true, status: transfer.status, revoked, transfer: { transferred: transfer.transferred, queued: transfer.queued } };
   }
 
   // Phase 1. Identity-governance path only: everything in the caller's
@@ -832,9 +871,14 @@ export class TenantAdminService {
       eq(oauthAuthorizationCodes.tenantId, context.tenantId), isNull(oauthAuthorizationCodes.consumedAt),
       sql`${oauthAuthorizationCodes.grantId} IN ${userGrants}`,
     )).returning({ id: oauthAuthorizationCodes.id });
+    // B2-B seg2: directory management tokens issued by the member die here
+    // too (same merge point; verification also re-checks the issuer).
+    const directory = await tx.update(directoryTokens).set({ revokedAt: now }).where(and(
+      eq(directoryTokens.tenantId, context.tenantId), eq(directoryTokens.issuedBy, id), isNull(directoryTokens.revokedAt),
+    )).returning({ id: directoryTokens.id });
     const revoked = {
       sessionVersion: member!.sessionVersion, apiTokens: tokens.length, oauthGrants: grants.length,
-      oauthTokens: oauth.length, oauthCodes: codes.length, clientCertificates: 'not-applicable' as const,
+      oauthTokens: oauth.length, oauthCodes: codes.length, directoryTokens: directory.length, clientCertificates: 'not-applicable' as const,
     };
     await writeTenantAudit(tx, context, 'member.access_revoked', 'user', id, revoked);
     return revoked;
@@ -958,6 +1002,7 @@ export class TenantAdminService {
   reactivate(context: TenantContext, id: string) {
     return this.run(context, async (tx) => {
       await this.assertNotSystemPrincipal(tx, context, id);
+      await this.assertDirectoryTarget(tx, context, id);
       const [member] = await tx.select().from(tenantMembers)
         .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id))).for('update');
       if (!member) throw new NotFoundException();
@@ -1018,93 +1063,129 @@ export class TenantAdminService {
     });
   }
 
-  saveOrganization(context: TenantContext, id: string | undefined, input: z.infer<typeof organization>) {
-    return this.run(context, async (tx) => {
-      const tree = await tx.select().from(organizations).where(eq(organizations.tenantId, context.tenantId));
-      const parents = new Map(tree.map((item) => [item.id, item.parentId]));
-      const visited = new Set([id]);
-      for (let parent = input.parentId; parent !== null;) {
-        if (visited.has(parent)) throw new ConflictException('Organization cycle');
-        if (!parents.has(parent)) throw new BadRequestException('Unknown parent organization');
-        visited.add(parent);
-        parent = parents.get(parent)!;
-      }
-      const [beforeOrg] = id && input.name !== undefined
-        ? await tx.select({ name: organizations.name }).from(organizations).where(and(
-          eq(organizations.tenantId, context.tenantId), eq(organizations.id, id),
-        ))
-        : [undefined];
-      const [saved] = id
-        ? await tx.update(organizations).set(input).where(and(
-          eq(organizations.tenantId, context.tenantId), eq(organizations.id, id),
-        )).returning()
-        : await tx.insert(organizations).values({ tenantId: context.tenantId, ...input }).returning();
-      if (!saved) throw new NotFoundException();
-      if (beforeOrg && input.name !== undefined && input.name !== beforeOrg.name) {
-        await requestDirectoryReprojection(tx, context, 'organization', 'directory-organization');
-      }
-      return saved;
-    });
+  saveOrganization(context: TenantContext, id: string | undefined, input: z.infer<typeof organizationCreate>) {
+    return this.run(context, (tx) => this.saveOrganizationTx(tx, context, id, input));
+  }
+
+  // The code is only accepted at creation; an existing code changes through
+  // changeCodeTx (closure ①), never as a side effect of an update.
+  async saveOrganizationTx(tx: TenantTransaction, context: TenantContext, id: string | undefined,
+    { code, ...input }: z.infer<typeof organizationCreate>) {
+    const tree = await tx.select().from(organizations).where(eq(organizations.tenantId, context.tenantId));
+    const parents = new Map(tree.map((item) => [item.id, item.parentId]));
+    const visited = new Set([id]);
+    for (let parent = input.parentId; parent !== null;) {
+      if (visited.has(parent)) throw new ConflictException('Organization cycle');
+      if (!parents.has(parent)) throw new BadRequestException('Unknown parent organization');
+      visited.add(parent);
+      parent = parents.get(parent)!;
+    }
+    if (!id && code !== undefined && tree.some((item) => item.code === code)) {
+      throw new ConflictException({ code: 'directory_code_duplicate', message: 'Organization code is already used in this tenant' });
+    }
+    const beforeOrg = id ? tree.find((item) => item.id === id) : undefined;
+    const [saved] = id
+      ? await tx.update(organizations).set(input).where(and(
+        eq(organizations.tenantId, context.tenantId), eq(organizations.id, id),
+      )).returning()
+      : await tx.insert(organizations).values({ tenantId: context.tenantId, ...input, ...(code === undefined ? {} : { code }) }).returning();
+    if (!saved) throw new NotFoundException();
+    if (beforeOrg && input.name !== undefined && input.name !== beforeOrg.name) {
+      await requestDirectoryReprojection(tx, context, 'organization', 'directory-organization');
+    }
+    await writeTenantAudit(tx, context, id ? 'organization.updated' : 'organization.created', 'organization', saved.id,
+      { code: saved.code, parentId: saved.parentId });
+    return saved;
   }
 
   deleteOrganization(context: TenantContext, id: string) {
-    return this.run(context, async (tx) => {
-      const scope = and(eq(organizations.tenantId, context.tenantId), eq(organizations.id, id));
-      const [org] = await tx.select({ id: organizations.id }).from(organizations).where(scope).for('update');
-      if (!org) throw new NotFoundException();
-      const members = await tx.select({ id: tenantMembers.userId }).from(tenantMembers).where(and(
-        eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.organizationId, id),
-      ));
-      const children = await tx.select({ id: organizations.id, name: organizations.name }).from(organizations)
-        .where(and(eq(organizations.tenantId, context.tenantId), eq(organizations.parentId, id)));
-      const references = await this.directoryReferences(tx, context, 'organization', id);
-      if (members.length || children.length || references.length) {
-        throw new ConflictException({ message: 'Organization is still referenced', members, children, references });
-      }
-      const [deleted] = await tx.delete(organizations).where(and(
-        eq(organizations.tenantId, context.tenantId), eq(organizations.id, id),
-      )).returning();
-      if (!deleted) throw new NotFoundException();
-      return { deleted: true };
-    });
+    return this.run(context, (tx) => this.deleteOrganizationTx(tx, context, id));
   }
 
-  createGroup(context: TenantContext, label: string) {
-    return this.run(context, async (tx) => {
-      const [group] = await tx.insert(memberGroups).values({ tenantId: context.tenantId, name: label }).returning();
-      return group;
-    });
+  async deleteOrganizationTx(tx: TenantTransaction, context: TenantContext, id: string) {
+    const scope = and(eq(organizations.tenantId, context.tenantId), eq(organizations.id, id));
+    const [org] = await tx.select({ id: organizations.id }).from(organizations).where(scope).for('update');
+    if (!org) throw new NotFoundException();
+    const members = await tx.select({ id: tenantMembers.userId }).from(tenantMembers).where(and(
+      eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.organizationId, id),
+    ));
+    const children = await tx.select({ id: organizations.id, name: organizations.name }).from(organizations)
+      .where(and(eq(organizations.tenantId, context.tenantId), eq(organizations.parentId, id)));
+    const references = await this.directoryReferences(tx, context, 'organization', id);
+    if (members.length || children.length || references.length) {
+      throw new ConflictException({ message: 'Organization is still referenced', members, children, references });
+    }
+    const [deleted] = await tx.delete(organizations).where(and(
+      eq(organizations.tenantId, context.tenantId), eq(organizations.id, id),
+    )).returning();
+    if (!deleted) throw new NotFoundException();
+    await writeTenantAudit(tx, context, 'organization.deleted', 'organization', id, { code: deleted.code });
+    return { deleted: true };
+  }
+
+  createGroup(context: TenantContext, label: string, code?: string) {
+    return this.run(context, (tx) => this.createGroupTx(tx, context, label, code));
+  }
+
+  async createGroupTx(tx: TenantTransaction, context: TenantContext, label: string, code?: string) {
+    if (code !== undefined) {
+      const [taken] = await tx.select({ id: memberGroups.id }).from(memberGroups)
+        .where(and(eq(memberGroups.tenantId, context.tenantId), eq(memberGroups.code, code)));
+      if (taken) throw new ConflictException({ code: 'directory_code_duplicate', message: 'Group code is already used in this tenant' });
+    }
+    const [group] = await tx.insert(memberGroups).values({ tenantId: context.tenantId, name: label, ...(code === undefined ? {} : { code }) }).returning();
+    await writeTenantAudit(tx, context, 'group.created', 'group', group.id, { code: group.code });
+    return group;
   }
 
   renameGroup(context: TenantContext, id: string, label: string) {
-    return this.run(context, async (tx) => {
-      const [before] = await tx.select({ name: memberGroups.name }).from(memberGroups).where(and(
-        eq(memberGroups.tenantId, context.tenantId), eq(memberGroups.id, id),
-      ));
-      const [group] = await tx.update(memberGroups).set({ name: label }).where(and(
-        eq(memberGroups.tenantId, context.tenantId), eq(memberGroups.id, id),
-      )).returning();
-      if (!group) throw new NotFoundException();
-      if (before && before.name !== label) {
-        await requestDirectoryReprojection(tx, context, 'group', 'directory-group');
-      }
-      return group;
-    });
+    return this.run(context, (tx) => this.renameGroupTx(tx, context, id, label));
+  }
+
+  async renameGroupTx(tx: TenantTransaction, context: TenantContext, id: string, label: string) {
+    const [before] = await tx.select({ name: memberGroups.name }).from(memberGroups).where(and(
+      eq(memberGroups.tenantId, context.tenantId), eq(memberGroups.id, id),
+    ));
+    const [group] = await tx.update(memberGroups).set({ name: label }).where(and(
+      eq(memberGroups.tenantId, context.tenantId), eq(memberGroups.id, id),
+    )).returning();
+    if (!group) throw new NotFoundException();
+    if (before && before.name !== label) {
+      await requestDirectoryReprojection(tx, context, 'group', 'directory-group');
+      await writeTenantAudit(tx, context, 'group.updated', 'group', id, { keys: ['name'] });
+    }
+    return group;
   }
 
   deleteGroup(context: TenantContext, id: string) {
-    return this.run(context, async (tx) => {
-      const scope = and(eq(memberGroups.tenantId, context.tenantId), eq(memberGroups.id, id));
-      const [group] = await tx.select({ id: memberGroups.id }).from(memberGroups).where(scope).for('update');
-      if (!group) throw new NotFoundException();
-      const members = await tx.select({ id: groupMembers.userId }).from(groupMembers).where(and(
-        eq(groupMembers.tenantId, context.tenantId), eq(groupMembers.groupId, id),
-      ));
-      const references = await this.directoryReferences(tx, context, 'group', id);
-      if (members.length || references.length) throw new ConflictException({ message: 'Group is still referenced', members, references });
-      await tx.delete(memberGroups).where(scope);
-      return { deleted: true };
-    });
+    return this.run(context, (tx) => this.deleteGroupTx(tx, context, id));
+  }
+
+  async deleteGroupTx(tx: TenantTransaction, context: TenantContext, id: string) {
+    const scope = and(eq(memberGroups.tenantId, context.tenantId), eq(memberGroups.id, id));
+    const [group] = await tx.select({ id: memberGroups.id }).from(memberGroups).where(scope).for('update');
+    if (!group) throw new NotFoundException();
+    const members = await tx.select({ id: groupMembers.userId }).from(groupMembers).where(and(
+      eq(groupMembers.tenantId, context.tenantId), eq(groupMembers.groupId, id),
+    ));
+    const references = await this.directoryReferences(tx, context, 'group', id);
+    if (members.length || references.length) throw new ConflictException({ message: 'Group is still referenced', members, references });
+    await tx.delete(memberGroups).where(scope);
+    await writeTenantAudit(tx, context, 'group.deleted', 'group', id, {});
+    return { deleted: true };
+  }
+
+  /** Official 所属ユーザー更新 of a group: replaces the group's member set. */
+  async setGroupUsersTx(tx: TenantTransaction, context: TenantContext, groupId: string, userIds: readonly string[]) {
+    const [group] = await tx.select({ id: memberGroups.id }).from(memberGroups)
+      .where(and(eq(memberGroups.tenantId, context.tenantId), eq(memberGroups.id, groupId))).for('update');
+    if (!group) throw new NotFoundException();
+    const current = (await tx.select({ userId: groupMembers.userId }).from(groupMembers)
+      .where(and(eq(groupMembers.tenantId, context.tenantId), eq(groupMembers.groupId, groupId)))).map(({ userId }) => userId);
+    const wanted = new Set(userIds);
+    for (const userId of current.filter((member) => !wanted.has(member))) await this.setGroupMemberTx(tx, context, groupId, userId, false);
+    for (const userId of [...wanted].filter((member) => !current.includes(member))) await this.setGroupMemberTx(tx, context, groupId, userId, true);
+    return { groupId, userIds: [...wanted].sort() };
   }
 
   private async directoryReferences(tx: TenantTransaction, context: TenantContext, type: 'organization' | 'group', id: string) {
@@ -1150,22 +1231,265 @@ export class TenantAdminService {
   }
 
   setGroupMember(context: TenantContext, groupId: string, userId: string, included: boolean) {
+    return this.run(context, (tx) => this.setGroupMemberTx(tx, context, groupId, userId, included)).catch(this.referenceError);
+  }
+
+  async setGroupMemberTx(tx: TenantTransaction, context: TenantContext, groupId: string, userId: string, included: boolean) {
+    if (included) await this.assertNotSystemPrincipal(tx, context, userId);
+    if (included) await this.assertNotGuest(tx, context, userId);
+    await this.assertDirectoryTarget(tx, context, userId);
+    const changed = included
+      ? await tx.insert(groupMembers).values({ tenantId: context.tenantId, groupId, userId }).onConflictDoNothing().returning({ userId: groupMembers.userId })
+      : await tx.delete(groupMembers).where(and(
+        eq(groupMembers.tenantId, context.tenantId), eq(groupMembers.groupId, groupId), eq(groupMembers.userId, userId),
+      )).returning({ userId: groupMembers.userId });
+    if (changed.length) {
+      await writeTenantAudit(tx, context, included ? 'group.member_added' : 'group.member_removed', 'group', groupId, { userId });
+    }
+    return { included };
+  }
+
+  // ---------------------------------------------------------------------
+  // B2-B seg2 (X-S5 User API, contract ②): directory operations. Every
+  // entry (session UI, /directory User API, its kintone compatibility
+  // adapter and directory CSV) uses these same rules inside one
+  // administration transaction (run(): administrator check + tenant row
+  // lock that serializes tenant administration).
+  // ---------------------------------------------------------------------
+
+  /** The administration transaction, for multi-operation entries (compat batch, CSV). */
+  withAdministration<T>(context: TenantContext,
+    operation: (tx: TenantTransaction, settings: typeof tenants.$inferSelect) => Promise<T>) {
+    return this.run(context, operation).catch(this.referenceError);
+  }
+
+  /**
+   * Closure ⑤ high-privilege isolation: a directory management token is an
+   * ordinary user-management credential. It may not act on tenant
+   * administrators (deactivation, code change, memberships, services) --
+   * administrator elevation, administrator deactivation and emergency
+   * account handling stay with an interactive administrator session.
+   */
+  private async assertDirectoryTarget(tx: TenantTransaction, context: TenantContext, id: string) {
+    if (!isDirectoryToken(context)) return;
+    const [target] = await tx.select({ isAdmin: tenantMembers.isAdmin }).from(tenantMembers)
+      .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id)));
+    if (target?.isAdmin) {
+      throw new ForbiddenException({ code: 'directory_admin_target_reserved',
+        message: 'Tenant administrators cannot be changed with a directory token; use an administrator session' });
+    }
+  }
+
+  /**
+   * Closure ①: the dedicated code-change operation. Internal references stay
+   * on the immutable id, so memberships, ACL subjects and workflow
+   * references are untouched. Concurrency: the tenant row lock held by
+   * run() serializes administration, the target row is locked, the caller
+   * must state the code it saw (stale -> 409), and the unique constraint is
+   * the final backstop. Always audited.
+   */
+  async changeCodeTx(tx: TenantTransaction, context: TenantContext, kind: 'user' | 'organization' | 'group', id: string,
+    expectedCode: string | null, newCode: string) {
+    let current: string | null;
+    if (kind === 'user') {
+      await this.assertNotSystemPrincipal(tx, context, id);
+      await this.assertNotGuest(tx, context, id);
+      await this.assertDirectoryTarget(tx, context, id);
+      const [row] = await tx.select({ code: users.loginName }).from(users)
+        .where(and(eq(users.tenantId, context.tenantId), eq(users.id, id))).for('update');
+      if (!row) throw new NotFoundException();
+      current = row.code;
+    } else {
+      const table = kind === 'organization' ? organizations : memberGroups;
+      const [row] = await tx.select({ code: table.code }).from(table)
+        .where(and(eq(table.tenantId, context.tenantId), eq(table.id, id))).for('update');
+      if (!row) throw new NotFoundException();
+      current = row.code;
+    }
+    if (current !== expectedCode) {
+      throw new ConflictException({ code: 'directory_code_conflict', currentCode: current,
+        message: 'The code was changed by another operation; reload and retry' });
+    }
+    if (current === newCode) return { id, code: newCode, changed: false };
+    const taken = kind === 'user'
+      ? await tx.select({ id: users.id }).from(users).where(and(eq(users.tenantId, context.tenantId), eq(users.loginName, newCode)))
+      : kind === 'organization'
+        ? await tx.select({ id: organizations.id }).from(organizations).where(and(eq(organizations.tenantId, context.tenantId), eq(organizations.code, newCode)))
+        : await tx.select({ id: memberGroups.id }).from(memberGroups).where(and(eq(memberGroups.tenantId, context.tenantId), eq(memberGroups.code, newCode)));
+    if (taken.length) throw new ConflictException({ code: 'directory_code_duplicate', message: 'The code is already used in this tenant' });
+    try {
+      await tx.transaction(async (inner) => {
+        if (kind === 'user') {
+          await inner.update(users).set({ loginName: newCode }).where(and(eq(users.tenantId, context.tenantId), eq(users.id, id)));
+        } else {
+          const table = kind === 'organization' ? organizations : memberGroups;
+          await inner.update(table).set({ code: newCode }).where(and(eq(table.tenantId, context.tenantId), eq(table.id, id)));
+        }
+      });
+    } catch (error) {
+      if (postgresErrorCode(error) === '23505') throw new ConflictException({ code: 'directory_code_duplicate', message: 'The code is already used in this tenant' });
+      throw error;
+    }
+    // The login name is the display fallback of users without a display name.
+    if (kind === 'user') await requestDirectoryReprojection(tx, context, 'user', 'directory-user');
+    await writeTenantAudit(tx, context, kind === 'user' ? 'member.code_changed' : kind + '.code_changed', kind, id,
+      { from: current, to: newCode });
+    return { id, code: newCode, changed: true };
+  }
+
+  changeCode(context: TenantContext, kind: 'user' | 'organization' | 'group', id: string, expectedCode: string | null, newCode: string) {
+    return this.run(context, (tx) => this.changeCodeTx(tx, context, kind, id, expectedCode, newCode));
+  }
+
+  /** Role assignment (official: 所属グループ（ロール）更新): replaces the member's group set. */
+  async setUserGroupsTx(tx: TenantTransaction, context: TenantContext, id: string, groupIds: readonly string[]) {
+    await this.assertNotSystemPrincipal(tx, context, id);
+    await this.assertNotGuest(tx, context, id);
+    await this.assertDirectoryTarget(tx, context, id);
+    await this.memberOrThrow(tx, context, id);
+    const wanted = new Set(groupIds);
+    const known = wanted.size ? await tx.select({ id: memberGroups.id }).from(memberGroups)
+      .where(and(eq(memberGroups.tenantId, context.tenantId), inArray(memberGroups.id, [...wanted]))) : [];
+    if (known.length !== wanted.size) throw new BadRequestException({ code: 'directory_unknown_group', message: 'Unknown group' });
+    const current = new Set((await tx.select({ groupId: groupMembers.groupId }).from(groupMembers)
+      .where(and(eq(groupMembers.tenantId, context.tenantId), eq(groupMembers.userId, id)))).map(({ groupId }) => groupId));
+    const added = [...wanted].filter((groupId) => !current.has(groupId));
+    const removed = [...current].filter((groupId) => !wanted.has(groupId));
+    if (added.length) await tx.insert(groupMembers).values(added.map((groupId) => ({ tenantId: context.tenantId, groupId, userId: id })));
+    if (removed.length) await tx.delete(groupMembers).where(and(eq(groupMembers.tenantId, context.tenantId),
+      eq(groupMembers.userId, id), inArray(groupMembers.groupId, removed)));
+    if (added.length || removed.length) await writeTenantAudit(tx, context, 'member.groups_set', 'user', id, { added, removed });
+    return { userId: id, groupIds: [...wanted].sort(), added: added.length, removed: removed.length };
+  }
+
+  /**
+   * Service-use permissions (official: 利用サービス). SuzuBase's applicable
+   * service permissions are its capability flags. The administrator flag is
+   * deliberately not part of this set (closure ⑤).
+   */
+  async setUserServicesTx(tx: TenantTransaction, context: TenantContext, id: string, input: z.infer<typeof servicesInput>) {
+    await this.assertNotSystemPrincipal(tx, context, id);
+    await this.assertNotGuest(tx, context, id);
+    await this.assertDirectoryTarget(tx, context, id);
+    const [member] = await tx.update(tenantMembers).set(input)
+      .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id)))
+      .returning({ canCreateApps: tenantMembers.canCreateApps, canManageRecycleBin: tenantMembers.canManageRecycleBin, canReadArchivedFields: tenantMembers.canReadArchivedFields });
+    if (!member) throw new NotFoundException();
+    await writeTenantAudit(tx, context, 'member.services_updated', 'user', id, { ...input });
+    return { userId: id, services: member };
+  }
+
+  private async memberOrThrow(tx: TenantTransaction, context: TenantContext, id: string) {
+    const [member] = await tx.select({ userId: tenantMembers.userId }).from(tenantMembers)
+      .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id)));
+    if (!member) throw new NotFoundException();
+  }
+
+  /** Read model of the User API (member + external code + memberships). */
+  async directoryUsersTx(tx: TenantTransaction, context: TenantContext,
+    filter: { ids?: readonly string[]; codes?: readonly string[]; organizationId?: string; groupId?: string; offset?: number; size?: number }) {
+    const rows = await tx.select({
+      id: users.id, code: users.loginName, email: users.email, name: users.displayName,
+      status: tenantMembers.status, isAdmin: tenantMembers.isAdmin, organizationId: tenantMembers.organizationId,
+      organizationCode: organizations.code, transfereeUserId: tenantMembers.transfereeUserId,
+      canCreateApps: tenantMembers.canCreateApps, canManageRecycleBin: tenantMembers.canManageRecycleBin,
+      canReadArchivedFields: tenantMembers.canReadArchivedFields,
+    }).from(users)
+      .innerJoin(tenantMembers, and(eq(tenantMembers.tenantId, users.tenantId), eq(tenantMembers.userId, users.id)))
+      .leftJoin(organizations, and(eq(organizations.tenantId, tenantMembers.tenantId), eq(organizations.id, tenantMembers.organizationId)))
+      .where(and(eq(users.tenantId, context.tenantId), eq(tenantMembers.memberKind, 'member'), sql`${users.principalType} <> 'system'`,
+        filter.ids ? inArray(users.id, [...filter.ids]) : undefined,
+        filter.codes ? inArray(users.loginName, [...filter.codes]) : undefined,
+        filter.organizationId ? eq(tenantMembers.organizationId, filter.organizationId) : undefined,
+        filter.groupId ? sql`EXISTS (SELECT 1 FROM ${groupMembers} WHERE ${groupMembers.tenantId} = ${users.tenantId}
+          AND ${groupMembers.userId} = ${users.id} AND ${groupMembers.groupId} = ${filter.groupId})` : undefined))
+      .orderBy(users.loginName, users.id).offset(filter.offset ?? 0).limit(filter.size ?? 100);
+    const memberships = rows.length ? await tx.select({ userId: groupMembers.userId, id: memberGroups.id, code: memberGroups.code })
+      .from(groupMembers).innerJoin(memberGroups, and(eq(memberGroups.tenantId, groupMembers.tenantId), eq(memberGroups.id, groupMembers.groupId)))
+      .where(and(eq(groupMembers.tenantId, context.tenantId), inArray(groupMembers.userId, rows.map(({ id }) => id)))) : [];
+    return rows.map(({ organizationId, organizationCode, canCreateApps, canManageRecycleBin, canReadArchivedFields, ...row }) => ({
+      ...row, valid: row.status === 'active',
+      primaryOrganization: organizationId ? { id: organizationId, code: organizationCode! } : null,
+      groups: memberships.filter(({ userId }) => userId === row.id).map(({ id, code }) => ({ id, code })),
+      services: { canCreateApps, canManageRecycleBin, canReadArchivedFields },
+    }));
+  }
+
+  async directoryUserTx(tx: TenantTransaction, context: TenantContext, id: string) {
+    const [user] = await this.directoryUsersTx(tx, context, { ids: [id], size: 1 });
+    if (!user) throw new NotFoundException();
+    return user;
+  }
+
+  directoryOrganizationsTx(tx: TenantTransaction, context: TenantContext, filter: { ids?: readonly string[]; codes?: readonly string[] } = {}) {
+    const parent = sql<string | null>`(SELECT p.code FROM ${organizations} p WHERE p.tenant_id = ${organizations.tenantId} AND p.id = ${organizations.parentId})`;
+    return tx.select({ id: organizations.id, code: organizations.code, name: organizations.name, parentId: organizations.parentId, parentCode: parent })
+      .from(organizations).where(and(eq(organizations.tenantId, context.tenantId),
+        filter.ids ? inArray(organizations.id, [...filter.ids]) : undefined,
+        filter.codes ? inArray(organizations.code, [...filter.codes]) : undefined))
+      .orderBy(organizations.code);
+  }
+
+  directoryGroupsTx(tx: TenantTransaction, context: TenantContext, filter: { ids?: readonly string[]; codes?: readonly string[] } = {}) {
+    return tx.select({ id: memberGroups.id, code: memberGroups.code, name: memberGroups.name }).from(memberGroups)
+      .where(and(eq(memberGroups.tenantId, context.tenantId),
+        filter.ids ? inArray(memberGroups.id, [...filter.ids]) : undefined,
+        filter.codes ? inArray(memberGroups.code, [...filter.codes]) : undefined))
+      .orderBy(memberGroups.code);
+  }
+
+  // Closure ④: directory management tokens. Issued, listed and revoked only
+  // from an interactive administrator session (an API token, OAuth token or
+  // directory token can never mint or widen a directory token). The secret
+  // is shown once; only its sha256 lookup hash is stored. Scopes are fixed
+  // at issuance (the runtime role has no UPDATE on them).
+  private assertInteractiveAdministrator(context: TenantContext) {
+    this.assertMemberSession(context);
+    if ((context as { credentialKind?: string }).credentialKind) throw new ForbiddenException('无权限');
+  }
+
+  issueDirectoryToken(context: TenantContext, input: z.infer<typeof directoryTokenInput>) {
+    this.assertInteractiveAdministrator(context);
     return this.run(context, async (tx) => {
-      if (included) await this.assertNotSystemPrincipal(tx, context, userId);
-      if (included) await this.assertNotGuest(tx, context, userId);
-      if (included) {
-        await tx.insert(groupMembers).values({ tenantId: context.tenantId, groupId, userId }).onConflictDoNothing();
-      } else {
-        await tx.delete(groupMembers).where(and(
-          eq(groupMembers.tenantId, context.tenantId), eq(groupMembers.groupId, groupId), eq(groupMembers.userId, userId),
-        ));
-      }
-      return { included };
-    }).catch(this.referenceError);
+      const secret = 'sbd1_' + randomBytes(32).toString('base64url');
+      const expiresAt = input.expiresInDays ? new Date(Date.now() + input.expiresInDays * 86_400_000).toISOString() : null;
+      const [token] = await tx.insert(directoryTokens).values({
+        tenantId: context.tenantId, issuedBy: context.userId, label: input.label, secretHash: apiTokenHash(secret),
+        scopes: [...input.scopes], expiresAt,
+      }).returning({ id: directoryTokens.id, label: directoryTokens.label, scopes: directoryTokens.scopes,
+        expiresAt: directoryTokens.expiresAt, createdAt: directoryTokens.createdAt });
+      await writeTenantAudit(tx, context, 'directory_token.issued', 'directory_token', token.id,
+        { label: token.label, scopes: token.scopes, expiresAt });
+      return { ...token, issuedBy: context.userId, token: secret };
+    });
+  }
+
+  listDirectoryTokens(context: TenantContext) {
+    this.assertInteractiveAdministrator(context);
+    return this.run(context, async (tx) => ({
+      tokens: await tx.select({
+        id: directoryTokens.id, label: directoryTokens.label, scopes: directoryTokens.scopes, issuedBy: directoryTokens.issuedBy,
+        expiresAt: directoryTokens.expiresAt, lastUsedAt: directoryTokens.lastUsedAt, createdAt: directoryTokens.createdAt,
+        revokedAt: directoryTokens.revokedAt,
+      }).from(directoryTokens).where(eq(directoryTokens.tenantId, context.tenantId)).orderBy(sql`${directoryTokens.createdAt} DESC`),
+    }));
+  }
+
+  revokeDirectoryToken(context: TenantContext, id: string) {
+    this.assertInteractiveAdministrator(context);
+    return this.run(context, async (tx) => {
+      const [token] = await tx.update(directoryTokens).set({ revokedAt: sql`clock_timestamp()` })
+        .where(and(eq(directoryTokens.tenantId, context.tenantId), eq(directoryTokens.id, id), isNull(directoryTokens.revokedAt)))
+        .returning({ id: directoryTokens.id });
+      if (!token) throw new NotFoundException();
+      await writeTenantAudit(tx, context, 'directory_token.revoked', 'directory_token', id, {});
+      return { revoked: true as const };
+    });
   }
 
   private referenceError(error: unknown): never {
     if (postgresErrorCode(error) === '23503') throw new BadRequestException('Unknown directory reference');
+    if (postgresErrorCode(error) === '23505') throw new ConflictException({ code: 'directory_duplicate', message: 'A unique directory value is already used' });
     throw error;
   }
 }
@@ -1339,6 +1663,25 @@ export class TenantAdminController {
   @Delete('groups/:id')
   deleteGroup(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
     return this.admin.deleteGroup(context, parseInput(identifier, id));
+  }
+
+  // B2-B seg2 (closure ④): directory management tokens -- interactive
+  // administrator session only (no directory scope is declared here, so a
+  // directory token is refused by SessionGuard before this handler runs).
+  @Get('directory-tokens')
+  directoryTokens(@AuthenticatedTenant() context: TenantContext) {
+    return this.admin.listDirectoryTokens(context);
+  }
+
+  @Post('directory-tokens')
+  @Header('Cache-Control', 'no-store')
+  issueDirectoryToken(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
+    return this.admin.issueDirectoryToken(context, parseInput(directoryTokenInput, body));
+  }
+
+  @Post('directory-tokens/:id/revoke')
+  revokeDirectoryToken(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.admin.revokeDirectoryToken(context, parseInput(identifier, id));
   }
 
   @Put('groups/:id/members/:userId')

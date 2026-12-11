@@ -14,6 +14,7 @@ import { fileHttp } from './files';
 import { recordHttp } from './records';
 import { indexHttp } from './runtime-indexes';
 import { tenantHttp } from './tenant-admin';
+import { directoryHttp } from './directory-api';
 import { oauthHttp } from './oauth';
 import { appWebhookHttp, bulkDeleteHttp } from './admin-collab';
 import { workflowRuntimeHttp } from './workflow-runtime';
@@ -259,8 +260,8 @@ const profile = user.pick({ email: true, displayName: true }).extend({
   tenantId: id, userId: id, ...grants.shape, canCreateApps: flag, allowAppCreation: flag, localDrafts: flag,
   timeZone: text, localDraftLogout: z.literal('clear'), draftExpiryHours: integer, sampleGuest: flag,
 });
-const organization = tenantId.extend({ id, name: text, parentId: nullableId });
-const group = tenantId.extend({ id, name: text });
+const organization = tenantId.extend({ id, name: text, parentId: nullableId, code: text });
+const group = tenantId.extend({ id, name: text, code: text });
 // B2-B seg1 (U-01): three-state deactivation.
 const memberStatus = z.enum(['active', 'deactivation_pending_transfer', 'inactive']);
 const directory = z.object({
@@ -372,6 +373,36 @@ const testrunSession = z.object({
   session: z.object({ id, appId: id, role: testrunRole, status: z.enum(['active', 'closed']) }),
   records: z.array(testrunRecord), actions: z.array(testrunAction),
 });
+
+// B2-B seg2 (X-S5 User API).
+const dirRef = z.object({ id, code: text });
+const dirServices = z.object({ canCreateApps: flag, canManageRecycleBin: flag, canReadArchivedFields: flag });
+const dirUser = z.object({
+  id, code: text.nullable(), email: text, name: text.nullable(), status: memberStatus, valid: flag, isAdmin: flag,
+  transfereeUserId: nullableId, primaryOrganization: dirRef.nullable(), groups: z.array(dirRef), services: dirServices,
+});
+const dirOrganization = z.object({ id, code: text, name: text, parentId: nullableId, parentCode: text.nullable() });
+const dirGroup = z.object({ id, code: text, name: text });
+const codeChanged = z.object({ id, code: text, changed: flag });
+const deactivation = z.object({
+  disabled: z.literal(true), status: memberStatus, alreadyDeactivated: flag.optional(), openExceptions: integer.optional(),
+  revoked: z.looseObject({ sessionVersion: integer, apiTokens: integer, oauthGrants: integer, oauthTokens: integer, oauthCodes: integer,
+    directoryTokens: integer, clientCertificates: z.literal('not-applicable') }).optional(),
+  transfer: z.object({ transferred: integer, queued: integer }).optional(),
+});
+const dirRowError = z.object({ line: integer, column: text.optional(), code: text, message: text });
+const csvJob = z.looseObject({
+  jobId: id, target: z.enum(['users', 'organizations', 'groups', 'user_organizations', 'user_groups', 'user_services']),
+  status: z.enum(['previewed', 'completed', 'completed_with_errors', 'failed']), mode: z.enum(['atomic', 'partial']).nullable(),
+  requestKey: text.nullable(), impactDigest: text, preview: z.looseObject({ counts: z.record(text, integer), rows: z.array(z.looseObject({ line: integer, key: text, kind: text })) }),
+  errors: z.array(dirRowError), result: z.looseObject({}).nullable(), createdAt: timestamp, expiresAt: timestamp, executedAt: dateOrNull,
+  replayed: flag.optional(),
+});
+const directoryToken = z.object({ id, label: text, scopes: z.array(text), issuedBy: id, expiresAt: dateOrNull, lastUsedAt: dateOrNull.optional(), createdAt: timestamp, revokedAt: dateOrNull.optional() });
+const compatUser = z.object({ id, code: text.nullable(), name: text.nullable(), email: text, valid: flag, status: memberStatus, primaryOrganization: text.nullable() });
+const dirAuth = ' Authentication (U-06 order): directory token (Bearer sbd1_, scope ';
+const scoped = (scope: string, text: string) => text + dirAuth + scope + ') > password (X-Cybozu-Authorization: not supported, refused with 401 password_auth_not_supported) > tenant administrator session. Application tokens (sb1_) are refused.';
+const compatNote = ' kintone migration compatibility adapter: official code locators, resolved to internal ids, same write rules as /directory. Multi-item requests are atomic.';
 
 const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   '/health': { get: { reply: z.object({ status: z.literal('ok'), database: z.literal('connected') }) } },
@@ -810,7 +841,7 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   }) }, post: { reply: z.object({
     disabled: z.literal(true), status: memberStatus, alreadyDeactivated: flag.optional(), openExceptions: integer.optional(),
     revoked: z.object({ sessionVersion: integer, apiTokens: integer, oauthGrants: integer, oauthTokens: integer, oauthCodes: integer,
-      clientCertificates: z.literal('not-applicable') }).optional(),
+      directoryTokens: integer, clientCertificates: z.literal('not-applicable') }).optional(),
     transfer: z.object({ transferred: integer, queued: integer }).optional(),
   }), conflict: errorSchema,
   description: 'B2-B seg1 (U-01): two-phase deactivation. Access is revoked first and immediately (login refused, every session invalidated by a session-version bump, personal API tokens and OAuth grants/tokens revoked); pending workflow assignments are never a reason to keep access. Phase 2 hands active assignments to the preset transferee, or queues them in the management exception queue (administrators notified) without deleting tasks or choosing an administrator as recipient. State: deactivation_pending_transfer until nothing is left, then inactive.' } },
@@ -834,6 +865,111 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [tenant + '/groups']: { post: { body: tenantHttp.groupInput, reply: group } },
   [tenant + '/groups/{id}']: { patch: { body: tenantHttp.groupInput, reply: group }, delete: { reply: result('deleted'), conflict: errorSchema } },
   [tenant + '/groups/{id}/members/{userId}']: { put: { body: tenantHttp.membershipInput, reply: z.object({ included: flag }) } },
+  [tenant + '/directory-tokens']: {
+    get: { reply: z.object({ tokens: z.array(directoryToken) }), description: 'Directory management tokens (X-S5 closure ④). Administrator session only; secrets are never listed.' },
+    post: { body: tenantHttp.directoryTokenInput, reply: directoryToken.extend({ token: text }),
+      description: 'Issues a directory management token (sbd1_). Independent credential type: scopes (directory.users/organizations/groups read|write, directory.csv.import|export) are fixed at issuance and cannot be widened; an application API token can never become one. The token is shown once. Administrator session only. It acts as the issuing administrator and dies when that administrator loses the role or is deactivated.' },
+  },
+  [tenant + '/directory-tokens/{id}/revoke']: { post: { reply: result('revoked'), description: 'Revokes a directory management token. Administrator session only.' } },
+  '/directory/users': {
+    get: { query: directoryHttp.listQuery, reply: z.object({ users: z.array(dirUser) }), description: scoped('directory.users.read', 'Lists members. ids = comma-separated internal ids, codes = comma-separated login names (external code locator). size <= 100.') },
+    post: { body: tenantHttp.newUser, reply: dirUser, conflict: errorSchema, description: scoped('directory.users.write', 'Creates a member through the shared TenantAdminService rule.') },
+  },
+  '/directory/users/{id}': {
+    get: { reply: dirUser, description: scoped('directory.users.read', 'One member by internal id.') },
+    patch: { body: directoryHttp.userPatch, reply: dirUser, description: scoped('directory.users.write', 'Updates the display name. Codes change only through PUT /directory/users/{id}/code.') },
+    delete: { reply: deactivation, conflict: errorSchema, description: scoped('directory.users.write', 'DELETE = DEACTIVATION, NOT DELETION (X-S5 closure ②; deliberate deviation from the official physical delete, frozen §9-2). Runs the same two-phase deactivation as POST /directory/users/{id}/deactivate: access is revoked at once (login, sessions, personal API tokens, OAuth, directory tokens), responsibilities are handed over or queued. The account, history, approvals, audit and record-creator links are kept; reactivate restores access. Permanent deletion is not available through the User API. Tenant administrators cannot be deactivated with a directory token.') },
+  },
+  '/directory/users/{id}/deactivate': { post: { reply: deactivation, conflict: errorSchema, description: scoped('directory.users.write', 'Two-phase deactivation (B2-B seg1 chain).') } },
+  '/directory/users/{id}/reactivate': { post: { reply: z.object({ status: z.literal('active'), previousStatus: memberStatus, exceptionsClosed: integer }), conflict: errorSchema,
+    description: scoped('directory.users.write', 'Restores access of a pending or inactive member.') } },
+  '/directory/users/{id}/code': { put: { body: directoryHttp.userCodeChange, reply: codeChanged, conflict: errorSchema,
+    description: scoped('directory.users.write', 'Dedicated login-name (user code) change: expectedCode must equal the current code (409 directory_code_conflict otherwise), the new code must be unique in the tenant (409 directory_code_duplicate), audited. Internal references stay on the id.') } },
+  '/directory/users/{id}/organization': {
+    get: { reply: z.object({ userId: id, organization: dirRef.nullable() }), description: scoped('directory.users.read', 'Organization membership (one primary organization per member).') },
+    put: { body: directoryHttp.userOrganization, reply: z.object({ userId: id, organization: dirRef.nullable() }), description: scoped('directory.users.write', 'Sets or clears the organization membership.') },
+  },
+  '/directory/users/{id}/groups': {
+    get: { reply: z.object({ userId: id, groups: z.array(dirRef) }), description: scoped('directory.users.read', 'Role assignment: the member\'s groups.') },
+    put: { body: directoryHttp.userGroups, reply: z.object({ userId: id, groups: z.array(dirRef) }), description: scoped('directory.users.write', 'Role assignment: replaces the member\'s group set.') },
+  },
+  '/directory/users/{id}/services': {
+    get: { reply: z.object({ userId: id, services: dirServices }), description: scoped('directory.users.read', 'Service-use permissions (SuzuBase capability flags).') },
+    put: { body: tenantHttp.servicesInput, reply: z.object({ userId: id, services: dirServices }), description: scoped('directory.users.write', 'Updates service-use permissions. The tenant administrator flag is not part of this set and cannot be granted through the User API.') },
+  },
+  '/directory/organizations': {
+    get: { query: directoryHttp.listQuery, reply: z.object({ organizations: z.array(dirOrganization) }), description: scoped('directory.organizations.read', 'Lists organizations (ids / codes locators).') },
+    post: { body: tenantHttp.organizationCreate, reply: organization, conflict: errorSchema, description: scoped('directory.organizations.write', 'Creates an organization; code optional (tenant-unique).') },
+  },
+  '/directory/organizations/{id}': {
+    get: { reply: dirOrganization, description: scoped('directory.organizations.read', 'One organization.') },
+    put: { body: tenantHttp.organization, reply: organization, conflict: errorSchema, description: scoped('directory.organizations.write', 'Renames / moves an organization (cycle check).') },
+    delete: { reply: result('deleted'), conflict: errorSchema, description: scoped('directory.organizations.write', 'Protected removal: refused (409) while members, child organizations or ACL / record references exist.') },
+  },
+  '/directory/organizations/{id}/code': { put: { body: tenantHttp.codeChange, reply: codeChanged, conflict: errorSchema, description: scoped('directory.organizations.write', 'Dedicated organization-code change (expected code, tenant uniqueness, audit).') } },
+  '/directory/organizations/{id}/users': { get: { query: directoryHttp.listQuery.pick({ offset: true, size: true }), reply: z.object({ users: z.array(dirUser) }), description: scoped('directory.organizations.read', 'Members of the organization.') } },
+  '/directory/groups': {
+    get: { query: directoryHttp.listQuery, reply: z.object({ groups: z.array(dirGroup) }), description: scoped('directory.groups.read', 'Lists groups (roles).') },
+    post: { body: tenantHttp.groupCreate, reply: group, conflict: errorSchema, description: scoped('directory.groups.write', 'Creates a group; code optional (tenant-unique).') },
+  },
+  '/directory/groups/{id}': {
+    get: { reply: dirGroup, description: scoped('directory.groups.read', 'One group.') },
+    patch: { body: tenantHttp.groupInput, reply: group, description: scoped('directory.groups.write', 'Renames a group.') },
+    delete: { reply: result('deleted'), conflict: errorSchema, description: scoped('directory.groups.write', 'Protected removal: refused (409) while members or references exist.') },
+  },
+  '/directory/groups/{id}/code': { put: { body: tenantHttp.codeChange, reply: codeChanged, conflict: errorSchema, description: scoped('directory.groups.write', 'Dedicated group-code change.') } },
+  '/directory/groups/{id}/users': {
+    get: { query: directoryHttp.listQuery.pick({ offset: true, size: true }), reply: z.object({ users: z.array(dirUser) }), description: scoped('directory.groups.read', 'Members of the group.') },
+    put: { body: directoryHttp.groupUsers, reply: z.object({ groupId: id, userIds: z.array(id) }), description: scoped('directory.groups.write', 'Replaces the group\'s member set.') },
+  },
+  '/directory/csv/formats': { get: { reply: z.object({ targets: z.array(z.object({ target: text, columns: z.array(text), required: z.array(text), notes: text })) }),
+    description: scoped('directory.csv.import', 'Directory CSV formats (users, organizations, groups, user_organizations, user_groups, user_services).') } },
+  '/directory/csv/export': { get: { query: directoryHttp.csvExportQuery, download: ['text/csv'], description: scoped('directory.csv.export', 'Exports one directory CSV target (formula-escaped). Passwords are never exported.') } },
+  '/directory/csv/preflight': { post: { body: directoryHttp.csvPreflight, reply: csvJob, conflict: errorSchema,
+    description: scoped('directory.csv.import', 'Preflight (X-S5 closure ③): validates the file against current data, returns the impact preview (create / update / unchanged per row), row-level errors and the impactDigest to confirm. Nothing is written. requestKey guards against duplicate submission (same key + same content returns the same job; different content 409).') } },
+  '/directory/csv/jobs/{id}': { get: { reply: csvJob, description: scoped('directory.csv.import', 'Job status, preview, result and row errors.') } },
+  '/directory/csv/jobs/{id}/errors': { get: { download: ['text/csv'], description: scoped('directory.csv.import', 'Row-level error download (line, column, code, message).') } },
+  '/directory/csv/jobs/{id}/execute': { post: { status: 200, body: directoryHttp.csvExecute, reply: csvJob, conflict: errorSchema,
+    description: scoped('directory.csv.import', 'Executes a previewed job. Requires the same content and the confirmed impactDigest; data is re-validated in the execution transaction (changed since preview: 409 csv_preview_stale). mode=atomic (default): any hard error writes nothing and returns 422 csv_atomic_rejected with every row error. mode=partial must be chosen explicitly: each row is one atomic unit, rows depending on a failed row are not written (dependency_failed). Executing a finished job again replays the stored result (idempotent retry) without writing.') } },
+  '/directory/compat/v1/users.json': {
+    get: { query: directoryHttp.compat.listQuery, reply: z.object({ users: z.array(compatUser) }), description: scoped('directory.users.read', 'GET users.json.' + compatNote) },
+    post: { body: directoryHttp.compat.usersPost, reply: z.object({ users: z.array(z.object({ id, code: text.nullable() })) }), conflict: errorSchema, description: scoped('directory.users.write', 'POST users.json (max 100).' + compatNote) },
+    put: { body: directoryHttp.compat.usersPut, reply: z.object({ users: z.array(z.object({ id, code: text })) }), description: scoped('directory.users.write', 'PUT users.json.' + compatNote) },
+    delete: { body: directoryHttp.compat.codesDelete, reply: z.object({ semantics: z.literal('deactivation'), users: z.array(z.object({ code: text, status: memberStatus })) }), conflict: errorSchema,
+      description: scoped('directory.users.write', 'DELETE users.json = DEACTIVATION, NOT DELETION (deliberate deviation from the official physical delete, frozen §9-2).' + compatNote) },
+  },
+  '/directory/compat/v1/users/codes.json': { put: { body: directoryHttp.compat.codesPut, reply: z.object({ codes: z.array(codeChanged) }), conflict: errorSchema, description: scoped('directory.users.write', 'Login-name update (dedicated code change).' + compatNote) } },
+  '/directory/compat/v1/user/organizations.json': {
+    get: { query: directoryHttp.compat.codeQuery, reply: z.object({ organizations: z.array(dirRef) }), description: scoped('directory.users.read', 'Organization membership of a user.' + compatNote) },
+    put: { body: directoryHttp.compat.userOrganizationsPut, reply: z.object({ code: text, organizations: z.array(z.object({ code: text })) }), description: scoped('directory.users.write', 'Sets the organization membership (at most one; titles are not modelled).' + compatNote) },
+  },
+  '/directory/compat/v1/user/groups.json': {
+    get: { query: directoryHttp.compat.codeQuery, reply: z.object({ groups: z.array(dirRef) }), description: scoped('directory.users.read', 'Groups (roles) of a user.' + compatNote) },
+    put: { body: directoryHttp.compat.userGroupsPut, reply: z.object({ code: text, groups: z.array(dirRef) }), description: scoped('directory.users.write', 'Replaces the groups (roles) of a user.' + compatNote) },
+  },
+  '/directory/compat/v1/user/services.json': {
+    get: { query: directoryHttp.compat.codeQuery, reply: z.object({ services: dirServices }), description: scoped('directory.users.read', 'Service-use permissions of a user.' + compatNote) },
+    put: { body: directoryHttp.compat.userServicesPut, reply: z.object({ userId: id, services: dirServices }), description: scoped('directory.users.write', 'Updates service-use permissions.' + compatNote) },
+  },
+  '/directory/compat/v1/organizations.json': {
+    get: { query: directoryHttp.compat.listQuery, reply: z.object({ organizations: z.array(dirOrganization) }), description: scoped('directory.organizations.read', 'GET organizations.json.' + compatNote) },
+    post: { body: directoryHttp.compat.organizationsPost, reply: z.object({ organizations: z.array(dirRef) }), conflict: errorSchema, description: scoped('directory.organizations.write', 'Adds organizations.' + compatNote) },
+    put: { body: directoryHttp.compat.organizationsPut, reply: z.object({ organizations: z.array(dirRef) }), conflict: errorSchema, description: scoped('directory.organizations.write', 'Updates organizations.' + compatNote) },
+    delete: { body: directoryHttp.compat.codesDelete, reply: z.object({ deleted: z.array(text) }), conflict: errorSchema, description: scoped('directory.organizations.write', 'Protected removal of organizations (refused while referenced).' + compatNote) },
+  },
+  '/directory/compat/v1/organizations/codes.json': { put: { body: directoryHttp.compat.codesPut, reply: z.object({ codes: z.array(codeChanged) }), conflict: errorSchema, description: scoped('directory.organizations.write', 'Organization-code update.' + compatNote) } },
+  '/directory/compat/v1/organization/users.json': { get: { query: directoryHttp.compat.codeQuery, reply: z.object({ users: z.array(compatUser) }), description: scoped('directory.organizations.read', 'Members of an organization.' + compatNote) } },
+  '/directory/compat/v1/groups.json': {
+    get: { query: directoryHttp.compat.listQuery, reply: z.object({ groups: z.array(dirGroup) }), description: scoped('directory.groups.read', 'GET groups.json.' + compatNote) },
+    post: { body: directoryHttp.compat.groupsPost, reply: z.object({ groups: z.array(dirRef) }), conflict: errorSchema, description: scoped('directory.groups.write', 'Adds groups.' + compatNote) },
+    put: { body: directoryHttp.compat.groupsPut, reply: z.object({ groups: z.array(dirRef) }), description: scoped('directory.groups.write', 'Renames groups.' + compatNote) },
+    delete: { body: directoryHttp.compat.codesDelete, reply: z.object({ deleted: z.array(text) }), conflict: errorSchema, description: scoped('directory.groups.write', 'Protected removal of groups.' + compatNote) },
+  },
+  '/directory/compat/v1/groups/codes.json': { put: { body: directoryHttp.compat.codesPut, reply: z.object({ codes: z.array(codeChanged) }), conflict: errorSchema, description: scoped('directory.groups.write', 'Group-code update.' + compatNote) } },
+  '/directory/compat/v1/group/users.json': {
+    get: { query: directoryHttp.compat.codeQuery, reply: z.object({ users: z.array(compatUser) }), description: scoped('directory.groups.read', 'Members of a group.' + compatNote) },
+    put: { body: directoryHttp.compat.groupUsersPut, reply: z.object({ groupId: id, userIds: z.array(id) }), description: scoped('directory.groups.write', 'Replaces the members of a group.' + compatNote) },
+  },
   [tenant + '/tokens']: { get: { reply: z.object({ tokens: z.array(z.object({
     id, appId: id, appName: text, issuedBy: id, issuerName: text, label: text, actions: z.array(text),
     createdAt: timestamp, revokedAt: timestamp.nullable(),

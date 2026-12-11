@@ -26,9 +26,13 @@ export const organizations = pgTable('organizations', {
   id: uuid().notNull().defaultRandom(),
   name: text().notNull(),
   parentId: uuid('parent_id'),
+  // B2-B seg2 (X-S5, migration 0093): tenant-unique external code; a
+  // locator only -- internal references stay on the immutable id.
+  code: text().notNull().default(sql`(gen_random_uuid())::text`),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.id] }),
   foreignKey({ columns: [t.tenantId, t.parentId], foreignColumns: [t.tenantId, t.id] }),
+  unique('organizations_tenant_code_unique').on(t.tenantId, t.code),
 ]);
 
 export const users = pgTable('users', {
@@ -1319,7 +1323,9 @@ export const memberGroups = pgTable('member_groups', {
   tenantId: tenantId(),
   id: uuid().notNull().defaultRandom(),
   name: text().notNull(),
-}, (t) => [primaryKey({ columns: [t.tenantId, t.id] })]);
+  // B2-B seg2 (X-S5, migration 0093): tenant-unique external code.
+  code: text().notNull().default(sql`(gen_random_uuid())::text`),
+}, (t) => [primaryKey({ columns: [t.tenantId, t.id] }), unique('member_groups_tenant_code_unique').on(t.tenantId, t.code)]);
 
 export const groupMembers = pgTable('group_members', {
   tenantId: tenantId(),
@@ -2351,6 +2357,52 @@ export const oauthConsentTransactions = pgTable('oauth_consent_transactions', {
   expiresAt: time('expires_at').notNull(),
   decidedAt: time('decided_at'),
   createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+]);
+
+// B2-B seg2 (X-S5 closure ④, migration 0093): directory management
+// credential (sbd1_). Independent credential type with fixed scopes.
+export const directoryScopes = [
+  'directory.users.read', 'directory.users.write', 'directory.organizations.read', 'directory.organizations.write',
+  'directory.groups.read', 'directory.groups.write', 'directory.csv.import', 'directory.csv.export',
+] as const;
+export type DirectoryScope = (typeof directoryScopes)[number];
+export const directoryTokens = authentication.table('directory_tokens', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  issuedBy: uuid('issued_by').notNull(),
+  label: text().notNull(),
+  secretHash: text('secret_hash').notNull(),
+  scopes: jsonb().$type<DirectoryScope[]>().notNull(),
+  expiresAt: time('expires_at'),
+  lastUsedAt: time('last_used_at'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  revokedAt: time('revoked_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique('directory_tokens_secret_hash_unique').on(t.secretHash),
+  foreignKey({ columns: [t.tenantId, t.issuedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+export type DirectoryCsvTarget = 'users' | 'organizations' | 'groups' | 'user_organizations' | 'user_groups' | 'user_services';
+export const directoryCsvJobs = pgTable('directory_csv_jobs', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  target: text().$type<DirectoryCsvTarget>().notNull(),
+  requestKey: text('request_key'),
+  contentSha256: text('content_sha256').notNull(),
+  status: text().$type<'previewed' | 'completed' | 'completed_with_errors' | 'failed'>().notNull().default('previewed'),
+  mode: text().$type<'atomic' | 'partial'>(),
+  impactDigest: text('impact_digest').notNull(),
+  preview: jsonb().$type<unknown>().notNull(),
+  errors: jsonb().$type<unknown[]>().notNull(),
+  result: jsonb().$type<unknown>(),
+  createdBy: uuid('created_by').notNull(),
+  executedBy: uuid('executed_by'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  expiresAt: time('expires_at').notNull(),
+  executedAt: time('executed_at'),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.id] }),
 ]);

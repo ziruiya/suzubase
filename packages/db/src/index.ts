@@ -18,6 +18,7 @@ export {
   workflowDefinitions, workflowStates, workflowActions, recordWorkflowState, workflowAssignments, workflowEvents,
   workflowCountersignInstances, workflowCountersignDecisions, appGroups, appFavorites, testrunSessions, testrunRecords, testrunActions, bulkDeleteTasks, appPurgeTasks, appPurgeTaskFiles, type AppPurgeTaskStatus, type AppPurgeTaskStep, loginEvents, tenantAuditEvents, appCustomizationResources, appCustomizationResourceVersions, appWebhookConfigs, workerHealth,
   groupMembers, guestFileBindings, guestInvitations, guestMemberships, loginCredentials, memberGroups, organizations, sampleSite, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users, memberTransferExceptions, type MemberStatus,
+  directoryTokens, directoryCsvJobs, directoryScopes, type DirectoryScope, type DirectoryCsvTarget,
 } from './schema';
 
 export interface TenantContext {
@@ -192,6 +193,20 @@ export async function oauthCodeContext(code: string): Promise<OAuthCodeLookup | 
     [oauthHash(code)],
   );
   return result.rows[0];
+}
+
+// B2-B seg2 (X-S5): directory management token (sbd1_) verification. The
+// definer function only returns live tokens of active human tenant
+// administrators and stamps last_used_at.
+export async function verifyDirectoryToken(token: string) {
+  const result = await pool.query<TenantContext & { tokenId: string; scopes: string[] }>(
+    'SELECT tenant_id AS "tenantId", user_id AS "userId", id AS "tokenId", scopes FROM authentication.verify_directory_token($1)',
+    [apiTokenHash(token)],
+  );
+  const identity = result.rows[0];
+  if (!identity) return undefined;
+  if (await isSystemPrincipal(identity.tenantId, identity.userId)) return undefined;
+  return identity;
 }
 
 export async function verifyApiToken(token: string) {

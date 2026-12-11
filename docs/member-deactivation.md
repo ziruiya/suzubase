@@ -52,6 +52,9 @@ Transitions:
 - personal API tokens issued by the member revoked (`revoked_at`);
 - OAuth grants of the member revoked, their access/refresh tokens revoked,
   unused authorization codes consumed;
+- directory management tokens (`sbd1_`, B2-B seg2 / X-S5) issued by the member
+  revoked (`revoked_at`); verification additionally requires the issuer to be
+  an active tenant administrator;
 - client certificates: no entity exists yet → `not-applicable` (see §5);
 - audit `member.access_revoked` with the receipt.
 
