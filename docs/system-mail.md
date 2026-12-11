@@ -1,7 +1,7 @@
 # SuzuBase system mail (platform Relay)
 
-Status: B2-C X-M1-P (platform default sending). Tenant-custom SMTP is a
-separate item (X-M1-S) and is NOT covered by this document.
+Status: B2-C X-M1-P (platform default sending) and X-M1-S
+(tenant-custom SMTP, second half of this document).
 
 ## Sending mode
 
@@ -37,6 +37,7 @@ operators should treat that as "not yet confirmed", not as approval.
 
 Tenant administrators can see the non-secret status (mode, host, port,
 From address/domain, authorization state) at `GET /tenant/mail-settings`.
+The whole mail surface is administrator-only.
 
 ## Send failure history
 
@@ -49,3 +50,59 @@ part of any audit trail.
 
 Retries: a notification is attempted up to 5 times with exponential
 backoff (2^n minutes) before its mail state becomes `failed`.
+
+## Tenant-custom SMTP (X-M1-S)
+
+A tenant administrator may switch the tenant's sending path from the
+platform relay to the tenant's own SMTP server
+(`PUT /tenant/mail-settings/smtp`, mode `tenant-smtp`). Notification
+mail for that tenant then leaves through the tenant's server with the
+tenant's own sender address; everyone else keeps the platform relay.
+Switching back to `platform-relay` keeps the stored SMTP settings
+dormant, mirroring the official surface (external-server values are
+not the sending path while the built-in server is selected). If a
+tenant in `tenant-smtp` mode has an incomplete or undecryptable
+configuration, its mail stays `pending` -- the worker never falls back
+to the platform relay silently, because that would send the tenant's
+mail from the wrong identity.
+
+The settings are aligned field-by-field with the official system-mail
+matrix (cybozu help 020121, evidence
+`U09-SMTP-MATRIX-EVIDENCE-20261211`):
+
+| Official field | SuzuBase field | Notes |
+| --- | --- | --- |
+| メールサーバー (組み込み / 外部サーバー) | sending mode (`platform-relay` / `tenant-smtp`) | Default is the platform relay. |
+| システムメールアドレス | `fromAddress` | Domain guard below. |
+| SMTPサーバー | `host` | Host name. |
+| ポート番号 + 暗号化 (Plain / SSL / STARTTLS) | `port` + `encryption` | Exactly the same three encryption choices. |
+| SMTP認証 (checkbox) | `authEnabled` | A single toggle; there is no auth-method list, as in the official surface. |
+| アカウント名 | `authUser` | Required when auth is on. |
+| パスワード | `password` | Stored only as AES-256-GCM ciphertext of the platform credential channel; never returned by any API (`passwordSet` only). Omitting it on update keeps the stored password (SuzuBase extension). |
+| テストメールの送信 | `POST /tenant/mail-settings/test` | Tests the submitted settings -- saving first is not required. A failed attempt is recorded in the send failure history above. |
+
+SuzuBase extensions (the official matrix does not have these; they are
+NOT claimed as official alignment):
+
+- **Port presets.** The official page auto-fills a customary port per
+  encryption choice without printing the numbers. SuzuBase applies
+  25 (plain) / 465 (SSL) / 587 (STARTTLS) when no port is given; an
+  explicit port always wins.
+- **Password keep-on-update** (above).
+
+Deliberately not offered: a sender **display name**. The official
+matrix has no such field, and SuzuBase does not add one.
+
+Sender-domain guard: the official rule bans the platform's own
+domains in the sender address. The SuzuBase counterpart: the From
+domain must not be, or sit under, a platform-reserved domain -- the
+operator-listed `MAIL_RESERVED_FROM_DOMAINS`, the platform relay's own
+From domain, and the internal `suzubase.local` domain. Violations are
+refused with `mail_from_domain_reserved` on both save and test send.
+
+## Recorded platform values
+
+- Tenant login background image upload limit: **5 MiB** (code:
+  `BRANDING_LIMITS.background`, 4096x4096 max). Recorded 2026-12-11
+  (B2C-P3-6): this supersedes the 10 MiB figure in the B2-C freeze
+  brief; the code value is the operative one and is not being raised.

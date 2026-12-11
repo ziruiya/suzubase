@@ -722,6 +722,13 @@
       "when": 1796271600017,
       "tag": "0102_mail_send_failures",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1796271600018,
+      "tag": "0103_tenant_mail_configs",
+      "breakpoints": true
     }
   ]
 }

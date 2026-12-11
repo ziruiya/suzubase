@@ -209,15 +209,87 @@ const directoryTabs = {
   "Tenant settings": 'f1TenantSettings',
 } as const;
 
-// B2-C X-M1-P: platform mail status + send failure history (read-only).
+// B2-C X-M1-P: platform mail status + send failure history.
+// X-M1-S: the tenant may switch sending to its own SMTP server; the
+// form mirrors the official system-mail matrix (sender, host, port +
+// encryption, auth toggle, account, password, test mail). The password
+// is write-only: the API reports passwordSet, never the value.
+type TenantSmtpView = {
+  fromAddress: string | null; host: string | null; port: number | null;
+  encryption: 'plain' | 'ssl' | 'starttls' | null;
+  authEnabled: boolean; authUser: string | null; passwordSet: boolean; updatedAt: string | null;
+};
+type MailSettingsView = {
+  mode: string; host: string | null; port: number | null; from: string | null;
+  relayAuthorized: boolean | null;
+  sendingMode: 'platform-relay' | 'tenant-smtp'; tenantSmtp: TenantSmtpView;
+};
+const SMTP_PORT_PRESETS = { plain: 25, ssl: 465, starttls: 587 } as const;
+
 function MailStatusPanel({ token }: { token: string }) {
   const { t } = useLanguage();
-  const [status, setStatus] = useState<{ mode: string; host: string | null; port: number | null; from: string | null; relayAuthorized: boolean | null }>();
+  const [status, setStatus] = useState<MailSettingsView>();
   const [failures, setFailures] = useState<{ id: string; recipient: string; attemptedAt: string; server: string; error: string }[]>([]);
-  useEffect(() => {
-    api<typeof status>('/tenant/mail-settings', token).then(setStatus).catch(() => undefined);
-    api<{ failures: typeof failures }>('/tenant/mail-failures', token).then((value) => setFailures(value.failures)).catch(() => undefined);
-  }, [token]);
+  const [mode, setMode] = useState<'platform-relay' | 'tenant-smtp'>('platform-relay');
+  const [fromAddress, setFromAddress] = useState('');
+  const [host, setHost] = useState('');
+  const [port, setPort] = useState('');
+  const [encryption, setEncryption] = useState<'plain' | 'ssl' | 'starttls'>('starttls');
+  const [authEnabled, setAuthEnabled] = useState(false);
+  const [authUser, setAuthUser] = useState('');
+  const [password, setPassword] = useState('');
+  const [passwordSet, setPasswordSet] = useState(false);
+  const [testRecipient, setTestRecipient] = useState('');
+  const [notice, setNotice] = useState('');
+  const [formError, setFormError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  function refresh() {
+    api<MailSettingsView>('/tenant/mail-settings', token).then((value) => {
+      setStatus(value);
+      setMode(value.sendingMode);
+      setFromAddress(value.tenantSmtp.fromAddress ?? '');
+      setHost(value.tenantSmtp.host ?? '');
+      setPort(value.tenantSmtp.port ? String(value.tenantSmtp.port) : '');
+      setEncryption(value.tenantSmtp.encryption ?? 'starttls');
+      setAuthEnabled(value.tenantSmtp.authEnabled);
+      setAuthUser(value.tenantSmtp.authUser ?? '');
+      setPasswordSet(value.tenantSmtp.passwordSet);
+      setPassword('');
+    }).catch(() => undefined);
+    api<{ failures: typeof failures }>('/tenant/mail-failures', token)
+      .then((value) => setFailures(value.failures)).catch(() => undefined);
+  }
+  useEffect(refresh, [token]);
+
+  function smtpBody() {
+    return {
+      fromAddress, host,
+      ...(port.trim() !== '' && { port: Number(port) }),
+      encryption, authEnabled,
+      ...(authEnabled && { authUser }),
+      ...(authEnabled && password !== '' && { password }),
+    };
+  }
+  async function save() {
+    setBusy(true); setFormError(''); setNotice('');
+    try {
+      await api('/tenant/mail-settings/smtp', token, json('PUT', {
+        mode, ...(mode === 'tenant-smtp' && { smtp: smtpBody() }),
+      }));
+      refresh();
+      setNotice(t('xm1sMailSaved'));
+    } catch (error) { setFormError(message(error)); } finally { setBusy(false); }
+  }
+  async function sendTest() {
+    setBusy(true); setFormError(''); setNotice('');
+    try {
+      await api('/tenant/mail-settings/test', token, json('POST', { recipient: testRecipient, smtp: smtpBody() }));
+      refresh();
+      setNotice(t('xm1sMailTestSent'));
+    } catch (error) { setFormError(message(error)); } finally { setBusy(false); }
+  }
+
   return <fieldset className="panel stack">
     <legend>{t('b2cMailTitle')}</legend>
     {status && <>
@@ -227,6 +299,57 @@ function MailStatusPanel({ token }: { token: string }) {
       <p>{t('b2cMailAuthorized')}: {status.relayAuthorized === null ? t('b2cMailAuthorizedUnknown')
         : status.relayAuthorized ? t('b2cMailAuthorizedYes') : t('b2cMailAuthorizedNo')}</p>
     </>}
+    <h3>{t('xm1sMailSendingMode')}</h3>
+    <label>{t('xm1sMailSendingMode')}
+      <select value={mode} onChange={(event) => setMode(event.target.value as typeof mode)}>
+        <option value="platform-relay">{t('xm1sMailModeRelay')}</option>
+        <option value="tenant-smtp">{t('xm1sMailModeSmtp')}</option>
+      </select>
+    </label>
+    {mode === 'tenant-smtp' && <>
+      <label>{t('xm1sMailFromAddress')}
+        <input value={fromAddress} onChange={(event) => setFromAddress(event.target.value)} />
+      </label>
+      <label>{t('xm1sMailHost')}
+        <input value={host} onChange={(event) => setHost(event.target.value)} />
+      </label>
+      <label>{t('xm1sMailEncryption')}
+        <select value={encryption} onChange={(event) => {
+          const value = event.target.value as typeof encryption;
+          setEncryption(value);
+          setPort(String(SMTP_PORT_PRESETS[value]));
+        }}>
+          <option value="plain">{t('xm1sMailEncryptionPlain')}</option>
+          <option value="ssl">{t('xm1sMailEncryptionSsl')}</option>
+          <option value="starttls">{t('xm1sMailEncryptionStarttls')}</option>
+        </select>
+      </label>
+      <label>{t('xm1sMailPort')}
+        <input value={port} inputMode="numeric" onChange={(event) => setPort(event.target.value)} />
+      </label>
+      <label>
+        <input type="checkbox" checked={authEnabled} onChange={(event) => setAuthEnabled(event.target.checked)} />
+        {t('xm1sMailAuth')}
+      </label>
+      {authEnabled && <>
+        <label>{t('xm1sMailAuthUser')}
+          <input value={authUser} onChange={(event) => setAuthUser(event.target.value)} />
+        </label>
+        <label>{t('xm1sMailPassword')}
+          <input type="password" value={password} onChange={(event) => setPassword(event.target.value)}
+            placeholder={passwordSet ? t('xm1sMailPasswordSet') : ''} />
+        </label>
+      </>}
+      <label>{t('xm1sMailTestRecipient')}
+        <input value={testRecipient} onChange={(event) => setTestRecipient(event.target.value)} />
+      </label>
+      <button type="button" disabled={busy || testRecipient === ''} onClick={() => void sendTest()}>
+        {t('xm1sMailTestSend')}
+      </button>
+    </>}
+    <button type="button" disabled={busy} onClick={() => void save()}>{t('xm1sMailSave')}</button>
+    {notice && <p>{notice}</p>}
+    {formError && <p role="alert">{formError}</p>}
     <h3>{t('b2cMailFailures')}</h3>
     {failures.length === 0 ? <p>{t('b2cMailNoFailures')}</p> : <ul>
       {failures.map((failure) => <li key={failure.id}>

@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { loginEvents, lt, maintenanceTenants, tenantAuditEvents, withIndexDdl, withTenantTransaction, workerHealth } from '@suzubase/db';
 import { runIndexJob } from './runtime-index-worker';
-import { deliverNotificationEmail, deliverNotifications, smtpSender } from './notification-worker';
+import { deliverNotificationEmail, deliverNotifications, resolveTenantSender, smtpSender } from './notification-worker';
 import { cleanupFiles, cleanupSpaceFiles, processSpaceFileCleanup } from './file-maintenance';
 import { ExportService } from './export';
 import { ImportExecutionService, ImportFinalizer, ImportOrchestrator, ImportService } from './import';
@@ -171,9 +171,13 @@ async function main() {
         try {
           const notifications = await deliverNotifications(context, Boolean(send));
           if (notifications.inserted) console.info('Notification delivery', { tenantId: context.tenantId, ...notifications });
-          if (send) {
+          // X-M1-S: tenants in tenant-smtp mode send through their
+          // own server; resolveTenantSender falls back to the
+          // platform sender for everyone else.
+          const tenantSend = await resolveTenantSender(context, send);
+          if (tenantSend) {
             for (let i = 0; i < 20 && !stopping; i++) {
-              if (!await deliverNotificationEmail(context, send)) break;
+              if (!await deliverNotificationEmail(context, tenantSend)) break;
             }
           }
         } catch (error) {

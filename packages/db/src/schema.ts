@@ -2540,6 +2540,29 @@ export const mailSendFailures = pgTable('mail_send_failures', {
   index('mail_send_failures_recent_idx').on(t.tenantId, t.attemptedAt),
 ]);
 
+// X-M1-S (migration 0103): per-tenant mail sending configuration. The
+// mode picks the sending path ('platform-relay' is the X-M1-P default,
+// 'tenant-smtp' is the tenant's own server). The SMTP password is
+// stored only as AES-256-GCM ciphertext from the platform credential
+// channel; it is never exposed through any API.
+export const tenantMailConfigs = pgTable('tenant_mail_configs', {
+  tenantId: tenantId(),
+  mode: text().notNull().default('platform-relay'),
+  fromAddress: text('from_address'),
+  host: text(),
+  port: integer(),
+  encryption: text(),
+  authEnabled: boolean('auth_enabled').notNull().default(false),
+  authUser: text('auth_user'),
+  passwordCiphertext: text('password_ciphertext'),
+  updatedBy: uuid('updated_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId] }),
+  foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }),
+]);
+
 // B2-C X-S4 (migration 0100): tenant branding asset metadata (logo /
 // login background). Bytes live in file storage under a branding key;
 // only raster formats are ever accepted (PNG / JPEG / WebP, never SVG).

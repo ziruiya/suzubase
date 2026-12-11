@@ -9,12 +9,13 @@ import {
   spaceFiles, spaceMembers, spaceTemplates, spaceTopics, spaces, sql, tenantAuditEvents, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users, workflowAssignments, type TenantContext, type TenantTransaction, withTenantTransaction,
   inArray, memberTransferExceptions, oauthAuthorizationCodes, directoryTokens, directoryScopes, apiTokenHash, type DirectoryScope,
   scimConnectors, scimTokens, scimUsers, memberLocalLoginInvitations, findLocalLoginInvitation,
-  or, lt, lte, organizationReservations, mailSendFailures, type OrganizationReservationBaseline, type OrganizationReservationOperation,
+  or, lt, lte, organizationReservations, mailSendFailures, tenantMailConfigs, type OrganizationReservationBaseline, type OrganizationReservationOperation,
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { requestDirectoryReprojection, requestFieldTypeReprojection } from './search-reprojection';
-import { platformMailConfig } from './notification-worker';
+import { isReservedFromDomain, platformMailConfig, SMTP_ENCRYPTION_PORTS, tenantSmtpTransport, type SmtpEncryption } from './notification-worker';
+import { decryptWebhookSecret, encryptWebhookSecret } from './automation-webhook';
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, isDirectoryToken, isScimToken, SessionGuard } from './identity';
 import { identifier, parseInput, postgresErrorCode } from './validation';
@@ -177,6 +178,56 @@ const ipPolicyInput = z.strictObject({
   rulesDigest: z.string().regex(/^[a-f0-9]{64}$/),
   acknowledgeLockoutRisk: z.boolean().optional(),
 });
+// X-M1-S: tenant-custom SMTP settings. The shape mirrors the official
+// system-mail matrix field for field (sender address, host, port +
+// encryption, auth toggle, account name, password); the port is
+// optional because picking an encryption mode applies the customary
+// preset port (SuzuBase extension, see notification-worker.ts).
+const mailSmtpShape = z.strictObject({
+  fromAddress: z.email().max(254).transform((value) => value.toLowerCase()),
+  host: z.string().trim().min(1).max(253),
+  port: z.number().int().min(1).max(65535).optional(),
+  encryption: z.enum(['plain', 'ssl', 'starttls']),
+  authEnabled: z.boolean(),
+  authUser: z.string().trim().min(1).max(254).optional(),
+  // Omitted on update = keep the stored password; it is never echoed.
+  password: z.string().min(1).max(1024).optional(),
+});
+const mailSmtpInput = z.strictObject({
+  mode: z.enum(['platform-relay', 'tenant-smtp']),
+  smtp: mailSmtpShape.optional(),
+  clearPassword: z.boolean().optional(),
+});
+const mailTestInput = z.strictObject({
+  recipient: z.email().max(254).transform((value) => value.toLowerCase()),
+  smtp: mailSmtpShape,
+});
+const tenantSmtpView = z.object({
+  fromAddress: z.string().nullable(), host: z.string().nullable(),
+  port: z.number().int().nullable(),
+  encryption: z.enum(['plain', 'ssl', 'starttls']).nullable(),
+  authEnabled: z.boolean(), authUser: z.string().nullable(),
+  passwordSet: z.boolean(), updatedAt: z.string().nullable(),
+});
+
+type MailConfigRow = typeof tenantMailConfigs.$inferSelect;
+
+function mailConfigView(row: MailConfigRow | undefined) {
+  return {
+    sendingMode: (row?.mode ?? 'platform-relay') as 'platform-relay' | 'tenant-smtp',
+    tenantSmtp: {
+      fromAddress: row?.fromAddress ?? null,
+      host: row?.host ?? null,
+      port: row?.port ?? null,
+      encryption: (row?.encryption ?? null) as SmtpEncryption | null,
+      authEnabled: row?.authEnabled ?? false,
+      authUser: row?.authUser ?? null,
+      passwordSet: Boolean(row?.passwordCiphertext),
+      updatedAt: row?.updatedAt ?? null,
+    },
+  };
+}
+
 export const tenantHttp = { scimConnectorInput, scimRotateInput, provisioningPermissionInput, localLoginAcceptInput, policy, passwordPolicyInput, passwordPolicyPreviewInput: passwordPolicyShape, newUser, organizationCreate, groupCreate, codeChange, userCodeChange, servicesInput, directoryTokenInput, userPatch, resetInput, transfereeInput, transferInput, exceptionQuery, organization, organizationReservationOperations, organizationReservationSchedule, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput,
   oauthClientCreateInput, oauthClientSummary, oauthClientCreated, oauthClientRotated,
   oauthClientsReply: z.object({ clients: z.array(oauthClientSummary) }),
@@ -184,7 +235,17 @@ export const tenantHttp = { scimConnectorInput, scimRotateInput, provisioningPer
   mailSettingsReply: z.object({
     mode: z.literal('platform-relay'), host: z.string().nullable(), port: z.number().int().nullable(),
     from: z.string().nullable(), fromDomain: z.string().nullable(), relayAuthorized: z.boolean().nullable(),
+    // X-M1-S: the tenant's effective sending mode and its own SMTP
+    // settings view (never the password; passwordSet only).
+    sendingMode: z.enum(['platform-relay', 'tenant-smtp']),
+    tenantSmtp: tenantSmtpView,
   }),
+  mailSmtpInput, mailTestInput,
+  mailSmtpReply: z.object({
+    sendingMode: z.enum(['platform-relay', 'tenant-smtp']),
+    tenantSmtp: tenantSmtpView,
+  }),
+  mailTestReply: z.object({ sent: z.literal(true), server: z.string() }),
   mailFailuresReply: z.object({ failures: z.array(z.object({
     id: identifier, notificationId: identifier.nullable(), recipient: z.string(),
     attemptedAt: z.string(), server: z.string(), error: z.string(),
@@ -263,8 +324,151 @@ export class TenantAdminService {
   // B2-C X-M1-P: platform mail status + send failure history. The
   // history is the official one-month / last-10 window; the status view
   // shows the platform Relay configuration (never credentials).
-  mailSettings() {
-    return platformMailConfig();
+  // X-M1-S: the view also carries the tenant's own sending
+  // configuration, and B2C-P3-5 closes here -- the whole mail surface
+  // is administrator-only, as docs/system-mail.md has always stated,
+  // so the read goes through run() like every other admin read.
+  mailSettings(context: TenantContext) {
+    return this.run(context, async (tx) => {
+      const [row] = await tx.select().from(tenantMailConfigs)
+        .where(eq(tenantMailConfigs.tenantId, context.tenantId));
+      return { ...platformMailConfig(), ...mailConfigView(row) };
+    });
+  }
+
+  // X-M1-S: save the tenant's sending mode / own SMTP settings. The
+  // password is stored only as credential-channel ciphertext; omitting
+  // it keeps the stored one, clearPassword wipes it. Audit records the
+  // mode and whether the password changed -- never the password.
+  updateMailSmtp(context: TenantContext, input: z.infer<typeof mailSmtpInput>) {
+    return this.run(context, async (tx) => {
+      const [existing] = await tx.select().from(tenantMailConfigs)
+        .where(eq(tenantMailConfigs.tenantId, context.tenantId));
+      if (input.mode === 'platform-relay') {
+        // Switching back keeps the stored SMTP settings dormant (the
+        // official surface behaves the same way: external-server
+        // values are not the sending path while the built-in server
+        // is selected).
+        await tx.insert(tenantMailConfigs).values({
+          tenantId: context.tenantId, mode: 'platform-relay', updatedBy: context.userId,
+        }).onConflictDoUpdate({
+          target: tenantMailConfigs.tenantId,
+          set: { mode: 'platform-relay', updatedBy: context.userId, updatedAt: sql`clock_timestamp()` },
+        });
+        await writeTenantAudit(tx, context, 'tenant.mail_settings.update', 'tenant', context.tenantId,
+          { mode: 'platform-relay' });
+        const [row] = await tx.select().from(tenantMailConfigs)
+          .where(eq(tenantMailConfigs.tenantId, context.tenantId));
+        return mailConfigView(row);
+      }
+      const smtp = input.smtp;
+      if (!smtp) {
+        throw new BadRequestException({
+          code: 'mail_smtp_incomplete', fields: ['smtp'],
+          message: '自前SMTPサーバーの設定が必要です',
+        });
+      }
+      const domain = smtp.fromAddress.slice(smtp.fromAddress.lastIndexOf('@') + 1);
+      if (isReservedFromDomain(domain)) {
+        throw new BadRequestException({
+          code: 'mail_from_domain_reserved', fields: ['fromAddress'],
+          message: 'プラットフォームの予約ドメインは差出人に使用できません',
+        });
+      }
+      let passwordCiphertext = existing?.passwordCiphertext ?? null;
+      if (input.clearPassword) passwordCiphertext = null;
+      if (smtp.password) passwordCiphertext = encryptWebhookSecret(smtp.password);
+      const missing: string[] = [];
+      if (smtp.authEnabled && !smtp.authUser) missing.push('authUser');
+      if (smtp.authEnabled && !passwordCiphertext) missing.push('password');
+      if (missing.length) {
+        throw new BadRequestException({
+          code: 'mail_smtp_incomplete', fields: missing,
+          message: 'SMTP認証に必要な項目が不足しています',
+        });
+      }
+      const values = {
+        tenantId: context.tenantId, mode: 'tenant-smtp' as const,
+        fromAddress: smtp.fromAddress, host: smtp.host,
+        port: smtp.port ?? SMTP_ENCRYPTION_PORTS[smtp.encryption],
+        encryption: smtp.encryption, authEnabled: smtp.authEnabled,
+        authUser: smtp.authEnabled ? smtp.authUser! : null,
+        passwordCiphertext: smtp.authEnabled ? passwordCiphertext : null,
+        updatedBy: context.userId,
+      };
+      const { tenantId: _tenantId, ...set } = values;
+      await tx.insert(tenantMailConfigs).values(values).onConflictDoUpdate({
+        target: tenantMailConfigs.tenantId,
+        set: { ...set, updatedAt: sql`clock_timestamp()` },
+      });
+      await writeTenantAudit(tx, context, 'tenant.mail_settings.update', 'tenant', context.tenantId,
+        { mode: 'tenant-smtp', passwordChanged: Boolean(smtp.password) || Boolean(input.clearPassword) });
+      const [row] = await tx.select().from(tenantMailConfigs)
+        .where(eq(tenantMailConfigs.tenantId, context.tenantId));
+      return mailConfigView(row);
+    });
+  }
+
+  // X-M1-S: test mail against the SUBMITTED settings -- saving first
+  // is not required (the official flow also enters the settings, sends
+  // a test mail, then saves). A failed attempt lands in the tenant's
+  // send failure history exactly like a failed notification send.
+  async sendMailTest(context: TenantContext, input: z.infer<typeof mailTestInput>) {
+    const existing = await this.run(context, async (tx) => {
+      const [row] = await tx.select().from(tenantMailConfigs)
+        .where(eq(tenantMailConfigs.tenantId, context.tenantId));
+      return row ?? null;
+    });
+    const smtp = input.smtp;
+    const domain = smtp.fromAddress.slice(smtp.fromAddress.lastIndexOf('@') + 1);
+    if (isReservedFromDomain(domain)) {
+      throw new BadRequestException({
+        code: 'mail_from_domain_reserved', fields: ['fromAddress'],
+        message: 'プラットフォームの予約ドメインは差出人に使用できません',
+      });
+    }
+    let password = smtp.password;
+    if (!password && smtp.authEnabled && existing?.passwordCiphertext) {
+      password = decryptWebhookSecret(existing.passwordCiphertext);
+    }
+    const missing: string[] = [];
+    if (smtp.authEnabled && !smtp.authUser) missing.push('authUser');
+    if (smtp.authEnabled && !password) missing.push('password');
+    if (missing.length) {
+      throw new BadRequestException({
+        code: 'mail_smtp_incomplete', fields: missing,
+        message: 'SMTP認証に必要な項目が不足しています',
+      });
+    }
+    const port = smtp.port ?? SMTP_ENCRYPTION_PORTS[smtp.encryption];
+    const server = `${smtp.host}:${port}`;
+    const transport = tenantSmtpTransport({
+      fromAddress: smtp.fromAddress, host: smtp.host, port,
+      encryption: smtp.encryption, authEnabled: smtp.authEnabled,
+      authUser: smtp.authUser, password,
+    });
+    try {
+      await transport.sendMail({
+        from: smtp.fromAddress, to: input.recipient,
+        subject: 'SuzuBase test mail',
+        text: 'This is a test message sent from the SuzuBase tenant SMTP settings.\nSuzuBase の送信設定から送られたテストメールです。',
+        messageId: '<mail-test-' + randomUUID() + '@suzubase.local>',
+      });
+    } catch (error) {
+      const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+      await this.run(context, async (tx) => {
+        await tx.insert(mailSendFailures).values({
+          tenantId: context.tenantId, notificationId: null,
+          recipient: input.recipient, server, error: message,
+        });
+      });
+      throw new BadRequestException({ code: 'mail_test_send_failed', message });
+    }
+    await this.run(context, async (tx) => {
+      await writeTenantAudit(tx, context, 'tenant.mail_settings.test', 'tenant', context.tenantId,
+        { recipient: input.recipient, server });
+    });
+    return { sent: true as const, server };
   }
 
   mailFailures(context: TenantContext) {
@@ -2615,8 +2819,19 @@ export class TenantAdminController {
   }
 
   @Get('mail-settings')
-  mailSettings() {
-    return this.admin.mailSettings();
+  mailSettings(@AuthenticatedTenant() context: TenantContext) {
+    return this.admin.mailSettings(context);
+  }
+
+  @Put('mail-settings/smtp')
+  updateMailSmtp(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
+    return this.admin.updateMailSmtp(context, parseInput(tenantHttp.mailSmtpInput, body));
+  }
+
+  @Post('mail-settings/test')
+  @HttpCode(200)
+  sendMailTest(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
+    return this.admin.sendMailTest(context, parseInput(tenantHttp.mailTestInput, body));
   }
 
   @Get('mail-failures')

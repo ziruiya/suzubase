@@ -22,7 +22,7 @@ export {
   tenantSecureAccessConfigs, tenantClientCaAnchors, userDeviceCertificates, tenantBasicGates,
   directoryTokens, directoryCsvJobs, directoryScopes, type DirectoryScope, type DirectoryCsvTarget,
   scimConnectors, scimTokens, scimUsers, memberLocalLoginInvitations,
-  organizationReservations, tenantBrandingAssets, mailSendFailures, type OrganizationReservationStatus, type OrganizationReservationOperation, type OrganizationReservationBaseline,
+  organizationReservations, tenantBrandingAssets, mailSendFailures, tenantMailConfigs, type OrganizationReservationStatus, type OrganizationReservationOperation, type OrganizationReservationBaseline,
 } from './schema';
 
 export interface TenantContext {
