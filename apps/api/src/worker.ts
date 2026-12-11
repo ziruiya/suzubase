@@ -20,6 +20,8 @@ import { AttachmentExtractionService } from './attachment-extraction';
 import { AppPurgeService } from './app-purge';
 import { WorkflowRuntimeService } from './workflow-runtime';
 import { TenantAdminService } from './tenant-admin';
+import { rollupStatistics } from './statistics-rollup';
+import { processGovernance } from './governance-worker';
 
 function configuredInteger(name: string, fallback: number) {
   const value = Number(process.env[name] ?? fallback);
@@ -165,6 +167,13 @@ async function main() {
   void searchLoop;
   do {
     try {
+      // B2-D X-W8: statistics metering rollup (minute -> hourly ->
+      // daily, move semantics, idempotent); failures are logged per
+      // tenant inside rollupStatistics and never break the cycle.
+      await rollupStatistics();
+      // B2-D X-W2: governance analysis (queued manual runs, the daily
+      // scheduled run, weekly trend snapshots, retention).
+      await processGovernance();
       const tenants = await maintenanceTenants();
       for (const context of tenants) {
         if (stopping) break;
