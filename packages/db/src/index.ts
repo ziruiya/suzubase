@@ -20,6 +20,7 @@ export {
   groupMembers, guestFileBindings, guestInvitations, guestMemberships, loginCredentials, memberGroups, organizations, sampleSite, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users, memberTransferExceptions, type MemberStatus,
   directoryTokens, directoryCsvJobs, directoryScopes, type DirectoryScope, type DirectoryCsvTarget,
   scimConnectors, scimTokens, scimUsers, memberLocalLoginInvitations,
+  organizationReservations, type OrganizationReservationStatus, type OrganizationReservationOperation, type OrganizationReservationBaseline,
 } from './schema';
 
 export interface TenantContext {

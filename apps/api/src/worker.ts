@@ -19,6 +19,7 @@ import { SearchIndexer } from './search-indexer';
 import { AttachmentExtractionService } from './attachment-extraction';
 import { AppPurgeService } from './app-purge';
 import { WorkflowRuntimeService } from './workflow-runtime';
+import { TenantAdminService } from './tenant-admin';
 
 function configuredInteger(name: string, fallback: number) {
   const value = Number(process.env[name] ?? fallback);
@@ -207,6 +208,21 @@ async function main() {
         } catch (error) {
           console.error('Automation worker failed', { tenantId: context.tenantId, error });
               noteFailure(context.tenantId, 'automation', error);
+          if (once) process.exitCode = 1;
+        }
+        try {
+          const authorization = new AuthorizationService();
+          const schema = new AppSchemaService(authorization);
+          const planner = new NotificationPlanner(schema, authorization);
+          const admin = new TenantAdminService(schema, authorization,
+            new WorkflowRuntimeService(schema, authorization, planner));
+          const reservations = await admin.processDueOrganizationReservations(context);
+          if (reservations.applied || reservations.failed) {
+            console.info('Organization reservations', { tenantId: context.tenantId, ...reservations });
+          }
+        } catch (error) {
+          console.error('Organization reservation worker failed', { tenantId: context.tenantId, error });
+          noteFailure(context.tenantId, 'organization-reservations', error);
           if (once) process.exitCode = 1;
         }
         try {

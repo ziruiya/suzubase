@@ -2473,3 +2473,45 @@ export const memberLocalLoginInvitations = pgTable('member_local_login_invitatio
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.id] }),
 ]);
+
+
+// B2-B seg4 (X-S8, migration 0095): organization advance scheduling. One
+// active reservation per tenant (partial unique index in the migration).
+// baseline = snapshot of the organization tree + member relations at
+// creation; operations = the structured change set edited while DRAFT.
+export type OrganizationReservationStatus = 'DRAFT' | 'SCHEDULED' | 'APPLYING' | 'APPLIED' | 'FAILED' | 'CANCELED';
+
+export type OrganizationReservationOperation =
+  | { op: 'createOrganization'; ref: string; name: string; parentId?: string | null; parentRef?: string; code?: string }
+  | { op: 'renameOrganization'; organizationId: string; name: string }
+  | { op: 'moveOrganization'; organizationId: string; parentId?: string | null; parentRef?: string }
+  | { op: 'deleteOrganization'; organizationId: string }
+  | { op: 'moveMember'; userId: string; organizationId?: string | null; organizationRef?: string }
+  | { op: 'setMemberGroups'; userId: string; groupIds: string[] };
+
+export interface OrganizationReservationBaseline {
+  organizations: { id: string; name: string; parentId: string | null; code: string }[];
+  members: { userId: string; organizationId: string | null; memberKind: 'member' | 'guest'; status: MemberStatus; groupIds: string[] }[];
+  groups: { id: string; name: string; code: string }[];
+}
+
+export const organizationReservations = pgTable('organization_reservations', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  status: text().$type<OrganizationReservationStatus>().notNull().default('DRAFT'),
+  executeAt: time('execute_at'),
+  timeZone: text('time_zone').notNull(),
+  baseline: jsonb().$type<OrganizationReservationBaseline>().notNull(),
+  baselineHash: text('baseline_hash').notNull(),
+  operations: jsonb().$type<OrganizationReservationOperation[]>().notNull().default([]),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+  claimedAt: time('claimed_at'),
+  appliedAt: time('applied_at'),
+  failureReason: text('failure_reason'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  check('organization_reservations_status_check', sql`${t.status} IN ('DRAFT','SCHEDULED','APPLYING','APPLIED','FAILED','CANCELED')`),
+]);

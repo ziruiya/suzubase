@@ -47,7 +47,7 @@ test('all Drizzle migrations run from an empty PostgreSQL database and can be re
       'bulk_delete_tasks', 'chart_snapshots', 'comment_mentions', 'csv_import_mappings', 'csv_jobs', 'deployment_instance', 'directory_csv_jobs', 'directory_tokens', 'export_jobs',
       'fields', 'file_extractions', 'file_references', 'files', 'group_members', 'guest_file_bindings', 'guest_invitations', 'guest_memberships', 'import_jobs',
       'issued_auto_numbers', 'login_credentials', 'login_events', 'member_groups', 'member_local_login_invitations', 'member_transfer_exceptions', 'migration_audit_log', 'migration_tokens',
-      'notifications', 'oauth_authorization_codes', 'oauth_clients', 'oauth_consent_transactions', 'oauth_grants', 'oauth_tokens', 'organizations', 'outbox', 'permission_audit', 'portal_audit_events', 'portal_versions',
+      'notifications', 'oauth_authorization_codes', 'oauth_clients', 'oauth_consent_transactions', 'oauth_grants', 'oauth_tokens', 'organization_reservations', 'organizations', 'outbox', 'permission_audit', 'portal_audit_events', 'portal_versions',
       'portals', 'record_categories', 'record_comments', 'record_create_keys', 'record_events', 'record_references',
       'record_search_values', 'record_table_rows', 'record_unique_values', 'record_workflow_state', 'records', 'runtime_indexes',
       'sample_site', 'scim_connectors', 'scim_tokens', 'scim_users', 'search_documents', 'search_index_outbox', 'search_index_state', 'search_reprojection_tasks', 'space_audit_events', 'space_covers', 'space_file_cleanup_tasks', 'space_files',

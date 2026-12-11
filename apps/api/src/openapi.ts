@@ -261,6 +261,13 @@ const profile = user.pick({ email: true, displayName: true }).extend({
   timeZone: text, localDraftLogout: z.literal('clear'), draftExpiryHours: integer, sampleGuest: flag,
 });
 const organization = tenantId.extend({ id, name: text, parentId: nullableId, code: text });
+const organizationReservation = tenantId.extend({
+  id, status: z.enum(['DRAFT', 'SCHEDULED', 'APPLYING', 'APPLIED', 'FAILED', 'CANCELED']),
+  executeAt: timestamp.nullable(), timeZone: text,
+  baseline: z.object({ organizations: z.array(z.looseObject({})), members: z.array(z.looseObject({})), groups: z.array(z.looseObject({})) }),
+  baselineHash: text, operations: z.array(z.looseObject({})), createdBy: id,
+  createdAt: timestamp, updatedAt: timestamp, claimedAt: dateOrNull, appliedAt: dateOrNull, failureReason: text.nullable(),
+});
 const group = tenantId.extend({ id, name: text, code: text });
 // B2-B seg1 (U-01): three-state deactivation.
 const memberStatus = z.enum(['active', 'deactivation_pending_transfer', 'inactive']);
@@ -867,6 +874,20 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     put: { body: tenantHttp.organization, reply: organization, conflict: errorSchema },
     delete: { reply: result('deleted'), conflict: errorSchema },
   },
+  [tenant + '/organization-reservations']: {
+    get: { reply: z.array(organizationReservation), description: 'Organization advance reservations (X-S8), newest first. At most one active (DRAFT/SCHEDULED/APPLYING) reservation exists per tenant; history is retained.' },
+    post: { reply: organizationReservation, conflict: errorSchema, description: 'Creates a DRAFT reservation: pins a baseline snapshot of the organization tree and member relations plus the tenant time zone in force. Administrator session only.' },
+  },
+  [tenant + '/organization-reservations/{id}']: { get: { reply: organizationReservation } },
+  [tenant + '/organization-reservations/{id}/operations']: { put: { body: tenantHttp.organizationReservationOperations, reply: organizationReservation, conflict: errorSchema,
+    description: 'Replaces the structured operation set while DRAFT (create/rename/move/delete organizations, move members, replace member group (role) sets). Validated against the pinned baseline; account creation, physical deletion, deactivation and password changes are out of scope.' } },
+  [tenant + '/organization-reservations/{id}/schedule']: { post: { body: tenantHttp.organizationReservationSchedule, reply: organizationReservation, conflict: errorSchema,
+    description: 'Pins the UTC execution instant: future, within one calendar month, 30-minute granularity. The instant never moves when the tenant default time zone changes later.' } },
+  [tenant + '/organization-reservations/{id}/cancel']: { post: { reply: organizationReservation, conflict: errorSchema } },
+  [tenant + '/organization-reservations/{id}/precheck']: { post: { reply: z.object({ ok: flag, errors: z.array(z.object({ index: integer, code: text, message: text })) }),
+    description: 'Read-only full precheck against live data: baseline conflict detection plus structural validation. Applies nothing.' } },
+  [tenant + '/organization-reservations/{id}/apply']: { post: { reply: organizationReservation, conflict: errorSchema,
+    description: 'Executes the reservation now through the same path as the due-time worker run: claim, baseline conflict re-check, full precheck, then all operations atomically in one administration transaction. Any failure aborts everything and lands the reservation in FAILED with the reason; a second execution is rejected.' } },
   [tenant + '/groups']: { post: { body: tenantHttp.groupInput, reply: group } },
   [tenant + '/groups/{id}']: { patch: { body: tenantHttp.groupInput, reply: group }, delete: { reply: result('deleted'), conflict: errorSchema } },
   [tenant + '/groups/{id}/members/{userId}']: { put: { body: tenantHttp.membershipInput, reply: z.object({ included: flag }) } },

@@ -2,13 +2,14 @@ import {
   BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException,
   Get, Header, Injectable, NotFoundException, Param, Patch, Post, Put, Query, Req, UseGuards,
 } from '@nestjs/common';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   and, apiTokens, apps, appVersions, eq, files, groupMembers, guestInvitations, guestMemberships, isNull, loginCredentials, loginEvents, workerHealth, memberGroups, notifications, oauthClients, oauthGrants, oauthHash, oauthTokens, organizations, records,
   spaceFiles, spaceMembers, spaceTemplates, spaceTopics, spaces, sql, tenantAuditEvents, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users, workflowAssignments, type TenantContext, type TenantTransaction, withTenantTransaction,
   inArray, memberTransferExceptions, oauthAuthorizationCodes, directoryTokens, directoryScopes, apiTokenHash, type DirectoryScope,
   scimConnectors, scimTokens, scimUsers, memberLocalLoginInvitations, findLocalLoginInvitation,
+  or, lt, lte, organizationReservations, type OrganizationReservationBaseline, type OrganizationReservationOperation,
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
@@ -39,6 +40,29 @@ const newUser = z.strictObject({
 });
 const organization = z.strictObject({ name, parentId: identifier.nullable() });
 const organizationCreate = organization.extend({ code: directoryCode.optional() });
+// B2-B seg4 (X-S8): organization advance scheduling inputs. A ref names an
+// organization created by an earlier createOrganization operation in the
+// same set; it is the only way to address not-yet-existing organizations.
+const reservationRef = z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/);
+const reservationOperation = z.discriminatedUnion('op', [
+  z.strictObject({ op: z.literal('createOrganization'), ref: reservationRef, name, parentId: identifier.nullable().optional(), parentRef: reservationRef.optional(), code: directoryCode.optional() }),
+  z.strictObject({ op: z.literal('renameOrganization'), organizationId: identifier, name }),
+  z.strictObject({ op: z.literal('moveOrganization'), organizationId: identifier, parentId: identifier.nullable().optional(), parentRef: reservationRef.optional() }),
+  z.strictObject({ op: z.literal('deleteOrganization'), organizationId: identifier }),
+  z.strictObject({ op: z.literal('moveMember'), userId: identifier, organizationId: identifier.nullable().optional(), organizationRef: reservationRef.optional() }),
+  z.strictObject({ op: z.literal('setMemberGroups'), userId: identifier, groupIds: z.array(identifier).max(200) }),
+]);
+const organizationReservationOperations = z.strictObject({ operations: z.array(reservationOperation).max(500) });
+const organizationReservationSchedule = z.strictObject({ executeAt: z.iso.datetime() });
+
+type ReservationRow = typeof organizationReservations.$inferSelect;
+type ReservationOperationError = { index: number; code: string; message: string };
+
+class ReservationValidationError extends Error {
+  constructor(readonly errors: ReservationOperationError[]) {
+    super(errors.map((error) => error.message).join('; '));
+  }
+}
 const policy = z.strictObject({
   localDrafts: z.boolean().optional(),
   timeZone: z.string().max(64).refine((value) => {
@@ -140,7 +164,7 @@ const ipPolicyInput = z.strictObject({
   rulesDigest: z.string().regex(/^[a-f0-9]{64}$/),
   acknowledgeLockoutRisk: z.boolean().optional(),
 });
-export const tenantHttp = { scimConnectorInput, scimRotateInput, provisioningPermissionInput, localLoginAcceptInput, policy, newUser, organizationCreate, groupCreate, codeChange, userCodeChange, servicesInput, directoryTokenInput, userPatch, resetInput, transfereeInput, transferInput, exceptionQuery, organization, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput,
+export const tenantHttp = { scimConnectorInput, scimRotateInput, provisioningPermissionInput, localLoginAcceptInput, policy, newUser, organizationCreate, groupCreate, codeChange, userCodeChange, servicesInput, directoryTokenInput, userPatch, resetInput, transfereeInput, transferInput, exceptionQuery, organization, organizationReservationOperations, organizationReservationSchedule, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput,
   oauthClientCreateInput, oauthClientSummary, oauthClientCreated, oauthClientRotated,
   oauthClientsReply: z.object({ clients: z.array(oauthClientSummary) }) };
 
@@ -1178,6 +1202,572 @@ export class TenantAdminService {
     return { deleted: true };
   }
 
+  // ---------------------------------------------------------------------
+  // B2-B seg4 (X-S8 organization advance scheduling, contract ②).
+  //
+  // A reservation pins, at creation, a baseline snapshot of the
+  // organization tree and member relations and the tenant time zone in
+  // force at that moment, and carries a structured operation set edited
+  // while DRAFT. Scheduling pins a UTC execution instant (at most one
+  // calendar month out, 30-minute granularity); a later change of the
+  // tenant default time zone never moves a pinned instant. Execution --
+  // manual, or from the maintenance worker when due -- claims the
+  // reservation (APPLYING), re-checks every operation against live data
+  // (baseline conflict detection + full precheck) and applies the whole
+  // set inside one administration transaction through the same Tx entry
+  // points as interactive organization management. Any failure aborts
+  // everything: live data keeps its prior state and the reservation lands
+  // in FAILED with the reason recorded. Live data is never overwritten
+  // from the baseline snapshot.
+  // ---------------------------------------------------------------------
+
+  private async reservationBaseline(tx: TenantTransaction, context: TenantContext): Promise<OrganizationReservationBaseline> {
+    const orgs = await tx.select({ id: organizations.id, name: organizations.name, parentId: organizations.parentId, code: organizations.code })
+      .from(organizations).where(eq(organizations.tenantId, context.tenantId));
+    const members = await tx.select({ userId: tenantMembers.userId, organizationId: tenantMembers.organizationId, memberKind: tenantMembers.memberKind, status: tenantMembers.status })
+      .from(tenantMembers).where(eq(tenantMembers.tenantId, context.tenantId));
+    const groups = await tx.select({ id: memberGroups.id, name: memberGroups.name, code: memberGroups.code })
+      .from(memberGroups).where(eq(memberGroups.tenantId, context.tenantId));
+    const memberships = await tx.select({ groupId: groupMembers.groupId, userId: groupMembers.userId })
+      .from(groupMembers).where(eq(groupMembers.tenantId, context.tenantId));
+    const byUser = new Map<string, string[]>();
+    for (const row of memberships) byUser.set(row.userId, [...(byUser.get(row.userId) ?? []), row.groupId]);
+    return {
+      organizations: orgs.sort((a, b) => a.id.localeCompare(b.id)),
+      members: members.map((member) => ({ ...member, groupIds: (byUser.get(member.userId) ?? []).sort() }))
+        .sort((a, b) => a.userId.localeCompare(b.userId)),
+      groups: groups.sort((a, b) => a.id.localeCompare(b.id)),
+    };
+  }
+
+  private reservationHash(baseline: OrganizationReservationBaseline) {
+    return createHash('sha256').update(JSON.stringify(baseline)).digest('hex');
+  }
+
+  // Simulates the operation set over a baseline (the creation baseline
+  // while editing, the live baseline at execution) and reports every
+  // structural problem: unknown targets, duplicate refs/codes, cycles,
+  // and deletes that would still be referenced inside the set.
+  private reservationOperationErrors(
+    baseline: OrganizationReservationBaseline,
+    operations: OrganizationReservationOperation[],
+  ): ReservationOperationError[] {
+    const errors: ReservationOperationError[] = [];
+    const orgs = new Map(baseline.organizations.map((org) => [org.id, { ...org, deleted: false }]));
+    const refs = new Map<string, string>();
+    const codes = new Map(baseline.organizations.map((org) => [org.code, org.id]));
+    const members = new Map(baseline.members.map((member) => [member.userId, { ...member, groupIds: [...member.groupIds] }]));
+    const groups = new Set(baseline.groups.map((group) => group.id));
+    const resolveParent = (index: number, op: { parentId?: string | null; parentRef?: string }): string | null | undefined => {
+      if (op.parentId !== undefined && op.parentRef !== undefined) {
+        errors.push({ index, code: 'reservation_parent_ambiguous', message: 'Give either parentId or parentRef, not both' });
+        return undefined;
+      }
+      if (op.parentRef !== undefined) {
+        const target = refs.get(op.parentRef);
+        if (target === undefined) {
+          errors.push({ index, code: 'reservation_unknown_ref', message: `Unknown organization ref ${op.parentRef}` });
+          return undefined;
+        }
+        return target;
+      }
+      if (op.parentId === undefined || op.parentId === null) return null;
+      const parent = orgs.get(op.parentId);
+      if (!parent || parent.deleted) {
+        errors.push({ index, code: 'reservation_unknown_parent', message: `Unknown parent organization ${op.parentId}` });
+        return undefined;
+      }
+      return op.parentId;
+    };
+    operations.forEach((op, index) => {
+      switch (op.op) {
+        case 'createOrganization': {
+          if (refs.has(op.ref)) {
+            errors.push({ index, code: 'reservation_duplicate_ref', message: `Duplicate organization ref ${op.ref}` });
+            return;
+          }
+          const parentId = resolveParent(index, op);
+          if (parentId === undefined) return;
+          if (op.code !== undefined && codes.has(op.code)) {
+            errors.push({ index, code: 'directory_code_duplicate', message: 'Organization code is already used in this tenant' });
+            return;
+          }
+          const id = `ref:${op.ref}`;
+          refs.set(op.ref, id);
+          orgs.set(id, { id, name: op.name, parentId, code: op.code ?? id, deleted: false });
+          if (op.code !== undefined) codes.set(op.code, id);
+          return;
+        }
+        case 'renameOrganization': {
+          const org = orgs.get(op.organizationId);
+          if (!org || org.deleted) {
+            errors.push({ index, code: 'reservation_unknown_organization', message: `Unknown organization ${op.organizationId}` });
+            return;
+          }
+          org.name = op.name;
+          return;
+        }
+        case 'moveOrganization': {
+          const org = orgs.get(op.organizationId);
+          if (!org || org.deleted) {
+            errors.push({ index, code: 'reservation_unknown_organization', message: `Unknown organization ${op.organizationId}` });
+            return;
+          }
+          const parentId = resolveParent(index, op);
+          if (parentId === undefined) return;
+          for (let cursor: string | null = parentId; cursor !== null;) {
+            if (cursor === op.organizationId) {
+              errors.push({ index, code: 'reservation_cycle', message: 'Organization cycle' });
+              return;
+            }
+            cursor = orgs.get(cursor)?.parentId ?? null;
+          }
+          org.parentId = parentId;
+          return;
+        }
+        case 'deleteOrganization': {
+          const org = orgs.get(op.organizationId);
+          if (!org || org.deleted) {
+            errors.push({ index, code: 'reservation_unknown_organization', message: `Unknown organization ${op.organizationId}` });
+            return;
+          }
+          if ([...orgs.values()].some((item) => !item.deleted && item.parentId === op.organizationId)) {
+            errors.push({ index, code: 'reservation_organization_referenced', message: 'Organization still has child organizations' });
+            return;
+          }
+          if ([...members.values()].some((member) => member.organizationId === op.organizationId)) {
+            errors.push({ index, code: 'reservation_organization_referenced', message: 'Organization still has members' });
+            return;
+          }
+          org.deleted = true;
+          return;
+        }
+        case 'moveMember': {
+          const member = members.get(op.userId);
+          if (!member) {
+            errors.push({ index, code: 'reservation_unknown_user', message: `Unknown user ${op.userId}` });
+            return;
+          }
+          if (member.memberKind !== 'member') {
+            errors.push({ index, code: 'reservation_guest_member', message: 'Guest members cannot belong to an organization' });
+            return;
+          }
+          let target: string | null;
+          if (op.organizationRef !== undefined) {
+            const resolved = refs.get(op.organizationRef);
+            if (resolved === undefined) {
+              errors.push({ index, code: 'reservation_unknown_ref', message: `Unknown organization ref ${op.organizationRef}` });
+              return;
+            }
+            target = resolved;
+          } else if (op.organizationId === undefined || op.organizationId === null) {
+            target = null;
+          } else {
+            const org = orgs.get(op.organizationId);
+            if (!org || org.deleted) {
+              errors.push({ index, code: 'reservation_unknown_organization', message: `Unknown organization ${op.organizationId}` });
+              return;
+            }
+            target = op.organizationId;
+          }
+          member.organizationId = target;
+          return;
+        }
+        case 'setMemberGroups': {
+          const member = members.get(op.userId);
+          if (!member) {
+            errors.push({ index, code: 'reservation_unknown_user', message: `Unknown user ${op.userId}` });
+            return;
+          }
+          for (const groupId of op.groupIds) {
+            if (!groups.has(groupId)) {
+              errors.push({ index, code: 'reservation_unknown_group', message: `Unknown group ${groupId}` });
+              return;
+            }
+          }
+          member.groupIds = [...new Set(op.groupIds)].sort();
+          return;
+        }
+      }
+    });
+    return errors;
+  }
+
+  // Baseline conflict detection at execution: every entity an operation
+  // depends on must still match the creation baseline. Unrelated live
+  // changes do not block execution; drift on a touched entity does.
+  private reservationConflictErrors(
+    baseline: OrganizationReservationBaseline,
+    live: OrganizationReservationBaseline,
+    operations: OrganizationReservationOperation[],
+  ): ReservationOperationError[] {
+    const errors: ReservationOperationError[] = [];
+    const baseOrgs = new Map(baseline.organizations.map((org) => [org.id, org]));
+    const liveOrgs = new Map(live.organizations.map((org) => [org.id, org]));
+    const baseMembers = new Map(baseline.members.map((member) => [member.userId, member]));
+    const liveMembers = new Map(live.members.map((member) => [member.userId, member]));
+    const orgDrift = (index: number, id: string) => {
+      const base = baseOrgs.get(id);
+      if (!base) return;
+      const current = liveOrgs.get(id);
+      if (!current) {
+        errors.push({ index, code: 'reservation_conflict', message: `Organization ${id} was deleted after the reservation baseline` });
+      } else if (current.name !== base.name || current.parentId !== base.parentId || current.code !== base.code) {
+        errors.push({ index, code: 'reservation_conflict', message: `Organization ${id} changed after the reservation baseline` });
+      }
+    };
+    const memberDrift = (index: number, userId: string, checkGroups: boolean) => {
+      const base = baseMembers.get(userId);
+      if (!base) return;
+      const current = liveMembers.get(userId);
+      if (!current) {
+        errors.push({ index, code: 'reservation_conflict', message: `User ${userId} left the tenant after the reservation baseline` });
+        return;
+      }
+      if (current.organizationId !== base.organizationId || current.memberKind !== base.memberKind || current.status !== base.status) {
+        errors.push({ index, code: 'reservation_conflict', message: `User ${userId} membership changed after the reservation baseline` });
+      } else if (checkGroups && JSON.stringify(current.groupIds) !== JSON.stringify(base.groupIds)) {
+        errors.push({ index, code: 'reservation_conflict', message: `User ${userId} group assignments changed after the reservation baseline` });
+      }
+    };
+    operations.forEach((op, index) => {
+      switch (op.op) {
+        case 'createOrganization':
+          if (op.parentId) orgDrift(index, op.parentId);
+          return;
+        case 'renameOrganization':
+        case 'deleteOrganization':
+          orgDrift(index, op.organizationId);
+          return;
+        case 'moveOrganization':
+          orgDrift(index, op.organizationId);
+          if (op.parentId) orgDrift(index, op.parentId);
+          return;
+        case 'moveMember':
+          memberDrift(index, op.userId, false);
+          if (op.organizationId) orgDrift(index, op.organizationId);
+          return;
+        case 'setMemberGroups':
+          memberDrift(index, op.userId, true);
+          return;
+      }
+    });
+    return errors;
+  }
+
+  private async reservationRow(tx: TenantTransaction, context: TenantContext, id: string) {
+    const [row] = await tx.select().from(organizationReservations).where(and(
+      eq(organizationReservations.tenantId, context.tenantId), eq(organizationReservations.id, id),
+    )).for('update');
+    if (!row) throw new NotFoundException();
+    return row;
+  }
+
+  createOrganizationReservation(context: TenantContext) {
+    return this.run(context, async (tx, settings) => {
+      const baseline = await this.reservationBaseline(tx, context);
+      let created: ReservationRow;
+      try {
+        [created] = await tx.insert(organizationReservations).values({
+          tenantId: context.tenantId, status: 'DRAFT', timeZone: settings.timeZone,
+          baseline, baselineHash: this.reservationHash(baseline), operations: [], createdBy: context.userId,
+        }).returning();
+      } catch (error) {
+        if (postgresErrorCode(error) === '23505') {
+          throw new ConflictException({ code: 'reservation_active_exists', message: 'An active organization reservation already exists for this tenant' });
+        }
+        throw error;
+      }
+      await writeTenantAudit(tx, context, 'organization.reservation.created', 'organization_reservation', created!.id,
+        { timeZone: settings.timeZone });
+      return created!;
+    });
+  }
+
+  listOrganizationReservations(context: TenantContext) {
+    return this.run(context, async (tx) => {
+      const rows = await tx.select().from(organizationReservations)
+        .where(eq(organizationReservations.tenantId, context.tenantId));
+      return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    });
+  }
+
+  getOrganizationReservation(context: TenantContext, id: string) {
+    return this.run(context, async (tx) => this.reservationRow(tx, context, id));
+  }
+
+  updateOrganizationReservationOperations(context: TenantContext, id: string,
+    operations: OrganizationReservationOperation[]) {
+    return this.run(context, async (tx) => {
+      const row = await this.reservationRow(tx, context, id);
+      if (row.status !== 'DRAFT') {
+        throw new ConflictException({ code: 'reservation_not_draft', message: 'Reservation operations can only be edited while DRAFT' });
+      }
+      const errors = this.reservationOperationErrors(row.baseline, operations);
+      if (errors.length) {
+        throw new BadRequestException({ code: 'reservation_operations_invalid', message: 'Reservation operations are invalid', errors });
+      }
+      const [updated] = await tx.update(organizationReservations)
+        .set({ operations, updatedAt: new Date().toISOString() })
+        .where(and(eq(organizationReservations.tenantId, context.tenantId), eq(organizationReservations.id, id)))
+        .returning();
+      await writeTenantAudit(tx, context, 'organization.reservation.operations_updated', 'organization_reservation', id,
+        { operations: operations.length });
+      return updated!;
+    });
+  }
+
+  scheduleOrganizationReservation(context: TenantContext, id: string, executeAtIso: string) {
+    return this.run(context, async (tx) => {
+      const row = await this.reservationRow(tx, context, id);
+      if (row.status !== 'DRAFT') {
+        throw new ConflictException({ code: 'reservation_not_draft', message: 'Only a DRAFT reservation can be scheduled' });
+      }
+      if (!row.operations.length) {
+        throw new BadRequestException({ code: 'reservation_empty', message: 'Reservation has no operations' });
+      }
+      const errors = this.reservationOperationErrors(row.baseline, row.operations);
+      if (errors.length) {
+        throw new BadRequestException({ code: 'reservation_operations_invalid', message: 'Reservation operations are invalid', errors });
+      }
+      const executeAt = new Date(executeAtIso);
+      const now = new Date();
+      if (Number.isNaN(executeAt.getTime()) || executeAt.getTime() <= now.getTime()) {
+        throw new BadRequestException({ code: 'reservation_execute_at_past', message: 'Execution time must be in the future' });
+      }
+      const limit = new Date(now);
+      limit.setUTCMonth(limit.getUTCMonth() + 1);
+      if (executeAt.getTime() > limit.getTime()) {
+        throw new BadRequestException({ code: 'reservation_execute_at_too_far', message: 'Execution time must be within one month' });
+      }
+      if (executeAt.getUTCSeconds() !== 0 || executeAt.getUTCMilliseconds() !== 0 || executeAt.getUTCMinutes() % 30 !== 0) {
+        throw new BadRequestException({ code: 'reservation_execute_at_granularity', message: 'Execution time must use 30-minute granularity' });
+      }
+      const [updated] = await tx.update(organizationReservations)
+        .set({ status: 'SCHEDULED', executeAt: executeAt.toISOString(), updatedAt: now.toISOString() })
+        .where(and(eq(organizationReservations.tenantId, context.tenantId), eq(organizationReservations.id, id)))
+        .returning();
+      await writeTenantAudit(tx, context, 'organization.reservation.scheduled', 'organization_reservation', id,
+        { executeAt: executeAt.toISOString(), timeZone: row.timeZone });
+      return updated!;
+    });
+  }
+
+  cancelOrganizationReservation(context: TenantContext, id: string) {
+    return this.run(context, async (tx) => {
+      const row = await this.reservationRow(tx, context, id);
+      if (row.status !== 'DRAFT' && row.status !== 'SCHEDULED') {
+        throw new ConflictException({ code: 'reservation_not_cancelable', message: `Reservation in status ${row.status} cannot be canceled` });
+      }
+      const [updated] = await tx.update(organizationReservations)
+        .set({ status: 'CANCELED', updatedAt: new Date().toISOString() })
+        .where(and(eq(organizationReservations.tenantId, context.tenantId), eq(organizationReservations.id, id)))
+        .returning();
+      await writeTenantAudit(tx, context, 'organization.reservation.canceled', 'organization_reservation', id, {});
+      return updated!;
+    });
+  }
+
+  // Read-only full precheck against live data: baseline conflicts plus the
+  // structural validation, without claiming or applying anything.
+  precheckOrganizationReservation(context: TenantContext, id: string) {
+    return this.run(context, async (tx) => {
+      const row = await this.reservationRow(tx, context, id);
+      const live = await this.reservationBaseline(tx, context);
+      const errors = [
+        ...this.reservationConflictErrors(row.baseline, live, row.operations),
+        ...this.reservationOperationErrors(live, row.operations),
+      ];
+      return { ok: errors.length === 0, errors };
+    });
+  }
+
+  private async claimOrganizationReservation(context: TenantContext, id: string) {
+    return withTenantTransaction(context, async (tx) => {
+      await tx.select().from(tenants).where(eq(tenants.id, context.tenantId)).for('update');
+      const [row] = await tx.select().from(organizationReservations).where(and(
+        eq(organizationReservations.tenantId, context.tenantId), eq(organizationReservations.id, id),
+      )).for('update');
+      if (!row) return { outcome: 'missing' as const, row: undefined };
+      if (row.status === 'APPLIED') return { outcome: 'already-applied' as const, row };
+      const staleClaim = row.status === 'APPLYING' && row.claimedAt !== null
+        && Date.parse(row.claimedAt) < Date.now() - 10 * 60_000;
+      if (row.status !== 'SCHEDULED' && !staleClaim) return { outcome: 'not-claimable' as const, row };
+      const now = new Date().toISOString();
+      const [claimed] = await tx.update(organizationReservations)
+        .set({ status: 'APPLYING', claimedAt: now, updatedAt: now })
+        .where(and(eq(organizationReservations.tenantId, context.tenantId), eq(organizationReservations.id, id)))
+        .returning();
+      return { outcome: 'claimed' as const, row: claimed! };
+    });
+  }
+
+  private async reservationNotification(tx: TenantTransaction, row: ReservationRow, outcome: 'APPLIED' | 'FAILED', trigger: string) {
+    await tx.insert(notifications).values({
+      tenantId: row.tenantId, sourceType: 'SYSTEM', userId: row.createdBy,
+      ruleKey: 'organization-reservation',
+      title: outcome === 'APPLIED' ? 'Organization reservation applied' : 'Organization reservation failed',
+      body: outcome === 'APPLIED'
+        ? `The scheduled organization change set was applied (${trigger}).`
+        : `The scheduled organization change set was not applied: ${row.failureReason ?? 'validation failed'}`,
+      emailState: 'skipped', eventType: 'organization_reservation',
+      sourceEventId: row.id,
+      dedupKey: `organization-reservation:${row.id}:${outcome}`,
+      payload: { reservationId: row.id, trigger },
+    });
+  }
+
+  private async failOrganizationReservation(context: TenantContext, row: ReservationRow, reason: string, trigger: string) {
+    try {
+      await withTenantTransaction(context, async (tx) => {
+        await tx.select().from(tenants).where(eq(tenants.id, context.tenantId)).for('update');
+        const [current] = await tx.select().from(organizationReservations).where(and(
+          eq(organizationReservations.tenantId, context.tenantId), eq(organizationReservations.id, row.id),
+        )).for('update');
+        if (!current || current.status !== 'APPLYING') return;
+        const [failed] = await tx.update(organizationReservations)
+          .set({ status: 'FAILED', failureReason: reason, updatedAt: new Date().toISOString() })
+          .where(and(eq(organizationReservations.tenantId, context.tenantId), eq(organizationReservations.id, row.id)))
+          .returning();
+        await writeTenantAudit(tx, { ...context, userId: row.createdBy }, 'organization.reservation.failed',
+          'organization_reservation', row.id, { trigger, reason });
+        if (failed) await this.reservationNotification(tx, failed, 'FAILED', trigger);
+      });
+    } catch (error) {
+      console.error('Organization reservation failure marking failed', { reservationId: row.id, error });
+    }
+  }
+
+  private async executeOrganizationReservation(context: TenantContext, row: ReservationRow, trigger: 'manual' | 'schedule') {
+    try {
+      return await this.run(context, async (tx) => {
+        const [current] = await tx.select().from(organizationReservations).where(and(
+          eq(organizationReservations.tenantId, context.tenantId), eq(organizationReservations.id, row.id),
+        )).for('update');
+        if (!current || current.status !== 'APPLYING') {
+          throw new ConflictException('Reservation is not claimed for execution');
+        }
+        const live = await this.reservationBaseline(tx, context);
+        const conflicts = this.reservationConflictErrors(current.baseline, live, current.operations);
+        if (conflicts.length) throw new ReservationValidationError(conflicts);
+        const invalid = this.reservationOperationErrors(live, current.operations);
+        if (invalid.length) throw new ReservationValidationError(invalid);
+        for (const [index, op] of current.operations.entries()) {
+          if (op.op !== 'deleteOrganization') continue;
+          const references = await this.directoryReferences(tx, context, 'organization', op.organizationId);
+          if (references.length) {
+            throw new ReservationValidationError([{ index, code: 'reservation_organization_referenced', message: 'Organization is still referenced' }]);
+          }
+        }
+        const refs = new Map<string, string>();
+        const liveOrgs = new Map(live.organizations.map((org) => [org.id, org]));
+        for (const op of current.operations) {
+          switch (op.op) {
+            case 'createOrganization': {
+              const parentId = op.parentRef !== undefined ? refs.get(op.parentRef)! : (op.parentId ?? null);
+              const saved = await this.saveOrganizationTx(tx, context, undefined,
+                { name: op.name, parentId, ...(op.code !== undefined ? { code: op.code } : {}) });
+              refs.set(op.ref, saved.id);
+              liveOrgs.set(saved.id, { id: saved.id, name: saved.name, parentId: saved.parentId, code: saved.code });
+              break;
+            }
+            case 'renameOrganization': {
+              const target = liveOrgs.get(op.organizationId)!;
+              const saved = await this.saveOrganizationTx(tx, context, op.organizationId,
+                { name: op.name, parentId: target.parentId });
+              liveOrgs.set(saved.id, { id: saved.id, name: saved.name, parentId: saved.parentId, code: saved.code });
+              break;
+            }
+            case 'moveOrganization': {
+              const target = liveOrgs.get(op.organizationId)!;
+              const parentId = op.parentRef !== undefined ? refs.get(op.parentRef)! : (op.parentId ?? null);
+              const saved = await this.saveOrganizationTx(tx, context, op.organizationId,
+                { name: target.name, parentId });
+              liveOrgs.set(saved.id, { id: saved.id, name: saved.name, parentId: saved.parentId, code: saved.code });
+              break;
+            }
+            case 'deleteOrganization':
+              await this.deleteOrganizationTx(tx, context, op.organizationId);
+              liveOrgs.delete(op.organizationId);
+              break;
+            case 'moveMember': {
+              const organizationId = op.organizationRef !== undefined ? refs.get(op.organizationRef)! : (op.organizationId ?? null);
+              await this.updateUserTx(tx, context, op.userId, { organizationId });
+              break;
+            }
+            case 'setMemberGroups': {
+              const member = live.members.find((item) => item.userId === op.userId)!;
+              const wanted = new Set(op.groupIds);
+              for (const groupId of member.groupIds) {
+                if (!wanted.has(groupId)) await this.setGroupMemberTx(tx, context, groupId, op.userId, false);
+              }
+              for (const groupId of wanted) {
+                if (!member.groupIds.includes(groupId)) await this.setGroupMemberTx(tx, context, groupId, op.userId, true);
+              }
+              break;
+            }
+          }
+        }
+        const now = new Date().toISOString();
+        const [applied] = await tx.update(organizationReservations)
+          .set({ status: 'APPLIED', appliedAt: now, updatedAt: now, failureReason: null })
+          .where(and(eq(organizationReservations.tenantId, context.tenantId), eq(organizationReservations.id, row.id)))
+          .returning();
+        await writeTenantAudit(tx, context, 'organization.reservation.applied', 'organization_reservation', row.id,
+          { trigger, operations: current.operations.length });
+        if (applied) await this.reservationNotification(tx, applied, 'APPLIED', trigger);
+        return applied!;
+      });
+    } catch (error) {
+      const reason = (error instanceof Error ? error.message : 'Organization reservation failed').slice(0, 500);
+      await this.failOrganizationReservation(context, row, reason, trigger);
+      return withTenantTransaction(context, async (tx) => this.reservationRow(tx, context, row.id));
+    }
+  }
+
+  async applyOrganizationReservation(context: TenantContext, id: string) {
+    await this.run(context, async (tx) => this.reservationRow(tx, context, id));
+    const claim = await this.claimOrganizationReservation(context, id);
+    if (claim.outcome === 'missing') throw new NotFoundException();
+    if (claim.outcome === 'already-applied') {
+      throw new ConflictException({ code: 'reservation_already_applied', message: 'Organization reservation was already applied' });
+    }
+    if (claim.outcome === 'not-claimable') {
+      throw new ConflictException({ code: 'reservation_not_claimable', message: `Reservation in status ${claim.row.status} cannot be applied` });
+    }
+    return this.executeOrganizationReservation(context, claim.row, 'manual');
+  }
+
+  // Maintenance worker entry (no session): applies every due SCHEDULED
+  // reservation of the tenant, plus stale APPLYING claims left behind by
+  // an interrupted execution. The audit actor is the reservation creator;
+  // execution still runs through run(), so a creator who lost the
+  // administrator role fails the reservation closed instead of applying it.
+  async processDueOrganizationReservations(context: TenantContext) {
+    const now = new Date().toISOString();
+    const staleBefore = new Date(Date.now() - 10 * 60_000).toISOString();
+    const due = await withTenantTransaction(context, async (tx) => tx.select({
+      id: organizationReservations.id, createdBy: organizationReservations.createdBy,
+    }).from(organizationReservations).where(and(
+      eq(organizationReservations.tenantId, context.tenantId),
+      or(
+        and(eq(organizationReservations.status, 'SCHEDULED'), lte(organizationReservations.executeAt, now)),
+        and(eq(organizationReservations.status, 'APPLYING'), lt(organizationReservations.claimedAt, staleBefore)),
+      ),
+    )));
+    let applied = 0;
+    let failed = 0;
+    for (const item of due) {
+      const actor: TenantContext = { tenantId: context.tenantId, userId: item.createdBy };
+      const claim = await this.claimOrganizationReservation(actor, item.id);
+      if (claim.outcome !== 'claimed') continue;
+      const result = await this.executeOrganizationReservation(actor, claim.row, 'schedule');
+      if (result?.status === 'APPLIED') applied++;
+      else failed++;
+    }
+    return { applied, failed };
+  }
+
   createGroup(context: TenantContext, label: string, code?: string) {
     return this.run(context, (tx) => this.createGroupTx(tx, context, label, code));
   }
@@ -1931,6 +2521,48 @@ export class TenantAdminController {
   @Delete('organizations/:id')
   deleteOrganization(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
     return this.admin.deleteOrganization(context, parseInput(identifier, id));
+  }
+
+  @Get('organization-reservations')
+  organizationReservations(@AuthenticatedTenant() context: TenantContext) {
+    return this.admin.listOrganizationReservations(context);
+  }
+
+  @Post('organization-reservations')
+  createOrganizationReservation(@AuthenticatedTenant() context: TenantContext) {
+    return this.admin.createOrganizationReservation(context);
+  }
+
+  @Get('organization-reservations/:id')
+  organizationReservation(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.admin.getOrganizationReservation(context, parseInput(identifier, id));
+  }
+
+  @Put('organization-reservations/:id/operations')
+  updateOrganizationReservationOperations(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
+    return this.admin.updateOrganizationReservationOperations(context, parseInput(identifier, id),
+      parseInput(organizationReservationOperations, body).operations);
+  }
+
+  @Post('organization-reservations/:id/schedule')
+  scheduleOrganizationReservation(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
+    return this.admin.scheduleOrganizationReservation(context, parseInput(identifier, id),
+      parseInput(organizationReservationSchedule, body).executeAt);
+  }
+
+  @Post('organization-reservations/:id/cancel')
+  cancelOrganizationReservation(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.admin.cancelOrganizationReservation(context, parseInput(identifier, id));
+  }
+
+  @Post('organization-reservations/:id/precheck')
+  precheckOrganizationReservation(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.admin.precheckOrganizationReservation(context, parseInput(identifier, id));
+  }
+
+  @Post('organization-reservations/:id/apply')
+  applyOrganizationReservation(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.admin.applyOrganizationReservation(context, parseInput(identifier, id));
   }
 
   @Post('groups')
