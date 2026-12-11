@@ -39,6 +39,7 @@ import { PortalController, PortalService, PortalsService, WidgetDataService } fr
 import { SpacesController, SpacesService } from './spaces';
 import { SpaceFileCleanupController, SpaceFilesController, SpaceFilesService } from './space-files';
 import { GuestInvitationController, GuestsService, SpaceGuestsController } from './guests';
+import { LocalLoginInvitationController, ScimController, ScimService } from './scim';
 import { CustomizationController, CustomizationResourceController, CustomizationService } from './customization';
 import { Controller, Get, Module, ServiceUnavailableException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -76,8 +77,8 @@ class HealthController {
     signOptions: { algorithm: 'HS256', expiresIn: '1h', issuer: 'suzubase', audience: 'suzubase-session' },
     verifyOptions: { algorithms: ['HS256'], issuer: 'suzubase', audience: 'suzubase-session' },
   })],
-  controllers: [OAuthController, HealthController, SessionController, SessionProfileController, SampleController, PortalController, SpacesController, SpaceFilesController, SpaceFileCleanupController, AppSchemaController, DesignerEntryController, RecordsController, ChartsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, DirectoryController, DirectoryCompatController, FileController, NotificationController, NotificationPreferencesController, SystemNotificationController, CommentController, CsvController, AppCreationController, SpaceTemplatesController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController, GlobalSearchController, GlobalSearchAdminController, AppGroupController, BulkDeleteController, AppWebhookController, SpaceGuestsController, GuestInvitationController, AppPurgeController, CustomizationController, CustomizationResourceController, TestrunController],
-  providers: [AuthorizationService, SessionGuard, IpPolicyService, SamplePolicy, PortalService, PortalsService, WidgetDataService, SpacesService, SpaceFilesService, AppSchemaService, RecordService, RecordQueryService, AggregationService, ChartsService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, DirectoryCsvService, FileService, SearchService, GlobalSearchService, SearchIndexer, AttachmentExtractionService, OAuthService, NotificationService, NotificationPlanner, CommentService, CsvService, AppCreationService, SpaceTemplatesService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard, AppGroupService, BulkDeleteService, AppWebhookService, GuestsService, AppPurgeService, CustomizationService, TestrunService],
+  controllers: [OAuthController, HealthController, SessionController, SessionProfileController, SampleController, PortalController, SpacesController, SpaceFilesController, SpaceFileCleanupController, AppSchemaController, DesignerEntryController, RecordsController, ChartsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, DirectoryController, DirectoryCompatController, ScimController, LocalLoginInvitationController, FileController, NotificationController, NotificationPreferencesController, SystemNotificationController, CommentController, CsvController, AppCreationController, SpaceTemplatesController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController, GlobalSearchController, GlobalSearchAdminController, AppGroupController, BulkDeleteController, AppWebhookController, SpaceGuestsController, GuestInvitationController, AppPurgeController, CustomizationController, CustomizationResourceController, TestrunController],
+  providers: [AuthorizationService, SessionGuard, IpPolicyService, SamplePolicy, PortalService, PortalsService, WidgetDataService, SpacesService, SpaceFilesService, AppSchemaService, RecordService, RecordQueryService, AggregationService, ChartsService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, DirectoryCsvService, ScimService, FileService, SearchService, GlobalSearchService, SearchIndexer, AttachmentExtractionService, OAuthService, NotificationService, NotificationPlanner, CommentService, CsvService, AppCreationService, SpaceTemplatesService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard, AppGroupService, BulkDeleteService, AppWebhookService, GuestsService, AppPurgeService, CustomizationService, TestrunService],
 
 })
 class AppModule {}
@@ -231,6 +232,11 @@ async function main() {
   // POST /imports/upload and keeps maxAttachmentBytes for all other
   // octet-stream routes (single attachment uploads); the attachment service
   // additionally enforces each application's own configured limit.
+  // B2-B seg3 (X-S6): SCIM clients send application/scim+json (RFC 7644
+  // §3.1); parse it exactly like JSON.
+  const fastify = adapter.getInstance();
+  fastify.addContentTypeParser('application/scim+json', { parseAs: 'string', bodyLimit: 1_048_576 },
+    fastify.getDefaultJsonParser('error', 'error'));
   adapter.getInstance().addContentTypeParser('application/octet-stream',
     (request, payload, done) => {
       const limit = request.url.startsWith('/imports/upload')

@@ -23,7 +23,8 @@ import { writeTenantAudit } from './tenant-audit';
 // TenantAdminService.disable) is the single merge point where a departing
 // member's credentials are revoked: disabled_at + status, session_version
 // bump, personal API tokens, OAuth grants / tokens / authorization codes,
-// and (B2-B seg2) directory management tokens issued by the member.
+// (B2-B seg2) directory management tokens issued by the member, and
+// (B2-B seg3) SCIM tokens it issued plus its pending local sign-in invitation.
 // No other path may revoke a member's credentials on deactivation. Client
 // certificates have no entity in this code base yet, so the receipt reports
 // clientCertificates: 'not-applicable'. When X-S1 (client certificate

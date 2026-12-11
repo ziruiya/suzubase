@@ -19,6 +19,7 @@ export {
   workflowCountersignInstances, workflowCountersignDecisions, appGroups, appFavorites, testrunSessions, testrunRecords, testrunActions, bulkDeleteTasks, appPurgeTasks, appPurgeTaskFiles, type AppPurgeTaskStatus, type AppPurgeTaskStep, loginEvents, tenantAuditEvents, appCustomizationResources, appCustomizationResourceVersions, appWebhookConfigs, workerHealth,
   groupMembers, guestFileBindings, guestInvitations, guestMemberships, loginCredentials, memberGroups, organizations, sampleSite, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users, memberTransferExceptions, type MemberStatus,
   directoryTokens, directoryCsvJobs, directoryScopes, type DirectoryScope, type DirectoryCsvTarget,
+  scimConnectors, scimTokens, scimUsers, memberLocalLoginInvitations,
 } from './schema';
 
 export interface TenantContext {
@@ -207,6 +208,31 @@ export async function verifyDirectoryToken(token: string) {
   if (!identity) return undefined;
   if (await isSystemPrincipal(identity.tenantId, identity.userId)) return undefined;
   return identity;
+}
+
+// B2-B seg3 (X-S6): SCIM token (sbs1_) verification. Current DB state on
+// every request via the definer function (migration 0094); the acting user
+// is the issuing administrator, the connector is the provisioning identity.
+export async function verifyScimToken(token: string) {
+  const result = await pool.query<TenantContext & { tokenId: string; connectorId: string; connectorName: string }>(
+    'SELECT tenant_id AS "tenantId", user_id AS "userId", id AS "tokenId", connector_id AS "connectorId", connector_name AS "connectorName" FROM authentication.verify_scim_token($1)',
+    [apiTokenHash(token)],
+  );
+  const identity = result.rows[0];
+  if (!identity) return undefined;
+  if (await isSystemPrincipal(identity.tenantId, identity.userId)) return undefined;
+  return identity;
+}
+
+export interface LocalLoginInvitationLookup {
+  tenantId: string; id: string; userId: string; status: string; expiresAt: string; invitedBy: string;
+}
+export async function findLocalLoginInvitation(tokenHash: string): Promise<LocalLoginInvitationLookup | undefined> {
+  const result = await pool.query<LocalLoginInvitationLookup>(
+    'SELECT tenant_id AS "tenantId", id, user_id AS "userId", status, expires_at AS "expiresAt", invited_by AS "invitedBy" FROM authentication.local_login_invitation_by_hash($1)',
+    [tokenHash],
+  );
+  return result.rows[0];
 }
 
 export async function verifyApiToken(token: string) {

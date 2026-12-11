@@ -70,6 +70,9 @@ export const tenantMembers = pgTable('tenant_members', {
   // stays the access-revocation marker; status = 'active' iff disabledAt IS NULL.
   status: text().$type<MemberStatus>().notNull().default('active'),
   transfereeUserId: uuid('transferee_user_id'),
+  // B2-B seg3 (X-S6 closure ③, migration 0094): explicit identity-provisioning
+  // connector permission; never implied by isAdmin.
+  canManageProvisioning: boolean('can_manage_provisioning').notNull().default(false),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.userId] }),
   foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [users.tenantId, users.id] }),
@@ -2403,6 +2406,70 @@ export const directoryCsvJobs = pgTable('directory_csv_jobs', {
   createdAt: time('created_at').notNull().defaultNow(),
   expiresAt: time('expires_at').notNull(),
   executedAt: time('executed_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+]);
+
+// B2-B seg3 (X-S6 SCIM, migration 0094): provisioning connectors, the
+// independent SCIM credential (sbs1_), the SCIM identity binding and the
+// local sign-in invitation of externally managed members.
+export const scimConnectors = pgTable('scim_connectors', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  name: text().notNull(),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  disabledAt: time('disabled_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+export const scimTokens = authentication.table('scim_tokens', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  connectorId: uuid('connector_id').notNull(),
+  issuedBy: uuid('issued_by').notNull(),
+  secretHash: text('secret_hash').notNull(),
+  expiresAt: time('expires_at').notNull(),
+  lastUsedAt: time('last_used_at'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  revokedAt: time('revoked_at'),
+  rotatedFrom: uuid('rotated_from'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique('scim_tokens_secret_hash_unique').on(t.secretHash),
+  foreignKey({ columns: [t.tenantId, t.connectorId], foreignColumns: [scimConnectors.tenantId, scimConnectors.id] }),
+  foreignKey({ columns: [t.tenantId, t.issuedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+export const scimUsers = pgTable('scim_users', {
+  tenantId: tenantId(),
+  userId: uuid('user_id').notNull(),
+  connectorId: uuid('connector_id').notNull(),
+  externalId: text('external_id'),
+  userName: text('user_name').notNull(),
+  givenName: text('given_name'),
+  familyName: text('family_name'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+  deprovisionedAt: time('deprovisioned_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.userId] }),
+  foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  foreignKey({ columns: [t.tenantId, t.connectorId], foreignColumns: [scimConnectors.tenantId, scimConnectors.id] }),
+]);
+
+export const memberLocalLoginInvitations = pgTable('member_local_login_invitations', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  userId: uuid('user_id').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  invitedBy: uuid('invited_by').notNull(),
+  status: text().$type<'pending' | 'accepted' | 'revoked' | 'expired'>().notNull().default('pending'),
+  expiresAt: time('expires_at').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  acceptedAt: time('accepted_at'),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.id] }),
 ]);

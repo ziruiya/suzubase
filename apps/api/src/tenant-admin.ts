@@ -8,12 +8,13 @@ import {
   and, apiTokens, apps, appVersions, eq, files, groupMembers, guestInvitations, guestMemberships, isNull, loginCredentials, loginEvents, workerHealth, memberGroups, notifications, oauthClients, oauthGrants, oauthHash, oauthTokens, organizations, records,
   spaceFiles, spaceMembers, spaceTemplates, spaceTopics, spaces, sql, tenantAuditEvents, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users, workflowAssignments, type TenantContext, type TenantTransaction, withTenantTransaction,
   inArray, memberTransferExceptions, oauthAuthorizationCodes, directoryTokens, directoryScopes, apiTokenHash, type DirectoryScope,
+  scimConnectors, scimTokens, scimUsers, memberLocalLoginInvitations, findLocalLoginInvitation,
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { requestDirectoryReprojection, requestFieldTypeReprojection } from './search-reprojection';
 import { AuthorizationService } from './authorization';
-import { AuthenticatedTenant, isDirectoryToken, SessionGuard } from './identity';
+import { AuthenticatedTenant, isDirectoryToken, isScimToken, SessionGuard } from './identity';
 import { identifier, parseInput, postgresErrorCode } from './validation';
 import { OAUTH_SCOPES } from './oauth';
 import { writeTenantAudit } from './tenant-audit';
@@ -78,6 +79,16 @@ const directoryTokenInput = z.strictObject({
   expiresInDays: z.number().int().min(1).max(366).nullable().optional(),
 });
 const membershipInput = z.strictObject({ included: z.boolean() });
+// B2-B seg3 (X-S6 closure ③): provisioning connector administration.
+const connectorName = z.string().trim().min(1).max(120).refine((value) => !/[\x00-\x1f\x7f\p{Surrogate}]/u.test(value));
+const scimTokenLifetime = z.number().int().min(1).max(730);
+const scimConnectorInput = z.strictObject({ name: connectorName, expiresInDays: scimTokenLifetime.optional() });
+// overlapHours: how long the previous token(s) stay valid after rotation
+// (0 = revoke at once). Expiries are only ever shortened.
+const scimRotateInput = z.strictObject({ expiresInDays: scimTokenLifetime.optional(), overlapHours: z.number().int().min(0).max(168).optional() });
+const provisioningPermissionInput = z.strictObject({ granted: z.boolean() });
+const localLoginAcceptInput = z.strictObject({ token: z.string().regex(/^sbi1_[A-Za-z0-9_-]{43}$/), password });
+const LOCAL_LOGIN_INVITATION_TTL_MS = 7 * 24 * 3600 * 1000;
 // Keyset cursor over (created_at, id): "<iso>|<uuid>" of the last row seen.
 const pageCursor = z.string().regex(/^[^|]{10,}\|[0-9a-f-]{36}$/i).optional();
 function cursorParts(after?: string) {
@@ -129,7 +140,7 @@ const ipPolicyInput = z.strictObject({
   rulesDigest: z.string().regex(/^[a-f0-9]{64}$/),
   acknowledgeLockoutRisk: z.boolean().optional(),
 });
-export const tenantHttp = { policy, newUser, organizationCreate, groupCreate, codeChange, userCodeChange, servicesInput, directoryTokenInput, userPatch, resetInput, transfereeInput, transferInput, exceptionQuery, organization, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput,
+export const tenantHttp = { scimConnectorInput, scimRotateInput, provisioningPermissionInput, localLoginAcceptInput, policy, newUser, organizationCreate, groupCreate, codeChange, userCodeChange, servicesInput, directoryTokenInput, userPatch, resetInput, transfereeInput, transferInput, exceptionQuery, organization, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput,
   oauthClientCreateInput, oauthClientSummary, oauthClientCreated, oauthClientRotated,
   oauthClientsReply: z.object({ clients: z.array(oauthClientSummary) }) };
 
@@ -684,8 +695,15 @@ export class TenantAdminService {
    * the caller's administration transaction.
    */
   async createUserTx(tx: TenantTransaction, context: TenantContext, settings: typeof tenants.$inferSelect,
-    { password: value, organizationId, ...input }: z.infer<typeof newUser>) {
-    const passwordHash = this.passwordHash(value, settings);
+    { password: value, organizationId, ...input }: Omit<z.infer<typeof newUser>, 'password'> & { password?: string },
+    options: { externallyManaged?: boolean } = {}) {
+    // B2-B seg3 (X-S6 closure ②): an externally managed account (SCIM) is
+    // created WITHOUT a local password -- no credential row at all, so no
+    // default password can exist, be used or be returned. Local sign-in is
+    // enabled later only by an explicit administrator invitation.
+    if (value === undefined && !options.externallyManaged) throw new BadRequestException({ field: 'password', message: 'Password is required' });
+    if (value !== undefined && options.externallyManaged) throw new BadRequestException({ field: 'password', message: 'Externally managed accounts never receive a password' });
+    const passwordHash = value === undefined ? undefined : this.passwordHash(value, settings);
     const [email] = await tx.select({ id: users.id }).from(users).where(and(
       eq(users.tenantId, context.tenantId), sql`lower(${users.email}) = ${input.email}`,
     ));
@@ -697,9 +715,9 @@ export class TenantAdminService {
     const [user] = await tx.insert(users).values({ ...input, tenantId: context.tenantId }).returning();
     const identity = { tenantId: context.tenantId, userId: user.id };
     await tx.insert(tenantMembers).values({ ...identity, organizationId: organizationId ?? null });
-    await tx.insert(loginCredentials).values({ ...identity, email: user.email, passwordHash });
+    if (passwordHash !== undefined) await tx.insert(loginCredentials).values({ ...identity, email: user.email, passwordHash });
     await writeTenantAudit(tx, context, 'member.created', 'user', user.id,
-      { loginName: user.loginName, organizationId: organizationId ?? null });
+      { loginName: user.loginName, organizationId: organizationId ?? null, ...(options.externallyManaged ? { externallyManaged: true, localPassword: false } : {}) });
     return user;
   }
 
@@ -733,6 +751,30 @@ export class TenantAdminService {
     const keys = Object.keys(input).filter((key) => input[key as keyof typeof input] !== undefined);
     if (keys.length) await writeTenantAudit(tx, context, 'member.updated', 'user', id, { keys, organizationId: input.organizationId });
     return user;
+  }
+
+  /**
+   * B2-B seg3: the dedicated e-mail change (SCIM is the authority for the
+   * accounts it manages). Tenant-unique (case-insensitive), row-locked under
+   * the administration lock, unique constraint as backstop, audited. A local
+   * credential row, if one exists, follows the new address.
+   */
+  async changeEmailTx(tx: TenantTransaction, context: TenantContext, id: string, email: string) {
+    await this.assertNotSystemPrincipal(tx, context, id);
+    await this.assertNotGuest(tx, context, id);
+    await this.assertDirectoryTarget(tx, context, id);
+    const [row] = await tx.select({ email: users.email }).from(users)
+      .where(and(eq(users.tenantId, context.tenantId), eq(users.id, id))).for('update');
+    if (!row) throw new NotFoundException();
+    if (row.email === email) return { changed: false };
+    const [taken] = await tx.select({ id: users.id }).from(users).where(and(eq(users.tenantId, context.tenantId),
+      sql`lower(${users.email}) = ${email.toLowerCase()}`, sql`${users.id} <> ${id}`));
+    if (taken) throw new ConflictException({ code: 'directory_duplicate', duplicates: ['email'] });
+    await tx.update(users).set({ email }).where(and(eq(users.tenantId, context.tenantId), eq(users.id, id)));
+    await tx.update(loginCredentials).set({ email }).where(and(eq(loginCredentials.tenantId, context.tenantId), eq(loginCredentials.userId, id)));
+    await requestDirectoryReprojection(tx, context, 'user', 'directory-user');
+    await writeTenantAudit(tx, context, 'member.email_changed', 'user', id, { from: row.email, to: email });
+    return { changed: true };
   }
 
   resetPassword(context: TenantContext, id: string, value: string) {
@@ -876,9 +918,20 @@ export class TenantAdminService {
     const directory = await tx.update(directoryTokens).set({ revokedAt: now }).where(and(
       eq(directoryTokens.tenantId, context.tenantId), eq(directoryTokens.issuedBy, id), isNull(directoryTokens.revokedAt),
     )).returning({ id: directoryTokens.id });
+    // B2-B seg3: SCIM tokens issued by the member die here too (same merge
+    // point; verification also re-checks the issuer), as does a pending
+    // local sign-in invitation of the member.
+    const scim = await tx.update(scimTokens).set({ revokedAt: now }).where(and(
+      eq(scimTokens.tenantId, context.tenantId), eq(scimTokens.issuedBy, id), isNull(scimTokens.revokedAt),
+    )).returning({ id: scimTokens.id });
+    const invitations = await tx.update(memberLocalLoginInvitations).set({ status: 'revoked' }).where(and(
+      eq(memberLocalLoginInvitations.tenantId, context.tenantId), eq(memberLocalLoginInvitations.userId, id),
+      eq(memberLocalLoginInvitations.status, 'pending'),
+    )).returning({ id: memberLocalLoginInvitations.id });
     const revoked = {
       sessionVersion: member!.sessionVersion, apiTokens: tokens.length, oauthGrants: grants.length,
-      oauthTokens: oauth.length, oauthCodes: codes.length, directoryTokens: directory.length, clientCertificates: 'not-applicable' as const,
+      oauthTokens: oauth.length, oauthCodes: codes.length, directoryTokens: directory.length, scimTokens: scim.length,
+      localLoginInvitations: invitations.length, clientCertificates: 'not-applicable' as const,
     };
     await writeTenantAudit(tx, context, 'member.access_revoked', 'user', id, revoked);
     return revoked;
@@ -1000,25 +1053,27 @@ export class TenantAdminService {
 
   /** Restores access for a pending or inactive member. */
   reactivate(context: TenantContext, id: string) {
-    return this.run(context, async (tx) => {
-      await this.assertNotSystemPrincipal(tx, context, id);
-      await this.assertDirectoryTarget(tx, context, id);
-      const [member] = await tx.select().from(tenantMembers)
-        .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id))).for('update');
-      if (!member) throw new NotFoundException();
-      if (member.status === 'active') throw new ConflictException('Member is already active');
-      // Access comes back for new sign-ins only: the session version bumped
-      // at deactivation keeps every earlier session dead, and revoked API
-      // tokens / OAuth grants stay revoked (they must be issued again).
-      await tx.update(tenantMembers).set({ disabledAt: null, status: 'active' })
-        .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id)));
-      const closed = await tx.update(memberTransferExceptions).set({
-        status: 'resolved', resolution: 'reactivated', resolvedBy: context.userId, resolvedAt: sql`clock_timestamp()`,
-      }).where(and(eq(memberTransferExceptions.tenantId, context.tenantId), eq(memberTransferExceptions.userId, id),
-        eq(memberTransferExceptions.status, 'open'))).returning({ id: memberTransferExceptions.id });
-      await writeTenantAudit(tx, context, 'member.reactivated', 'user', id, { previousStatus: member.status, exceptionsClosed: closed.length });
-      return { status: 'active' as const, previousStatus: member.status, exceptionsClosed: closed.length };
-    });
+    return this.run(context, (tx) => this.reactivateTx(tx, context, id));
+  }
+
+  async reactivateTx(tx: TenantTransaction, context: TenantContext, id: string) {
+    await this.assertNotSystemPrincipal(tx, context, id);
+    await this.assertDirectoryTarget(tx, context, id);
+    const [member] = await tx.select().from(tenantMembers)
+      .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id))).for('update');
+    if (!member) throw new NotFoundException();
+    if (member.status === 'active') throw new ConflictException('Member is already active');
+    // Access comes back for new sign-ins only: the session version bumped
+    // at deactivation keeps every earlier session dead, and revoked API
+    // tokens / OAuth grants stay revoked (they must be issued again).
+    await tx.update(tenantMembers).set({ disabledAt: null, status: 'active' })
+      .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id)));
+    const closed = await tx.update(memberTransferExceptions).set({
+      status: 'resolved', resolution: 'reactivated', resolvedBy: context.userId, resolvedAt: sql`clock_timestamp()`,
+    }).where(and(eq(memberTransferExceptions.tenantId, context.tenantId), eq(memberTransferExceptions.userId, id),
+      eq(memberTransferExceptions.status, 'open'))).returning({ id: memberTransferExceptions.id });
+    await writeTenantAudit(tx, context, 'member.reactivated', 'user', id, { previousStatus: member.status, exceptionsClosed: closed.length });
+    return { status: 'active' as const, previousStatus: member.status, exceptionsClosed: closed.length };
   }
 
   /** The management exception queue (admin status surface). */
@@ -1271,10 +1326,13 @@ export class TenantAdminService {
    * account handling stay with an interactive administrator session.
    */
   private async assertDirectoryTarget(tx: TenantTransaction, context: TenantContext, id: string) {
-    if (!isDirectoryToken(context)) return;
+    if (!isDirectoryToken(context) && !isScimToken(context)) return;
     const [target] = await tx.select({ isAdmin: tenantMembers.isAdmin }).from(tenantMembers)
       .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id)));
     if (target?.isAdmin) {
+      // B2-B seg3: the same high-privilege isolation holds for SCIM tokens.
+      if (isScimToken(context)) throw new ForbiddenException({ code: 'scim_admin_target_reserved',
+        message: 'Tenant administrators cannot be changed through SCIM; use an administrator session' });
       throw new ForbiddenException({ code: 'directory_admin_target_reserved',
         message: 'Tenant administrators cannot be changed with a directory token; use an administrator session' });
     }
@@ -1487,6 +1545,227 @@ export class TenantAdminService {
     });
   }
 
+  // ---------------------------------------------------------------------
+  // B2-B seg3 (X-S6 closure ③): identity-provisioning connectors and their
+  // SCIM tokens. Interactive administrator session only (no API, OAuth,
+  // directory or SCIM token can mint, list or revoke them), and the session
+  // member must ALSO hold the explicit provisioning permission. The secret
+  // (sbs1_) is shown once; only its sha256 lookup hash is stored.
+  // ---------------------------------------------------------------------
+
+  private async assertProvisioningManager(tx: TenantTransaction, context: TenantContext) {
+    const [member] = await tx.select({ allowed: tenantMembers.canManageProvisioning }).from(tenantMembers)
+      .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId)));
+    if (!member?.allowed) {
+      throw new ForbiddenException({ code: 'provisioning_permission_required',
+        message: 'Managing SCIM connectors requires the identity-provisioning connector permission' });
+    }
+  }
+
+  private async insertScimToken(tx: TenantTransaction, context: TenantContext, connectorId: string,
+    expiresInDays: number | undefined, rotatedFrom: string | null) {
+    const secret = 'sbs1_' + randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + (expiresInDays ?? 365) * 86_400_000).toISOString();
+    const [token] = await tx.insert(scimTokens).values({
+      tenantId: context.tenantId, connectorId, issuedBy: context.userId, secretHash: apiTokenHash(secret), expiresAt, rotatedFrom,
+    }).returning({ id: scimTokens.id, issuedBy: scimTokens.issuedBy, expiresAt: scimTokens.expiresAt, createdAt: scimTokens.createdAt });
+    return { token, secret };
+  }
+
+  private async connectorOrThrow(tx: TenantTransaction, context: TenantContext, id: string, lock = false) {
+    const query = tx.select().from(scimConnectors).where(and(eq(scimConnectors.tenantId, context.tenantId), eq(scimConnectors.id, id)));
+    const [connector] = lock ? await query.for('update') : await query;
+    if (!connector) throw new NotFoundException();
+    return connector;
+  }
+
+  listScimConnectors(context: TenantContext) {
+    this.assertInteractiveAdministrator(context);
+    return this.run(context, async (tx) => {
+      await this.assertProvisioningManager(tx, context);
+      const connectors = await tx.select().from(scimConnectors).where(eq(scimConnectors.tenantId, context.tenantId))
+        .orderBy(scimConnectors.createdAt, scimConnectors.id);
+      const tokens = await tx.select({
+        id: scimTokens.id, connectorId: scimTokens.connectorId, issuedBy: scimTokens.issuedBy, createdAt: scimTokens.createdAt,
+        expiresAt: scimTokens.expiresAt, lastUsedAt: scimTokens.lastUsedAt, revokedAt: scimTokens.revokedAt, rotatedFrom: scimTokens.rotatedFrom,
+      }).from(scimTokens).where(eq(scimTokens.tenantId, context.tenantId)).orderBy(sql`${scimTokens.createdAt} DESC`);
+      const bound = await tx.select({ connectorId: scimUsers.connectorId, count: sql<string>`count(*)::text` }).from(scimUsers)
+        .where(and(eq(scimUsers.tenantId, context.tenantId), isNull(scimUsers.deprovisionedAt))).groupBy(scimUsers.connectorId);
+      return { connectors: connectors.map((connector) => ({
+        ...connector, provisionedUsers: Number(bound.find((row) => row.connectorId === connector.id)?.count ?? 0), tokens: tokens.filter((token) => token.connectorId === connector.id).map(({ connectorId: _c, ...token }) => token),
+      })) };
+    });
+  }
+
+  createScimConnector(context: TenantContext, input: z.infer<typeof scimConnectorInput>) {
+    this.assertInteractiveAdministrator(context);
+    return this.run(context, async (tx) => {
+      await this.assertProvisioningManager(tx, context);
+      const [duplicate] = await tx.select({ id: scimConnectors.id }).from(scimConnectors)
+        .where(and(eq(scimConnectors.tenantId, context.tenantId), sql`lower(${scimConnectors.name}) = ${input.name.toLowerCase()}`));
+      if (duplicate) throw new ConflictException({ code: 'scim_connector_duplicate', message: 'A connector with this name exists' });
+      const [connector] = await tx.insert(scimConnectors).values({ tenantId: context.tenantId, name: input.name, createdBy: context.userId }).returning();
+      const { token, secret } = await this.insertScimToken(tx, context, connector.id, input.expiresInDays, null);
+      await writeTenantAudit(tx, context, 'scim_connector.created', 'scim_connector', connector.id, { name: connector.name });
+      await writeTenantAudit(tx, context, 'scim_token.issued', 'scim_connector', connector.id,
+        { connector: { id: connector.id, name: connector.name }, tokenId: token.id, expiresAt: token.expiresAt });
+      return { connector, token: { ...token, secret } };
+    });
+  }
+
+  rotateScimToken(context: TenantContext, id: string, input: z.infer<typeof scimRotateInput>) {
+    this.assertInteractiveAdministrator(context);
+    return this.run(context, async (tx) => {
+      await this.assertProvisioningManager(tx, context);
+      const connector = await this.connectorOrThrow(tx, context, id, true);
+      if (connector.disabledAt) throw new ConflictException({ code: 'scim_connector_disabled', message: 'The connector is disabled' });
+      const live = await tx.select({ id: scimTokens.id, expiresAt: scimTokens.expiresAt }).from(scimTokens).where(and(
+        eq(scimTokens.tenantId, context.tenantId), eq(scimTokens.connectorId, id), isNull(scimTokens.revokedAt),
+        sql`${scimTokens.expiresAt} > clock_timestamp()`)).for('update');
+      const overlapHours = input.overlapHours ?? 24;
+      const previous = live.map(({ id: tokenId }) => tokenId);
+      if (previous.length && overlapHours === 0) {
+        await tx.update(scimTokens).set({ revokedAt: sql`clock_timestamp()` })
+          .where(and(eq(scimTokens.tenantId, context.tenantId), inArray(scimTokens.id, previous)));
+      } else if (previous.length) {
+        // Overlap window: the old token keeps working until the IdP has the
+        // new one, then dies on its own. Expiries are only ever shortened.
+        await tx.update(scimTokens).set({ expiresAt: sql`least(${scimTokens.expiresAt}, clock_timestamp() + make_interval(hours => ${overlapHours}))` })
+          .where(and(eq(scimTokens.tenantId, context.tenantId), inArray(scimTokens.id, previous)));
+      }
+      const { token, secret } = await this.insertScimToken(tx, context, id, input.expiresInDays, previous[0] ?? null);
+      const [overlap] = previous.length ? await tx.select({ until: sql<string>`max(${scimTokens.expiresAt})` }).from(scimTokens)
+        .where(and(eq(scimTokens.tenantId, context.tenantId), inArray(scimTokens.id, previous), isNull(scimTokens.revokedAt))) : [{ until: null }];
+      await writeTenantAudit(tx, context, 'scim_token.rotated', 'scim_connector', id, {
+        connector: { id, name: connector.name }, tokenId: token.id, previousTokenIds: previous, overlapHours,
+        previousValidUntil: overlap?.until ?? null, expiresAt: token.expiresAt,
+      });
+      return { token: { ...token, secret }, previousTokenIds: previous, previousValidUntil: overlap?.until ?? null };
+    });
+  }
+
+  revokeScimToken(context: TenantContext, id: string, tokenId: string) {
+    this.assertInteractiveAdministrator(context);
+    return this.run(context, async (tx) => {
+      await this.assertProvisioningManager(tx, context);
+      const connector = await this.connectorOrThrow(tx, context, id);
+      const [token] = await tx.update(scimTokens).set({ revokedAt: sql`clock_timestamp()` }).where(and(
+        eq(scimTokens.tenantId, context.tenantId), eq(scimTokens.connectorId, id), eq(scimTokens.id, tokenId), isNull(scimTokens.revokedAt),
+      )).returning({ id: scimTokens.id });
+      if (!token) throw new NotFoundException();
+      await writeTenantAudit(tx, context, 'scim_token.revoked', 'scim_connector', id, { connector: { id, name: connector.name }, tokenId });
+      return { revoked: true as const };
+    });
+  }
+
+  disableScimConnector(context: TenantContext, id: string) {
+    this.assertInteractiveAdministrator(context);
+    return this.run(context, async (tx) => {
+      await this.assertProvisioningManager(tx, context);
+      const connector = await this.connectorOrThrow(tx, context, id, true);
+      if (connector.disabledAt) return { disabled: true as const, revokedTokens: 0 };
+      await tx.update(scimConnectors).set({ disabledAt: sql`clock_timestamp()` })
+        .where(and(eq(scimConnectors.tenantId, context.tenantId), eq(scimConnectors.id, id)));
+      const revoked = await tx.update(scimTokens).set({ revokedAt: sql`clock_timestamp()` }).where(and(
+        eq(scimTokens.tenantId, context.tenantId), eq(scimTokens.connectorId, id), isNull(scimTokens.revokedAt),
+      )).returning({ id: scimTokens.id });
+      await writeTenantAudit(tx, context, 'scim_connector.disabled', 'scim_connector', id,
+        { connector: { id, name: connector.name }, revokedTokenIds: revoked.map(({ id: tokenId }) => tokenId) });
+      return { disabled: true as const, revokedTokens: revoked.length };
+    });
+  }
+
+  /**
+   * Grants or withdraws the identity-provisioning connector permission.
+   * Interactive administrator session only; the holder must be an active
+   * human tenant administrator. Withdrawal stops that member's SCIM tokens
+   * on the next request (verification re-checks the permission).
+   */
+  setProvisioningPermission(context: TenantContext, id: string, granted: boolean) {
+    this.assertInteractiveAdministrator(context);
+    return this.run(context, async (tx) => {
+      await this.assertNotSystemPrincipal(tx, context, id);
+      const [target] = await tx.select({ isAdmin: tenantMembers.isAdmin, status: tenantMembers.status, kind: tenantMembers.memberKind })
+        .from(tenantMembers).where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id))).for('update');
+      if (!target) throw new NotFoundException();
+      if (granted && (!target.isAdmin || target.status !== 'active' || target.kind !== 'member')) {
+        throw new BadRequestException({ code: 'provisioning_permission_target', message: 'Only an active tenant administrator can hold the provisioning permission' });
+      }
+      await tx.update(tenantMembers).set({ canManageProvisioning: granted })
+        .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id)));
+      await writeTenantAudit(tx, context, 'member.provisioning_permission_set', 'user', id, { granted });
+      return { userId: id, canManageProvisioning: granted };
+    });
+  }
+
+  /**
+   * X-S6 closure ②: explicit administrator enablement of local sign-in for a
+   * member without a local password (an externally managed SCIM account).
+   * A one-time set-password invitation (sbi1_, shown once, sha256 stored,
+   * 7 days, one pending per member) -- the administrator never chooses or
+   * learns the password. Same pattern as the guest invitation mechanism.
+   */
+  issueLocalLoginInvitation(context: TenantContext, id: string) {
+    this.assertInteractiveAdministrator(context);
+    return this.run(context, async (tx) => {
+      await this.assertNotSystemPrincipal(tx, context, id);
+      await this.assertNotGuest(tx, context, id);
+      const [member] = await tx.select({ status: tenantMembers.status }).from(tenantMembers)
+        .where(and(eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, id))).for('update');
+      if (!member) throw new NotFoundException();
+      if (member.status !== 'active') throw new ConflictException({ code: 'member_not_active', message: 'The member is not active' });
+      const [credential] = await tx.select({ userId: loginCredentials.userId }).from(loginCredentials)
+        .where(and(eq(loginCredentials.tenantId, context.tenantId), eq(loginCredentials.userId, id)));
+      if (credential) throw new ConflictException({ code: 'local_login_already_enabled', message: 'The member already has a local password' });
+      await tx.update(memberLocalLoginInvitations).set({ status: 'revoked' }).where(and(
+        eq(memberLocalLoginInvitations.tenantId, context.tenantId), eq(memberLocalLoginInvitations.userId, id),
+        eq(memberLocalLoginInvitations.status, 'pending')));
+      const token = 'sbi1_' + randomBytes(32).toString('base64url');
+      const expiresAt = new Date(Date.now() + LOCAL_LOGIN_INVITATION_TTL_MS).toISOString();
+      const [invitation] = await tx.insert(memberLocalLoginInvitations).values({
+        tenantId: context.tenantId, userId: id, tokenHash: apiTokenHash(token), invitedBy: context.userId, expiresAt,
+      }).returning({ id: memberLocalLoginInvitations.id });
+      await writeTenantAudit(tx, context, 'member.local_login_invited', 'user', id, { invitationId: invitation.id, expiresAt });
+      return { invitationId: invitation.id, userId: id, token, expiresAt };
+    });
+  }
+
+  /** Public acceptance: the invited member sets their own password. */
+  async acceptLocalLoginInvitation(input: z.infer<typeof localLoginAcceptInput>) {
+    const lookup = await findLocalLoginInvitation(apiTokenHash(input.token));
+    if (!lookup || lookup.status !== 'pending' || new Date(lookup.expiresAt).getTime() <= Date.now()) {
+      throw new NotFoundException('Invitation not found');
+    }
+    const context: TenantContext = { tenantId: lookup.tenantId, userId: lookup.userId };
+    return withTenantTransaction(context, async (tx) => {
+      const [invitation] = await tx.select({ status: memberLocalLoginInvitations.status, expiresAt: memberLocalLoginInvitations.expiresAt })
+        .from(memberLocalLoginInvitations).where(and(eq(memberLocalLoginInvitations.tenantId, lookup.tenantId),
+          eq(memberLocalLoginInvitations.id, lookup.id))).for('update');
+      if (!invitation || invitation.status !== 'pending' || new Date(invitation.expiresAt).getTime() <= Date.now()) {
+        throw new NotFoundException('Invitation not found');
+      }
+      const [member] = await tx.select({ status: tenantMembers.status }).from(tenantMembers)
+        .where(and(eq(tenantMembers.tenantId, lookup.tenantId), eq(tenantMembers.userId, lookup.userId))).for('update');
+      if (member?.status !== 'active') throw new NotFoundException('Invitation not found');
+      const [settings] = await tx.select().from(tenants).where(eq(tenants.id, lookup.tenantId));
+      const [user] = await tx.select({ email: users.email }).from(users)
+        .where(and(eq(users.tenantId, lookup.tenantId), eq(users.id, lookup.userId)));
+      if (!settings || !user) throw new NotFoundException('Invitation not found');
+      const passwordHash = this.passwordHash(input.password, settings);
+      try {
+        await tx.transaction((inner) => inner.insert(loginCredentials).values({
+          tenantId: lookup.tenantId, userId: lookup.userId, email: user.email, passwordHash }));
+      } catch (error) {
+        if (postgresErrorCode(error) === '23505') throw new ConflictException({ code: 'local_login_already_enabled', message: 'Local sign-in is already enabled' });
+        throw error;
+      }
+      await tx.update(memberLocalLoginInvitations).set({ status: 'accepted', acceptedAt: sql`clock_timestamp()` })
+        .where(and(eq(memberLocalLoginInvitations.tenantId, lookup.tenantId), eq(memberLocalLoginInvitations.id, lookup.id)));
+      await writeTenantAudit(tx, context, 'member.local_login_enabled', 'user', lookup.userId, { invitationId: lookup.id, invitedBy: lookup.invitedBy });
+      return { enabled: true as const, email: user.email };
+    });
+  }
+
   private referenceError(error: unknown): never {
     if (postgresErrorCode(error) === '23503') throw new BadRequestException('Unknown directory reference');
     if (postgresErrorCode(error) === '23505') throw new ConflictException({ code: 'directory_duplicate', message: 'A unique directory value is already used' });
@@ -1682,6 +1961,48 @@ export class TenantAdminController {
   @Post('directory-tokens/:id/revoke')
   revokeDirectoryToken(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
     return this.admin.revokeDirectoryToken(context, parseInput(identifier, id));
+  }
+
+  // B2-B seg3 (X-S6 closure ③): SCIM connectors and tokens -- interactive
+  // administrator session holding the provisioning permission. No SCIM or
+  // directory scope is declared here, so those tokens are refused by
+  // SessionGuard before these handlers run.
+  @Get('scim-connectors')
+  scimConnectors(@AuthenticatedTenant() context: TenantContext) {
+    return this.admin.listScimConnectors(context);
+  }
+
+  @Post('scim-connectors')
+  @Header('Cache-Control', 'no-store')
+  createScimConnector(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
+    return this.admin.createScimConnector(context, parseInput(scimConnectorInput, body));
+  }
+
+  @Post('scim-connectors/:id/rotate')
+  @Header('Cache-Control', 'no-store')
+  rotateScimToken(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
+    return this.admin.rotateScimToken(context, parseInput(identifier, id), parseInput(scimRotateInput, body ?? {}));
+  }
+
+  @Post('scim-connectors/:id/tokens/:tokenId/revoke')
+  revokeScimToken(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Param('tokenId') tokenId: string) {
+    return this.admin.revokeScimToken(context, parseInput(identifier, id), parseInput(identifier, tokenId));
+  }
+
+  @Post('scim-connectors/:id/disable')
+  disableScimConnector(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.admin.disableScimConnector(context, parseInput(identifier, id));
+  }
+
+  @Put('users/:id/provisioning-permission')
+  setProvisioningPermission(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
+    return this.admin.setProvisioningPermission(context, parseInput(identifier, id), parseInput(provisioningPermissionInput, body).granted);
+  }
+
+  @Post('users/:id/local-login-invitation')
+  @Header('Cache-Control', 'no-store')
+  issueLocalLoginInvitation(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.admin.issueLocalLoginInvitation(context, parseInput(identifier, id));
   }
 
   @Put('groups/:id/members/:userId')

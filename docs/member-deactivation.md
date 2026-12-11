@@ -55,6 +55,9 @@ Transitions:
 - directory management tokens (`sbd1_`, B2-B seg2 / X-S5) issued by the member
   revoked (`revoked_at`); verification additionally requires the issuer to be
   an active tenant administrator;
+- SCIM tokens (`sbs1_`, B2-B seg3 / X-S6) issued by the member revoked, and a
+  pending local sign-in invitation of the member revoked (receipt keys
+  `scimTokens`, `localLoginInvitations`);
 - client certificates: no entity exists yet → `not-applicable` (see §5);
 - audit `member.access_revoked` with the receipt.
 

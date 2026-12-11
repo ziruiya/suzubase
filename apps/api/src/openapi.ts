@@ -398,6 +398,9 @@ const csvJob = z.looseObject({
   errors: z.array(dirRowError), result: z.looseObject({}).nullable(), createdAt: timestamp, expiresAt: timestamp, executedAt: dateOrNull,
   replayed: flag.optional(),
 });
+const scimToken = z.object({ id, issuedBy: id, createdAt: timestamp, expiresAt: timestamp, lastUsedAt: dateOrNull, revokedAt: dateOrNull, rotatedFrom: nullableId });
+const scimConnector = z.object({ tenantId: id, id, name: text, createdBy: id, createdAt: timestamp, disabledAt: dateOrNull });
+const scimSecret = z.object({ id, issuedBy: id, expiresAt: timestamp, createdAt: timestamp, secret: text.describe('sbs1_ secret, shown once') });
 const directoryToken = z.object({ id, label: text, scopes: z.array(text), issuedBy: id, expiresAt: dateOrNull, lastUsedAt: dateOrNull.optional(), createdAt: timestamp, revokedAt: dateOrNull.optional() });
 const compatUser = z.object({ id, code: text.nullable(), name: text.nullable(), email: text, valid: flag, status: memberStatus, primaryOrganization: text.nullable() });
 const dirAuth = ' Authentication (U-06 order): directory token (Bearer sbd1_, scope ';
@@ -435,6 +438,8 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   '/customization/resource/{appId}/{resourceId}': {
     get: { query: z.object({ token: z.string() }), reply: text },
   },
+  '/auth/local-login/accept': { post: { status: 200, body: tenantHttp.localLoginAcceptInput, reply: z.object({ enabled: z.literal(true), email: text }), conflict: errorSchema,
+    description: 'The invited member sets their own local password (tenant password policy applies). One-time; expired or used invitations are not found.' } },
   '/auth/login': { post: { status: 200, body: authHttp.loginInput, description: 'Supply exactly one email or login name. Supply a factor after a two-factor challenge.',
     reply: z.union([z.object({ accessToken: text, expiresIn: integer }), z.object({ secondFactorRequired: z.literal(true) })]) } },
   '/auth/profile': { get: { reply: profile } },
@@ -841,7 +846,7 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   }) }, post: { reply: z.object({
     disabled: z.literal(true), status: memberStatus, alreadyDeactivated: flag.optional(), openExceptions: integer.optional(),
     revoked: z.object({ sessionVersion: integer, apiTokens: integer, oauthGrants: integer, oauthTokens: integer, oauthCodes: integer,
-      directoryTokens: integer, clientCertificates: z.literal('not-applicable') }).optional(),
+      directoryTokens: integer, scimTokens: integer, localLoginInvitations: integer, clientCertificates: z.literal('not-applicable') }).optional(),
     transfer: z.object({ transferred: integer, queued: integer }).optional(),
   }), conflict: errorSchema,
   description: 'B2-B seg1 (U-01): two-phase deactivation. Access is revoked first and immediately (login refused, every session invalidated by a session-version bump, personal API tokens and OAuth grants/tokens revoked); pending workflow assignments are never a reason to keep access. Phase 2 hands active assignments to the preset transferee, or queues them in the management exception queue (administrators notified) without deleting tasks or choosing an administrator as recipient. State: deactivation_pending_transfer until nothing is left, then inactive.' } },
@@ -870,6 +875,22 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     post: { body: tenantHttp.directoryTokenInput, reply: directoryToken.extend({ token: text }),
       description: 'Issues a directory management token (sbd1_). Independent credential type: scopes (directory.users/organizations/groups read|write, directory.csv.import|export) are fixed at issuance and cannot be widened; an application API token can never become one. The token is shown once. Administrator session only. It acts as the issuing administrator and dies when that administrator loses the role or is deactivated.' },
   },
+  [tenant + '/scim-connectors']: {
+    get: { reply: z.object({ connectors: z.array(scimConnector.extend({ provisionedUsers: integer, tokens: z.array(scimToken) })) }),
+      description: 'SCIM provisioning connectors (X-S6 closure ③) with their tokens: expiry, last use, revocation, rotation chain. Secrets are never listed. Administrator session holding the identity-provisioning permission only.' },
+    post: { body: tenantHttp.scimConnectorInput, reply: z.object({ connector: scimConnector, token: scimSecret }), conflict: errorSchema,
+      description: 'Creates a provisioning connector (the identity named in SCIM audit events) and its first SCIM token (sbs1_, default 365 days, max 730). Independent credential: never a directory, application, OAuth token or SAML material. Shown once; only a sha256 hash is stored.' },
+  },
+  [tenant + '/scim-connectors/{id}/rotate']: { post: { body: tenantHttp.scimRotateInput, optionalBody: true,
+    reply: z.object({ token: scimSecret, previousTokenIds: z.array(id), previousValidUntil: dateOrNull }), conflict: errorSchema,
+    description: 'Issues a new SCIM token. Previous live tokens stay valid for overlapHours (default 24, max 168, 0 = revoke now) and then expire; expiries are only ever shortened.' } },
+  [tenant + '/scim-connectors/{id}/tokens/{tokenId}/revoke']: { post: { reply: result('revoked'), description: 'Revokes one SCIM token immediately.' } },
+  [tenant + '/scim-connectors/{id}/disable']: { post: { reply: z.object({ disabled: z.literal(true), revokedTokens: integer }),
+    description: 'Disables a connector and revokes all of its tokens. Members it provisioned keep their state.' } },
+  [tenant + '/users/{id}/provisioning-permission']: { put: { body: tenantHttp.provisioningPermissionInput, reply: z.object({ userId: id, canManageProvisioning: flag }),
+    description: 'Grants or withdraws the identity-provisioning connector permission (only an active tenant administrator can hold it). Administrator session only; audited.' } },
+  [tenant + '/users/{id}/local-login-invitation']: { post: { reply: z.object({ invitationId: id, userId: id, token: text, expiresAt: timestamp }), conflict: errorSchema,
+    description: 'Explicitly enables local sign-in for a member without a local password (e.g. a SCIM-provisioned account): a one-time set-password invitation (sbi1_, 7 days, shown once). The administrator never sets or sees the password.' } },
   [tenant + '/directory-tokens/{id}/revoke']: { post: { reply: result('revoked'), description: 'Revokes a directory management token. Administrator session only.' } },
   '/directory/users': {
     get: { query: directoryHttp.listQuery, reply: z.object({ users: z.array(dirUser) }), description: scoped('directory.users.read', 'Lists members. ids = comma-separated internal ids, codes = comma-separated login names (external code locator). size <= 100.') },

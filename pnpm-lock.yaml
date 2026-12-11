@@ -244,6 +244,9 @@ importers:
       sanitize-html:
         specifier: ^2.18.2
         version: 2.18.2
+      scimmy:
+        specifier: 1.3.5
+        version: 1.3.5
       zod:
         specifier: ^4.1.0
         version: 4.6.7
@@ -1810,6 +1813,10 @@ packages:
   scheduler@0.28.0:
     resolution: {integrity: sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw==}
 
+  scimmy@1.3.5:
+    resolution: {integrity: sha512-JTrUOoqH1gMH2zZhgk01hGgY7cH9v4qUli5b3OGVVOzjAwY8h4Z2mSNH8kXjW2pz8ypzpiRuMEtFGBaWQWJz7w==}
+    engines: {node: '>=16'}
+
   secure-json-parse@4.1.1:
     resolution: {integrity: sha512-lnd81MQEZKjhW/Gd2TQqdd4XP6QYNdDW/EP+I7nTrFHP9y2LmaGPIHk9xsnzcOiEr1c39c/e84xFgGviQKBTRw==}
 
@@ -3084,6 +3091,8 @@ snapshots:
       postcss: 8.5.33
 
   scheduler@0.28.0: {}
+
+  scimmy@1.3.5: {}
 
   secure-json-parse@4.1.1: {}
 

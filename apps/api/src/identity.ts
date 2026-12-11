@@ -4,7 +4,8 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { and, eq, findLoginAccount, getMemberKind, isSystemPrincipal, loginEvents, oauthClients, oauthGrants, oauthTokens, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyDirectoryToken, verifyLogin, verifyOAuthToken, withTenantTransaction, type DirectoryScope } from '@suzubase/db';
+import { and, eq, findLoginAccount, getMemberKind, isSystemPrincipal, loginEvents, oauthClients, oauthGrants, oauthTokens, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyDirectoryToken, verifyLogin, verifyOAuthToken, verifyScimToken, withTenantTransaction, type DirectoryScope } from '@suzubase/db';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { ApiTokenAction } from '@suzubase/shared-types';
 import { identifier, parseInput } from './validation';
@@ -63,6 +64,24 @@ export type DirectoryTokenContext = TenantContext & {
 export function isDirectoryToken(context: TenantContext): context is DirectoryTokenContext {
   return (context as DirectoryTokenContext).credentialKind === 'directory-token';
 }
+// B2-B seg3 (X-S6 closure ③, contract ①): SCIM is a machine entrance with
+// its own credential family (sbs1_). Closed mapping in both directions:
+// routes carrying ScimEndpoint accept ONLY a SCIM token (no browser
+// session, no application / OAuth / directory token), and a SCIM token is
+// refused on every route that does not carry the marker. Verification reads
+// current DB state on every request, then the IP policy decides before any
+// business logic, exactly like the other credential branches.
+const scimEndpoint = Symbol('SCIM endpoint');
+export const ScimEndpoint = () => SetMetadata(scimEndpoint, true);
+export type ScimTokenContext = TenantContext & {
+  readonly credentialKind?: string; readonly scimTokenId?: string; readonly scimConnectorId?: string;
+  readonly scimConnectorName?: string; readonly requestId?: string; readonly clientRequestId?: string | null;
+};
+export function isScimToken(context: TenantContext): context is ScimTokenContext {
+  return (context as ScimTokenContext).credentialKind === 'scim-token';
+}
+const SCIM_TOKEN = /^sbs1_[A-Za-z0-9_-]{43}$/;
+
 // Official User API authentication methods (U-06): API token > password
 // (X-Cybozu-Authorization) > session. SuzuBase serves the token and session
 // forms; the historical password header is deliberately not replicated
@@ -165,6 +184,29 @@ export class SessionGuard implements CanActivate {
   async canActivate(executionContext: ExecutionContext) {
     const request = executionContext.switchToHttp().getRequest<AuthenticatedRequest>();
     const match = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? '');
+    const scimRoute: boolean = Reflect.getMetadata(scimEndpoint, executionContext.getHandler())
+      ?? Reflect.getMetadata(scimEndpoint, executionContext.getClass()) ?? false;
+    if (scimRoute) {
+      if (!match || !SCIM_TOKEN.test(match[1])) throw new UnauthorizedException('A SCIM token is required');
+      const token = await verifyScimToken(match[1]);
+      if (!token) throw new UnauthorizedException('Invalid SCIM token');
+      const scimContext: TenantContext = { tenantId: token.tenantId, userId: token.userId };
+      const clientRequest = request.headers['client-request-id'] ?? request.headers['x-request-id'];
+      Object.defineProperty(scimContext, 'credentialKind', { value: 'scim-token' });
+      Object.defineProperty(scimContext, 'scimTokenId', { value: token.tokenId });
+      Object.defineProperty(scimContext, 'scimConnectorId', { value: token.connectorId });
+      Object.defineProperty(scimContext, 'scimConnectorName', { value: token.connectorName });
+      Object.defineProperty(scimContext, 'requestId', { value: randomUUID() });
+      Object.defineProperty(scimContext, 'clientRequestId', {
+        value: typeof clientRequest === 'string' && /^[\x21-\x7e]{1,128}$/.test(clientRequest) ? clientRequest : null,
+      });
+      request.tenantContext = Object.freeze(scimContext);
+      if (!await this.ipPolicy.decide(token.tenantId, clientIp(request))) {
+        throw new ForbiddenException('Access denied');
+      }
+      return true;
+    }
+    if (match && SCIM_TOKEN.test(match[1])) throw new UnauthorizedException('无权限');
     if (!match) {
       if (request.headers[PASSWORD_AUTH_HEADER] !== undefined) {
         throw new UnauthorizedException({ code: 'password_auth_not_supported',
