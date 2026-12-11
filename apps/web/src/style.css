@@ -253,3 +253,19 @@ legend { font-weight: 600; padding: 0 .4rem; }
 /* B2-C X-S4 tenant branding */
 .brand-logo { max-height: 40px; max-width: 220px; object-fit: contain; }
 .brand-preview { max-width: 320px; max-height: 160px; object-fit: contain; }
+
+/* B2-F X-W9: workflow flow diagram (shared designer + runtime component) */
+.workflow-diagram-svg { width: 100%; height: auto; max-height: 480px; background: #fff; border: 1px solid #c3d0dc; border-radius: 8px; cursor: grab; touch-action: none; }
+.workflow-diagram-svg:active { cursor: grabbing; }
+.workflow-node rect { fill: #eef3f7; stroke: #8294a6; stroke-width: 1.5; }
+.workflow-node text { fill: #142638; font-size: 13px; }
+.workflow-node .workflow-node-note { font-size: 10px; fill: #5b7186; }
+.workflow-node.current rect { fill: #ffe3c2; stroke: #e07b00; stroke-width: 2.5; }
+.workflow-node.terminal rect { stroke-dasharray: 5 3; }
+.workflow-edge path { fill: none; stroke: #5b7186; stroke-width: 1.6; }
+.workflow-edge.rejected path { stroke: #b3261e; stroke-dasharray: 6 4; }
+.workflow-edge-label { font-size: 11px; fill: #33475c; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.workflow-diagram-arrow { fill: #5b7186; }
+.workflow-edge.rejected .workflow-diagram-arrow { fill: #b3261e; }
+.workflow-comment { white-space: pre-wrap; overflow-wrap: anywhere; background: #f4f7fa; border-left: 3px solid #8294a6; padding: .35rem .6rem; margin: .3rem 0; }
+.workflow-status-filter { align-items: center; }

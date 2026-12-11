@@ -4,3 +4,5 @@ packages:
 allowBuilds:
   '@scarf/scarf': false
   esbuild: true
+minimumReleaseAgeExclude:
+  - '@dagrejs/dagre@3.1.5'
