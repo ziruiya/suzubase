@@ -4,9 +4,9 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   and, apps, eq, gt, inArray, indexNumericPattern, isNull, records, recordEvents, recordWorkflowState, sql, tenantMembers, users, workflowActions, workflowAssignments,
-  workflowCountersignDecisions, workflowCountersignInstances, workflowEvents, workflowStates, withTenantTransaction, type TenantContext, type TenantTransaction,
+  workflowComments, workflowCountersignDecisions, workflowCountersignInstances, workflowDefinitions, workflowEvents, workflowStates, withTenantTransaction, type TenantContext, type TenantTransaction,
 } from '@suzubase/db';
-import type { ViewCondition, WorkflowCondition } from '@suzubase/shared-types';
+import type { ViewCondition, WorkflowCommentMode, WorkflowCondition } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { AuthorizationService, type RecordAccess } from './authorization';
@@ -14,11 +14,16 @@ import { AllowApiToken, AllowOAuth, AuthenticatedTenant, SessionGuard } from './
 import { NotificationPlanner } from './notification-planner';
 import { serializeRecord, writeRecordEvent, type EventCausation } from './record-events';
 import { assignmentScope, resolveAssignees, setAssignees, workStateScope } from './workflow-data';
+import { readWorkflowGraph } from './workflow-graph';
 import { identifier, parseInput } from './validation';
 import { settleAssignmentChange } from './member-deactivation';
 
 const revision = z.int().min(1).max(2147483647);
-const executeInput = z.strictObject({ action_id: identifier, revision });
+// B2-F X-W9: an approval comment is plain text of at most 2,000 characters,
+// stored verbatim and escaped at display time (frozen Q3 contract).
+const approvalComment = z.string().trim().min(1).max(2000)
+  .refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
+const executeInput = z.strictObject({ action_id: identifier, revision, comment: approvalComment.optional() });
 const assigneeIds = z.array(identifier).min(1).max(100).refine((ids) => new Set(ids).size === ids.length);
 const reassignInput = z.strictObject({ userIds: assigneeIds, revision });
 const repairInput = z.strictObject({
@@ -43,7 +48,7 @@ const countersignOutcome = z.object({
 });
 const batchInput = z.strictObject({
   actionId: identifier,
-  items: z.array(z.strictObject({ recordId: identifier, revision })).min(1).max(100),
+  items: z.array(z.strictObject({ recordId: identifier, revision, comment: approvalComment.optional() })).min(1).max(100),
 });
 const batchResult = z.object({
   results: z.array(z.object({
@@ -59,9 +64,22 @@ const countersignOnBehalfInput = z.strictObject({
   userId: identifier, reason: z.string().trim().min(1).max(2000),
 });
 const runtimeSummary = z.object({
-  version: z.int(), state: stateSummary.extend({ instructions: z.string().optional() }), assignees: z.array(memberSummary), canReassign: z.boolean(), attentionReason: z.string().nullable(), repairStates: z.array(stateSummary),
-  actions: z.array(z.object({ id: identifier, name: z.string(), instructions: z.string().optional(), target: stateSummary, reason: z.string().nullable() })),
+  version: z.int(), state: stateSummary.extend({ instructions: z.string().optional() }), assignees: z.array(memberSummary), canReassign: z.boolean(), canManage: z.boolean(), attentionReason: z.string().nullable(), repairStates: z.array(stateSummary),
+  actions: z.array(z.object({
+    id: identifier, name: z.string(), instructions: z.string().optional(), target: stateSummary, reason: z.string().nullable(),
+    commentMode: z.enum(['optional', 'required', 'disabled']), buttonHidden: z.boolean(),
+  })),
   countersign: z.array(countersignProgress),
+  // B2-F X-W9 segment 2: the graph of the workflow version this record is
+  // bound to (never the latest version), for the runtime flow diagram.
+  graph: z.object({
+    version: z.int(),
+    states: z.array(stateSummary.extend({ initial: z.boolean() })),
+    actions: z.array(z.object({
+      id: identifier, name: z.string(), fromStateId: identifier, toStateId: identifier,
+      eventType: z.enum(['transitioned', 'rejected']),
+    })),
+  }),
 });
 const taskPage = z.object({
   items: z.array(z.object({
@@ -72,9 +90,18 @@ const history = z.array(z.object({
   eventId: identifier, recordRevision: revision, kind: z.string(), occurredAt: z.string(), actor: z.string(),
   action: z.string().nullable(), from: z.string().nullable(), to: z.string(), reason: z.string().nullable(),
   assigneeIds: z.array(identifier),
+  comment: z.object({ id: identifier, body: z.string().nullable(), redacted: z.boolean() }).nullable(),
 }));
+const commentItem = z.object({
+  id: identifier, authorId: identifier, author: z.string(), body: z.string().nullable(), redacted: z.boolean(),
+  createdAt: z.string(), actionName: z.string().nullable(), eventId: identifier.nullable(),
+  correctionOf: identifier.nullable(), correctionReason: z.string().nullable(),
+});
+const commentList = z.array(commentItem);
+const correctionInput = z.strictObject({ body: approvalComment, reason: approvalComment });
+const redactInput = z.strictObject({ reason: approvalComment });
 const mutation = z.object({ eventId: identifier.optional(), revision, version: z.int(), state: stateSummary, assigneeIds: z.array(identifier), countersign: countersignOutcome.optional() });
-export const workflowRuntimeHttp = { executeInput, reassignInput, handoffInput, repairInput, taskQuery, runtimeSummary, taskPage, mutation, history, batchInput, batchResult, countersignReassignInput, countersignOnBehalfInput };
+export const workflowRuntimeHttp = { executeInput, reassignInput, handoffInput, repairInput, taskQuery, runtimeSummary, taskPage, mutation, history, batchInput, batchResult, countersignReassignInput, countersignOnBehalfInput, commentItem, commentList, correctionInput, redactInput };
 type Task = z.infer<typeof taskPage>['items'][number];
 
 const stateColumns = {
@@ -152,17 +179,32 @@ export class WorkflowRuntimeService {
           eq(records.revision, record.revision)));
         if (!result?.met) reason = 'アクションの実行条件を満たしていません';
       }
-      actions.push({ id: action.id, name: action.name, ...(action.instructions ? { instructions: action.instructions } : {}), target, reason });
+      actions.push({
+        id: action.id, name: action.name, ...(action.instructions ? { instructions: action.instructions } : {}), target, reason,
+        commentMode: action.commentMode, buttonHidden: action.buttonHidden,
+      });
     }
     const repairStates = loaded.canRepair && canEdit ? await tx.select(stateColumns).from(workflowStates).where(stateScope)
       .orderBy(workflowStates.name, workflowStates.id) : [];
     const countersign = await this.countersignProgress(tx, context, appId, recordId);
+    // B2-F X-W9: the diagram renders the graph of the version this record
+    // is bound to (loaded.workflow), never the latest published version.
+    const [definition] = await tx.select().from(workflowDefinitions).where(and(
+      eq(workflowDefinitions.tenantId, context.tenantId), eq(workflowDefinitions.appId, appId),
+      eq(workflowDefinitions.id, workflowId)));
+    const bound = definition ? await readWorkflowGraph(tx, definition) : { states: [], actions: [] };
+    const diagram = {
+      version: workflowVersion,
+      states: bound.states.map(({ id, code, name, terminal, initial }) => ({ id, code, name, terminal, initial })),
+      actions: bound.actions.map(({ id, name, fromStateId, toStateId, eventType }) =>
+        ({ id, name, fromStateId, toStateId, eventType: eventType ?? 'transitioned' as const })),
+    };
     return {
       loaded, graph: new Map(graphRows.map((row) => [row.action.id, row])),
       runtime: {
         version: workflowVersion, state: instructions ? { ...state, instructions } : state,
         assignees, actions, repairStates, attentionReason: loaded.workflow.attentionReason,
-        canReassign: canEdit && canManage && !state.terminal, countersign,
+        canReassign: canEdit && canManage && !state.terminal, canManage, countersign, graph: diagram,
       },
     };
   }
@@ -223,6 +265,36 @@ export class WorkflowRuntimeService {
     return withTenantTransaction(context, async (tx) => this.executeInTx(tx, context, appId, recordId, input));
   }
 
+  // B2-F X-W9: the approval-comment contract is enforced on the server for
+  // every human execution path (single execute, countersign votes and,
+  // through executeInTx, batch items). The mode comes from the action row
+  // of the record's bound workflow version -- the (action name x
+  // pre-execution state) unit frozen by U-13.
+  private assertApprovalComment(mode: WorkflowCommentMode, comment: string | undefined) {
+    if (mode === 'disabled' && comment !== undefined) {
+      throw new BadRequestException('WORKFLOW_COMMENT_DISABLED: this action does not accept a comment');
+    }
+    if (mode === 'required' && comment === undefined) {
+      throw new BadRequestException('WORKFLOW_COMMENT_REQUIRED: a comment is required for this action');
+    }
+  }
+
+  private async writeApprovalComment(tx: TenantTransaction, context: TenantContext,
+    scope: { tenantId: string; appId: string; recordId: string },
+    link: {
+      workflowId: string; actionId?: string; eventId?: string; countersignInstanceId?: string;
+      correctionOf?: string; correctionReason?: string;
+    }, body: string) {
+    const [row] = await tx.insert(workflowComments).values({
+      tenantId: scope.tenantId, appId: scope.appId, recordId: scope.recordId,
+      workflowId: link.workflowId, actionId: link.actionId,
+      eventId: link.eventId, countersignInstanceId: link.countersignInstanceId,
+      correctionOf: link.correctionOf, correctionReason: link.correctionReason,
+      authorId: context.userId, body,
+    }).returning();
+    return row!;
+  }
+
   // Single-record execution shared by the interactive endpoint and K10
   // batch execution. Countersign ('all') actions never transition on a
   // partial vote: they return the vote outcome instead of a mutation.
@@ -235,19 +307,22 @@ export class WorkflowRuntimeService {
     if (!choice || !transition || !loaded.workflow) throw new BadRequestException('Action is unavailable in the current state');
     if (choice.reason) throw new ForbiddenException(choice.reason);
     const { action, target } = transition;
+    // B2-F X-W9: comment contract check runs before any state change, so a
+    // rejected execution writes neither the transition nor the comment.
+    this.assertApprovalComment(action.commentMode, input.comment);
     const tokenId = (context as TenantContext & { tokenId?: string }).tokenId;
     if (action.executorMode === 'all') {
       // K6/T6: countersign actions are human multi-approval; API tokens are
       // forbidden even with workflow:execute (frozen T6 rule).
       if (tokenId) throw new ForbiddenException('WORKFLOW_COUNTERSIGN_TOKEN_FORBIDDEN: API tokens cannot execute countersign actions');
-      return this.countersignVote(tx, context, loaded, runtime!, action, target, input.revision);
+      return this.countersignVote(tx, context, loaded, runtime!, action, target, input.revision, input.comment);
     }
     const record = serializeRecord(loaded.record);
     const assignees = await resolveAssignees(tx, context.tenantId, record, action.assignees,
       runtime!.assignees.filter(({ disabled }) => !disabled).map(({ id }) => id));
     const result = await this.persist(tx, context, loaded, input.revision, target, target.terminal ? [] : assignees,
       'workflow-action', action.id, undefined, action.eventType, undefined,
-      tokenId ? { actorType: 'API_TOKEN', tokenId } : undefined);
+      tokenId ? { actorType: 'API_TOKEN', tokenId } : undefined, input.comment);
     await this.cancelOpenCountersigns(tx, context, appId, recordId);
     return result;
   }
@@ -268,7 +343,8 @@ export class WorkflowRuntimeService {
   private async countersignVote(tx: TenantTransaction, context: TenantContext,
     loaded: Awaited<ReturnType<WorkflowRuntimeService['load']>>,
     runtime: NonNullable<Awaited<ReturnType<WorkflowRuntimeService['available']>>['runtime']>,
-    action: typeof workflowActions.$inferSelect, target: z.infer<typeof stateSummary>, revision: number) {
+    action: typeof workflowActions.$inferSelect, target: z.infer<typeof stateSummary>, revision: number,
+    comment?: string) {
     const { scope } = loaded;
     const [existing] = await tx.select().from(workflowCountersignInstances).where(and(
       eq(workflowCountersignInstances.tenantId, scope.tenantId), eq(workflowCountersignInstances.appId, scope.appId),
@@ -299,7 +375,7 @@ export class WorkflowRuntimeService {
       const assignees = await resolveAssignees(tx, context.tenantId, record, action.assignees,
         runtime.assignees.filter(({ disabled }) => !disabled).map(({ id }) => id));
       const result = await this.persist(tx, context, loaded, revision, target, target.terminal ? [] : assignees,
-        'workflow-action', action.id, undefined, 'rejected');
+        'workflow-action', action.id, undefined, 'rejected', undefined, undefined, comment);
       await this.cancelOpenCountersigns(tx, context, scope.appId, scope.recordId, instance.id);
       return { ...result, countersign: { instanceId: instance.id, status: 'rejected' as const, agreed: [], pending: [] } };
     }
@@ -313,6 +389,13 @@ export class WorkflowRuntimeService {
     const agreed = instance.executorIds.filter((id) => decisions.some(({ userId }) => userId === id));
     const pending = instance.executorIds.filter((id) => !agreed.includes(id));
     if (pending.length) {
+      // B2-F X-W9: a vote that does not complete the transition has no
+      // workflow event yet; its comment is stored against the countersign
+      // instance in the same transaction as the vote itself.
+      if (comment !== undefined) {
+        await this.writeApprovalComment(tx, context, scope,
+          { workflowId: loaded.workflow!.workflowId, actionId: action.id, countersignInstanceId: instance.id }, comment);
+      }
       return {
         revision: loaded.record.revision, version: loaded.workflow!.workflowVersion,
         state: runtime.state, assigneeIds: runtime.assignees.map(({ id }) => id),
@@ -328,7 +411,7 @@ export class WorkflowRuntimeService {
     const assignees = await resolveAssignees(tx, context.tenantId, record, action.assignees,
       runtime.assignees.filter(({ disabled }) => !disabled).map(({ id }) => id));
     const result = await this.persist(tx, context, loaded, revision, target, target.terminal ? [] : assignees,
-      'workflow-action', action.id, undefined, 'transitioned');
+      'workflow-action', action.id, undefined, 'transitioned', undefined, undefined, comment);
     await this.cancelOpenCountersigns(tx, context, scope.appId, scope.recordId, instance.id);
     return { ...result, countersign: { instanceId: instance.id, status: 'completed' as const, agreed, pending } };
   }
@@ -341,7 +424,7 @@ export class WorkflowRuntimeService {
     for (const item of input.items) {
       try {
         const outcome = await withTenantTransaction(context, async (tx) =>
-          this.executeInTx(tx, context, appId, item.recordId, { action_id: input.actionId, revision: item.revision })) as {
+          this.executeInTx(tx, context, appId, item.recordId, { action_id: input.actionId, revision: item.revision, comment: item.comment })) as {
             revision: number; countersign?: { instanceId: string; status: 'open' | 'completed' | 'rejected'; agreed: string[]; pending: string[] };
           };
         if (outcome.countersign && outcome.countersign.status === 'open') {
@@ -606,10 +689,98 @@ export class WorkflowRuntimeService {
     });
   }
 
+  // B2-F X-W9: approval comments of one record, oldest first. A redacted
+  // comment keeps its row, author and timestamp; only the body is gone.
+  comments(context: TenantContext, appId: string, recordId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const { scope } = await this.load(tx, context, appId, recordId);
+      const rows = await tx.select({
+        id: workflowComments.id, authorId: workflowComments.authorId,
+        author: sql<string>`COALESCE(${users.displayName}, ${users.loginName}, ${users.email})`,
+        body: workflowComments.body, redacted: sql<boolean>`${workflowComments.redactedAt} IS NOT NULL`,
+        createdAt: workflowComments.createdAt, actionName: workflowActions.name,
+        eventId: workflowComments.eventId, correctionOf: workflowComments.correctionOf,
+        correctionReason: workflowComments.correctionReason,
+      }).from(workflowComments)
+        .innerJoin(users, and(eq(users.tenantId, workflowComments.tenantId), eq(users.id, workflowComments.authorId)))
+        .leftJoin(workflowActions, and(eq(workflowActions.tenantId, workflowComments.tenantId),
+          eq(workflowActions.appId, workflowComments.appId), eq(workflowActions.workflowId, workflowComments.workflowId),
+          eq(workflowActions.id, workflowComments.actionId)))
+        .where(and(eq(workflowComments.tenantId, scope.tenantId), eq(workflowComments.appId, scope.appId),
+          eq(workflowComments.recordId, scope.recordId)))
+        .orderBy(workflowComments.createdAt, workflowComments.id);
+      return rows.map(({ body, redacted, ...row }) => ({ ...row, body: redacted ? null : body, redacted }));
+    });
+  }
+
+  // B2-F X-W9: a mistaken approval comment is never edited in place. The
+  // author (or an application manager) appends a correction row that keeps
+  // the original comment, its author, its time and the correction reason.
+  correctComment(context: TenantContext, appId: string, recordId: string, commentId: string,
+    input: z.infer<typeof correctionInput>) {
+    return withTenantTransaction(context, async (tx) => {
+      const loaded = await this.load(tx, context, appId, recordId);
+      const { scope } = loaded;
+      const [original] = await tx.select().from(workflowComments).where(and(
+        eq(workflowComments.tenantId, scope.tenantId), eq(workflowComments.appId, scope.appId),
+        eq(workflowComments.recordId, scope.recordId), eq(workflowComments.id, commentId)));
+      if (!original) throw new NotFoundException('Comment not found');
+      if (original.redactedAt) throw new BadRequestException('A redacted comment cannot be corrected');
+      if (original.authorId !== context.userId && !loaded.canManage) {
+        throw new ForbiddenException('Only the comment author or an application manager can append a correction');
+      }
+      const created = await this.writeApprovalComment(tx, context, scope, {
+        workflowId: original.workflowId, actionId: original.actionId ?? undefined,
+        correctionOf: original.id, correctionReason: input.reason,
+      }, input.body);
+      const [row] = await tx.select({
+        id: workflowComments.id, authorId: workflowComments.authorId,
+        author: sql<string>`COALESCE(${users.displayName}, ${users.loginName}, ${users.email})`,
+        body: workflowComments.body, redacted: sql<boolean>`${workflowComments.redactedAt} IS NOT NULL`,
+        createdAt: workflowComments.createdAt, actionName: workflowActions.name,
+        eventId: workflowComments.eventId, correctionOf: workflowComments.correctionOf,
+        correctionReason: workflowComments.correctionReason,
+      }).from(workflowComments)
+        .innerJoin(users, and(eq(users.tenantId, workflowComments.tenantId), eq(users.id, workflowComments.authorId)))
+        .leftJoin(workflowActions, and(eq(workflowActions.tenantId, workflowComments.tenantId),
+          eq(workflowActions.appId, workflowComments.appId), eq(workflowActions.workflowId, workflowComments.workflowId),
+          eq(workflowActions.id, workflowComments.actionId)))
+        .where(and(eq(workflowComments.tenantId, scope.tenantId), eq(workflowComments.appId, scope.appId),
+          eq(workflowComments.recordId, scope.recordId), eq(workflowComments.id, created.id)));
+      return row!;
+    });
+  }
+
+  // B2-F X-W9: privacy redaction is a separate compliance path, not an
+  // edit. Only an application manager may run it; the body is wiped while
+  // the row, its author and its timestamp are preserved as evidence.
+  redactComment(context: TenantContext, appId: string, recordId: string, commentId: string,
+    input: z.infer<typeof redactInput>) {
+    return withTenantTransaction(context, async (tx) => {
+      const loaded = await this.load(tx, context, appId, recordId);
+      if (!loaded.canManage) throw new ForbiddenException('无权限');
+      const { scope } = loaded;
+      const [updated] = await tx.update(workflowComments).set({
+        body: '', redactedAt: sql`clock_timestamp()`, redactedBy: context.userId, redactionReason: input.reason,
+      }).where(and(eq(workflowComments.tenantId, scope.tenantId), eq(workflowComments.appId, scope.appId),
+        eq(workflowComments.recordId, scope.recordId), eq(workflowComments.id, commentId),
+        isNull(workflowComments.redactedAt))).returning({ id: workflowComments.id });
+      if (!updated) {
+        const [existing] = await tx.select({ id: workflowComments.id }).from(workflowComments).where(and(
+          eq(workflowComments.tenantId, scope.tenantId), eq(workflowComments.appId, scope.appId),
+          eq(workflowComments.recordId, scope.recordId), eq(workflowComments.id, commentId)));
+        if (!existing) throw new NotFoundException('Comment not found');
+        throw new ConflictException('Comment is already redacted');
+      }
+      return { redacted: true as const };
+    });
+  }
+
   private async persist(tx: TenantTransaction, context: TenantContext, loaded: Awaited<ReturnType<WorkflowRuntimeService['load']>>,
     revision: number, target: z.infer<typeof stateSummary>, ids: string[], kind: 'workflow-action' | 'workflow-reassigned' | 'WORKFLOW_REPAIR', actionId?: string, reason?: string,
     eventType: 'transitioned' | 'rejected' = 'transitioned', causation?: EventCausation,
     attribution?: { actorType: 'AUTOMATION' | 'API_TOKEN'; ruleId?: string; runId?: string; tokenId?: string },
+    approvalComment?: string,
   ) {
     const { scope, workflow } = loaded;
     const [updated] = await tx.update(records).set({
@@ -632,6 +803,13 @@ export class WorkflowRuntimeService {
       actorType: attribution?.actorType ?? 'USER', ruleId: attribution?.ruleId, runId: attribution?.runId,
       tokenId: attribution?.tokenId,
     });
+    // B2-F X-W9: the approval comment is written here, inside the same
+    // transaction as the record update, the state change and the workflow
+    // event above -- the three can never diverge.
+    if (approvalComment !== undefined && kind === 'workflow-action' && actionId) {
+      await this.writeApprovalComment(tx, context, scope,
+        { workflowId: workflow!.workflowId, actionId, eventId }, approvalComment);
+    }
     if (kind === 'workflow-action') await this.notifications.recordEvent(tx, context, record, eventId, {
       source: 'api', trigger: 'workflow-action', schemaVersion: loaded.app.publishedSchemaVersion,
       workflowActionId: actionId, stateCode: target.code,
@@ -681,27 +859,38 @@ export class WorkflowRuntimeService {
   }
 }
 
-export function readWorkflowHistory(tx: TenantTransaction, scope: { tenantId: string; appId: string; recordId: string }) {
+export async function readWorkflowHistory(tx: TenantTransaction, scope: { tenantId: string; appId: string; recordId: string }) {
   const stateLabel = (id: typeof workflowEvents.fromStateId | typeof workflowEvents.toStateId) => sql<string>`(
     SELECT ${workflowStates.name} FROM ${workflowStates} WHERE ${workflowStates.tenantId} = ${workflowEvents.tenantId}
       AND ${workflowStates.appId} = ${workflowEvents.appId} AND ${workflowStates.workflowId} = ${workflowEvents.workflowId}
       AND ${workflowStates.id} = ${id}
   )`;
-  return tx.select({
+  const rows = await tx.select({
     eventId: recordEvents.eventId, recordRevision: recordEvents.recordRevision, kind: recordEvents.kind,
     occurredAt: recordEvents.occurredAt,
     actor: sql<string>`COALESCE(${users.displayName}, ${users.loginName}, ${users.email}) ||
       CASE WHEN ${tenantMembers.disabledAt} IS NULL THEN '' ELSE '（已停用）' END`,
     action: workflowActions.name, from: sql<string | null>`${stateLabel(workflowEvents.fromStateId)}`,
     to: stateLabel(workflowEvents.toStateId), reason: workflowEvents.reason, assigneeIds: workflowEvents.assigneeIds,
+    commentId: workflowComments.id, commentBody: workflowComments.body,
+    commentRedacted: sql<boolean>`${workflowComments.redactedAt} IS NOT NULL`,
   }).from(recordEvents).innerJoin(workflowEvents, and(eq(workflowEvents.tenantId, recordEvents.tenantId),
     eq(workflowEvents.appId, recordEvents.appId), eq(workflowEvents.eventId, recordEvents.eventId)))
     .leftJoin(workflowActions, and(eq(workflowActions.tenantId, workflowEvents.tenantId), eq(workflowActions.appId, workflowEvents.appId),
       eq(workflowActions.workflowId, workflowEvents.workflowId), eq(workflowActions.id, workflowEvents.actionId)))
+    // B2-F X-W9: the approval comment written with this event, if any.
+    // Correction rows hang off their original and never join an event.
+    .leftJoin(workflowComments, and(eq(workflowComments.tenantId, recordEvents.tenantId),
+      eq(workflowComments.appId, recordEvents.appId), eq(workflowComments.eventId, recordEvents.eventId),
+      isNull(workflowComments.correctionOf)))
     .innerJoin(users, and(eq(users.tenantId, recordEvents.tenantId), eq(users.id, recordEvents.actorId)))
     .innerJoin(tenantMembers, and(eq(tenantMembers.tenantId, users.tenantId), eq(tenantMembers.userId, users.id)))
     .where(and(eq(recordEvents.tenantId, scope.tenantId), eq(recordEvents.appId, scope.appId), eq(recordEvents.recordId, scope.recordId)))
     .orderBy(recordEvents.recordRevision);
+  return rows.map(({ commentId, commentBody, commentRedacted, ...row }) => ({
+    ...row,
+    comment: commentId ? { id: commentId, body: commentRedacted ? null : commentBody, redacted: commentRedacted } : null,
+  }));
 }
 
 @ApiTags('workflows')
@@ -771,6 +960,28 @@ export class WorkflowRuntimeController {
   @Get('apps/:appId/records/:recordId/workflow/history')
   history(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') recordId: string) {
     return this.workflows.history(context, parseInput(identifier, appId), parseInput(identifier, recordId));
+  }
+
+  @Get('apps/:appId/records/:recordId/workflow/comments')
+  @AllowOAuth('comments:view')
+  comments(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') recordId: string) {
+    return this.workflows.comments(context, parseInput(identifier, appId), parseInput(identifier, recordId));
+  }
+
+  @Post('apps/:appId/records/:recordId/workflow/comments/:commentId/corrections')
+  corrections(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
+    @Param('recordId') recordId: string, @Param('commentId') commentId: string, @Body() body: unknown,
+  ) {
+    return this.workflows.correctComment(context, parseInput(identifier, appId), parseInput(identifier, recordId),
+      parseInput(identifier, commentId), parseInput(correctionInput, body));
+  }
+
+  @Post('apps/:appId/records/:recordId/workflow/comments/:commentId/redact')
+  redact(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
+    @Param('recordId') recordId: string, @Param('commentId') commentId: string, @Body() body: unknown,
+  ) {
+    return this.workflows.redactComment(context, parseInput(identifier, appId), parseInput(identifier, recordId),
+      parseInput(identifier, commentId), parseInput(redactInput, body));
   }
 
   @Get('workflow/tasks')

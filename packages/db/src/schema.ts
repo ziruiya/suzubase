@@ -434,10 +434,15 @@ export const workflowActions = pgTable('workflow_actions', {
   toStateId: uuid('to_state_id').notNull(),
   automationAllowed: boolean('automation_allowed').notNull().default(false),
   executorMode: text('executor_mode').$type<'any' | 'all'>().notNull().default('any'),
+  // B2-F X-W9 (migration 0108): approval-comment mode and record-screen
+  // button visibility for this (action name x pre-execution state) pair.
+  commentMode: text('comment_mode').$type<'optional' | 'required' | 'disabled'>().notNull().default('optional'),
+  buttonHidden: boolean('button_hidden').notNull().default(false),
   conditions: jsonb('condition_expr').$type<WorkflowCondition[]>().notNull(),
   assignees: jsonb('assignee_rule').$type<AssigneeSource[]>().notNull(),
 }, (t) => [
   check('workflow_actions_instructions_length', sql`char_length(${t.instructions}) <= ${sql.raw(String(workflowInstructionsMaxLength))}`),
+  check('workflow_actions_comment_mode', sql`${t.commentMode} IN ('optional', 'required', 'disabled')`),
   primaryKey({ columns: [t.tenantId, t.appId, t.workflowId, t.id] }),
   foreignKey({
     name: 'workflow_actions_from_state_fk',
@@ -706,6 +711,70 @@ export const workflowEvents = pgTable('workflow_events', {
     name: 'workflow_events_to_state_fk',
     columns: [t.tenantId, t.appId, t.workflowId, t.toStateId],
     foreignColumns: [workflowStates.tenantId, workflowStates.appId, workflowStates.workflowId, workflowStates.id],
+  }),
+]);
+
+// B2-F X-W9 (migration 0108): approval comments. A row is written inside
+// the same transaction as the workflow action it accompanies (persist()
+// for transitions, the vote insert for a non-completing countersign vote).
+// Approval comments are business evidence: there is no in-place edit and
+// no ordinary delete. A correction is an appended row pointing at the
+// original (correctionOf + correctionReason); a privacy redaction is a
+// separate compliance path that wipes body but preserves the row, its
+// author and its timestamp. Runtime grants mirror this: SELECT, INSERT,
+// and UPDATE only of (body, redactedAt, redactedBy, redactionReason).
+export const workflowComments = pgTable('workflow_comments', {
+  tenantId: tenantId(),
+  appId: uuid('app_id').notNull(),
+  recordId: uuid('record_id').notNull(),
+  id: uuid().notNull().defaultRandom(),
+  workflowId: uuid('workflow_id').notNull(),
+  actionId: uuid('action_id'),
+  eventId: uuid('event_id'),
+  countersignInstanceId: uuid('countersign_instance_id'),
+  authorId: uuid('author_id').notNull(),
+  body: text().notNull(),
+  correctionOf: uuid('correction_of'),
+  correctionReason: text('correction_reason'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  redactedAt: time('redacted_at'),
+  redactedBy: uuid('redacted_by'),
+  redactionReason: text('redaction_reason'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.appId, t.recordId, t.id] }),
+  check('workflow_comments_body_length', sql`char_length(${t.body}) <= 2000`),
+  check('workflow_comments_correction_reason_length', sql`${t.correctionReason} IS NULL OR char_length(${t.correctionReason}) <= 2000`),
+  check('workflow_comments_redaction_reason_length', sql`${t.redactionReason} IS NULL OR char_length(${t.redactionReason}) <= 2000`),
+  index('workflow_comments_page_idx').on(t.tenantId, t.appId, t.recordId, t.createdAt, t.id),
+  foreignKey({
+    name: 'workflow_comments_record_fk',
+    columns: [t.tenantId, t.appId, t.recordId],
+    foreignColumns: [records.tenantId, records.appId, records.id],
+  }),
+  foreignKey({
+    name: 'workflow_comments_author_fk',
+    columns: [t.tenantId, t.authorId],
+    foreignColumns: [tenantMembers.tenantId, tenantMembers.userId],
+  }),
+  foreignKey({
+    name: 'workflow_comments_event_fk',
+    columns: [t.tenantId, t.appId, t.eventId],
+    foreignColumns: [recordEvents.tenantId, recordEvents.appId, recordEvents.eventId],
+  }),
+  foreignKey({
+    name: 'workflow_comments_action_fk',
+    columns: [t.tenantId, t.appId, t.workflowId, t.actionId],
+    foreignColumns: [workflowActions.tenantId, workflowActions.appId, workflowActions.workflowId, workflowActions.id],
+  }),
+  foreignKey({
+    name: 'workflow_comments_correction_fk',
+    columns: [t.tenantId, t.appId, t.recordId, t.correctionOf],
+    foreignColumns: [t.tenantId, t.appId, t.recordId, t.id],
+  }),
+  foreignKey({
+    name: 'workflow_comments_countersign_fk',
+    columns: [t.tenantId, t.appId, t.countersignInstanceId],
+    foreignColumns: [workflowCountersignInstances.tenantId, workflowCountersignInstances.appId, workflowCountersignInstances.id],
   }),
 ]);
 

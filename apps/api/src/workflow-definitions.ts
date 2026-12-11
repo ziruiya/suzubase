@@ -38,6 +38,10 @@ const actionInput = z.strictObject({
   id: identifier, name, instructions, eventType: z.enum(['transitioned', 'rejected']).default('transitioned'),
   automationAllowed: z.boolean().default(false),
   executorMode: z.enum(['any', 'all']).default('any'),
+  // B2-F X-W9: per (action name x pre-execution state) approval-comment
+  // mode and record-screen button visibility (U-13 frozen granularity).
+  commentMode: z.enum(['optional', 'required', 'disabled']).default('optional'),
+  buttonHidden: z.boolean().default(false),
   fromStateId: identifier, toStateId: identifier, conditions: z.array(workflowCondition).max(20), assignees,
 });
 const graphInput = z.strictObject({ states: z.array(stateInput).max(50), actions: z.array(actionInput).max(150) });

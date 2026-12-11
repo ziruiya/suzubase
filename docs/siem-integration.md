@@ -19,10 +19,10 @@ into itself; the exclusion cannot be configured away.
 | --- | --- |
 | `event_id`, `tenant_id`, `occurred_at` | The audit row, verbatim |
 | `action`, `module` | `action` verbatim; `module` is its first dotted segment |
-| `actor_id`, `actor_name`, `actor_type` | Audit actor; name resolved at read time; type is `user` / `system` / `session` |
+| `actor_id`, `actor_name` | Audit actor id; name resolved at read time. The event model has no `actor_type` field |
 | `result` | `detail.result` / `detail.outcome` when present, else failure-marked actions read `failure`, else `success` |
 | `severity` | Rule table over action prefixes (credential issuance and authentication changes are `critical`; policy, purge and export actions `high`; session events `low`; default `medium`) |
-| `source_category` | `credential:<kind>` for credential events, `system` for the system principal, `session` for session events, else `application` |
+| `source_category` | `system` for a system principal; otherwise the audit detail's `credential.kind` verbatim when recorded, else its `source` string when present, else `session` |
 | `target_type`, `target_id` | The audit row, verbatim |
 | `correlation_id` | `detail.requestId` / `correlationId` / `request_id` when present |
 | `detail` | The audit detail **after filtering and redaction** (below) |
@@ -56,6 +56,10 @@ Authorization: Bearer sba1_<43 chars>
   browser sessions / API tokens / SCIM tokens are rejected here.
 - Ordering is the keyset `(occurred_at, event_id)`; `next` is an
   opaque cursor. Equal timestamps cannot skip or repeat events.
+- An `after` value that is not a well-formed cursor is treated as no
+  cursor, so the pull replays from the beginning. Under the
+  at-least-once contract receivers deduplicate on `event_id`, so this
+  replay does not create a second logical copy.
 - A short visibility lag (default 5 s, `SIEM_PULL_VISIBILITY_LAG_MS`)
   keeps in-flight audit commits from straddling pages.
 - Each pull is itself audited (`siem.pull`, throttled per tenant).
@@ -103,8 +107,7 @@ endpoint must be a real DCE host (`*.ingest.monitor.azure.com` /
 
 ### Generic HTTPS / JSON
 
-One POST per batch with the envelope `{schema_version, destination_id,
-batch_id, sent_at, events}` and the automation-webhook HMAC signature
+One POST per batch with the envelope `{schema_version, sent_at, events}` and the automation-webhook HMAC signature
 headers (`X-Suzubase-Signature` over `timestamp.batchId.body`). 2xx is
 `sent` and nothing more is claimed.
 
@@ -126,7 +129,7 @@ Retries can duplicate events; receivers must deduplicate on
   `MANUAL_ON_UNCERTAIN` parks the delivery as `uncertain` and never
   retries it automatically — an admin replays it explicitly.
 
-Per-destination rate limiting (default 600 sends/minute) and a
+Per-destination rate limiting (default 300 sends/minute) and a
 per-destination fan-out cursor make destinations independent: one
 failing SIEM never blocks or re-sends another's stream.
 

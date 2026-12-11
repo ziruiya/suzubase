@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiProduces, ApiTags } from '@nestjs/swagger';
 import {
-  and, or, appCounters, eq, files, gt, inArray, isNull, lte, memberGroups, organizations, tenantMembers, tenants, recordCategories, recordCreateKeys, recordEvents, recordReferences, recordTableRows, recordUniqueValues, records, sql, TenantContext,
+  and, or, appCounters, eq, files, gt, inArray, isNull, lte, memberGroups, organizations, tenantMembers, tenants, recordCategories, recordCreateKeys, recordEvents, recordReferences, recordTableRows, recordUniqueValues, recordWorkflowState, records, sql, TenantContext,
   TenantTransaction, users, withTenantTransaction, workflowActions, workflowEvents, workflowStates,
 } from '@suzubase/db';
 import { categorySubtreeIds, FieldChange, FieldDefinition, isRecordInput, lookupTargets, multiOptionFieldTypes, RecordAction, RecordData, RecordResponse, TableRow } from '@suzubase/shared-types';
@@ -27,6 +27,7 @@ import { conditions } from './view-input';
 import { enqueueSearchEvent, projectSearchValues } from './search-projection';
 import { prepareTableRows, replaceTableRows, tableRowScope } from './table-rows';
 import { attachInitialWorkflow, initialWorkflow } from './workflow-data';
+import { publishedWorkflowStates } from './workflow-graph';
 import { uniqueKey } from './schema-preflight';
 import { formulaTableIds, calculateFields } from './formula';
 import { applyFieldDefaults, codePointLength, compareDecimals, normalizeDecimal, normalizeValue } from './field-values';
@@ -63,6 +64,9 @@ const restoreInput = z.strictObject({
 const pageInput = z.strictObject({
   view: identifier.optional(),
   category: identifier.optional(),
+  // B2-F X-W9: ad-hoc workflow-state filter for the record list (the
+  // status-chip linkage); validated against the app's published states.
+  workflowState: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).optional(),
   after: recordNoCursor.optional(),
   limit: z.string().regex(/^[1-9][0-9]{0,2}$/).transform(Number).pipe(z.number().max(100)).optional(),
 });
@@ -993,7 +997,7 @@ export class RecordService {
     });
   }
 
-  async list(context: TenantContext, appId: string, { after, limit = 50, view, category }: z.infer<typeof pageInput>,
+  async list(context: TenantContext, appId: string, { after, limit = 50, view, category, workflowState }: z.infer<typeof pageInput>,
     preview?: z.infer<typeof viewInput>) {
     return withTenantTransaction(context, async (tx) => {
       const { where, order, sorts, data, fields, view: activeView } = await this.query.scope(tx, context, appId, view, 'view', preview);
@@ -1011,7 +1015,18 @@ export class RecordService {
           AND ${recordCategories.appId} = ${records.appId} AND ${recordCategories.recordId} = ${records.id}
           AND ${recordCategories.categoryId} IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}))`;
       }
-      const scope = and(where, categoryCondition);
+      // B2-F X-W9: same predicate shape as the view-level workflowState
+      // filter in RecordQueryService.scope, applied ad hoc.
+      let workflowStateCondition;
+      if (workflowState) {
+        if (!(await publishedWorkflowStates(tx, { tenantId: context.tenantId, appId }))
+          .some(({ code }) => code === workflowState)) throw new BadRequestException('Unknown workflow state');
+        workflowStateCondition = and(eq(records.status, workflowState), sql`EXISTS (
+          SELECT 1 FROM ${recordWorkflowState} WHERE ${recordWorkflowState.tenantId} = ${records.tenantId}
+            AND ${recordWorkflowState.appId} = ${records.appId} AND ${recordWorkflowState.recordId} = ${records.id}
+        )`);
+      }
+      const scope = and(where, categoryCondition, workflowStateCondition);
       let afterCondition = after === undefined ? undefined : gt(records.recordNo, BigInt(after));
       if (after !== undefined && sorts.length) {
         const cursorValues = sql<unknown[]>`jsonb_build_array(${sql.join(sorts.map(({ value }) => sql`(${value})::text`), sql`, `)})`;
