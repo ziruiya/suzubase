@@ -24,7 +24,7 @@ interface DirectoryMember {
 }
 
 export interface DirectoryData {
-  settings: { timeZone: string; localDrafts: boolean; allowAppCreation: boolean; passwordMinimum: number; passwordComplexity: boolean; notificationEmailDisabled: boolean };
+  settings: { timeZone: string; localDrafts: boolean; allowAppCreation: boolean; passwordMinimum: number; passwordComplexity: boolean; notificationEmailDisabled: boolean; systemLanguage: 'ja' | 'zh' };
   members: DirectoryMember[];
   organizations: { id: string; name: string; parentId: string | null }[];
   groups: { id: string; name: string }[];
@@ -329,9 +329,11 @@ export function Directory({ session, back }: { session: Session; back: () => voi
       {tab === 'Branding' && <BrandingPanel session={session} />}
       {tab === 'Tenant settings' && <Form onSubmit={(data) => mutate('settings', 'PUT', {
         timeZone: data.get('timeZone'), localDrafts: data.has('localDrafts'), allowAppCreation: data.has('allowAppCreation'),
-        notificationEmailDisabled: data.has('notificationEmailDisabled'),
+        notificationEmailDisabled: data.has('notificationEmailDisabled'), systemLanguage: data.get('systemLanguage'),
       })}>
         <label>{t('f1TimeZone')} <input name="timeZone" defaultValue={directory.settings.timeZone} required /></label>
+        <label>{t('b2cSystemLanguage')} <select name="systemLanguage" defaultValue={directory.settings.systemLanguage ?? 'ja'}>
+          <option value="ja">日本語</option><option value="zh">简体中文</option></select></label>
         <label className="option"><input name="localDrafts" type="checkbox" defaultChecked={directory.settings.localDrafts} /> {t('f1LocalDrafts')}</label>
         <label className="option"><input name="allowAppCreation" type="checkbox" defaultChecked={directory.settings.allowAppCreation} /> {t('f1MembersMayCreateApps')}</label>
         <label className="option"><input name="notificationEmailDisabled" type="checkbox" defaultChecked={directory.settings.notificationEmailDisabled} /> {t('f1DisableTenantEmail')}</label>

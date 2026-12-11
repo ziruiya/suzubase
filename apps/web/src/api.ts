@@ -13,6 +13,11 @@ export interface Profile {
   allowAppCreation: boolean;
   localDrafts: boolean;
   timeZone: string;
+  // B2-C X-M1-L: effective member locale + tenant system values.
+  language?: 'ja' | 'zh';
+  systemLanguage?: 'ja' | 'zh';
+  displayTimeZone?: string | null;
+  systemTimeZone?: string;
   draftExpiryHours: number;
   guest?: boolean;
   sampleGuest?: boolean;

@@ -254,6 +254,8 @@ export class GuestsService {
         guestUserId = user.id;
         await tx.insert(tenantMembers).values({
           tenantId: lookup.tenantId, userId: user.id, memberKind: 'guest',
+          // B2-C X-M1-L: guests snapshot the tenant system locale too.
+          language: settings.systemLanguage, displayTimeZone: settings.timeZone,
         });
         await tx.insert(loginCredentials).values({
           tenantId: lookup.tenantId, userId: user.id, email: invitation.email, passwordHash,

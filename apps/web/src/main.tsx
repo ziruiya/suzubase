@@ -98,7 +98,7 @@ function useNarrow() {
 }
 
 function Login({ onLogin, notice }: { onLogin: (session: Session) => void; notice: string }) {
-  const { t } = useLanguage();
+  const { t, choose } = useLanguage();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [challenge, setChallenge] = useState(false);
@@ -110,6 +110,12 @@ function Login({ onLogin, notice }: { onLogin: (session: Session) => void; notic
   const loginBranding = usePublicBranding(loginTenantHint);
   async function complete(accessToken: string) {
     const profile = await api<Profile>('/auth/profile', accessToken);
+    // B2-C X-M1-L: the member's profile language is the initial UI
+    // language until the user picks one explicitly (stored preference
+    // always wins).
+    try {
+      if (!localStorage.getItem('suzubase.language') && profile.language) choose(profile.language);
+    } catch { /* Storage may be unavailable. */ }
     onLogin({ token: accessToken, profile, draftAllowed: { current: true } });
   }
   async function submit(event: FormEvent<HTMLFormElement>) {

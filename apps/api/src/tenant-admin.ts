@@ -78,6 +78,9 @@ const policy = z.strictObject({
     }
   }).optional(),
   allowAppCreation: z.boolean(),
+  // B2-C X-M1-L: the tenant system language (initial language for new
+  // members only; existing members keep their snapshot).
+  systemLanguage: z.enum(['ja', 'zh']).optional(),
   // Legacy single-policy fields (pre X-S3). Optional; when sent they set
   // the MEMBER policy and raise (never lower) the administrator policy so
   // it is never weaker. The full policy lives at /tenant/password-policy.
@@ -805,7 +808,12 @@ export class TenantAdminService {
     if (duplicates.length) throw new ConflictException({ code: 'directory_duplicate', duplicates });
     const [user] = await tx.insert(users).values({ ...input, tenantId: context.tenantId }).returning();
     const identity = { tenantId: context.tenantId, userId: user.id };
-    await tx.insert(tenantMembers).values({ ...identity, organizationId: organizationId ?? null });
+    // B2-C X-M1-L: snapshot the tenant system locale onto the new
+    // member; from here on the member's locale is independent.
+    await tx.insert(tenantMembers).values({
+      ...identity, organizationId: organizationId ?? null,
+      language: settings.systemLanguage, displayTimeZone: settings.timeZone,
+    });
     if (passwordHash !== undefined) {
       await tx.insert(loginCredentials).values({ ...identity, email: user.email, passwordHash });
       await commitPasswordChange(tx, settings, { ...identity, isAdmin: false }, true);

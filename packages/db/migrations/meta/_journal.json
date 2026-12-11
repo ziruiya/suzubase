@@ -708,6 +708,13 @@
       "when": 1796271600015,
       "tag": "0100_tenant_branding",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1796271600016,
+      "tag": "0101_tenant_locale",
+      "breakpoints": true
     }
   ]
 }

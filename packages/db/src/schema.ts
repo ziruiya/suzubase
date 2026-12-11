@@ -32,6 +32,10 @@ export const tenants = pgTable('tenants', {
   notificationEmailDisabled: boolean('notification_email_disabled').notNull().default(false),
   // B2-C X-S4 (migration 0100): optional link target for the tenant logo.
   brandLogoLinkUrl: text('brand_logo_link_url'),
+  // B2-C X-M1-L (migration 0101): the tenant system language -- the
+  // initial language copied onto NEW member rows. Existing members keep
+  // their own snapshot; this value never rewrites them.
+  systemLanguage: text('system_language').$type<'ja' | 'zh'>().notNull().default('ja'),
 });
 
 export const organizations = pgTable('organizations', {
@@ -88,6 +92,13 @@ export const tenantMembers = pgTable('tenant_members', {
   // B2-B seg3 (X-S6 closure ③, migration 0098): explicit identity-provisioning
   // connector permission; never implied by isAdmin.
   canManageProvisioning: boolean('can_manage_provisioning').notNull().default(false),
+  // B2-C X-M1-L (migration 0101): per-member locale snapshot, copied
+  // from the tenant system language / system time zone at member
+  // creation and independent of later tenant changes. NULL on rows
+  // created before the snapshot existed means "inherit the tenant
+  // system values".
+  language: text().$type<'ja' | 'zh'>(),
+  displayTimeZone: text('display_time_zone'),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.userId] }),
   foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [users.tenantId, users.id] }),

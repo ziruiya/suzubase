@@ -19,6 +19,7 @@ import { SecureAccessAdminController, SecureAccessAdminService } from './secure-
 import { PerimeterController, PerimeterService } from './basic-gate';
 import { BasicGateAdminController, BasicGateAdminService } from './basic-gate-admin';
 import { BrandingService, PublicBrandingController, TenantBrandingController } from './branding';
+import { ApiErrorShapeFilter } from './locale';
 import { NotificationPlanner } from './notification-planner';
 import { CommentController, CommentService } from './comments';
 import { CsvController, CsvService } from './csv';
@@ -48,7 +49,7 @@ import { GuestInvitationController, GuestsService, SpaceGuestsController } from 
 import { LocalLoginInvitationController, ScimController, ScimService } from './scim';
 import { CustomizationController, CustomizationResourceController, CustomizationService } from './customization';
 import { Controller, Get, Module, ServiceUnavailableException } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
+import { APP_FILTER, NestFactory } from '@nestjs/core';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
@@ -84,7 +85,7 @@ class HealthController {
     verifyOptions: { algorithms: ['HS256'], issuer: 'suzubase', audience: 'suzubase-session' },
   })],
   controllers: [TenantBrandingController, PublicBrandingController, OAuthController, HealthController, SessionController, SessionProfileController, SamlController, SamlAdminController, SecureAccessAdminController, PerimeterController, BasicGateAdminController, SampleController, PortalController, SpacesController, SpaceFilesController, SpaceFileCleanupController, AppSchemaController, DesignerEntryController, RecordsController, ChartsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, DirectoryController, DirectoryCompatController, ScimController, LocalLoginInvitationController, FileController, NotificationController, NotificationPreferencesController, SystemNotificationController, CommentController, CsvController, AppCreationController, SpaceTemplatesController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController, GlobalSearchController, GlobalSearchAdminController, AppGroupController, BulkDeleteController, AppWebhookController, SpaceGuestsController, GuestInvitationController, AppPurgeController, CustomizationController, CustomizationResourceController, TestrunController],
-  providers: [BrandingService, AuthorizationService, SessionGuard, IpPolicyService, SecureAccessService, SecureAccessAdminService, PerimeterService, BasicGateAdminService, SamlAdminService, SamplePolicy, PortalService, PortalsService, WidgetDataService, SpacesService, SpaceFilesService, AppSchemaService, RecordService, RecordQueryService, AggregationService, ChartsService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, DirectoryCsvService, ScimService, FileService, SearchService, GlobalSearchService, SearchIndexer, AttachmentExtractionService, OAuthService, NotificationService, NotificationPlanner, CommentService, CsvService, AppCreationService, SpaceTemplatesService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard, AppGroupService, BulkDeleteService, AppWebhookService, GuestsService, AppPurgeService, CustomizationService, TestrunService],
+  providers: [{ provide: APP_FILTER, useClass: ApiErrorShapeFilter }, BrandingService, AuthorizationService, SessionGuard, IpPolicyService, SecureAccessService, SecureAccessAdminService, PerimeterService, BasicGateAdminService, SamlAdminService, SamplePolicy, PortalService, PortalsService, WidgetDataService, SpacesService, SpaceFilesService, AppSchemaService, RecordService, RecordQueryService, AggregationService, ChartsService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, DirectoryCsvService, ScimService, FileService, SearchService, GlobalSearchService, SearchIndexer, AttachmentExtractionService, OAuthService, NotificationService, NotificationPlanner, CommentService, CsvService, AppCreationService, SpaceTemplatesService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard, AppGroupService, BulkDeleteService, AppWebhookService, GuestsService, AppPurgeService, CustomizationService, TestrunService],
 
 })
 class AppModule {}
