@@ -1,0 +1,14 @@
+B2-G browser targeted run (VAPID-configured API)
+2026-12-13T01:49:45+09:00
+0f58f489a26cf4836c290862f1ba5374328f4849
+{"message":"Unauthorized","statusCode":401,"code":"unauthorized"}
+✔ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (22674.970856ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 23756.60579
+BROWSER_TARGETED_DONE

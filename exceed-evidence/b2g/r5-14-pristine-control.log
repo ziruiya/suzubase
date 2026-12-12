@@ -1,0 +1,8 @@
+R5-14 PRISTINE-CODE control run (0f58f48, same loaded machine)
+2026-12-13T03:03:42+09:00
+ 03:03:42 up 18 days, 10:36, 36 users,  load average: 8.19, 9.45, 10.61
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (14171.843838ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (14171.843838ms)

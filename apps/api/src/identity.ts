@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { and, eq, findLoginAccount, getMemberKind, isSystemPrincipal, loginCredentials, loginEvents, oauthClients, oauthGrants, oauthTokens, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyDirectoryToken, verifyLogin, verifyOAuthToken, verifyScimToken, verifySiemToken, withTenantTransaction, type DirectoryScope } from '@suzubase/db';
+import { and, eq, findLoginAccount, getMemberKind, isSystemPrincipal, loginCredentials, loginEvents, oauthClients, oauthGrants, oauthTokens, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyDirectoryToken, verifyLogin, verifyOAuthToken, verifyScimToken, verifySearchToken, verifySiemToken, withTenantTransaction, type DirectoryScope } from '@suzubase/db';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { ApiTokenAction } from '@suzubase/shared-types';
@@ -130,6 +130,23 @@ export type SiemTokenContext = TenantContext & {
 };
 export function isSiemToken(context: TenantContext): context is SiemTokenContext {
   return (context as SiemTokenContext).credentialKind === 'siem-token';
+}
+
+// B2-G N2-F1 (plan C): the tenant global-search read has its own
+// credential family (sbg1_). Closed mapping in both directions: routes
+// carrying SearchTokenEndpoint accept ONLY a search token, and an sbg1_
+// token is refused on every route without the marker. The token's only
+// power is GET /search/global; verification reads current DB state on
+// every request, then the IP policy decides before business logic, and
+// GlobalSearchService re-derives visibility from the issuing member's
+// current ACL (the token confers no standing privilege of its own).
+const searchTokenEndpoint = Symbol('Search token endpoint');
+export const SearchTokenEndpoint = () => SetMetadata(searchTokenEndpoint, true);
+export type SearchTokenContext = TenantContext & {
+  readonly credentialKind?: string; readonly searchTokenId?: string;
+};
+export function isSearchToken(context: TenantContext): context is SearchTokenContext {
+  return (context as SearchTokenContext).credentialKind === 'search-token';
 }
 const SCIM_TOKEN = /^sbs1_[A-Za-z0-9_-]{43}$/;
 
@@ -378,6 +395,21 @@ export class SessionGuard implements CanActivate {
       Object.defineProperty(siemContext, 'credentialKind', { value: 'siem-token' });
       Object.defineProperty(siemContext, 'siemTokenId', { value: token.tokenId });
       request.tenantContext = Object.freeze(siemContext);
+      if (!await this.ipPolicy.decide(token.tenantId, clientIp(request))) {
+        throw new ForbiddenException('Access denied');
+      }
+      return true;
+    }
+    if (match && /^sbg1_[A-Za-z0-9_-]{43}$/.test(match[1])) {
+      const searchRoute: boolean = Reflect.getMetadata(searchTokenEndpoint, executionContext.getHandler())
+        ?? Reflect.getMetadata(searchTokenEndpoint, executionContext.getClass()) ?? false;
+      if (!searchRoute) throw new UnauthorizedException('无权限');
+      const token = await verifySearchToken(match[1]);
+      if (!token) throw new UnauthorizedException('Invalid search token');
+      const searchContext: TenantContext = { tenantId: token.tenantId, userId: token.userId };
+      Object.defineProperty(searchContext, 'credentialKind', { value: 'search-token' });
+      Object.defineProperty(searchContext, 'searchTokenId', { value: token.tokenId });
+      request.tenantContext = Object.freeze(searchContext);
       if (!await this.ipPolicy.decide(token.tenantId, clientIp(request))) {
         throw new ForbiddenException('Access denied');
       }

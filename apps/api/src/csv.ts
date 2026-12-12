@@ -1,6 +1,6 @@
 import { richTextPlain } from './rich-text';
 import {
-  BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpException, Injectable,
+  BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpException, Injectable,
   NotFoundException, Param, Post, Query, ServiceUnavailableException, StreamableFile, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiProduces, ApiTags } from '@nestjs/swagger';
@@ -17,6 +17,7 @@ import { FileService } from './files';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { RecordQueryService } from './record-query';
 import { RecordService } from './records';
+import { writeStandaloneTenantAudit } from './tenant-audit';
 import { mergeNotification } from './notification-merge';
 import { SearchService, searchInput } from './search';
 import { resolveAssignees } from './workflow-data';
@@ -325,11 +326,36 @@ export class CsvService {
     }
   }
 
-  async export(context: TenantContext, appId: string, {
+  // B2-G X-S9 (difference 1): record CSV export is an audited egress
+  // surface. The success entry is written only after the payload (plain
+  // CSV or attachment bundle zip) is fully assembled, so a failed export
+  // never leaves a false success in the trail; authorization denials
+  // (Forbidden / NotFound, the codebase's hiding form) are recorded with
+  // detail.result = 'denied'. Row/attachment counts ride the detail.
+  // Limit and timeout failures are neither successes nor denials.
+  async export(context: TenantContext, appId: string, input: z.infer<typeof exportQuery>) {
+    try {
+      const { file, rowCount, attachmentCount } = await this.exportAssembled(context, appId, input);
+      await writeStandaloneTenantAudit(context, 'record.csv.exported', {
+        targetType: 'app', targetId: appId,
+        detail: { rows: rowCount, attachments: attachmentCount, bundle: input.attachments === 'true' },
+      });
+      return file;
+    } catch (error) {
+      if (error instanceof ForbiddenException || error instanceof NotFoundException) {
+        await writeStandaloneTenantAudit(context, 'record.csv.exported', {
+          targetType: 'app', targetId: appId, denied: true, detail: { bundle: input.attachments === 'true' },
+        });
+      }
+      throw error;
+    }
+  }
+
+  private async exportAssembled(context: TenantContext, appId: string, {
     view: viewId, attachments, encoding = 'utf-8', delimiter = 'comma', dateFormat = 'iso', ...filters
   }: z.infer<typeof exportQuery>) {
     const bundle = attachments === 'true';
-    const { csv, attachmentIds, richText, snapshots, hasTables } = await withTenantTransaction(context, async (tx) => {
+    const { csv, attachmentIds, richText, snapshots, hasTables, rowCount } = await withTenantTransaction(context, async (tx) => {
       const { where, fields, data, view, order } = await this.query.scope(tx, context, appId, viewId, 'export');
       let formatter: Intl.DateTimeFormat | undefined;
       if (dateFormat === 'local') {
@@ -434,7 +460,7 @@ export class CsvService {
           .flatMap(({ fieldId: childId }) => JSON.parse(tableRow.data[childId] || '[]') as string[]);
       });
       return {
-        csv, snapshots, hasTables,
+        csv, snapshots, hasTables, rowCount: rows.length,
         richText: selected.some(({ type }) => type === 'richText'),
         attachmentIds: bundle ? [...new Set([...topLevelAttachmentIds, ...tableAttachmentIds])] : [],
       };
@@ -444,7 +470,7 @@ export class CsvService {
     });
     if (!bundle) {
       const notes = [hasTables && 'subtable-rows', snapshots && 'lookup-snapshots', richText && 'rich-text-exported-as-plain-text'].filter(Boolean);
-      return csvFile(csv, 'records' + (notes.length ? '-' + notes.join('-') : '') + '.csv', encoding, delimiter);
+      return { file: csvFile(csv, 'records' + (notes.length ? '-' + notes.join('-') : '') + '.csv', encoding, delimiter), rowCount, attachmentCount: 0 };
     }
     if (attachmentIds.length > 256) throw new BadRequestException('Attachment bundle exceeds 256 files. Narrow the view filters.');
     const bytes: Record<string, Uint8Array> = { 'records.csv': csvBytes(csv, encoding, delimiter) };
@@ -465,9 +491,9 @@ export class CsvService {
       manifest.push([file.id, file.name, file.sha256!, String(file.bytes), path]);
     }
     bytes['attachments.csv'] = Buffer.from(stringify(manifest, { escape_formulas: true }));
-    return new StreamableFile(Buffer.from(zipSync(bytes, { level: 0 })), {
+    return { file: new StreamableFile(Buffer.from(zipSync(bytes, { level: 0 })), {
       type: 'application/zip', disposition: 'attachment; filename="records-with-attachments.zip"',
-    });
+    }), rowCount, attachmentCount: attachmentIds.length };
   }
 }
 

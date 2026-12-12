@@ -236,6 +236,7 @@ export function NotificationCenter({ session, appId, onOpen, onRead }: {
       {page.next && <button type="button" onClick={() => setAfter(page.next!)}>{t('f1NextPage')}</button>}
     </>}
     <EmailPreferences token={token} />
+    <PushPreferences token={token} />
   </section>;
 }
 
@@ -318,4 +319,100 @@ export function useDesktopNotifications(token: string | undefined, onNotify: () 
       window.removeEventListener('suzubase:notification-preferences-changed', visibility);
     };
   }, [token]);
+}
+
+// B2-G X-W6: Web Push subscription switch. Lives in the notification
+// preferences surface (frozen design): DEFAULT OFF — the only thing
+// that ever subscribes a browser is this member's explicit click here.
+// Subscribing registers /sw.js (push display + click deep link only, no
+// fetch handler), asks for notification permission, subscribes through
+// PushManager with the platform VAPID public key, and stores the
+// subscription on the server. Unsubscribing removes both sides. Every
+// unsupported / unconfigured / denied state degrades to an explanatory
+// line, never an error.
+type PushState = 'loading' | 'unsupported' | 'unconfigured' | 'off' | 'on' | 'denied';
+
+function urlBase64ToUint8Array(value: string) {
+  const padding = '='.repeat((4 - (value.length % 4)) % 4);
+  const base64 = (value + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const output = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) output[i] = raw.charCodeAt(i);
+  return output;
+}
+
+export function PushPreferences({ token }: { token: string }) {
+  const { t } = useLanguage();
+  const [state, setState] = useState<PushState>('loading');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const refresh = useCallback(async () => {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      setState('unsupported');
+      return;
+    }
+    try {
+      const key = await api<{ configured: boolean; publicKey: string | null }>('/notifications/push/public-key', token);
+      if (!key.configured) { setState('unconfigured'); return; }
+      if (Notification.permission === 'denied') { setState('denied'); return; }
+      const registration = await navigator.serviceWorker.getRegistration();
+      const subscription = registration ? await registration.pushManager.getSubscription() : null;
+      setState(subscription ? 'on' : 'off');
+    } catch { setState('off'); }
+  }, [token]);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  async function subscribe() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') { setState('denied'); return; }
+      const key = await api<{ configured: boolean; publicKey: string | null }>('/notifications/push/public-key', token);
+      if (!key.configured || !key.publicKey) { setState('unconfigured'); return; }
+      const registration = await navigator.serviceWorker.register('/sw.js');
+      const subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(key.publicKey),
+      });
+      const body = subscription.toJSON();
+      await api('/notifications/push/subscriptions', token, json('POST', {
+        endpoint: body.endpoint, keys: body.keys, userAgent: navigator.userAgent,
+      }));
+      setState('on');
+      setNotice(t('f1MailPrefsSaved'));
+    } catch (error) { setError(message(error)); } finally { setBusy(false); }
+  }
+
+  async function unsubscribe() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const registration = await navigator.serviceWorker.getRegistration();
+      const subscription = registration ? await registration.pushManager.getSubscription() : null;
+      const endpoint = subscription?.endpoint;
+      if (subscription) await subscription.unsubscribe();
+      if (endpoint) await api('/notifications/push/subscriptions', token, json('DELETE', { endpoint }));
+      setState('off');
+      setNotice(t('f1MailPrefsSaved'));
+    } catch (error) { setError(message(error)); } finally { setBusy(false); }
+  }
+
+  return <fieldset className="stack">
+    <legend>{t('f1PushNotices')}</legend>
+    {error && <p role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {state === 'unsupported' && <p>{t('f1PushUnsupported')}</p>}
+    {state === 'unconfigured' && <p>{t('f1PushUnconfigured')}</p>}
+    {state === 'denied' && <p>{t('f1PushDenied')}</p>}
+    {(state === 'off' || state === 'on') && <div className="inline">
+      <span>{state === 'on' ? t('f1PushStateOn') : t('f1PushStateOff')}</span>
+      {state === 'off' && <button type="button" disabled={busy} onClick={() => void subscribe()}>{t('f1PushEnable')}</button>}
+      {state === 'on' && <button type="button" disabled={busy} onClick={() => void unsubscribe()}>{t('f1PushDisable')}</button>}
+    </div>}
+  </fieldset>;
 }

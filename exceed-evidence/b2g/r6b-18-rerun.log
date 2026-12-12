@@ -1,0 +1,8 @@
+R6B-18 solo rerun
+2026-12-13T02:59:44+09:00
+✖ R6B-18 F4 lease loss mid-run: the displaced executor stops mutating at once (P1-01-R1) (47684.23661ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ R6B-18 F4 lease loss mid-run: the displaced executor stops mutating at once (P1-01-R1) (47684.23661ms)
+✔ R6B-18 F4 lease loss mid-run: the displaced executor stops mutating at once (P1-01-R1) (33648.147267ms)

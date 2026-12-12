@@ -1,0 +1,65 @@
+B2-G final-run flake/artifact reruns (individual files)
+2026-12-13T02:50:29+09:00
+0f58f489a26cf4836c290862f1ba5374328f4849
+=== packages/db/test/b2g-seg3-web-push.test.cjs ===
+✔ B2G-S3 web push: fan-out from both insert paths, encrypted delivery, cleanup, retry, unsubscribe (2178.872271ms)
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0
+=== packages/db/test/r5-search.test.cjs ===
+✔ R5-01 field and comment hits, filters, app scoping and both sort orders (4291.593051ms)
+✔ R5-02 hard gates 1-2: invisible-field hits never surface; mixed hits show visible snippets only (3469.578653ms)
+✔ R5-03 hard gates 3-4: private space boundary applies at query time across moves, without rebuild (3738.442063ms)
+✔ R5-04 hard gate 5: ACL revocation after indexing removes results without any index change (4127.259357ms)
+✔ R5-05 hard gate 6: deleted records and comments vanish immediately (authoritative state), before index sync (4807.224687ms)
+✔ R5-06 hard gate 7: fifty unauthorized candidates ahead do not starve visible results or the exact count (13076.383268ms)
+✔ R5-07 hard gates 8-9: rebuild never resurrects deletes, catches up new writes; tenants are isolated (6706.13365ms)
+✔ R5-08 extension: field deletion defeats stale index entries at query time; status exposes M-05 metrics (6861.222496ms)
+✔ R5-09 P0-01: a late-committing outbox event is never skipped (incremental, initial build, rebuild) (15998.821615ms)
+✔ R5-10 P1-01: exact count on every cursor page including past-the-end; keyset walk visits each record once (37778.291333ms)
+✔ R5-11 P1-02: one search reads one snapshot -- a mid-search revocation cannot mix authorization views (4723.270785ms)
+✔ R5-12 cursor binding (M-02): foreign or garbage cursors are rejected; a scope change invalidates paging (17806.657678ms)
+✔ R5-13 P1-01 (final gate): concurrent rebuild requests -- exactly one 200, one 409, audit belongs to the winner (6976.11463ms)
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (15823.871611ms)
+ℹ tests 14
+ℹ pass 13
+ℹ fail 1
+✖ failing tests:
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (15823.871611ms)
+=== packages/db/test/r6b.test.cjs ===
+✔ R6B-1 K6 countersign: frozen set, votes accumulate, single transition at unanimity (11260.105806ms)
+✔ R6B-2 K6 concurrency + rejection closes the instance at once (6910.52201ms)
+✔ R6B-3 K6 administration: reassign pending executors + act on behalf (6981.524631ms)
+✔ R6B-4 T6 tokens: workflow:execute gate, countersign forbidden, comment read, attribution (6694.043316ms)
+✔ R6B-5 K10 batch: per-item truth, already-done, countersign pending, failures (7417.097133ms)
+✔ R6B-6 M6 app groups: CRUD, assignment, and no implicit ACL (7055.160421ms)
+✔ R6B-7 M7 permission overview: effective vs configured, by user and organization (6056.891585ms)
+✔ R6B-8 T5 login history + audit trail + CSV export + T6 revoke-all (7027.966512ms)
+✔ R6B-9 F4 bulk delete: opt-in gate, frozen set, honest partial failure, idempotency (7096.2813ms)
+✔ R6B-10 T8 app webhook config materializes managed automation rules (6615.615467ms)
+✔ R6B-11 F4 lease: a held lease rejects a second executor; an expired lease is taken over (5656.296042ms)
+✔ R6B-12 F4 retry semantics: empty failure set is a no-op; progress never resets (5538.072253ms)
+✔ R6B-13 F4 concurrency: two executors race; the task completes exactly once (31853.787342ms)
+✔ R6B-14 T8 phase-A failure: old live set untouched, config unchanged, no enabled orphans (7559.214502ms)
+✔ R6B-15 T8 retire pending: archive failures stay visible and are retried on the next save (7125.568416ms)
+✔ R6B-16 T8 concurrent saves: exactly one live rule set survives (6801.055878ms)
+✔ R6B-17 T8 workflow republish rematerializes workflow-event rules (8327.535565ms)
+✖ R6B-18 F4 lease loss mid-run: the displaced executor stops mutating at once (P1-01-R1) (63490.983783ms)
+✔ R6B-19 T8 switch lease: a save in progress blocks concurrent saves deterministically (P1-03-R1) (7195.398276ms)
+✔ R6B-20 T8 persistence failure mid-switch rolls the live set back (P1-03-R1) (6394.232818ms)
+✔ R6B-21 F4 check-and-delete are atomic: a takeover cannot seize the lease mid-delete (P1-01-R2) (10759.597024ms)
+✔ R6B-22 T8 switch lease loss mid-save: the displaced save cannot touch the new live set (P1-03-R2) (6950.604457ms)
+✔ R6B-23 T8 check-and-mutate are atomic: ownership cannot change hands mid-enable (P1-03-R3) (9568.804423ms)
+ℹ tests 23
+ℹ pass 22
+ℹ fail 1
+✖ failing tests:
+✖ R6B-18 F4 lease loss mid-run: the displaced executor stops mutating at once (P1-01-R1) (63490.983783ms)
+=== packages/db/test/sample-guest.test.cjs ===
+✖ packages/db/test/sample-guest.test.cjs (133.863149ms)
+ℹ tests 1
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ packages/db/test/sample-guest.test.cjs (133.863149ms)
+FINAL_RERUNS_DONE

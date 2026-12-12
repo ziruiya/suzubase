@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { loginEvents, lt, maintenanceTenants, tenantAuditEvents, withIndexDdl, withTenantTransaction, workerHealth } from '@suzubase/db';
+import { maintenanceTenants, withIndexDdl, withTenantTransaction, workerHealth } from '@suzubase/db';
 import { runIndexJob } from './runtime-index-worker';
 import { deliverNotificationEmail, deliverNotifications, resolveTenantSender, smtpSender } from './notification-worker';
 import { cleanupFiles, cleanupSpaceFiles, processSpaceFileCleanup } from './file-maintenance';
@@ -23,6 +23,8 @@ import { TenantAdminService } from './tenant-admin';
 import { rollupStatistics } from './statistics-rollup';
 import { processGovernance } from './governance-worker';
 import { processSiem } from './siem-worker';
+import { pruneAuditRetention } from './audit-retention';
+import { processPush } from './push-worker';
 import { processAiUsageRetention } from './ai';
 
 function configuredInteger(name: string, fallback: number) {
@@ -195,6 +197,11 @@ async function main() {
               if (!await deliverNotificationEmail(context, tenantSend)) break;
             }
           }
+          // B2-G X-W6: Web Push fan-out + delivery rides the same
+          // per-tenant cycle (scan is downstream of the notifications
+          // table itself, so every insert path is covered).
+          const push = await processPush(context);
+          if (push.created || push.attempted) console.info('Push delivery', { tenantId: context.tenantId, ...push });
         } catch (error) {
           console.error('Notification worker failed', { tenantId: context.tenantId, error });
               noteFailure(context.tenantId, 'notifications', error);
@@ -309,14 +316,9 @@ async function main() {
           if (once) process.exitCode = 1;
         }
         try {
-          // R6B T5 retention: login events 180 days, tenant audit 365 days.
-          const pruned = await withTenantTransaction(context, async (tx) => {
-            const login = await tx.delete(loginEvents).where(lt(loginEvents.createdAt,
-              new Date(Date.now() - 180 * 86400_000).toISOString())).returning({ id: loginEvents.id });
-            const audit = await tx.delete(tenantAuditEvents).where(lt(tenantAuditEvents.createdAt,
-              new Date(Date.now() - 365 * 86400_000).toISOString())).returning({ id: tenantAuditEvents.id });
-            return { login: login.length, audit: audit.length };
-          });
+          // R6B T5 retention, B2-G X-S9 aligned: login events and tenant
+          // audit events both 1095 days (audit-retention.ts).
+          const pruned = await pruneAuditRetention(context);
           if (pruned.login || pruned.audit) console.info('Audit retention', { tenantId: context.tenantId, ...pruned });
         } catch (error) {
           console.error('Audit retention failed', { tenantId: context.tenantId, error });

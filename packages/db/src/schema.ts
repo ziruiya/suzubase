@@ -3240,6 +3240,73 @@ export const siemPullTokens = authentication.table('siem_pull_tokens', {
   foreignKey({ columns: [t.tenantId, t.issuedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
 ]);
 
+// B2-G N2-F1 (plan C, migration 0114): tenant global-search token family
+// (sbg1_). Independent credential family (never sb1_ / sbd1_ / sbs1_ /
+// sbo1_ / sba1_): own table in the authentication schema, own definer
+// verification function (migration 0114), closed route mapping in
+// SessionGuard (@SearchTokenEndpoint handlers only). The token's only
+// power is the tenant-wide global search read; visibility is re-derived
+// per request from the issuing member's current ACL.
+export const searchTokens = authentication.table('search_tokens', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  issuedBy: uuid('issued_by').notNull(),
+  label: text().notNull(),
+  secretHash: text('secret_hash').notNull(),
+  lastUsedAt: time('last_used_at'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  revokedAt: time('revoked_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique('search_tokens_secret_hash_unique').on(t.secretHash),
+  foreignKey({ columns: [t.tenantId, t.issuedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+// B2-G X-W6 (migration 0115): Web Push subscriptions and deliveries.
+// Subscriptions are per member (endpoint unique per tenant); delivery
+// state rides its own table (the siem_deliveries precedent), never the
+// notifications row.
+export type PushDeliveryStatus = 'pending' | 'sending' | 'sent' | 'dead' | 'permanent_failure';
+
+export const pushSubscriptions = pgTable('push_subscriptions', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  userId: uuid('user_id').notNull(),
+  endpoint: text().notNull(),
+  p256dh: text().notNull(),
+  auth: text().notNull(),
+  userAgent: text('user_agent'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  lastSeenAt: time('last_seen_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique().on(t.tenantId, t.endpoint),
+  foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  check('push_subscriptions_endpoint_check', sql`char_length(${t.endpoint}) BETWEEN 1 AND 2048`),
+]);
+
+export const pushDeliveries = pgTable('push_deliveries', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  subscriptionId: uuid('subscription_id').notNull(),
+  notificationId: uuid('notification_id').notNull(),
+  status: text().$type<PushDeliveryStatus>().notNull().default('pending'),
+  attempts: integer().notNull().default(0),
+  nextAttemptAt: time('next_attempt_at').notNull().defaultNow(),
+  claimUntil: time('claim_until'),
+  lastError: text('last_error'),
+  lastHttpStatus: integer('last_http_status'),
+  sentAt: time('sent_at'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique().on(t.tenantId, t.subscriptionId, t.notificationId),
+  foreignKey({ columns: [t.tenantId, t.subscriptionId], foreignColumns: [pushSubscriptions.tenantId, pushSubscriptions.id] }),
+  foreignKey({ columns: [t.tenantId, t.notificationId], foreignColumns: [notifications.tenantId, notifications.id] }),
+  check('push_deliveries_status_check', sql`${t.status} IN ('pending','sending','sent','dead','permanent_failure')`),
+]);
+
 // ---------------------------------------------------------------------------
 // BATCH3-A (migration 0109): AI foundation -- AI gateway settings, BYOK
 // provider keys, per-feature management (X-AI6), usage metering (U3-06)

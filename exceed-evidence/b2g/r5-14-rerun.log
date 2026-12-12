@@ -1,0 +1,7 @@
+R5-14 solo rerun 2
+2026-12-13T03:01:49+09:00
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (13312.297778ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (13312.297778ms)
