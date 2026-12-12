@@ -8,6 +8,7 @@ import { RichTextEditor, RichTextValue } from './rich-text';
 export interface SpaceRow {
   id: string;
   name: string;
+  category: string | null;
   visibility: 'public' | 'members-only';
   coverRef: string | null;
   portalMultiTopic: boolean;
@@ -898,6 +899,7 @@ function SpaceSettings({ detail, token, run, back }: {
         const coverRef = data.get('coverRef');
         await api('/spaces/' + space.id, token, json('PATCH', {
           name: data.get('name'), visibility: data.get('visibility'),
+          category: String(data.get('category') ?? '').trim() || null,
           portalMultiTopic: data.has('multiTopic'), onlyAdminsCreateApps: data.has('onlyAdmins'),
           lockMembership: data.has('lockMembership'),
           ...(coverRef === 'upload' ? {} : { coverRef: coverRef === '' ? null : coverRef }),
@@ -905,6 +907,7 @@ function SpaceSettings({ detail, token, run, back }: {
       }, t('f1SpaceSettingsSaved'));
     }}>
       <label>{t('f1Name')}<input name="name" defaultValue={space.name} required maxLength={120} /></label>
+      <label>{t('b3cCategory')}<input name="category" defaultValue={space.category ?? ''} maxLength={60} /></label>
       <label>{t('f1Visibility')}<select name="visibility" defaultValue={space.visibility}>
         <option value="public">{t('f1Public')}</option>
         <option value="members-only">{t('f1MembersOnly')}</option>

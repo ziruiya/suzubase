@@ -771,6 +771,13 @@
       "when": 1796271601023,
       "tag": "0110_ai_features",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1796271601024,
+      "tag": "0111_portal_display_performance",
+      "breakpoints": true
     }
   ]
 }

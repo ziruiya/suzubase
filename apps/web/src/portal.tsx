@@ -61,7 +61,7 @@ const WIDGET_LABELS: Partial<Record<string, MessageKey>> = {
   'rich-text': 'f1RichText',
 };
 
-interface AnnouncementItem { id: string; title: string; body: string; pinned: boolean; createdAt: string }
+interface AnnouncementItem { id: string; kind: 'announcement' | 'todo'; title: string; body: string; pinned: boolean; createdAt: string }
 interface InboxItem { appId: string; appName: string; recordId: string; recordNo: string; stateName: string | null; actedAt?: string }
 interface NoticeItem {
   id: string; appId: string | null; appName: string; title: string; body: string;
@@ -126,7 +126,7 @@ function AnnouncementsView({ session, data, reload }: {
     const formData = new FormData(form);
     try {
       await api('/announcements', token, json('POST', {
-        title: formData.get('title'), body: formData.get('body'), pinned: formData.has('pinned'),
+        kind: formData.get('kind'), title: formData.get('title'), body: formData.get('body'), pinned: formData.has('pinned'),
       }));
       form.reset();
       reload();
@@ -135,7 +135,7 @@ function AnnouncementsView({ session, data, reload }: {
   return <div className="stack">
     {error && <p className="error" role="alert">{error}</p>}
     {items.length ? <ul className="plain stack">{items.map((item) => <li className="panel stack" key={item.id}>
-      <div className="inline spread"><strong>{item.pinned ? '📌 ' : ''}{item.title}</strong>
+      <div className="inline spread"><strong>{item.pinned ? '📌 ' : ''}{item.kind === 'todo' && <span className="badge">{t('b3cTodo')} </span>}{item.title}</strong>
         {profile.isAdmin && <button type="button" onClick={() => {
           void api('/announcements/' + item.id, token, json('DELETE')).then(reload)
             .catch((error) => setError(message(error)));
@@ -144,6 +144,10 @@ function AnnouncementsView({ session, data, reload }: {
       <small className="muted">{new Date(item.createdAt).toLocaleString('ja-JP', { timeZone: profile.timeZone })}</small>
     </li>)}</ul> : <p className="muted">{t('f1NoAnnouncements')}</p>}
     {profile.isAdmin && <form className="panel stack" onSubmit={(event) => void add(event)}>
+      <label>{t('b3cAnnouncementKind')}<select name="kind" defaultValue="announcement">
+        <option value="announcement">{t('b3cKindAnnouncement')}</option>
+        <option value="todo">{t('b3cTodo')}</option>
+      </select></label>
       <label>{t('f1Title')}<input name="title" required maxLength={200} /></label>
       <label>{t('f1Body')}<textarea name="body" required rows={3} maxLength={10000} /></label>
       <label className="option"><input type="checkbox" name="pinned" /> {t('f1PinAnnouncement')}</label>
@@ -221,11 +225,29 @@ function SpaceListView({ session, data, openSpace, reload }: {
       </select></label>
       <button className="primary">{t('f1CreateSpace')}</button>
     </form>}
-    <div className="app-grid">{spaces.map((space) => (
-      <button className="app-card" key={space.id} onClick={() => openSpace(space.id)}>
-        <span><strong>{space.name}</strong>
-          <small>{space.visibility === 'members-only' ? t('f1MembersOnly') : t('f1Public')} {t('f1SpaceCounts', { apps: space.appCount, members: space.memberSubjects })}</small></span>
-      </button>))}</div>
+    {(() => {
+      // BATCH3-C X-W1: the portal space list groups by category
+      // (uncategorized last); with no categories at all it stays flat.
+      const categories = new Map<string, SpaceSummary[]>();
+      for (const space of spaces) {
+        const key = space.category?.trim() ? space.category.trim() : '';
+        const list = categories.get(key) ?? [];
+        list.push(space);
+        categories.set(key, list);
+      }
+      const ordered = [...categories.entries()].sort(([a], [b]) =>
+        (a === '' ? 1 : 0) - (b === '' ? 1 : 0) || a.localeCompare(b));
+      const renderGrid = (list: SpaceSummary[]) => <div className="app-grid">{list.map((space) => (
+        <button className="app-card" key={space.id} onClick={() => openSpace(space.id)}>
+          <span><strong>{space.name}</strong>
+            <small>{space.visibility === 'members-only' ? t('f1MembersOnly') : t('f1Public')} {t('f1SpaceCounts', { apps: space.appCount, members: space.memberSubjects })}</small></span>
+        </button>))}</div>;
+      if (ordered.length <= 1) return renderGrid(spaces);
+      return ordered.map(([category, list]) => <div className="stack" key={category || '__none'}>
+        <h3>{category || t('b3cUncategorized')}</h3>
+        {renderGrid(list)}
+      </div>);
+    })()}
     {!spaces.length && <p className="muted">{t('f1NoJoinableSpaces')}</p>}
   </div>;
 }
@@ -677,7 +699,118 @@ export function PortalManager({ session, back }: { session: Session; back: () =>
     </li>)}</ul>
     {current && !current.archivedAt && <PortalEditor key={current.id} session={session} portal={current}
       onPublished={() => { setNotice(t('f1PortalPublished')); void load(); }} />}
+    <DisplayTargetsPanel session={session} />
   </div>;
+}
+
+interface DisplayTarget { principalKind: 'user' | 'group' | 'organization'; principalId: string; includeDescendants: boolean }
+interface DisplayTargetItem { id: string; name?: string; title?: string; kind?: string; targets: DisplayTarget[] }
+interface DisplayTargetsOverview {
+  apps: DisplayTargetItem[]; spaces: DisplayTargetItem[]; announcements: DisplayTargetItem[];
+}
+interface DirectoryLite {
+  members: { id: string; label: string }[];
+  organizations: { id: string; name: string; parentId: string | null }[];
+  groups: { id: string; name: string }[];
+}
+
+// BATCH3-C X-W1: display-target administration. One panel for all
+// three portal item classes; per item, checkboxes pick the audience
+// (users / groups / organizations). Saving replaces the item's
+// audience atomically; an empty selection means everyone.
+function DisplayTargetsPanel({ session }: { session: Session }) {
+  const { t } = useLanguage();
+  const { token } = session;
+  const [overview, setOverview] = useState<DisplayTargetsOverview>();
+  const [directory, setDirectory] = useState<DirectoryLite>();
+  const [drafts, setDrafts] = useState<Record<string, DisplayTarget[]>>({});
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  async function load() {
+    const [targets, dir] = await Promise.all([
+      api<DisplayTargetsOverview>('/portal-display-targets', token),
+      api<DirectoryLite>('/tenant/directory', token),
+    ]);
+    setOverview(targets);
+    setDirectory(dir);
+    const initial: Record<string, DisplayTarget[]> = {};
+    for (const [kind, items] of [['app', targets.apps], ['space', targets.spaces], ['announcement', targets.announcements]] as const) {
+      for (const item of items) initial[kind + ':' + item.id] = item.targets;
+    }
+    setDrafts(initial);
+  }
+  useEffect(() => { void load().catch((error) => setError(message(error))); }, []);
+  if (!overview || !directory) return <section className="panel stack"><h2>{t('b3cDisplayTargets')}</h2>
+    {error && <p className="error" role="alert">{error}</p>}</section>;
+  const toggle = (key: string, target: DisplayTarget, checked: boolean) => {
+    setDrafts((current) => {
+      const list = (current[key] ?? []).filter((entry) =>
+        !(entry.principalKind === target.principalKind && entry.principalId === target.principalId));
+      return { ...current, [key]: checked ? [...list, target] : list };
+    });
+  };
+  const has = (key: string, kind: DisplayTarget['principalKind'], id: string) =>
+    (drafts[key] ?? []).some((entry) => entry.principalKind === kind && entry.principalId === id);
+  const descendantsOf = (key: string, id: string) =>
+    (drafts[key] ?? []).find((entry) => entry.principalKind === 'organization' && entry.principalId === id)?.includeDescendants ?? true;
+  async function save(itemKind: string, itemId: string) {
+    const key = itemKind + ':' + itemId;
+    try {
+      await api('/portal-display-targets', token, json('PUT', {
+        itemKind, itemId, targets: drafts[key] ?? [],
+      }));
+      setNotice(t('b3cTargetsSaved'));
+      await load();
+    } catch (error) { setError(message(error)); }
+  }
+  const renderItem = (itemKind: 'app' | 'space' | 'announcement', item: DisplayTargetItem) => {
+    const key = itemKind + ':' + item.id;
+    const label = item.name ?? item.title ?? item.id;
+    return <details key={key} className="panel stack">
+      <summary><strong>{label}</strong> <small className="muted">
+        {(drafts[key] ?? []).length ? t('b3cRestricted') : t('b3cEveryone')}</small></summary>
+      <fieldset className="stack">
+        <legend>{t('f1Members')}</legend>
+        {directory.members.map((member) => <label className="option" key={member.id}>
+          <input type="checkbox" checked={has(key, 'user', member.id)} onChange={(event) =>
+            toggle(key, { principalKind: 'user', principalId: member.id, includeDescendants: true }, event.target.checked)} />
+          {member.label}</label>)}
+      </fieldset>
+      <fieldset className="stack">
+        <legend>{t('f1Group')}</legend>
+        {directory.groups.map((group) => <label className="option" key={group.id}>
+          <input type="checkbox" checked={has(key, 'group', group.id)} onChange={(event) =>
+            toggle(key, { principalKind: 'group', principalId: group.id, includeDescendants: true }, event.target.checked)} />
+          {group.name}</label>)}
+      </fieldset>
+      <fieldset className="stack">
+        <legend>{t('f1Organization')}</legend>
+        {directory.organizations.map((organization) => <span className="inline" key={organization.id}>
+          <label className="option">
+            <input type="checkbox" checked={has(key, 'organization', organization.id)} onChange={(event) =>
+              toggle(key, { principalKind: 'organization', principalId: organization.id, includeDescendants: descendantsOf(key, organization.id) }, event.target.checked)} />
+            {organization.name}</label>
+          {has(key, 'organization', organization.id) && <label className="option">
+            <input type="checkbox" checked={descendantsOf(key, organization.id)} onChange={(event) =>
+              toggle(key, { principalKind: 'organization', principalId: organization.id, includeDescendants: event.target.checked }, true)} />
+            {t('b3cIncludeDescendants')}</label>}
+        </span>)}
+      </fieldset>
+      <button type="button" className="primary" onClick={() => void save(itemKind, item.id)}>{t('b3cSaveTargets')}</button>
+    </details>;
+  };
+  return <section className="panel stack">
+    <h2>{t('b3cDisplayTargets')}</h2>
+    <p className="muted">{t('b3cDisplayTargetsIntro')}</p>
+    {notice && <p role="status">{notice}</p>}
+    {error && <p className="error" role="alert">{error}</p>}
+    <h3>{t('f1Applications')}</h3>
+    {overview.apps.map((item) => renderItem('app', item))}
+    <h3>{t('f1Spaces')}</h3>
+    {overview.spaces.map((item) => renderItem('space', item))}
+    <h3>{t('f1Announcements')}</h3>
+    {overview.announcements.map((item) => renderItem('announcement', item))}
+  </section>;
 }
 
 function PortalEditor({ session, portal, onPublished }: {

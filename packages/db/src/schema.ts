@@ -151,6 +151,10 @@ export const spaces = pgTable('spaces', {
   tenantId: tenantId(),
   id: uuid().notNull().defaultRandom(),
   name: text().notNull(),
+  // BATCH3-C X-W1 (migration 0111): portal display category for the
+  // space list (the official portal extension classifies spaces by
+  // category); null = uncategorized.
+  category: text(),
   visibility: text().$type<'public' | 'members-only'>().notNull().default('public'),
   coverRef: text('cover_ref'),
   portalMultiTopic: boolean('portal_multi_topic').notNull().default(false),
@@ -1186,6 +1190,9 @@ export const automationAuditEvents = pgTable('automation_audit_events', {
 export const tenantAnnouncements = pgTable('tenant_announcements', {
   tenantId: tenantId(),
   id: uuid().notNull().defaultRandom(),
+  // BATCH3-C X-W1 (migration 0111): the Todo class of the official
+  // portal extension is a type under the announcement class.
+  kind: text().$type<'announcement' | 'todo'>().notNull().default('announcement'),
   title: text().notNull(),
   body: text().notNull(),
   pinned: boolean().notNull().default(false),
@@ -1195,6 +1202,7 @@ export const tenantAnnouncements = pgTable('tenant_announcements', {
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.id] }),
   index('tenant_announcements_list_idx').on(t.tenantId, t.pinned, t.createdAt.desc(), t.id.desc()),
+  check('tenant_announcements_kind_check', sql`${t.kind} IN ('announcement','todo')`),
   foreignKey({
     name: 'tenant_announcements_author_fk',
     columns: [t.tenantId, t.createdBy],
@@ -2890,6 +2898,80 @@ export const appRequestCountersDaily = pgTable('app_request_counters_daily', {
 export const statisticsMeteringState = pgTable('statistics_metering_state', {
   tenantId: tenantId(),
   coverageStart: time('coverage_start').notNull(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId] }),
+]);
+
+// BATCH3-C X-W1 (migration 0111): per-item portal display targets.
+// A portal item (application / space / announcement) with NO rows is
+// visible to everyone; with rows it is visible only to the listed
+// principals (user / group / organization, organization matching
+// follows the space_members semantics incl. includeDescendants).
+// Deliberately no FK to the item tables: items may be purged, and
+// orphan target rows are inert (lookups are keyed by existing items).
+export type PortalDisplayItemKind = 'app' | 'space' | 'announcement';
+export type PortalDisplayPrincipalKind = 'user' | 'group' | 'organization';
+
+export const portalDisplayTargets = pgTable('portal_display_targets', {
+  tenantId: tenantId(),
+  itemKind: text('item_kind').$type<PortalDisplayItemKind>().notNull(),
+  itemId: uuid('item_id').notNull(),
+  principalKind: text('principal_kind').$type<PortalDisplayPrincipalKind>().notNull(),
+  principalId: uuid('principal_id').notNull(),
+  includeDescendants: boolean('include_descendants').notNull().default(true),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.itemKind, t.itemId, t.principalKind, t.principalId] }),
+  index('portal_display_targets_item_idx').on(t.tenantId, t.itemKind, t.itemId),
+  check('portal_display_targets_item_kind_check', sql`${t.itemKind} IN ('app','space','announcement')`),
+  check('portal_display_targets_principal_kind_check', sql`${t.principalKind} IN ('user','group','organization')`),
+]);
+
+// BATCH3-C X-W3 (migration 0111): response-duration extension of the
+// X-W8 metering pipeline (U3-08). Same attribution contract and flush
+// as the request counters, plus duration aggregates: total/max
+// milliseconds and a 12-bucket histogram (bounds in the API metering
+// module). Retention differs from the counters by decision: minute
+// rows live 7 days, hourly aggregates 90 days; the hourly build is
+// watermark-based (appRequestDurationState), exactly-once, and never
+// moves minute rows.
+const durationColumns = {
+  tenantId: tenantId(),
+  attribution: text().$type<RequestAttribution>().notNull(),
+  appId: uuid('app_id').notNull().default(NO_APP_ID),
+  bucketStart: time('bucket_start').notNull(),
+  total: bigint('total', { mode: 'bigint' }).notNull().default(sql`0`),
+  succeeded: bigint('succeeded', { mode: 'bigint' }).notNull().default(sql`0`),
+  failed: bigint('failed', { mode: 'bigint' }).notNull().default(sql`0`),
+  throttled: bigint('throttled', { mode: 'bigint' }).notNull().default(sql`0`),
+  totalMs: bigint('total_ms', { mode: 'bigint' }).notNull().default(sql`0`),
+  maxMs: integer('max_ms').notNull().default(0),
+  buckets: bigint('buckets', { mode: 'bigint' }).array().notNull(),
+};
+
+export const appRequestDurationMinute = pgTable('app_request_duration_minute', durationColumns, (t) => [
+  primaryKey({ columns: [t.tenantId, t.attribution, t.appId, t.bucketStart] }),
+  check('app_request_duration_minute_attribution_check', sql`${t.attribution} IN ('app','multi','none')`),
+  check('app_request_duration_minute_app_check', sql`(${t.attribution} = 'app') = (${t.appId} <> '00000000-0000-0000-0000-000000000000'::uuid)`),
+  check('app_request_duration_minute_split_check', sql`${t.total} = ${t.succeeded} + ${t.failed} + ${t.throttled}`),
+  check('app_request_duration_minute_buckets_check', sql`array_length(${t.buckets}, 1) = 12`),
+]);
+
+export const appRequestDurationHourly = pgTable('app_request_duration_hourly', durationColumns, (t) => [
+  primaryKey({ columns: [t.tenantId, t.attribution, t.appId, t.bucketStart] }),
+  check('app_request_duration_hourly_attribution_check', sql`${t.attribution} IN ('app','multi','none')`),
+  check('app_request_duration_hourly_app_check', sql`(${t.attribution} = 'app') = (${t.appId} <> '00000000-0000-0000-0000-000000000000'::uuid)`),
+  check('app_request_duration_hourly_split_check', sql`${t.total} = ${t.succeeded} + ${t.failed} + ${t.throttled}`),
+  check('app_request_duration_hourly_buckets_check', sql`array_length(${t.buckets}, 1) = 12`),
+]);
+
+// Watermark of the duration hourly build: every closed hour strictly
+// before hour_watermark has been aggregated into the hourly table.
+export const appRequestDurationState = pgTable('app_request_duration_state', {
+  tenantId: tenantId(),
+  hourWatermark: time('hour_watermark'),
   updatedAt: time('updated_at').notNull().defaultNow(),
 }, (t) => [
   primaryKey({ columns: [t.tenantId] }),

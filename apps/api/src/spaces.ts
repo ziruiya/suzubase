@@ -22,9 +22,12 @@ const subjectKind = z.enum(['user', 'organization', 'group']);
 const createSpaceInput = z.strictObject({
   name: z.string().trim().min(1).max(120),
   visibility: z.enum(['public', 'members-only']).default('public'),
+  // BATCH3-C X-W1: portal display category (migration 0111).
+  category: z.string().trim().max(60).nullable().optional(),
 });
 const patchSpaceInput = z.strictObject({
   name: z.string().trim().min(1).max(120).optional(),
+  category: z.string().trim().max(60).nullable().optional(),
   visibility: z.enum(['public', 'members-only']).optional(),
   coverRef: z.string().max(64).nullable().optional(),
   portalMultiTopic: z.boolean().optional(),
@@ -208,6 +211,7 @@ export class SpacesService {
       await this.authorization.principal(tx, context);
       const [space] = await tx.insert(spaces).values({
         tenantId: context.tenantId, name: input.name, visibility: input.visibility,
+        category: input.category ?? null,
         createdBy: context.userId,
       }).returning();
       await tx.insert(spaceMembers).values({

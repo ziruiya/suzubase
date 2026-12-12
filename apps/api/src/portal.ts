@@ -4,12 +4,16 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, apps, eq, isNull, portals, portalAuditEvents, portalVersions, recordEvents, records, spaces, sql,
-  tenantAnnouncements, tenantMembers, workflowStates, recordWorkflowState, withTenantTransaction,
-  type PortalPage, type PortalWidgetInstance, type TenantContext, type TenantTransaction,
+  and, apps, eq, inArray, isNull, memberGroups, organizations, portals, portalAuditEvents,
+  portalDisplayTargets, portalVersions, recordEvents, records, spaces, sql,
+  tenantAnnouncements, tenantAuditEvents, tenantMembers, workflowStates, recordWorkflowState,
+  withTenantTransaction,
+  type PortalDisplayItemKind, type PortalPage, type PortalWidgetInstance, type TenantContext,
+  type TenantTransaction,
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AuthorizationService } from './authorization';
+import { PortalAudienceService, type DisplayTarget } from './portal-audience';
 import { AppMaintenanceException, AppSchemaService } from './app-schema';
 import { ChartsService } from './charts';
 import { AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
@@ -24,6 +28,9 @@ import {
 } from './portal-widgets';
 
 const announcementInput = z.strictObject({
+  // BATCH3-C X-W1: 'todo' is the Todo class of the portal extension,
+  // a type under the announcement class (BATCH3-DECISIONS §8.2).
+  kind: z.enum(['announcement', 'todo']).default('announcement'),
   title: z.string().trim().min(1).max(200),
   body: z.string().trim().min(1).max(10000),
   pinned: z.boolean().default(false),
@@ -41,10 +48,24 @@ const rollbackInput = z.strictObject({ sourceVersion: z.int().min(1) });
 const widgetDataInput = z.strictObject({ source: z.enum(['published', 'draft']).default('published') });
 const topicEmbedDataInput = z.strictObject({ embed: topicEmbedSchema });
 const portalListQuery = z.strictObject({ includeArchived: z.enum(['0', '1']).optional() });
+const displayTargetInput = z.strictObject({
+  itemKind: z.enum(['app', 'space', 'announcement']),
+  itemId: identifier,
+  targets: z.array(z.strictObject({
+    principalKind: z.enum(['user', 'group', 'organization']),
+    principalId: identifier,
+    includeDescendants: z.boolean().default(true),
+  })).max(200),
+});
+const displayTargetQuery = z.strictObject({
+  itemKind: z.enum(['app', 'space', 'announcement']),
+  itemId: identifier,
+});
 
 export const portalHttp = {
   announcementInput, announcementPatch, createPortalInput, renamePortalInput, draftSaveInput,
   rollbackInput, widgetDataInput, topicEmbedDataInput, portalListQuery,
+  displayTargetInput, displayTargetQuery,
 };
 
 @Injectable()
@@ -53,6 +74,7 @@ export class PortalService {
     private readonly authorization: AuthorizationService,
     private readonly schemas: AppSchemaService,
     private readonly workflows: WorkflowRuntimeService,
+    private readonly audience: PortalAudienceService,
   ) {}
 
   private async requireAdmin(tx: TenantTransaction, context: TenantContext) {
@@ -68,7 +90,125 @@ export class PortalService {
         .where(eq(tenantAnnouncements.tenantId, context.tenantId))
         .orderBy(sql`${tenantAnnouncements.pinned} DESC, ${tenantAnnouncements.createdAt} DESC, ${tenantAnnouncements.id} DESC`)
         .limit(50);
-      return rows.map((row) => ({ ...row, createdAt: row.createdAt, updatedAt: row.updatedAt }));
+      // BATCH3-C X-W1: display targets apply to the announcement
+      // feed; tenant administrators keep the full management view.
+      const visible = await this.audience.filterVisible(tx, context, 'announcement', rows, (row) => row.id);
+      return visible.map((row) => ({ ...row, createdAt: row.createdAt, updatedAt: row.updatedAt }));
+    });
+  }
+
+  /**
+   * BATCH3-C X-W1: display-target administration (tenant admins).
+   * The overview lists every portal item with its current audience;
+   * an empty target list means "visible to everyone".
+   */
+  async displayTargetsOverview(context: TenantContext) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.requireAdmin(tx, context);
+      const [appRows, spaceRows, announcementRows, targetRows] = await Promise.all([
+        tx.select({ id: apps.id, name: apps.name }).from(apps).where(and(
+          eq(apps.tenantId, context.tenantId), isNull(apps.deletedAt),
+        )).orderBy(apps.name, apps.id),
+        tx.select({ id: spaces.id, name: spaces.name }).from(spaces).where(and(
+          eq(spaces.tenantId, context.tenantId), eq(spaces.status, 'active'), isNull(spaces.deletedAt),
+        )).orderBy(spaces.name, spaces.id),
+        tx.select({ id: tenantAnnouncements.id, title: tenantAnnouncements.title, kind: tenantAnnouncements.kind })
+          .from(tenantAnnouncements).where(eq(tenantAnnouncements.tenantId, context.tenantId))
+          .orderBy(sql`${tenantAnnouncements.createdAt} DESC, ${tenantAnnouncements.id} DESC`).limit(50),
+        tx.select().from(portalDisplayTargets).where(eq(portalDisplayTargets.tenantId, context.tenantId)),
+      ]);
+      const byItem = new Map<string, DisplayTarget[]>();
+      for (const row of targetRows) {
+        const key = `${row.itemKind}:${row.itemId}`;
+        const list = byItem.get(key) ?? [];
+        list.push({
+          principalKind: row.principalKind, principalId: row.principalId,
+          includeDescendants: row.includeDescendants,
+        });
+        byItem.set(key, list);
+      }
+      const attach = <T extends { id: string }>(kind: PortalDisplayItemKind, rows: T[]) =>
+        rows.map((row) => ({ ...row, targets: byItem.get(`${kind}:${row.id}`) ?? [] }));
+      return {
+        apps: attach('app', appRows),
+        spaces: attach('space', spaceRows),
+        announcements: attach('announcement', announcementRows),
+      };
+    });
+  }
+
+  async displayTargetsFor(context: TenantContext, itemKind: PortalDisplayItemKind, itemId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.requireAdmin(tx, context);
+      const targets = await this.audience.targetsFor(tx, context, itemKind, [itemId]);
+      return { itemKind, itemId, targets: targets.get(itemId) ?? [] };
+    });
+  }
+
+  /** Replace one item's audience atomically (empty list = everyone). */
+  async setDisplayTargets(context: TenantContext,
+    input: z.infer<typeof displayTargetInput>) {
+    return withTenantTransaction(context, async (tx) => {
+      await this.requireAdmin(tx, context);
+      const { itemKind, itemId } = input;
+      // The item must exist in this tenant.
+      const exists = itemKind === 'app'
+        ? (await tx.select({ id: apps.id }).from(apps).where(and(
+          eq(apps.tenantId, context.tenantId), eq(apps.id, itemId), isNull(apps.deletedAt)))).length > 0
+        : itemKind === 'space'
+          ? (await tx.select({ id: spaces.id }).from(spaces).where(and(
+            eq(spaces.tenantId, context.tenantId), eq(spaces.id, itemId),
+            eq(spaces.status, 'active'), isNull(spaces.deletedAt)))).length > 0
+          : (await tx.select({ id: tenantAnnouncements.id }).from(tenantAnnouncements).where(and(
+            eq(tenantAnnouncements.tenantId, context.tenantId),
+            eq(tenantAnnouncements.id, itemId)))).length > 0;
+      if (!exists) throw new NotFoundException('Portal item not found');
+      // Every principal must exist in this tenant.
+      const wanted = { user: new Set<string>(), group: new Set<string>(), organization: new Set<string>() };
+      for (const target of input.targets) wanted[target.principalKind].add(target.principalId);
+      if (wanted.user.size) {
+        const found = await tx.select({ userId: tenantMembers.userId }).from(tenantMembers).where(and(
+          eq(tenantMembers.tenantId, context.tenantId), inArray(tenantMembers.userId, [...wanted.user]),
+        ));
+        if (found.length !== wanted.user.size) throw new UnprocessableEntityException('Unknown user principal');
+      }
+      if (wanted.group.size) {
+        const found = await tx.select({ id: memberGroups.id }).from(memberGroups).where(and(
+          eq(memberGroups.tenantId, context.tenantId), inArray(memberGroups.id, [...wanted.group]),
+        ));
+        if (found.length !== wanted.group.size) throw new UnprocessableEntityException('Unknown group principal');
+      }
+      if (wanted.organization.size) {
+        const found = await tx.select({ id: organizations.id }).from(organizations).where(and(
+          eq(organizations.tenantId, context.tenantId), inArray(organizations.id, [...wanted.organization]),
+        ));
+        if (found.length !== wanted.organization.size) {
+          throw new UnprocessableEntityException('Unknown organization principal');
+        }
+      }
+      await tx.delete(portalDisplayTargets).where(and(
+        eq(portalDisplayTargets.tenantId, context.tenantId),
+        eq(portalDisplayTargets.itemKind, itemKind),
+        eq(portalDisplayTargets.itemId, itemId),
+      ));
+      const seen = new Set<string>();
+      for (const target of input.targets) {
+        const key = `${target.principalKind}:${target.principalId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        await tx.insert(portalDisplayTargets).values({
+          tenantId: context.tenantId, itemKind, itemId,
+          principalKind: target.principalKind, principalId: target.principalId,
+          includeDescendants: target.includeDescendants, createdBy: context.userId,
+        });
+      }
+      await tx.insert(tenantAuditEvents).values({
+        tenantId: context.tenantId, actorId: context.userId,
+        action: 'portal.display_target.update', targetType: 'portal-display-item', targetId: itemId,
+        detail: { itemKind, targetCount: seen.size },
+      });
+      const saved = await this.audience.targetsFor(tx, context, itemKind, [itemId]);
+      return { itemKind, itemId, targets: saved.get(itemId) ?? [] };
     });
   }
 
@@ -198,7 +338,9 @@ export class WidgetDataService {
     private readonly charts: ChartsService,
     private readonly records: RecordService,
     private readonly authorization: AuthorizationService,
+    private readonly audience: PortalAudienceService,
   ) {}
+
 
   private async acquire(tenantId: string): Promise<() => void> {
     let slot = this.tenantLoad.get(tenantId);
@@ -237,7 +379,8 @@ export class WidgetDataService {
     };
   }
 
-  async resolve(context: TenantContext, instance: PortalWidgetInstance): Promise<WidgetDataOutcome> {
+  async resolve(context: TenantContext, instance: PortalWidgetInstance,
+    options: { audience?: boolean } = {}): Promise<WidgetDataOutcome> {
     let release: () => void;
     try {
       release = await this.acquire(context.tenantId);
@@ -247,7 +390,7 @@ export class WidgetDataService {
     // GPT R4 P1-01: the 1500ms budget is a CLIENT wait budget, not the end of
     // the underlying work. The concurrency slot is released exactly once,
     // when the provider actually settles — never at client timeout.
-    const provider = this.provide(context, instance);
+    const provider = this.provide(context, instance, options.audience !== false);
     let released = false;
     const releaseOnce = () => {
       if (released) return;
@@ -288,7 +431,8 @@ export class WidgetDataService {
     });
   }
 
-  private async provide(context: TenantContext, instance: PortalWidgetInstance): Promise<unknown> {
+  private async provide(context: TenantContext, instance: PortalWidgetInstance,
+    audienceFilter: boolean): Promise<unknown> {
     const config = instance.config;
     switch (instance.typeId) {
       case 'announcements': {
@@ -306,13 +450,23 @@ export class WidgetDataService {
         const unread = await this.notifications.unread(context);
         return { items: page.items.slice(0, limit), unread: Number(unread.count) };
       }
-      case 'space-list':
-        return this.spacesService.listSpaces(context);
-      case 'app-grid':
-        return this.schemas.list(context, false, {
+      case 'space-list': {
+        const listed = await this.spacesService.listSpaces(context);
+        if (!audienceFilter) return listed;
+        // BATCH3-C X-W1: portal display targets filter the space
+        // list widget only (the spaces surface itself is untouched).
+        return withTenantTransaction(context, (tx) =>
+          this.audience.filterVisible(tx, context, 'space', listed, (space) => space.id));
+      }
+      case 'app-grid': {
+        const listed = await this.schemas.list(context, false, {
           spaceId: typeof config.spaceId === 'string' ? config.spaceId : undefined,
           groupId: typeof config.groupId === 'string' ? config.groupId : undefined,
         });
+        if (!audienceFilter) return listed;
+        return withTenantTransaction(context, (tx) =>
+          this.audience.filterVisible(tx, context, 'app', listed, (app) => app.id));
+      }
       case 'chart': {
         const appId = String(config.appId);
         const fields = await this.visibleFields(context, appId);
@@ -812,7 +966,9 @@ export class PortalsService {
     if (evaluation.status === 'unknown') return { state: 'unknown-type' as const };
     if (evaluation.status === 'missing-target') return { state: 'missing-target' as const };
     if (evaluation.status === 'no-access') return { state: 'no-access' as const };
-    return this.widgets.resolve(context, instance);
+    // Draft source = the admin editor surface: display targets do
+    // not filter it (BATCH3-C X-W1 design note).
+    return this.widgets.resolve(context, instance, { audience: false });
   }
 
   /** Topic embed data (R4-06): space gate first, then the shared providers. */
@@ -869,6 +1025,22 @@ export class PortalController {
   @Get('work-inbox')
   workInbox(@AuthenticatedTenant() context: TenantContext) {
     return this.portal.workInbox(context);
+  }
+
+  @Get('portal-display-targets')
+  displayTargetsOverview(@AuthenticatedTenant() context: TenantContext) {
+    return this.portal.displayTargetsOverview(context);
+  }
+
+  @Get('portal-display-targets/item')
+  displayTargetsFor(@AuthenticatedTenant() context: TenantContext, @Query() query: unknown) {
+    const { itemKind, itemId } = parseInput(displayTargetQuery, query ?? {});
+    return this.portal.displayTargetsFor(context, itemKind, itemId);
+  }
+
+  @Put('portal-display-targets')
+  setDisplayTargets(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
+    return this.portal.setDisplayTargets(context, parseInput(displayTargetInput, body));
   }
 
   @Get('portals')

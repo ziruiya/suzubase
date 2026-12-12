@@ -39,13 +39,34 @@ interface Counter extends MeterContext {
   total: number; succeeded: number; failed: number; throttled: number;
 }
 
+// BATCH3-C X-W3 (U3-08): response-duration extension of this same
+// pipeline -- same attribution, same minute buckets, same flush.
+// Bucket upper bounds in milliseconds; the 12th bucket is the
+// overflow (>= 15000ms). The performance surface estimates
+// percentiles from these buckets; no per-request samples are stored.
+export const DURATION_BUCKET_BOUNDS_MS = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 15000] as const;
+export const DURATION_BUCKET_COUNT = DURATION_BUCKET_BOUNDS_MS.length + 1;
+
+export function durationBucketIndex(durationMs: number): number {
+  for (let index = 0; index < DURATION_BUCKET_BOUNDS_MS.length; index += 1) {
+    if (durationMs < DURATION_BUCKET_BOUNDS_MS[index]) return index;
+  }
+  return DURATION_BUCKET_BOUNDS_MS.length;
+}
+
+interface DurationCounter extends Counter {
+  totalMs: number; maxMs: number; buckets: number[];
+}
+
 const pending = new Map<string, Counter>();
+const pendingDurations = new Map<string, DurationCounter>();
 const tokenCache = new Map<string, { context?: MeterContext; expiresAt: number }>();
 
 // The metering context rides on a WeakMap keyed by the request
 // object (the api package does not depend on fastify's types; the
 // host is described structurally below).
 const requestContexts = new WeakMap<object, MeterContext>();
+const requestStartedAt = new WeakMap<object, number>();
 
 interface MeterRequest {
   headers: Record<string, unknown>;
@@ -115,36 +136,69 @@ async function resolveMeterContext(request: { headers: Record<string, unknown>; 
 }
 
 export async function flushRequestMeters(): Promise<void> {
-  if (!pending.size) return;
+  if (!pending.size && !pendingDurations.size) return;
   const rows = [...pending.values()];
   pending.clear();
+  const durationRows = [...pendingDurations.values()];
+  pendingDurations.clear();
   const byTenant = new Map<string, Counter[]>();
   for (const row of rows) {
     const list = byTenant.get(row.tenantId) ?? [];
     list.push(row);
     byTenant.set(row.tenantId, list);
   }
-  for (const [tenantId, tenantRows] of byTenant) {
+  const durationsByTenant = new Map<string, DurationCounter[]>();
+  for (const row of durationRows) {
+    const list = durationsByTenant.get(row.tenantId) ?? [];
+    list.push(row);
+    durationsByTenant.set(row.tenantId, list);
+  }
+  const tenantIds = new Set([...byTenant.keys(), ...durationsByTenant.keys()]);
+  for (const tenantId of tenantIds) {
+    const tenantRows = byTenant.get(tenantId) ?? [];
+    const tenantDurations = durationsByTenant.get(tenantId) ?? [];
     try {
       await withTenantTransaction({ tenantId, userId: MAINTENANCE_USER_ID }, async (tx) => {
-        const values = tenantRows.map((row) => sql`(${tenantId}::uuid, ${row.attribution}, ${row.appId}::uuid, ${row.bucketStart}::timestamptz, ${row.total}, ${row.succeeded}, ${row.failed}, ${row.throttled})`);
-        await tx.execute(sql`
-          INSERT INTO app_request_counters_minute (tenant_id, attribution, app_id, bucket_start, total, succeeded, failed, throttled)
-          VALUES ${sql.join(values, sql`, `)}
-          ON CONFLICT (tenant_id, attribution, app_id, bucket_start) DO UPDATE SET
-            total = app_request_counters_minute.total + EXCLUDED.total,
-            succeeded = app_request_counters_minute.succeeded + EXCLUDED.succeeded,
-            failed = app_request_counters_minute.failed + EXCLUDED.failed,
-            throttled = app_request_counters_minute.throttled + EXCLUDED.throttled
-        `);
-        const coverageStart = tenantRows.reduce((min, row) => (row.bucketStart < min ? row.bucketStart : min), tenantRows[0].bucketStart);
-        await tx.execute(sql`
-          INSERT INTO statistics_metering_state (tenant_id, coverage_start)
-          VALUES (${tenantId}::uuid, ${coverageStart}::timestamptz)
-          ON CONFLICT (tenant_id) DO UPDATE SET
-            coverage_start = LEAST(statistics_metering_state.coverage_start, EXCLUDED.coverage_start),
-            updated_at = now()
-        `);
+        if (tenantRows.length) {
+          const values = tenantRows.map((row) => sql`(${tenantId}::uuid, ${row.attribution}, ${row.appId}::uuid, ${row.bucketStart}::timestamptz, ${row.total}, ${row.succeeded}, ${row.failed}, ${row.throttled})`);
+          await tx.execute(sql`
+            INSERT INTO app_request_counters_minute (tenant_id, attribution, app_id, bucket_start, total, succeeded, failed, throttled)
+            VALUES ${sql.join(values, sql`, `)}
+            ON CONFLICT (tenant_id, attribution, app_id, bucket_start) DO UPDATE SET
+              total = app_request_counters_minute.total + EXCLUDED.total,
+              succeeded = app_request_counters_minute.succeeded + EXCLUDED.succeeded,
+              failed = app_request_counters_minute.failed + EXCLUDED.failed,
+              throttled = app_request_counters_minute.throttled + EXCLUDED.throttled
+          `);
+        }
+        if (tenantDurations.length) {
+          // X-W3: duration rows ride the SAME per-tenant transaction
+          // as the counters, so the two stores can never diverge by
+          // a flush boundary. The X-W8 tables above are untouched.
+          const durationValues = tenantDurations.map((row) => sql`(${tenantId}::uuid, ${row.attribution}, ${row.appId}::uuid, ${row.bucketStart}::timestamptz, ${row.total}, ${row.succeeded}, ${row.failed}, ${row.throttled}, ${row.totalMs}, ${row.maxMs}, ARRAY[${sql.join(row.buckets.map((value) => sql`${value}::bigint`), sql`, `)}]::bigint[])`);
+          await tx.execute(sql`
+            INSERT INTO app_request_duration_minute (tenant_id, attribution, app_id, bucket_start, total, succeeded, failed, throttled, total_ms, max_ms, buckets)
+            VALUES ${sql.join(durationValues, sql`, `)}
+            ON CONFLICT (tenant_id, attribution, app_id, bucket_start) DO UPDATE SET
+              total = app_request_duration_minute.total + EXCLUDED.total,
+              succeeded = app_request_duration_minute.succeeded + EXCLUDED.succeeded,
+              failed = app_request_duration_minute.failed + EXCLUDED.failed,
+              throttled = app_request_duration_minute.throttled + EXCLUDED.throttled,
+              total_ms = app_request_duration_minute.total_ms + EXCLUDED.total_ms,
+              max_ms = GREATEST(app_request_duration_minute.max_ms, EXCLUDED.max_ms),
+              buckets = (SELECT ARRAY(SELECT a + b FROM unnest(app_request_duration_minute.buckets, EXCLUDED.buckets) AS pair(a, b)))
+          `);
+        }
+        if (tenantRows.length) {
+          const coverageStart = tenantRows.reduce((min, row) => (row.bucketStart < min ? row.bucketStart : min), tenantRows[0].bucketStart);
+          await tx.execute(sql`
+            INSERT INTO statistics_metering_state (tenant_id, coverage_start)
+            VALUES (${tenantId}::uuid, ${coverageStart}::timestamptz)
+            ON CONFLICT (tenant_id) DO UPDATE SET
+              coverage_start = LEAST(statistics_metering_state.coverage_start, EXCLUDED.coverage_start),
+              updated_at = now()
+          `);
+        }
       });
     } catch (error) {
       console.warn('request metering flush failed', { tenantId, error: error instanceof Error ? error.message : String(error) });
@@ -154,6 +208,7 @@ export async function flushRequestMeters(): Promise<void> {
 
 export function installRequestMetering(instance: MeteringHost, sessionSecret: string): void {
   instance.addHook('onRequest', async (request) => {
+    requestStartedAt.set(request, performance.now());
     const url = request.url.split('?')[0];
     if (url === '/health' || url.startsWith('/docs')) return;
     const context = await resolveMeterContext(request, sessionSecret).catch(() => undefined);
@@ -170,6 +225,23 @@ export function installRequestMetering(instance: MeteringHost, sessionSecret: st
     else if (reply.statusCode < 400) counter.succeeded += 1;
     else counter.failed += 1;
     pending.set(key, counter);
+    // X-W3: the same classification feeds the duration aggregate.
+    const started = requestStartedAt.get(request);
+    if (started !== undefined) {
+      const durationMs = Math.max(0, Math.round(performance.now() - started));
+      const duration = pendingDurations.get(key) ?? {
+        ...context, bucketStart, total: 0, succeeded: 0, failed: 0, throttled: 0,
+        totalMs: 0, maxMs: 0, buckets: new Array<number>(DURATION_BUCKET_COUNT).fill(0),
+      };
+      duration.total += 1;
+      if (reply.statusCode === 429) duration.throttled += 1;
+      else if (reply.statusCode < 400) duration.succeeded += 1;
+      else duration.failed += 1;
+      duration.totalMs += durationMs;
+      duration.maxMs = Math.max(duration.maxMs, durationMs);
+      duration.buckets[durationBucketIndex(durationMs)] += 1;
+      pendingDurations.set(key, duration);
+    }
   });
   const timer = setInterval(() => { void flushRequestMeters(); }, FLUSH_INTERVAL_MS);
   timer.unref();
