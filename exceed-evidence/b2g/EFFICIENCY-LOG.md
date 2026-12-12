@@ -28,3 +28,11 @@
 - 定向 seg1：首跑 PASS 2/2（targeted-seg1-rework.log）；**变异判别**：git stash 仅 export.ts 还原旧代码重 build 后同套件 FAIL 于新断言（downloaded 3 !== 2，targeted-seg1-rework-mutation.log），且失败点在缺失文件断言处、denied 断言在其之前已通过（拒绝路径不回归双向得证）；恢复修复重 build 后终跑 PASS 2/2（targeted-seg1-rework-final.log）。
 - 全量口径明示：db 全量**未跑** -- X-W5 合流的全量 db 套件（sbxw5m-final-db）03:41 时仍在跑（进度 R5B），按错峰纪律不并发第二套全量；本项差分快审口径以 seg1 定向齐全 + 变异判别为终验，browser 无前端面未跑。合流前如需全量，由合流轮在 main 上复跑对账时覆盖（export.ts 在影响链内）。
 - 收尾：sbb2g 栈拆净（见 teardown 输出）；正式实例未碰；未合 main、未 push、未部署。
+
+## 2026-12-13 03:56–04:31 JST B2-G 合流轮（main 80a7427 ← exceed/b2g 3629404）
+- 首轮 --no-ff 合并 3 文件冲突已 abort（纪律内停手）；本轮按主线写死口径解：main.ts／openapi.ts 取双线注册并集、_journal.json 按 0113→0114→0115 顺序拼接。
+- 解冲突核对（逐项 grep）：main.ts controllers 68→70——X-W5 的 ExternalConnections/ExternalApps/ExternalRecordsController 与 B2-G 的 PushController（置 SystemNotificationController 后）、SearchTokenAdminController（置 GlobalSearchAdminController 后）全在；providers 并集——ExternalDataService/ExternalAppsService 与 SearchTokenService（置 GlobalSearchService 后）全在；每个名字恰 2 次（import＋注册各一），无丢失无重复；双线 imports 自动合并无误。openapi.ts：X-W5 external-connections/external-apps 路径块全保留（10 行），B2-G /search/admin/tokens 与 sbg1_ 说明在（5 行）；重叠行 /search/global 经三方比对确认 base==HEAD（X-W5 未改）、仅 B2-G 加了 description，故取 B2-G 版，全文件该路径恰 1 条。_journal.json：115 条、idx 0..114 连续、when 严格递增、尾三条恰 0113_xw5_external_apps／0114_search_tokens／0115_web_push（0114/0115 的 when 顺延 +1ms 保单调）。migration.test.cjs 自动合并无冲突（其预期直接读 journal 条数、无写死清单）。三处均为纯追加冲突，无同函数双改，未触发停手条件。
+- 合并提交：15cf892f6637a2da88e79a2afa20ad586dc39224（双亲，--no-ff）。
+- main 上复跑对账（独立栈 sbb2gm：PG 15449／API 3016／web 5190，与他线错开）：空库迁移 115 条全过、API health ok。定向全 PASS：b2g-seg1 2/2、seg2 1/1、seg3 1/1、xw5 10/10、migration 1/1（日志 /root/dev/sbb2gm-targeted-*.log）。
+- **裁决写死条件达成**：db 全量在 main 上实跑且实际覆盖 b2g-seg1——866 tests／861 pass／fail 恰 5＝基线 {P3-C、P3-D、R6C-C1、R6C-C3、SG-A-19}，零新增；全量内 B2G-S1 egress audit ✔、B2G-S1 retention ✔、B2G-S2 ✔、B2G-S3 ✔；seg1/export 链无新增失败，裁决不回开。全量日志存档：exceed-evidence/b2g/merge-full-db.log（抬头带时间戳＋候选 15cf892）。
+- 收尾：sbb2gm 栈拆净（API/worker 停、PG 容器删、端口全空）；正式实例 /opt/suzubase 未碰（容器保持 Exited）；未部署。
