@@ -10,11 +10,13 @@ import { AppSchemaService } from './app-schema';
 import { normalizeValue } from './field-values';
 import { AuthorizationService } from './authorization';
 import { uniqueKey } from './schema-preflight';
+import { ExternalDataService } from './external-apps';
 import { postgresErrorCode } from './validation';
 
 @Injectable()
 export class RecordQueryService {
-  constructor(private readonly schema: AppSchemaService, private readonly authorization: AuthorizationService) {}
+  constructor(private readonly schema: AppSchemaService, private readonly authorization: AuthorizationService,
+    private readonly external: ExternalDataService) {}
 
   async scope(tx: TenantTransaction, context: TenantContext, appId: string, viewId?: string, action: AppAction = 'view',
     preview?: z.infer<typeof viewInput>) {
@@ -122,6 +124,22 @@ export class RecordQueryService {
     if (!key?.uniqueValue || ids.some((id) => !this.authorization.fieldDecision(access, id, 'view').allowed)) {
       throw new NotFoundException('无权限');
     }
+    // X-W5 (U-12): a lookup whose source is an external application
+    // resolves LIVE against the external system. No snapshot values are
+    // produced for copying by this path's external branch consumers --
+    // records.ts skips the copy step for external sources.
+    const externalBinding = await this.external.binding(tx, context, config.appId);
+    if (externalBinding) {
+      if (!externalBinding.connectionEnabled || !externalBinding.validated) throw new NotFoundException('无权限');
+      const keyMapping = externalBinding.mappings.find((mapping) => mapping.fieldId === config.keyFieldId);
+      if (!keyMapping) throw new NotFoundException('无权限');
+      const row = 'recordId' in match
+        ? await this.external.getRow(externalBinding, match.recordId)
+        : await this.external.sourceByMatch(externalBinding, keyMapping.externalName, match.key);
+      if (!row) return undefined;
+      const converted = this.external.convertRow(externalBinding, row);
+      return { id: converted.key ?? '', revision: 1, data: converted.data as RecordData };
+    }
     const scope = and(eq(records.tenantId, context.tenantId), eq(records.appId, config.appId),
       isNull(records.deletedAt), this.authorization.recordScope(access, 'view'));
     const query = tx.select({ id: records.id, revision: records.revision, data: this.authorization.projection(access) }).from(records);
@@ -150,6 +168,23 @@ export class RecordQueryService {
     if (config.sort) predicates.push(config.sort.fieldId);
     if (predicates.some((id) => !visible(id))) throw new NotFoundException('无权限');
 
+    // X-W5: reference pages whose target is an external application are
+    // served live from the external system (U-12); the visibility checks
+    // above have already run against the target app's field definitions.
+    const externalBinding = await this.external.binding(tx, context, appId);
+    if (externalBinding) {
+      if (!externalBinding.connectionEnabled || !externalBinding.validated) throw new NotFoundException('无权限');
+      return this.external.referencePage(externalBinding, {
+        matchFieldId: match.fieldId, match,
+        displayFieldIds: config.displayFieldIds ?? [],
+        conditions: (config.conditions ?? []).map((condition) => ({
+          fieldId: condition.fieldId, operator: condition.operator,
+          ...('value' in condition && condition.value !== undefined && { value: condition.value }),
+        })),
+        ...(config.sort && { sort: config.sort }),
+        limit, after, includeCount,
+      });
+    }
     const display = [...new Set([...config.displayFieldIds ?? [], ...(match.prefix ? [match.fieldId] : [])])];
     const columns = fields.filter(({ fieldId }) => display.includes(fieldId) && visible(fieldId))
       .map(({ fieldId, name }) => ({ fieldId, name }));

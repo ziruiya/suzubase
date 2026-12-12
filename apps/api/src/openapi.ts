@@ -22,6 +22,7 @@ import { basicGateHttp } from './basic-gate-admin';
 import { brandingHttp } from './branding';
 import { performanceHttp, statisticsHttp } from './statistics';
 import { featureGateHttp } from './feature-gates';
+import { externalAppsHttp } from './external-apps';
 import { governanceHttp } from './governance';
 import { siemHttp } from './siem';
 import { aiHttp } from './ai';
@@ -730,6 +731,41 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     description: 'N4 N1-17: member-facing feature availability: effective state and whether the caller may use the feature (preview is administrator-only).' } },
   '/tenant/feature-gates/{featureId}': { put: { body: featureGateHttp.stateInput, reply: featureGateHttp.gateView,
     description: 'N4 N1-17: tenant administrators only. Sets a tenant state override; state null clears the override and restores the factory state. Audited as feature-gate.state.update; never touches the feature data itself.' } },
+  '/tenant/external-connections': {
+    get: { reply: externalAppsHttp.connectionListReply, description: 'X-W5: external connection definitions (tenant administrators only, feature-gated). Credentials are never returned; credentialSet only.' },
+    post: { body: externalAppsHttp.connectionCreateInput, reply: externalAppsHttp.connectionView, description: 'X-W5: create a connection definition. The W2 caveat must be acknowledged. Private-network access is relational-DB only (U-11).' },
+  },
+  '/tenant/external-connections/{connectionId}': {
+    put: { body: externalAppsHttp.connectionUpdateInput, reply: externalAppsHttp.connectionView, description: 'X-W5: update a connection definition; credential null clears the stored credential.' },
+    delete: { reply: z.object({ deleted: z.boolean() }), description: 'X-W5: delete a connection definition and its credential. Refused while external applications use it.' },
+  },
+  '/tenant/external-connections/{connectionId}/test': {
+    post: { body: z.object({}), reply: externalAppsHttp.connectionTestReply, status: 200, description: 'X-W5: connection test through the same network gate as live calls. Database connections also probe for DDL privileges (warning only, spec 5.3).' },
+  },
+  '/tenant/external-apps': {
+    get: { reply: externalAppsHttp.externalAppListReply, description: 'X-W5: external application definitions (tenant administrators only, feature-gated).' },
+    post: { body: externalAppsHttp.externalAppCreateInput, reply: externalAppsHttp.externalAppView, description: 'X-W5: define an external application over a connection. The app starts unverified; records stay unavailable until verification passes (spec 3.5).' },
+  },
+  '/tenant/external-apps/{appId}': {
+    get: { reply: externalAppsHttp.externalAppView, description: 'X-W5: one external application definition.' },
+    put: { body: externalAppsHttp.externalAppUpdateInput, reply: externalAppsHttp.externalAppView, description: 'X-W5: update a definition. Definition changes reset verification and are audited with the changed keys.' },
+    delete: { reply: z.object({ deleted: z.boolean() }), description: 'X-W5: delete the definition only; external data is never touched (spec 2-5).' },
+  },
+  '/tenant/external-apps/{appId}/verify': {
+    post: { body: z.object({}), reply: externalAppsHttp.verifyReply, status: 200, description: 'X-W5: definition-time verification: sample the external entity, check primary-key presence and uniqueness and mapped-field presence (spec 3.5).' },
+  },
+  '/tenant/external-apps/{appId}/records': {
+    get: { reply: externalAppsHttp.externalRecordListReply, description: 'X-W5: live external record list. Fetched from the external system on every call; nothing is copied into SuzuBase (spec 0-4). Failures are returned as failure states, never as an empty list.' },
+    post: { body: externalAppsHttp.recordCreateInput, reply: externalAppsHttp.externalRecordReply, description: 'X-W5: synchronous write-through create. Success is reported only after the external system accepts the write.' },
+  },
+  '/tenant/external-apps/{appId}/records/batch': {
+    post: { body: externalAppsHttp.recordBatchInput, reply: externalAppsHttp.batchReply, description: 'X-W5: bulk save with per-row results (F12). No cross-row rollback is promised.' },
+  },
+  '/tenant/external-apps/{appId}/records/{key}': {
+    get: { reply: externalAppsHttp.externalRecordReply, description: 'X-W5: live external record detail, fetched on every call.' },
+    put: { body: externalAppsHttp.recordUpdateInput, reply: externalAppsHttp.externalRecordReply, description: 'X-W5: synchronous write-through update of the provided mapped fields only; unmapped external fields are never overwritten.' },
+    delete: { reply: z.object({ deleted: z.boolean() }), description: 'X-W5: write-through delete; complete only on the external success response.' },
+  },
   '/search/global': { get: { query: searchHttp.globalQuery, reply: searchHttp.globalReply } },
   '/search/admin/status': { get: { reply: searchHttp.statusReply, description: 'Tenant administrators only.' } },
   '/search/admin/reprojection-tasks': { get: { reply: searchHttp.reprojectionTasksReply, description: 'Tenant administrators only. Recent search reprojection tasks (O4): a task is DONE only after its reprojection has actually been applied by the indexer.' } },
@@ -1458,7 +1494,12 @@ function apply(path: string, method: Method, operation: OperationObject) {
   operation.parameters = [...configured.filter((parameter) => '$ref' in parameter || parameter.in !== 'query'), ...queries];
   for (const parameter of operation.parameters) {
     if (!('$ref' in parameter) && parameter.in === 'path') parameter.schema = parameter.name === 'version'
-      ? { type: 'integer', minimum: 1, maximum: 2147483647 } : { type: 'string', format: 'uuid' };
+      ? { type: 'integer', minimum: 1, maximum: 2147483647 }
+      : parameter.name === 'key'
+        // X-W5: `key` is an external primary key -- an arbitrary string
+        // or integer on the external side, never a SuzuBase uuid.
+        ? { type: 'string', minLength: 1, maxLength: 2048 }
+        : { type: 'string', format: 'uuid' };
   }
   const binary: SchemaObject = { type: 'string', format: 'binary' };
   if (contract.formBody) {
