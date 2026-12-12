@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { loginEvents, lt, maintenanceTenants, tenantAuditEvents, withIndexDdl, withTenantTransaction, workerHealth } from '@suzubase/db';
 import { runIndexJob } from './runtime-index-worker';
+import { ExternalDataService } from './external-apps';
 import { deliverNotificationEmail, deliverNotifications, resolveTenantSender, smtpSender } from './notification-worker';
 import { cleanupFiles, cleanupSpaceFiles, processSpaceFileCleanup } from './file-maintenance';
 import { ExportService } from './export';
@@ -204,9 +205,10 @@ async function main() {
           const authorization = new AuthorizationService();
           const schema = new AppSchemaService(authorization);
           const planner = new NotificationPlanner(schema, authorization);
+          const externalData = new ExternalDataService(schema, authorization);
           const automation = new AutomationService(schema, authorization,
-            new RecordService(schema, authorization, new RecordQueryService(schema, authorization),
-              new FileService(schema, authorization), planner),
+            new RecordService(schema, authorization, new RecordQueryService(schema, authorization, externalData),
+              new FileService(schema, authorization), planner, externalData),
             new WorkflowRuntimeService(schema, authorization, planner));
           const processed = await automation.processOutbox(context);
           if (processed.events || processed.createdRuns) console.info('Automation outbox', { tenantId: context.tenantId, ...processed });
@@ -258,7 +260,7 @@ async function main() {
         try {
           const authorization = new AuthorizationService();
           const schema = new AppSchemaService(authorization);
-          const query = new RecordQueryService(schema, authorization);
+          const query = new RecordQueryService(schema, authorization, new ExternalDataService(schema, authorization));
           const charts = new ChartsService(schema, new AggregationService(schema, authorization, query));
           const snapshots = await charts.processScheduledSnapshots(context);
           if (snapshots.created || snapshots.skipped) {

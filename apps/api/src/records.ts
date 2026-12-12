@@ -33,6 +33,7 @@ import { formulaTableIds, calculateFields } from './formula';
 import { applyFieldDefaults, codePointLength, compareDecimals, normalizeDecimal, normalizeValue } from './field-values';
 import { identifier, parseInput } from './validation';
 import { SamplePolicy, clientIp, isFreeTextFieldType, isSampleGuest } from './sample';
+import { ExternalDataService } from './external-apps';
 
 const dataInput = z.record(identifier, z.string());
 const createInput = z.strictObject({ data: dataInput, categoryIds: categoryIdsInput.optional() });
@@ -103,6 +104,7 @@ export class RecordService {
     private readonly query: RecordQueryService,
     private readonly files: FileService,
     private readonly notifications: NotificationPlanner,
+    private readonly external: ExternalDataService,
   ) {}
 
   private async normalizeData(
@@ -704,6 +706,13 @@ export class RecordService {
         ? new Map(Object.entries(input.data).filter(([id]) => targets.has(id))) : undefined;
       for (const id of targets) delete candidate[id];
       const refresh = 'lookupFieldId' in input ? await this.refreshValues(tx, context, current, definitions, access, input.lookupFieldId) : undefined;
+      if (refresh && 'lookupFieldId' in input &&
+        await this.external.binding(tx, context, refresh.field.lookup!.appId)) {
+        // X-W5 (U-12): refreshing a lookup from an external application
+        // would copy external values into this record. External lookup
+        // values are resolved live at read time and are never copied.
+        throw new BadRequestException('Lookup values from an external application are resolved live and cannot be copied into the record');
+      }
       if (refresh && 'lookupFieldId' in input && input.confirmation !== refresh.confirmation) {
         throw new ConflictException('Lookup values changed. Preview again before confirming.');
       }
@@ -784,6 +793,20 @@ export class RecordService {
       if (previous?.[config.localKeyFieldId] === key && previous) {
         for (const { targetFieldId } of config.copies) {
           if (previous[targetFieldId] !== undefined) data[targetFieldId] = previous[targetFieldId];
+        }
+        continue;
+      }
+      // X-W5 (U-12): a lookup whose source is an external application is
+      // validated LIVE (the key must currently resolve on the external
+      // side) but NEVER copied: no snapshot values are written into this
+      // record and no record_references row is stored (the external key
+      // is not a SuzuBase record id). Display resolution stays live via
+      // previewLookup / referenceSearch / relatedRecords.
+      const externalBinding = await this.external.binding(tx, context, config.appId);
+      if (externalBinding) {
+        const source = key && await this.query.lookupSource(tx, context, config, { key });
+        if (!source && (key || previous?.[config.localKeyFieldId])) {
+          throw new BadRequestException([{ field: config.localKeyFieldId, message: 'No visible record matches this lookup key' }]);
         }
         continue;
       }
@@ -875,6 +898,21 @@ export class RecordService {
     definitions: FieldDefinition[], access: RecordAccess, fieldId: string,
   ) {
     const field = this.lookupField(definitions, access, fieldId);
+    // X-W5 (U-12): external lookup sources hold no reference row and no
+    // snapshot; the preview resolves the CURRENT external values live by
+    // key. Applying them (the refresh POST) is refused in persistUpdate:
+    // external values are never copied into a record.
+    const externalBinding = await this.external.binding(tx, context, field.lookup.appId);
+    if (externalBinding) {
+      const key = record.data[field.lookup.localKeyFieldId];
+      const source = key && await this.query.lookupSource(tx, context, field.lookup, { key });
+      if (!source) throw new NotFoundException('无权限');
+      const changes = this.lookupChanges(definitions, access, field, record.data, source.data);
+      const confirmation = createHash('sha256').update(JSON.stringify([
+        context.tenantId, context.userId, record.appId, record.id, record.revision, fieldId, source.id, source.revision, changes,
+      ])).digest('hex');
+      return { field, source, changes, confirmation };
+    }
     const [reference] = await tx.select().from(recordReferences).where(and(
       eq(recordReferences.tenantId, context.tenantId), eq(recordReferences.appId, record.appId),
       eq(recordReferences.recordId, record.id), eq(recordReferences.fieldId, fieldId),
@@ -1353,7 +1391,21 @@ export class RecordsController {
   constructor(
     private readonly service: RecordService, private readonly queries: RecordQueryService, private readonly search: SearchService,
     private readonly sample: SamplePolicy, private readonly aggregation: AggregationService,
+    private readonly external: ExternalDataService,
   ) {}
+
+  // X-W5: the internal record routes must never serve an external
+  // application -- a create here would persist a COPY of external data
+  // in the records table (spec 0-4). External records live on the
+  // dedicated live surface (/tenant/external-apps/:appId/records). The
+  // reference surfaces (reference-search, lookup preview, related) are
+  // exempt: they resolve external sources live by design (U-12).
+  private async rejectExternal(context: TenantContext, appId: string): Promise<void> {
+    const external = await withTenantTransaction(context, (tx) => this.external.isExternalApp(tx, context, appId));
+    if (external) {
+      throw new BadRequestException('External application: use the external records surface');
+    }
+  }
 
   private async guestGate(
     context: TenantContext, token: string | undefined, cfIp: string | undefined, forwardedFor: string | undefined,
@@ -1380,6 +1432,7 @@ export class RecordsController {
     @Headers('cf-connecting-ip') cfIp: string | undefined, @Headers('x-forwarded-for') forwardedFor: string | undefined,
   ) {
     await this.guestGate(context, turnstile, cfIp, forwardedFor);
+    await this.rejectExternal(context, parseInput(identifier, appId));
     return this.service.create(context, parseInput(identifier, appId), parseInput(createInput, body), parseInput(createKey, key));
   }
 
@@ -1387,13 +1440,15 @@ export class RecordsController {
   @AllowApiToken('view')
   @AllowOAuth('records:view')
   @GuestAccessible()
-  list(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
+  async list(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
+    await this.rejectExternal(context, parseInput(identifier, appId));
     return this.service.list(context, parseInput(identifier, appId), parseInput(pageInput, query));
   }
 
   @Post('view-preview')
   @HttpCode(200)
-  previewView(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Body() body: unknown) {
+  async previewView(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Body() body: unknown) {
+    await this.rejectExternal(context, parseInput(identifier, appId));
     const { view, after } = parseInput(z.strictObject({
       view: viewInput, after: pageInput.shape.after,
     }), body);
@@ -1403,7 +1458,8 @@ export class RecordsController {
   @Post('condition-search')
   @AllowApiToken('view')
   @GuestAccessible()
-  conditionSearch(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Body() body: unknown) {
+  async conditionSearch(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Body() body: unknown) {
+    await this.rejectExternal(context, parseInput(identifier, appId));
     return this.service.conditionSearch(context, parseInput(identifier, appId), parseInput(conditionSearchInput, body));
   }
 
@@ -1448,14 +1504,16 @@ export class RecordsController {
   @Get('search')
   @AllowApiToken('view')
   @GuestAccessible()
-  searchRecords(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
+  async searchRecords(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
+    await this.rejectExternal(context, parseInput(identifier, appId));
     return this.search.search(context, parseInput(identifier, appId), parseInput(searchInput, query));
   }
 
   @Get('aggregates')
   @AllowApiToken('view')
   @GuestAccessible()
-  aggregate(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
+  async aggregate(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
+    await this.rejectExternal(context, parseInput(identifier, appId));
     const { view, fields } = parseInput(aggregateQuery, query);
     return this.aggregation.legacyTotals(context, parseInput(identifier, appId), view, fields ?? []);
   }
@@ -1463,12 +1521,14 @@ export class RecordsController {
   @Get('calendar')
   @AllowApiToken('view')
   @GuestAccessible()
-  calendar(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
+  async calendar(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
+    await this.rejectExternal(context, parseInput(identifier, appId));
     return this.service.calendarMonth(context, parseInput(identifier, appId), parseInput(calendarQuery, query));
   }
 
   @Get('recycle')
-  recycle(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
+  async recycle(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Query() query: unknown) {
+    await this.rejectExternal(context, parseInput(identifier, appId));
     return this.service.recycleBin(context, parseInput(identifier, appId), parseInput(recycleQuery, query));
   }
 
@@ -1479,6 +1539,7 @@ export class RecordsController {
     @Headers('cf-connecting-ip') cfIp: string | undefined, @Headers('x-forwarded-for') forwardedFor: string | undefined,
   ) {
     await this.guestGate(context, turnstile, cfIp, forwardedFor);
+    await this.rejectExternal(context, parseInput(identifier, appId));
     const { items } = parseInput(batchCreateInput, body);
     return this.service.batchCreate(context, parseInput(identifier, appId), items);
   }
@@ -1490,6 +1551,7 @@ export class RecordsController {
     @Headers('cf-connecting-ip') cfIp: string | undefined, @Headers('x-forwarded-for') forwardedFor: string | undefined,
   ) {
     await this.guestGate(context, turnstile, cfIp, forwardedFor);
+    await this.rejectExternal(context, parseInput(identifier, appId));
     return this.service.batchUpdate(context, parseInput(identifier, appId), parseInput(batchUpdateInput, body));
   }
 
@@ -1506,14 +1568,16 @@ export class RecordsController {
     @Headers('cf-connecting-ip') cfIp: string | undefined, @Headers('x-forwarded-for') forwardedFor: string | undefined,
   ) {
     await this.guestGate(context, turnstile, cfIp, forwardedFor);
+    await this.rejectExternal(context, parseInput(identifier, appId));
     const { revision } = parseInput(revisionInput, body);
     return this.service.changeLifecycle(context, parseInput(identifier, appId), parseInput(identifier, id), revision, false);
   }
 
   @Post(':recordId/restore')
   @AllowApiToken('delete')
-  restore(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
+  async restore(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Param('recordId') id: string, @Body() body: unknown) {
+    await this.rejectExternal(context, parseInput(identifier, appId));
     const { revision } = parseInput(revisionInput, body);
     return this.service.changeLifecycle(context, parseInput(identifier, appId), parseInput(identifier, id), revision, true);
   }
@@ -1521,20 +1585,23 @@ export class RecordsController {
   @Get(':recordId/form')
   @AllowApiToken('view')
   @GuestAccessible()
-  form(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') id: string) {
+  async form(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') id: string) {
+    await this.rejectExternal(context, parseInput(identifier, appId));
     return this.service.form(context, parseInput(identifier, appId), parseInput(identifier, id));
   }
 
   @Get(':recordId/archived-fields')
   @GuestAccessible()
-  archivedFields(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') id: string) {
+  async archivedFields(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') id: string) {
+    await this.rejectExternal(context, parseInput(identifier, appId));
     return this.service.readArchive(context, parseInput(identifier, appId), parseInput(identifier, id));
   }
 
   @Get(':recordId/history/export')
   @ApiProduces('application/json')
-  exportHistory(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
+  async exportHistory(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Param('recordId') id: string, @Query() query: unknown) {
+    await this.rejectExternal(context, parseInput(identifier, appId));
     const { includeArchived } = parseInput(historyExportQuery, query);
     return this.service.historyExport(context, parseInput(identifier, appId), parseInput(identifier, id), includeArchived === 'true');
   }
@@ -1542,8 +1609,9 @@ export class RecordsController {
   @Get(':recordId/history')
   @AllowApiToken('view')
   @GuestAccessible()
-  history(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') id: string,
+  async history(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') id: string,
     @Query() query: unknown) {
+    await this.rejectExternal(context, parseInput(identifier, appId));
     return this.service.history(context, parseInput(identifier, appId), parseInput(identifier, id),
       parseInput(historyQuery, query ?? {}));
   }
@@ -1552,7 +1620,8 @@ export class RecordsController {
   @AllowApiToken('view')
   @AllowOAuth('records:view')
   @GuestAccessible()
-  get(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') id: string) {
+  async get(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Param('recordId') id: string) {
+    await this.rejectExternal(context, parseInput(identifier, appId));
     return this.service.get(context, parseInput(identifier, appId), parseInput(identifier, id));
   }
 
@@ -1567,6 +1636,7 @@ export class RecordsController {
     @Headers('cf-connecting-ip') cfIp: string | undefined, @Headers('x-forwarded-for') forwardedFor: string | undefined,
   ) {
     await this.guestGate(context, turnstile, cfIp, forwardedFor);
+    await this.rejectExternal(context, parseInput(identifier, appId));
     return this.service.update(context, parseInput(identifier, appId), parseInput(identifier, id), parseInput(updateInput, body));
   }
 
@@ -1578,13 +1648,15 @@ export class RecordsController {
     @Headers('cf-connecting-ip') cfIp: string | undefined, @Headers('x-forwarded-for') forwardedFor: string | undefined,
   ) {
     await this.guestGate(context, turnstile, cfIp, forwardedFor);
+    await this.rejectExternal(context, parseInput(identifier, appId));
     return this.service.restoreToRevision(context, parseInput(identifier, appId), parseInput(identifier, id),
       parseInput(restoreInput, body));
   }
 
   @Post(':recordId/actions/:actionId/prepare')
-  prepareAction(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
+  async prepareAction(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
     @Param('recordId') id: string, @Param('actionId') actionId: string) {
+    await this.rejectExternal(context, parseInput(identifier, appId));
     return this.service.prepareAction(context, parseInput(identifier, appId), parseInput(identifier, id),
       parseInput(identifier, actionId));
   }

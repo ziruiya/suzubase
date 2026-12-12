@@ -19,10 +19,15 @@ test('GF-11 Gate 1 OpenAPI documents live request, query, and response contracts
       // Gate 2 correction: `version` is a legitimately integer workflow version
       // number whose schema carries type 'integer' and no format (see
       // GATE2-REPORT.md); every other path parameter is a uuid.
+      // X-W5 correction: `key` is an external primary key -- an arbitrary
+      // string on the external side -- whose schema carries type 'string'
+      // and no format.
       assert.ok(parameters.some((parameter) => parameter.name === match[1] && parameter.in === 'path' &&
         parameter.required && (match[1] === 'version'
           ? parameter.schema.type === 'integer'
-          : parameter.schema.format === 'uuid')), path);
+          : match[1] === 'key'
+            ? parameter.schema.type === 'string' && parameter.schema.format === undefined
+            : parameter.schema.format === 'uuid')), path);
     }
   }
   const getSchema = (operation, status, media = 'application/json') => operation.responses[status].content[media].schema;

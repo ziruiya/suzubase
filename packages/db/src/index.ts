@@ -30,6 +30,7 @@ export {
   siemDestinations, siemDestinationState, siemDeliveries, siemPullTokens, type SiemDestinationKind, type SiemDeliveryPolicy, type SiemDeliveryStatus, type SiemDestinationFilter, type SiemRedactionPolicy,
   tenantAiSettings, aiProviderKeys, aiFeatureSettings, aiUsageEvents, aiUsageDaily, aiProposals, aiReviewRuns, aiAnalysisRuns, aiThreadSummaries, AI_FEATURE_IDS, type AiFeatureId, type AiProposalItem, type AiReviewItem, type AiReviewStats, type AiAnalysisAction,
   tenantFeatureStates, FEATURE_GATE_STATES, type FeatureGateState,
+  externalConnections, externalApps, externalAppFields, EXTERNAL_CONNECTION_KINDS, EXTERNAL_FIELD_TYPES, type ExternalConnectionKind, type ExternalFieldType, type ExternalRestConfig, type ExternalDbConfig, type ExternalEntityConfig, type ExternalEntityRest, type ExternalEntityDb, type ExternalConflictDetection,
 } from './schema';
 
 export interface TenantContext {

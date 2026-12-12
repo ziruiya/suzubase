@@ -3525,3 +3525,117 @@ export const tenantFeatureStates = pgTable('tenant_feature_states', {
   foreignKey({ columns: [t.tenantId, t.updatedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
   check('tenant_feature_states_state_check', sql`${t.state} IN ('available','deferred','preview')`),
 ]);
+
+// ---------------------------------------------------------------------------
+// X-W5 (migration 0113): external applications. ONLY definitions live in
+// these tables -- external record content is never persisted in SuzuBase
+// (spec BATCH3D-XW5-SPEC-20261212 section 0-4 / 1.2 N3). Credentials are
+// stored exclusively as gcm1 ciphertext in credential_encrypted; service
+// responses only ever expose credentialSet.
+// ---------------------------------------------------------------------------
+
+export const EXTERNAL_CONNECTION_KINDS = ['rest', 'relational_db'] as const;
+export type ExternalConnectionKind = (typeof EXTERNAL_CONNECTION_KINDS)[number];
+export const EXTERNAL_FIELD_TYPES = ['text', 'number', 'date', 'datetime', 'boolean', 'select'] as const;
+export type ExternalFieldType = (typeof EXTERNAL_FIELD_TYPES)[number];
+
+export interface ExternalRestConfig {
+  baseUrl: string;
+  authType: 'none' | 'bearer' | 'api_key_header' | 'basic';
+  authHeaderName?: string;
+  authUsername?: string;
+  defaultHeaders?: { name: string; value: string }[];
+  tlsVerify: boolean;
+}
+
+export interface ExternalDbConfig {
+  engine: 'postgresql' | 'mysql';
+  host: string;
+  port: number;
+  database: string;
+  tlsMode: 'require' | 'disable';
+  authUser: string;
+  poolMax: number;
+}
+
+export interface ExternalEntityRest {
+  kind: 'rest';
+  resourcePath: string;
+  operations: {
+    list?: string; get?: string; create?: string; update?: string; delete?: string;
+    updateMethod?: 'PUT' | 'PATCH';
+  };
+  listShape: 'array' | 'items';
+  paging: { type: 'offset_limit' | 'cursor' | 'none'; offsetParam?: string; limitParam?: string; cursorParam?: string; nextCursorPath?: string };
+  listParams?: Record<string, string>;
+  sortParam?: string;
+  maxRows?: number;
+}
+
+export interface ExternalEntityDb {
+  kind: 'relational_db';
+  table: string;
+  readOnly: boolean;
+  maxRows?: number;
+}
+
+export type ExternalEntityConfig = ExternalEntityRest | ExternalEntityDb;
+
+export interface ExternalConflictDetection {
+  type: 'etag' | 'version_field';
+  externalName?: string;
+}
+
+export const externalConnections = pgTable('external_connections', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  name: text().notNull(),
+  kind: text().$type<ExternalConnectionKind>().notNull(),
+  config: jsonb().$type<ExternalRestConfig | ExternalDbConfig>().notNull().default(sql`'{}'::jsonb`),
+  credentialEncrypted: text('credential_encrypted'),
+  enabled: boolean().notNull().default(false),
+  allowPrivateNetwork: boolean('allow_private_network').notNull().default(false),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }),
+  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  check('external_connections_kind_check', sql`${t.kind} IN ('rest','relational_db')`),
+]);
+
+export const externalApps = pgTable('external_apps', {
+  tenantId: tenantId(),
+  appId: uuid('app_id').notNull(),
+  connectionId: uuid('connection_id').notNull(),
+  entity: jsonb().$type<ExternalEntityConfig>().notNull().default(sql`'{}'::jsonb`),
+  primaryKeyExternal: text('primary_key_external').notNull(),
+  conflictDetection: jsonb('conflict_detection').$type<ExternalConflictDetection | null>(),
+  validated: boolean().notNull().default(false),
+  definitionVersion: integer('definition_version').notNull().default(1),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.appId] }),
+  foreignKey({ columns: [t.tenantId, t.appId], foreignColumns: [apps.tenantId, apps.id] }),
+  foreignKey({ columns: [t.tenantId, t.connectionId], foreignColumns: [externalConnections.tenantId, externalConnections.id] }),
+  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+export const externalAppFields = pgTable('external_app_fields', {
+  tenantId: tenantId(),
+  appId: uuid('app_id').notNull(),
+  fieldId: uuid('field_id').notNull(),
+  externalName: text('external_name').notNull(),
+  externalType: text('external_type').$type<ExternalFieldType>().notNull(),
+  writable: boolean().notNull().default(true),
+  isPrimaryKey: boolean('is_primary_key').notNull().default(false),
+  options: jsonb().$type<{ externalValue: string; optionValue: string }[] | null>(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.appId, t.fieldId] }),
+  foreignKey({ columns: [t.tenantId, t.appId], foreignColumns: [externalApps.tenantId, externalApps.appId] }),
+  foreignKey({ columns: [t.tenantId, t.appId, t.fieldId], foreignColumns: [fields.tenantId, fields.appId, fields.fieldId] }),
+  check('external_app_fields_external_type_check', sql`${t.externalType} IN ('text','number','date','datetime','boolean','select')`),
+]);
