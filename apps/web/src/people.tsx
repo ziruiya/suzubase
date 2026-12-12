@@ -17,12 +17,12 @@ type Member = {
 type Mention = { userId: string; displayName: string | null; email: string };
 type CommentView = {
   id: string; authorId: string; authorName: string; body: string;
-  createdAt: string; mentions: Mention[]; mine: boolean;
+  createdAt: string; mentions: Mention[];
 };
 type PostView = {
   id: string; authorId: string; authorName: string; body: string;
-  createdAt: string; mentions: Mention[]; likeCount: number; liked: boolean;
-  mine: boolean; comments: CommentView[];
+  createdAt: string; mentions: Mention[]; likeCount: number; likedByMe: boolean;
+  comments: CommentView[];
 };
 type PageView = {
   profile: Member; isSelf: boolean; following: boolean;
@@ -31,7 +31,7 @@ type PageView = {
 type AttachmentView = { fileId: string; name: string; contentType: string; bytes: number };
 type MessageView = {
   id: string; senderId: string; body: string; createdAt: string;
-  mine: boolean; attachments: AttachmentView[];
+  attachments: AttachmentView[];
 };
 type ThreadView = {
   peer: Member; canSend: boolean; conversationId: string | null;
@@ -191,12 +191,13 @@ function PostCard({ session, post, members, reload }: {
 }) {
   const { t } = useLanguage();
   const token = session.token;
+  const selfId = session.profile.userId;
   const [commentDraft, setCommentDraft] = useState('');
   const [commentMentions, setCommentMentions] = useState<string[]>([]);
   const [likers, setLikers] = useState<Mention[]>();
 
   async function toggleLike() {
-    await api('/people/posts/' + post.id + '/like', token, json(post.liked ? 'DELETE' : 'PUT'));
+    await api('/people/posts/' + post.id + '/like', token, json(post.likedByMe ? 'DELETE' : 'PUT'));
     reload();
   }
 
@@ -216,7 +217,7 @@ function PostCard({ session, post, members, reload }: {
   return <li className="panel stack">
     <div className="inline"><strong>{post.authorName}</strong>
       <small>{new Date(post.createdAt).toLocaleString()}</small>
-      {post.mine && <button type="button" onClick={() => void (async () => {
+      {post.authorId === selfId && <button type="button" onClick={() => void (async () => {
         await api('/people/posts/' + post.id, token, json('DELETE'));
         reload();
       })()}>{t('xcDelete')}</button>}
@@ -225,7 +226,7 @@ function PostCard({ session, post, members, reload }: {
     {post.mentions.length > 0 && <small>{t('xcMention')}: {post.mentions
       .map((mention) => mention.displayName ?? mention.email).join(', ')}</small>}
     <div className="inline">
-      <button type="button" aria-pressed={post.liked} onClick={() => void toggleLike()}>
+      <button type="button" aria-pressed={post.likedByMe} onClick={() => void toggleLike()}>
         {t('xcLike')} ({post.likeCount})</button>
       <button type="button" onClick={() => void showLikers()}>{t('xcLikedBy')}</button>
     </div>
@@ -236,7 +237,7 @@ function PostCard({ session, post, members, reload }: {
       {post.comments.map((entry) => <li key={entry.id} className="inline">
         <strong>{entry.authorName}</strong>
         <span className="comment-body">{entry.body}</span>
-        {entry.mine && <button type="button" onClick={() => void (async () => {
+        {entry.authorId === selfId && <button type="button" onClick={() => void (async () => {
           await api('/people/posts/' + post.id + '/comments/' + entry.id, token, json('DELETE'));
           reload();
         })()}>{t('xcDelete')}</button>}
@@ -313,7 +314,7 @@ function Thread({ session, peerId, close }: {
     {!thread.canSend && <p role="note">{t('xcPeerDeactivated')}</p>}
     <ul className="plain stack">
       {chronological.map((entry) => <li key={entry.id} className="panel stack">
-        <small>{entry.mine ? t('xcSelf') : (thread.peer.displayName ?? thread.peer.email)}
+        <small>{entry.senderId === session.profile.userId ? t('xcSelf') : (thread.peer.displayName ?? thread.peer.email)}
           {' · '}{new Date(entry.createdAt).toLocaleString()}</small>
         <p className="comment-body">{entry.body}</p>
         {entry.attachments.map((attachment) => <small key={attachment.fileId}>

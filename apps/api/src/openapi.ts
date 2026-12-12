@@ -948,7 +948,7 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
       description: 'Batch 4 X-C2: delete the thread on the caller side only (single-sided hide); the peer keeps everything and a new message lifts the hide.' } },
   '/people/files': { post: { body: z.unknown(), reply: peopleHttp.fileReply, status: 201,
     description: 'Batch 4 X-C2: stage one message attachment (raw binary body, name/type as query parameters; the space-domain staged lifecycle in the people domain).' } },
-  '/people/files/{fileId}': { get: { reply: z.unknown(),
+  '/people/files/{fileId}': { get: { download: ['application/octet-stream'],
     description: 'Batch 4 X-C2: download a people file (the uploader while staged, or a participant of the conversation it is attached to).' } },
   '/notifications/read-all': { post: { query: notificationHttp.appFilter, reply: result('read') } },
   '/notifications/system/deliver': { post: {

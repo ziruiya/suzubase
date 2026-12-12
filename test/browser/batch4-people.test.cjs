@@ -87,6 +87,28 @@ test('B4-UI people surface: follow, message, notice round trip, post/comment/lik
     await pageB.getByRole('button', { name: /^いいね \(0\)/ }).click();
     await pageB.getByRole('button', { name: /いいね \(1\)/ }).waitFor({ timeout: 15000 });
 
+    // Member unlikes from the UI: likedByMe drives the toggle, so the
+    // second click must send the DELETE and return the count to 0
+    // (B4-P2-2 regression coverage: the button used to read a field the
+    // API never sends, so the unlike path was unreachable).
+    await pageB.getByRole('button', { name: /いいね \(1\)/ }).click();
+    await pageB.getByRole('button', { name: /^いいね \(0\)/ }).waitFor({ timeout: 15000 });
+
+    // Member deletes their own comment from the UI: the delete button
+    // renders only for the comment author (derived from authorId).
+    const postCard = pageB.locator('li.panel', { hasText: 'First people post' }).first();
+    await postCard.locator('li', { hasText: 'Nice post' })
+      .getByRole('button', { name: '削除' }).click();
+    await pageB.getByText('Nice post').waitFor({ state: 'detached', timeout: 15000 });
+
+    // --- Admin side: the author deletes their own post from the UI
+    // (the delete button renders only when authorId is the caller). ---
+    await pageA.getByRole('button', { name: /Ui Admin/ }).click();
+    await pageA.getByText('First people post').waitFor({ timeout: 15000 });
+    await pageA.locator('li.panel', { hasText: 'First people post' }).first()
+      .getByRole('button', { name: '削除' }).click();
+    await pageA.getByText('First people post').waitFor({ state: 'detached', timeout: 15000 });
+
     // --- Gate switch: off hides the entry point, restore brings it back. ---
     await request('/tenant/feature-gates/xc-people-messages', {
       method: 'PUT', token: adminToken, body: { state: 'deferred' },
