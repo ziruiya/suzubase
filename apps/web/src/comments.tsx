@@ -1,6 +1,6 @@
 import { useLanguage } from './i18n';
 import { useEffect, useId, useState } from 'react';
-import { api, appPath, json, message, type Session } from './api';
+import { api, appPath, json, memberHourCycle, message, type Session } from './api';
 import { RichTextEditor, RichTextValue, richTextSummary } from './rich-text';
 
 type Part = { kind: 'text'; text: string } | { kind: 'formatted'; html: string } | { kind: 'mention'; userId: string; name: string };
@@ -134,7 +134,7 @@ export function Comments({ appId, recordId, session, archived, refresh }: {
       {!page.items.length && <p>{t('f1NoComments')}</p>}
       <ol className="plain stack">{threadComments(page.items).map(({ item, depth }) => <li key={item.id} className="panel"
         style={{ marginInlineStart: Math.min(depth, 4) * 1.25 + 'rem' }}>
-        <strong>{item.author}</strong> · <time>{new Date(item.createdAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</time>
+        <strong>{item.author}</strong> · <time>{new Date(item.createdAt).toLocaleString(undefined, { timeZone: session.profile.timeZone, hourCycle: memberHourCycle(session.profile.timeFormat) })}</time>
         {item.migration && <span> {t('f1MigratedComment')}</span>}
         <div className="comment-body">{item.deleted ? t('f1cCommentDeleted') : <CommentParts parts={item.parts} />}</div>
         {!item.deleted && !archived && !session.profile.sampleGuest && <button type="button" disabled={busy} onClick={() => {

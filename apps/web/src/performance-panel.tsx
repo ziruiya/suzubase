@@ -3,7 +3,7 @@
 // with response durations. Host CPU / memory are platform operations
 // data and are never shown here (docs/performance.md).
 import { useEffect, useState } from 'react';
-import { api, message, type Session } from './api';
+import { api, memberHourCycle, message, type Session } from './api';
 import { useLanguage } from './i18n';
 
 interface PerformanceReply {
@@ -76,7 +76,7 @@ export function PerformancePanel({ session }: { session: Session }) {
           <th>{t('b3cRequests')}</th><th>{t('b3cAvgMs')}</th><th>{t('b3cMaxMs')}</th><th>{t('b3cLoadIndex')}</th>
         </tr></thead>
         <tbody>{data.series.slice(-60).map((point) => <tr key={point.bucketStart}>
-          <td>{new Date(point.bucketStart).toLocaleString('ja-JP', { timeZone: profile.timeZone })}</td>
+          <td>{new Date(point.bucketStart).toLocaleString('ja-JP', { timeZone: profile.timeZone, hourCycle: memberHourCycle(profile.timeFormat) })}</td>
           <td>{point.total}</td><td>{point.avgMs}</td><td>{point.maxMs}</td><td>{point.loadIndex}</td>
         </tr>)}</tbody>
       </table>

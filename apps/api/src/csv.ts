@@ -4,7 +4,7 @@ import {
   NotFoundException, Param, Post, Query, ServiceUnavailableException, StreamableFile, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiProduces, ApiTags } from '@nestjs/swagger';
-import { and, csvImportMappings, csvJobs, eq, inArray, records, recordTableRows, sql, tenants, TenantContext, TenantTransaction, withTenantTransaction } from '@suzubase/db';
+import { and, csvImportMappings, csvJobs, eq, inArray, records, recordTableRows, sql, tenantMembers, tenants, TenantContext, TenantTransaction, withTenantTransaction } from '@suzubase/db';
 import { lookupTargets, relatedCountHelp, RecordData, RelatedConfiguration, type AssigneeSource } from '@suzubase/shared-types';
 import { parse } from 'csv-parse/sync';
 import { stringify } from 'csv-stringify/sync';
@@ -64,7 +64,10 @@ function csvFile(rows: string[][], name: string, encoding: CsvEncoding = 'utf-8'
 }
 
 // ISO preserves stored values. Local dates use YYYY/MM/DD without a timezone
-// conversion; datetimes use YYYY/MM/DD HH:mm:ss in the tenant's timezone.
+// conversion; datetimes use YYYY/MM/DD HH:mm:ss in the exporting member's
+// effective time zone (N4 N1-16), with an AM/PM suffix when the member's
+// effective time format is 12h (the formatter only yields a dayPeriod part
+// under h12, so 24h output is byte-identical to the historical form).
 function localDateCell(value: string, type: string, formatter?: Intl.DateTimeFormat) {
   if (!formatter || !value) return value;
   if (type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value.replaceAll('-', '/');
@@ -72,7 +75,7 @@ function localDateCell(value: string, type: string, formatter?: Intl.DateTimeFor
   const instant = new Date(value);
   if (Number.isNaN(instant.getTime())) return value;
   const parts = Object.fromEntries(formatter.formatToParts(instant).map(({ type, value }) => [type, value]));
-  return `${parts.year.padStart(4, '0')}/${parts.month}/${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+  return `${parts.year.padStart(4, '0')}/${parts.month}/${parts.day} ${parts.hour}:${parts.minute}:${parts.second}${parts.dayPeriod ? ' ' + parts.dayPeriod : ''}`;
 }
 
 function parseCsv(source: string): string[][] {
@@ -331,9 +334,20 @@ export class CsvService {
       let formatter: Intl.DateTimeFormat | undefined;
       if (dateFormat === 'local') {
         const [tenant] = await tx.select({ timeZone: tenants.timeZone }).from(tenants).where(eq(tenants.id, context.tenantId));
+        // N4 N1-16 (main-line ruling): the export uses the EXPORTING
+        // MEMBER's effective locale -- the member display-time-zone
+        // override falling back to the tenant system zone, and the
+        // member time-format override falling back to '24h' -- so the
+        // exported face matches the on-screen display face.
+        const [member] = await tx.select({
+          displayTimeZone: tenantMembers.displayTimeZone, timeFormat: tenantMembers.timeFormat,
+        }).from(tenantMembers).where(and(
+          eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId),
+        ));
         formatter = new Intl.DateTimeFormat('en-US', {
-          timeZone: tenant.timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
-          hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+          timeZone: member?.displayTimeZone ?? tenant.timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', second: '2-digit',
+          hourCycle: member?.timeFormat === '12h' ? 'h12' : 'h23',
         });
       }
       const visible = new Map(fields.map((field) => [field.fieldId, field]));

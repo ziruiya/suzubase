@@ -65,6 +65,7 @@ const settingsInput = z.strictObject({
   thumbnailsEnabled: z.boolean().optional(),
   historyDisabled: z.boolean().optional(),
   maintenanceMode: z.boolean().optional(),
+  searchExcluded: z.boolean().optional(),
   fiscalYearStartMonth: z.int().min(1).max(12).optional(),
   icon: z.string().max(64).nullable().optional(),
   themeColor: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(),
@@ -853,6 +854,15 @@ export class AppSchemaService {
         await writeTenantAudit(tx, context, 'app.maintenance-mode.update', 'app', appId,
           { maintenanceMode: input.maintenanceMode });
       }
+      // N4 N1-20: a search-scope change must reach the index layer --
+      // audit it and enqueue an application event; the indexer (the
+      // single consumer) drops or rebuilds this application's
+      // documents according to the new designation.
+      if (input.searchExcluded !== undefined && input.searchExcluded !== app.searchExcluded) {
+        await writeTenantAudit(tx, context, 'app.search-scope.update', 'app', appId,
+          { searchExcluded: input.searchExcluded });
+        await enqueueSearchEvent(tx, context.tenantId, 'app', appId);
+      }
       return saved;
     });
   }
@@ -1544,6 +1554,7 @@ export class AppSchemaService {
         thumbnailsEnabled: app.thumbnailsEnabled,
         historyDisabled: app.historyDisabled,
         maintenanceMode: app.maintenanceMode,
+        searchExcluded: app.searchExcluded,
         fiscalYearStartMonth: app.fiscalYearStartMonth,
         actions: (await this.getVersion(tx, context, appId, app.publishedSchemaVersion)).actions,
         workflowStates: await publishedWorkflowStates(tx, { tenantId: context.tenantId, appId }),

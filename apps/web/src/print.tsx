@@ -1,7 +1,7 @@
 import { useLanguage } from './i18n';
 import type { FormLayout, RecordResponse } from '@suzubase/shared-types';
 import { useEffect, useState } from 'react';
-import { api, appPath, message, type App, type Field, type Session } from './api';
+import { api, appPath, memberHourCycle, message, type App, type Field, type Session } from './api';
 import { displayValue, RecordValues } from './forms';
 import type { SelectorOptions } from './selector-options';
 
@@ -55,7 +55,7 @@ export function RecordPrint({ app, session, record, fields, layout, directory, b
     </div>
     <header className="stack">
       <h1>{app.name} · {t('f1RecordNumber', { number: record.recordNo })}</h1>
-      <p className="muted">{t('f1PrintDate', { date: new Date().toLocaleString(undefined, { timeZone: session.profile.timeZone }) })}</p>
+      <p className="muted">{t('f1PrintDate', { date: new Date().toLocaleString(undefined, { timeZone: session.profile.timeZone, hourCycle: memberHourCycle(session.profile.timeFormat) }) })}</p>
     </header>
     <RecordValues fields={fields} layout={layout} record={record} session={session} app={app} directory={directory} />
     {withStatus && <section aria-label={t('f1WorkflowSummary')} className="stack">
@@ -69,7 +69,7 @@ export function RecordPrint({ app, session, record, fields, layout, directory, b
             <td>{app.workflowStates.find(({ code }) => code === event.workflow!.from)?.name ?? event.workflow!.from ?? '—'}</td>
             <td>{app.workflowStates.find(({ code }) => code === event.workflow!.to)?.name ?? event.workflow!.to ?? '—'}</td>
             <td>{event.actorLabel}</td>
-            <td>{new Date(event.occurredAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</td>
+            <td>{new Date(event.occurredAt).toLocaleString(undefined, { timeZone: session.profile.timeZone, hourCycle: memberHourCycle(session.profile.timeFormat) })}</td>
           </tr>)}</tbody></table>}
     </section>}
     <p className="muted">{t('f1PrintOmitsComments')}</p>
@@ -173,7 +173,7 @@ export function ListPrint({ app, session, viewId, category, search, directory, b
         })}
         {items && t('r4PrintRecordCount', { count: items.length })}
         {truncated && t('r4PrintTruncated', { limit: listPrintCap })}</p>
-      <p className="muted">{t('f1PrintDate', { date: new Date().toLocaleString(undefined, { timeZone: session.profile.timeZone }) })}</p>
+      <p className="muted">{t('f1PrintDate', { date: new Date().toLocaleString(undefined, { timeZone: session.profile.timeZone, hourCycle: memberHourCycle(session.profile.timeFormat) }) })}</p>
     </header>
     {error && <p role="alert" className="error">{error}</p>}
     {!items && !error && <p role="status">{t('f1Loading')}</p>}
@@ -184,7 +184,7 @@ export function ListPrint({ app, session, viewId, category, search, directory, b
         {columns.map((field) => <td key={field.fieldId}>{field.table
           ? record.data[field.fieldId] ? t('f1RowCount', { count: record.data[field.fieldId] }) : '—'
           : record.data[field.fieldId]
-            ? displayValue(field, record.data[field.fieldId], session.profile.timeZone, directory)
+            ? displayValue(field, record.data[field.fieldId], session.profile.timeZone, directory, session.profile.timeFormat)
             : field.lookup ? record.data[field.lookup.localKeyFieldId] ?? '—' : '—'}</td>)}
       </tr>)}</tbody>
     </table>}

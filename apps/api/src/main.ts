@@ -19,12 +19,13 @@ import { SecureAccessAdminController, SecureAccessAdminService } from './secure-
 import { PerimeterController, PerimeterService } from './basic-gate';
 import { BasicGateAdminController, BasicGateAdminService } from './basic-gate-admin';
 import { BrandingService, PublicBrandingController, TenantBrandingController } from './branding';
-import { installRequestMetering } from './request-metering';
+import { flushRequestMeters, installRequestMetering } from './request-metering';
 import { AppStatisticsController, SpaceStatisticsController, StatisticsService } from './statistics';
 import { GovernanceController, GovernanceService } from './governance';
 import { SiemController, SiemPullController, SiemPullService, SiemService } from './siem';
 import { AiAdminController, AiAdminService, AiGatewayController, AiGatewayService, AiProposalController, AiProposalService } from './ai';
 import { AiFeaturesController, AiFeaturesService } from './ai-features';
+import { FeatureGateController, FeatureGateService } from './feature-gates';
 import { ApiErrorShapeFilter } from './locale';
 import { NotificationPlanner } from './notification-planner';
 import { CommentController, CommentService } from './comments';
@@ -92,8 +93,8 @@ class HealthController {
     signOptions: { algorithm: 'HS256', expiresIn: '1h', issuer: 'suzubase', audience: 'suzubase-session' },
     verifyOptions: { algorithms: ['HS256'], issuer: 'suzubase', audience: 'suzubase-session' },
   })],
-  controllers: [TenantBrandingController, PublicBrandingController, OAuthController, HealthController, SessionController, SessionProfileController, SamlController, SamlAdminController, SecureAccessAdminController, PerimeterController, BasicGateAdminController, SampleController, PortalController, SpacesController, SpaceFilesController, SpaceFileCleanupController, AppSchemaController, DesignerEntryController, RecordsController, ChartsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, DirectoryController, DirectoryCompatController, ScimController, LocalLoginInvitationController, FileController, NotificationController, NotificationPreferencesController, SystemNotificationController, CommentController, CsvController, AppCreationController, SpaceTemplatesController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController, GlobalSearchController, GlobalSearchAdminController, AppGroupController, BulkDeleteController, AppWebhookController, SpaceGuestsController, GuestInvitationController, AppPurgeController, CustomizationController, CustomizationResourceController, TestrunController, AppStatisticsController, SpaceStatisticsController, GovernanceController, SiemController, SiemPullController, AiAdminController, AiGatewayController, AiProposalController, AiFeaturesController, TenantPerformanceController, PlatformPerformanceController],
-  providers: [{ provide: APP_FILTER, useClass: ApiErrorShapeFilter }, BrandingService, AuthorizationService, SessionGuard, IpPolicyService, SecureAccessService, SecureAccessAdminService, PerimeterService, BasicGateAdminService, SamlAdminService, SamplePolicy, PortalService, PortalsService, WidgetDataService, SpacesService, SpaceFilesService, AppSchemaService, RecordService, RecordQueryService, AggregationService, ChartsService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, DirectoryCsvService, ScimService, FileService, SearchService, GlobalSearchService, SearchIndexer, AttachmentExtractionService, OAuthService, NotificationService, NotificationPlanner, CommentService, CsvService, AppCreationService, SpaceTemplatesService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard, AppGroupService, BulkDeleteService, AppWebhookService, GuestsService, AppPurgeService, CustomizationService, TestrunService, StatisticsService, GovernanceService, SiemService, SiemPullService, AiAdminService, AiGatewayService, AiProposalService, AiFeaturesService, PortalAudienceService],
+  controllers: [TenantBrandingController, PublicBrandingController, OAuthController, HealthController, SessionController, SessionProfileController, SamlController, SamlAdminController, SecureAccessAdminController, PerimeterController, BasicGateAdminController, SampleController, PortalController, SpacesController, SpaceFilesController, SpaceFileCleanupController, AppSchemaController, DesignerEntryController, RecordsController, ChartsController, WorkflowDefinitionController, AutomationController, WorkflowRuntimeController, TenantAdminController, DirectoryController, DirectoryCompatController, ScimController, LocalLoginInvitationController, FileController, NotificationController, NotificationPreferencesController, SystemNotificationController, CommentController, CsvController, AppCreationController, SpaceTemplatesController, ApiTokenController, RuntimeIndexController, ExportController, ImportController, MigrationController, TokenReissueController, GlobalSearchController, GlobalSearchAdminController, AppGroupController, BulkDeleteController, AppWebhookController, SpaceGuestsController, GuestInvitationController, AppPurgeController, CustomizationController, CustomizationResourceController, TestrunController, AppStatisticsController, SpaceStatisticsController, GovernanceController, SiemController, SiemPullController, AiAdminController, AiGatewayController, AiProposalController, AiFeaturesController, FeatureGateController, TenantPerformanceController, PlatformPerformanceController],
+  providers: [{ provide: APP_FILTER, useClass: ApiErrorShapeFilter }, BrandingService, AuthorizationService, SessionGuard, IpPolicyService, SecureAccessService, SecureAccessAdminService, PerimeterService, BasicGateAdminService, SamlAdminService, SamplePolicy, PortalService, PortalsService, WidgetDataService, SpacesService, SpaceFilesService, AppSchemaService, RecordService, RecordQueryService, AggregationService, ChartsService, WorkflowDefinitionService, AutomationService, WorkflowRuntimeService, TenantAdminService, DirectoryCsvService, ScimService, FileService, SearchService, GlobalSearchService, SearchIndexer, AttachmentExtractionService, OAuthService, NotificationService, NotificationPlanner, CommentService, CsvService, AppCreationService, SpaceTemplatesService, ApiTokenService, RuntimeIndexService, ExportService, ImportService, ImportExecutionService, ImportFinalizer, ImportOrchestrator, MigrationGuard, AppGroupService, BulkDeleteService, AppWebhookService, GuestsService, AppPurgeService, CustomizationService, TestrunService, StatisticsService, GovernanceService, SiemService, SiemPullService, AiAdminService, AiGatewayService, AiProposalService, AiFeaturesService, FeatureGateService, PortalAudienceService],
 
 })
 class AppModule {}
@@ -294,6 +295,42 @@ async function main() {
     .addBearerAuth({ type: 'http', scheme: 'bearer', description: 'Send a session JWT, an app token (sb1_) on supported app routes, or a directory management token (sbd1_) on /directory routes declaring its scope. Token administration requires a session.' }).build();
   SwaggerModule.setup('docs', app, () => completeOpenApi(SwaggerModule.createDocument(app, config)));
   await app.listen(Number(process.env.PORT ?? 3000), '0.0.0.0');
+  installGracefulShutdown(app);
+}
+
+// N4 HYG-F1: graceful shutdown. SIGTERM/SIGINT close the HTTP server
+// (in-flight requests finish, so their metering outcomes are recorded),
+// then the pending request meters are flushed, then the process exits
+// 0. A hard deadline guarantees termination: if any step wedges, the
+// process exits 1 instead of hanging past the supervisor's grace
+// window. Before this fix the API survived SIGTERM indefinitely
+// because request-metering's flush-only listener suppressed the
+// default termination.
+const SHUTDOWN_DEADLINE_MS = 10_000;
+
+function installGracefulShutdown(app: NestFastifyApplication): void {
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const deadline = setTimeout(() => {
+      console.error(`Graceful shutdown exceeded ${SHUTDOWN_DEADLINE_MS}ms after ${signal}; forcing exit`);
+      process.exit(1);
+    }, SHUTDOWN_DEADLINE_MS);
+    deadline.unref();
+    void (async () => {
+      try { await app.close(); } catch (error) {
+        console.error('HTTP server close failed during shutdown', error);
+      }
+      try { await flushRequestMeters(); } catch (error) {
+        console.error('Request metering flush failed during shutdown', error);
+      }
+      clearTimeout(deadline);
+      process.exit(0);
+    })();
+  };
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
 }
 
 void main();

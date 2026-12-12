@@ -21,6 +21,7 @@ import { secureAccessHttp } from './secure-access';
 import { basicGateHttp } from './basic-gate-admin';
 import { brandingHttp } from './branding';
 import { performanceHttp, statisticsHttp } from './statistics';
+import { featureGateHttp } from './feature-gates';
 import { governanceHttp } from './governance';
 import { siemHttp } from './siem';
 import { aiHttp } from './ai';
@@ -112,7 +113,7 @@ const app = appSummary.extend({
   tenantId: id, icon: text.nullable(), themeColor: text.nullable(), titleFieldId: nullableId, duplicateHint: flag,
   numericPrecision: integer, attachmentMaxBytes: integer, attachmentMaxCount: integer, attachmentTypes: z.array(text),
   localDrafts: flag, commentsEnabled: flag, inlineEditEnabled: flag, adminMemo: text, createdBy: id, publishedSchemaVersion: integer,
-  historyDisabled: flag.optional(), maintenanceMode: flag.optional(), fiscalYearStartMonth: integer.optional(),
+  historyDisabled: flag.optional(), maintenanceMode: flag.optional(), searchExcluded: flag.optional(), fiscalYearStartMonth: integer.optional(),
   draftSchemaVersion: integer.nullable(), draftStatus,
 });
 const creationPreview = z.object({
@@ -723,6 +724,12 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     description: 'BATCH3-C X-W3: tenant performance surface (tenant administrators only) over the X-W8 metering store extended with response durations: minute buckets retained 7 days, hourly aggregates 90 days, split by the rollup watermark. loadIndex is the official parallel-processing equivalent (total response seconds per window second).' } },
   '/platform/performance/host': { get: { reply: z.looseObject({ sampledAt: timestamp, cpuPercent: z.number().nullable(), memoryUsedPercent: z.number().nullable(), loadAverage: z.array(z.number()).nullable() }),
     description: 'Platform operations only: guarded by the SUZUBASE_PLATFORM_OPS_TOKEN environment token; answers 404 when the token is not configured or does not match. Host CPU / memory never appear on tenant surfaces.' } },
+  '/tenant/feature-gates': { get: { reply: featureGateHttp.listReply,
+    description: 'N4 N1-17: tenant feature gates (tenant administrators only): every registered feature with its factory state, the tenant override and the effective state.' } },
+  '/tenant/feature-gates/availability': { get: { reply: featureGateHttp.availabilityReply,
+    description: 'N4 N1-17: member-facing feature availability: effective state and whether the caller may use the feature (preview is administrator-only).' } },
+  '/tenant/feature-gates/{featureId}': { put: { body: featureGateHttp.stateInput, reply: featureGateHttp.gateView,
+    description: 'N4 N1-17: tenant administrators only. Sets a tenant state override; state null clears the override and restores the factory state. Audited as feature-gate.state.update; never touches the feature data itself.' } },
   '/search/global': { get: { query: searchHttp.globalQuery, reply: searchHttp.globalReply } },
   '/search/admin/status': { get: { reply: searchHttp.statusReply, description: 'Tenant administrators only.' } },
   '/search/admin/reprojection-tasks': { get: { reply: searchHttp.reprojectionTasksReply, description: 'Tenant administrators only. Recent search reprojection tasks (O4): a task is DONE only after its reprojection has actually been applied by the indexer.' } },

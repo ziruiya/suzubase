@@ -7,7 +7,7 @@ import { formatDecimal } from './decimal-format';
 import { categoryPath, fieldContract, isRecordInput, type FormLayout, type RecordData, type RecordResponse } from '@suzubase/shared-types';
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { api, ApiError, appPath, download, json, message, type App, type AppSummary, type Field, type Profile, type Session } from './api';
+import { api, ApiError, appPath, download, json, memberHourCycle, message, type App, type AppSummary, type Field, type Profile, type Session } from './api';
 import { removeDrafts } from './drafts';
 import { displayValue, normalizeInForm, RecordEditor, RecordValues, RuntimeField } from './forms';
 import { useSelectorOptions } from './selector-options';
@@ -460,7 +460,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       const raw = item.data[calendar.dateFieldId];
       if (!raw) continue;
       const datePart = calendarDateField?.type === 'datetime'
-        ? displayValue(calendarDateField, raw, session.profile.timeZone).slice(0, 10) : raw.slice(0, 10);
+        ? displayValue(calendarDateField, raw, session.profile.timeZone, undefined, session.profile.timeFormat).slice(0, 10) : raw.slice(0, 10);
       const [y, m, d] = datePart.split('-').map(Number);
       if (y === calendarYear && m === calendarMonthIndex + 1) {
         calendarByDay.set(d, [...(calendarByDay.get(d) ?? []), item]);
@@ -581,13 +581,13 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
           {event.kind === 'restored' && event.restoredFromRevision != null && <span>{t('f1RestoredFromRevision', { revision: event.restoredFromRevision })}</span>} · {event.actorLabel}
           {event.migration && <span>{t('f1MigratedByLine', { author: event.migration.sourceActorId ?? t('f1Unknown') })}</span>}
           {event.recorded === false && <span>{t('f1NotRecordedOff')}</span>}
-          <time>{new Date(event.occurredAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</time>
+          <time>{new Date(event.occurredAt).toLocaleString(undefined, { timeZone: session.profile.timeZone, hourCycle: memberHourCycle(session.profile.timeFormat) })}</time>
           {event.workflow && <div>{event.workflow.action ?? event.kind} · {event.workflow.from ?? '—'} → {event.workflow.to ?? '—'}
             {event.workflow.reason && ' · ' + event.workflow.reason}
             {event.workflow.assigneeIds.length > 0 && t('f1AssigneesCountLine', { count: event.workflow.assigneeIds.length })}</div>}
           {event.changes.map((change) => {
             const field = history.schemas[event.schemaVersion]?.find(({ fieldId }) => fieldId === change.fieldId);
-            const format = (value: string | null) => value === null ? '—' : field ? displayValue(field, value, session.profile.timeZone) : value;
+            const format = (value: string | null) => value === null ? '—' : field ? displayValue(field, value, session.profile.timeZone, undefined, session.profile.timeFormat) : value;
             const child = field?.table?.fields.find(({ fieldId }) => fieldId === change.childFieldId);
             return <div key={[change.fieldId, change.rowId, change.childFieldId, change.rowChange].join('/')}>
               {field?.name ?? change.fieldId}{child && ' · ' + child.name}{change.rowId && t('f1RowNumberLabel', { row: change.rowId })}
@@ -608,7 +608,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       {archive && <section aria-label={t('f1ArchivedFields')}><h2>{t('f1ArchivedFields')}</h2>
         {Object.keys(archive.data).length ? <dl>{Object.entries(archive.data).map(([id, value]) => <div key={id}>
           <dt>{archive.definitions[id]?.name ?? id}</dt>
-          <dd>{archive.definitions[id] ? displayValue(archive.definitions[id], value, session.profile.timeZone) : value}</dd>
+          <dd>{archive.definitions[id] ? displayValue(archive.definitions[id], value, session.profile.timeZone, undefined, session.profile.timeFormat) : value}</dd>
         </div>)}</dl> : <p>{t('f1NoArchivedValues')}</p>}
       </section>}
     </section>}
@@ -654,7 +654,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
         close={() => setBulkEdit(false)} />}
       {workflowBatch && app.can.edit && <WorkflowBatch app={app} rows={items} session={session} close={() => setWorkflowBatch(false)} />}
       {chartsOpen && <ChartsPanel app={app} token={token} viewId={view ?? app.defaultId ?? undefined}
-        timeZone={session.profile.timeZone} directory={selectors.options} close={() => setChartsOpen(false)} />}
+        timeZone={session.profile.timeZone} timeFormat={session.profile.timeFormat} directory={selectors.options} close={() => setChartsOpen(false)} />}
       {app.archivedAt && <p className="notice">{t('f1ArchivedApp')}</p>}
       <div className="toolbar">
         {app.views.length > 0 && <label>{app.views.some((entry) => entry.list) ? t('viewsTab') : t('f1ViewLabel')}<select aria-label={app.views.some((entry) => entry.list) ? t('viewsTab') : undefined} value={view ?? app.defaultId ?? ''}
@@ -706,7 +706,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
             {(calendarByDay.get(day) ?? []).map((record) => <button type="button" key={record.id} className="calendar-entry"
               onClick={() => { setFeedback(''); void open(record.id); }}>
               {calendarTitleField && record.data[calendarTitleField.fieldId]
-                ? displayValue(calendarTitleField, record.data[calendarTitleField.fieldId], session.profile.timeZone, selectors.options)
+                ? displayValue(calendarTitleField, record.data[calendarTitleField.fieldId], session.profile.timeZone, selectors.options, session.profile.timeFormat)
                 : t('f1RecordNumber', { number: record.recordNo })}
             </button>)}
           </div>)}

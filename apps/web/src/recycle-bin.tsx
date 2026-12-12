@@ -1,6 +1,6 @@
 import { useLanguage } from './i18n';
 import { useEffect, useState } from 'react';
-import { api, json, message, type Session } from './api';
+import { api, json, memberHourCycle, message, type Session } from './api';
 
 interface RecycledRecord {
   id: string;
@@ -36,7 +36,7 @@ export function RecycleBin({ path, session, back }: { path: string; session: Ses
     {!busy && !items.length && <p>{t('f1EmptyTrash')}</p>}
     <ul className="plain stack">{items.map((item) => <li className="inline" key={item.id}>
       <strong>{t('f1RecordNumber', { number: item.recordNo })}</strong>
-      <time>{new Date(item.deletedAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</time>
+      <time>{new Date(item.deletedAt).toLocaleString(undefined, { timeZone: session.profile.timeZone, hourCycle: memberHourCycle(session.profile.timeFormat) })}</time>
       {confirm === item.id ? <>
         <button disabled={busy} onClick={() => void run(async () => {
           await api(path + '/' + item.id + '/restore', session.token, json('POST', { revision: item.revision }));

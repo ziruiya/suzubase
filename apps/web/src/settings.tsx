@@ -432,6 +432,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
           name: data.get('name'), description: data.get('description'), localDrafts: data.has('drafts'), commentsEnabled: data.has('commentsEnabled'),
           inlineEditEnabled: data.has('inlineEdit'), thumbnailsEnabled: data.has('thumbnails'), adminMemo: data.get('adminMemo'),
           historyDisabled: data.has('historyDisabled'), maintenanceMode: data.has('maintenanceMode'),
+          searchExcluded: data.has('searchExcluded'),
           fiscalYearStartMonth: Number(data.get('fiscalYearStartMonth') ?? 1),
         }));
         await reload(); setNotice(t('f1SettingsSaved'));
@@ -448,6 +449,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
       <label className="option"><input type="checkbox" name="thumbnails" defaultChecked={app.thumbnailsEnabled !== false} /> {t('f1ShowThumbnails')}</label>
       <label className="option"><input type="checkbox" name="historyDisabled" defaultChecked={app.historyDisabled} /> {t('f1DisableHistory')}</label>
       <label className="option"><input type="checkbox" name="maintenanceMode" defaultChecked={app.maintenanceMode} /> {t('f1MaintenanceMode')}</label>
+      <label className="option"><input type="checkbox" name="searchExcluded" defaultChecked={app.searchExcluded} /> {t('n4SearchExcluded')}</label>
       <label>{t('f1FiscalStart')} <select name="fiscalYearStartMonth" defaultValue={app.fiscalYearStartMonth ?? 1}>
         {Array.from({ length: 12 }, (_, index) => {
           const month = index + 1;

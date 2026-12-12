@@ -2,7 +2,7 @@ import { DesignerEntry } from './designer-entry';
 import { useLanguage, type MessageKey } from './i18n';
 import type { AggregateResult, ChartDefinition } from '@suzubase/shared-types';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { api, appPath, json, message, type AppSummary, type Field, type Session } from './api';
+import { api, appPath, json, memberHourCycle, message, type AppSummary, type Field, type Session } from './api';
 import { ChartRenderer, type CrosstabBundle } from './charts';
 import { displayValue } from './forms';
 import { localizeNoticeText } from './notification-center';
@@ -93,7 +93,7 @@ export function ChartWidgetView({ session, data }: { session: Session; data: unk
       cells: payload.cells!, rowTotals: payload.rowTotals!,
       colTotals: payload.colTotals!, grandTotal: payload.grandTotal ?? null,
     } : undefined}
-    timeZone={session.profile.timeZone} />;
+    timeZone={session.profile.timeZone} timeFormat={session.profile.timeFormat} />;
 }
 
 export function RecordListView({ session, data, openRecord }: {
@@ -107,7 +107,7 @@ export function RecordListView({ session, data, openRecord }: {
     <tbody>{payload.items.map((row) => <tr key={row.id} onClick={() => openRecord(row.id)}>
       <td>{row.recordNo}</td>
       {payload.columns.map((column) => <td key={column.fieldId}>
-        {row.data[column.fieldId] ? displayValue(pseudoField(column), row.data[column.fieldId], session.profile.timeZone) : '—'}
+        {row.data[column.fieldId] ? displayValue(pseudoField(column), row.data[column.fieldId], session.profile.timeZone, undefined, session.profile.timeFormat) : '—'}
       </td>)}
     </tr>)}</tbody>
   </table></div>;
@@ -141,7 +141,7 @@ function AnnouncementsView({ session, data, reload }: {
             .catch((error) => setError(message(error)));
         }}>{t('f1Delete')}</button>}</div>
       <p className="comment-body">{item.body}</p>
-      <small className="muted">{new Date(item.createdAt).toLocaleString('ja-JP', { timeZone: profile.timeZone })}</small>
+      <small className="muted">{new Date(item.createdAt).toLocaleString('ja-JP', { timeZone: profile.timeZone, hourCycle: memberHourCycle(profile.timeFormat) })}</small>
     </li>)}</ul> : <p className="muted">{t('f1NoAnnouncements')}</p>}
     {profile.isAdmin && <form className="panel stack" onSubmit={(event) => void add(event)}>
       <label>{t('b3cAnnouncementKind')}<select name="kind" defaultValue="announcement">
@@ -185,7 +185,7 @@ function NotificationsView({ session, data, onOpen }: {
       const display = localizeNoticeText(item, t);
       return <li key={item.id}>
         <strong>{item.readAt ? '' : '● '}{display.title}</strong>
-        <small className="muted"> {item.appName} · {new Date(item.createdAt).toLocaleString('ja-JP', { timeZone: session.profile.timeZone })}</small>
+        <small className="muted"> {item.appName} · {new Date(item.createdAt).toLocaleString('ja-JP', { timeZone: session.profile.timeZone, hourCycle: memberHourCycle(session.profile.timeFormat) })}</small>
         <p className="comment-body">{display.body}</p></li>;
     })}</ul>
       : <p className="muted">{t('f1NoNotifications')}</p>}

@@ -14,6 +14,7 @@ export interface SpaceRow {
   portalMultiTopic: boolean;
   lockMembership: boolean;
   onlyAdminsCreateApps: boolean;
+  searchExcluded: boolean;
   status: string;
   deletedAt: string | null;
   createdBy: string;
@@ -901,7 +902,7 @@ function SpaceSettings({ detail, token, run, back }: {
           name: data.get('name'), visibility: data.get('visibility'),
           category: String(data.get('category') ?? '').trim() || null,
           portalMultiTopic: data.has('multiTopic'), onlyAdminsCreateApps: data.has('onlyAdmins'),
-          lockMembership: data.has('lockMembership'),
+          lockMembership: data.has('lockMembership'), searchExcluded: data.has('searchExcluded'),
           ...(coverRef === 'upload' ? {} : { coverRef: coverRef === '' ? null : coverRef }),
         }));
       }, t('f1SpaceSettingsSaved'));
@@ -915,6 +916,7 @@ function SpaceSettings({ detail, token, run, back }: {
       <label className="option"><input type="checkbox" name="multiTopic" defaultChecked={space.portalMultiTopic} /> {t('f1MultipleTopics')}</label>
       <label className="option"><input type="checkbox" name="onlyAdmins" defaultChecked={space.onlyAdminsCreateApps} /> {t('f1OnlyAdminsCreateApps')}</label>
       <label className="option"><input type="checkbox" name="lockMembership" defaultChecked={space.lockMembership} /> {t('f1LockMembers')}</label>
+      <label className="option"><input type="checkbox" name="searchExcluded" defaultChecked={space.searchExcluded} /> {t('n4SearchExcluded')}</label>
       <label>{t('f1CoverImage')}<select name="coverRef" defaultValue={space.coverRef ?? ''}>
         <option value="">{t('f1None')}</option>
         {Object.keys(PRESET_COLORS).map((preset) => <option key={preset} value={'preset:' + preset}>{preset}</option>)}

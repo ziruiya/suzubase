@@ -1,6 +1,6 @@
 import { useLanguage, type MessageKey, type Translate } from './i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, json, message, type AppSummary, type Session } from './api';
+import { api, json, memberHourCycle, message, type AppSummary, type Session } from './api';
 
 type Notice = {
   id: string;
@@ -216,7 +216,7 @@ export function NotificationCenter({ session, appId, onOpen, onRead }: {
         const display = localizeNoticeText(item, t);
         return <li className="panel stack" key={item.id}>
           <div className="inline"><strong>{display.title}</strong>{!item.readAt && <small>{t('f1Unread')}</small>}</div>
-          {item.appName && <small>{item.appName} · {new Date(item.createdAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</small>}
+          {item.appName && <small>{item.appName} · {new Date(item.createdAt).toLocaleString(undefined, { timeZone: session.profile.timeZone, hourCycle: memberHourCycle(session.profile.timeFormat) })}</small>}
           {display.body && <p className="comment-body">{display.body}</p>}
         <div className="inline">
           <button type="button" disabled={busy} onClick={() => void mutate(async () => {
