@@ -73,3 +73,26 @@ API／worker／vite 按确切 PID＋cwd 认领停妥（3020/5192），18777 在 
 - db 全量按裁决口径留合流轮（main 上复跑须恰基线 5）；本轮未跑。
 - 环境注记：browserup 的 bash 本轮再现 do_wait 楔住（vite 已起、200 在册），按前轮既定处置以确切 PID＋cwd/cmdline 双验后单杀该 bash（pid 2968090，cwd=apps/web），vite/桩被 init 收养无损、verify 续行至 DONE。
 - 拆栈：API(3020)／vite(5192)／桩(18777) 均按确切 PID＋cwd 验属本树后单杀，sbb4-pg 按名 stop/rm；四端口读回全空、无 sbb4 容器残留；正式实例 /opt/suzubase 未碰；他线（staffagency-testenv 等）进程零触碰，全程无 pkill/killall/模式杀进程。
+
+## 合流段（2026-12-13，main 合流执行者记）
+
+- 归档提交：exceed/batch4 @ 174de85（仅 REVIEW-VERDICT-REWORK-20261213.md，57 行）。
+- 合并：main 上 --no-ff 合并 exceed/batch4，零冲突，合并提交 b7f860b；迁移 journal 核对 = 116 条（尾 0116_batch4_people_messages）。
+- 首轮 fullrun 作废（环境事故，非代码问题）：sbb4-fullrun.sh 经 `| tail -3` 管道调用 stackup，管道退出码取 tail 的 0，stackup 在 pg_isready 阶段失败被掩盖；测试在无 suzubase 库、无 API 的空栈上跑出 863 测/783 败（错误分布：771 条 database does not exist、4 条 database system is starting up）。该轮 db-full.log 已备份于 /root/dev/merge-bak-db-full-broken-stack.log，未入仓。处置：按确切 PID＋cwd 验属杀掉 fullrun 残留（vite 5192／桩 18777），改直跑 stackup 全程留痕：roles-ok、fresh DB、build ok、migrate 116、API health ok。
+- main 上 db 全量复跑（抬头 candidate=b7f860b）：873 测／863 过／**fail 10**。基线 5 全在内 {P3-C、P3-D、R6C-C1、R6C-C3、SG-A-19}；基线外 5 件 {B3C W3-04、P4-T5、R5B-04、R5B-08、SG-B-21}——与候选阶段已定性并经主审受领的环境伪影清单逐件重合（W3-04 缺 worker、P4-T5／SG-B-21 的 attachments 路径与 sbb4-env 重定向错位、R5B-04／08 同错位＋状态累积；候选阶段对齐单跑 PASS 证据在本目录 rerun-*.log）。**按裁决写死条件（多一即回开），执行者未自行销账、未 push、未作证据提交，停手回报主线裁断。**
+- 单文件复跑（合并后 main、同一栈）：batch4-people-messages 7/7 PASS；migration 1/1 PASS；gate1-openapi 1/1 PASS（日志 /root/dev/sbb4-merge-single-*.log）。
+- 拆栈：API 按 pid 文件＋cwd 验属单杀，sbb4-pg 按名 stop/rm，3020/15451/5192/18777 读回全空；正式实例 /opt/suzubase 未碰；他线进程零触碰；全程无 pkill/killall/模式杀进程。
+- 仓状态（回报时）：本地 main=b7f860b（领先 origin/main 2 提交：归档提交的合并源＋合并提交），未 push；工作树含未提交改动：本文件（合流段）与 db-full.log（合流复跑版，candidate=b7f860b）。
+
+## 合流条件复证段（2026-12-13，主线裁断后执行；只复证、未 push、main 指针未动）
+
+背景：合流轮 db 全量 fail 10＝基线 5＋基线外 5 件{W3-04、P4-T5、R5B-04、R5B-08、SG-B-21}，按裁决明文停手未 push。主线裁断：先在合并树 b7f860b 上按候选阶段对齐条件（reruns2/rerun3 口径：fresh stackup DB、API 去 ATTACHMENT_DIRECTORY 重定向重启、worker 在跑）逐件单跑复证，全过才谈放行；复证者不自行销账。
+
+- **fullrun 脚本修复**：/root/dev/sbb4-fullrun.sh 首行后加 `set -o pipefail`——原 `bash stackup | tail -3 || exit 1` 管道退出码取 tail 的 0、掩盖 stackup 失败（首轮合流全量 783 败空栈事故根因）；现 stackup/browserup 两处管道均可如实传播失败。仅 /root/dev 辅助脚本，非产品代码。
+- **复证结果（candidate=b7f860bf3525，日志 merge-reverify-*.log，/root/dev 有 sbb4- 前缀同名副本）**：
+  - W3-04（batch3c-performance 整文件）：5/5 PASS，W3-04 本体 ✔（worker 在跑条件下 rollup exactly-once 成立）。
+  - P4-T5（p4-t5-package-binding 整文件）：2/2 PASS（附件目录对齐后 sha256 绑定两件全过）。
+  - SG-B-21（r7-guests 整文件）：24/24 PASS，SG-B-21 本体 ✔。
+  - R5B-04／R5B-08（r5b-attachments 整文件，fresh DB）：两件本体两轮均 ✔。
+  - **附带观察（不如实记即隐瞒，故明记）**：r5b 第 1 轮整文件 7/8，唯一失败为清单外 **R5B-03**（line 264 计数断言 '0'!=='1'，疑 fresh DB 上附件索引时序）；同口径同条件第 2 轮整文件 **8/8 全过**（R5B-03 ✔），两轮日志均留档（merge-reverify-r5b-attachments.log / -round2.log）。R5B-03 在合流全量轮本已通过、且第 2 轮复现不过去，按时序 flake 形态记录，最终定性留主审/主线裁断，复证者不自判。
+- 纪律：全程无 pkill/killall/模式杀进程（API/worker 均按确切 PID＋cwd 验属单杀）；他线 staffagency 容器/进程零触碰（收尾读回仍 Up）；正式实例未碰；栈已拆净（sbb4-pg 按名 stop/rm，3020/5192/15451/18777 读回全空）；未 push、未动 main 指针、未提交本段（落盘待主线口径）。

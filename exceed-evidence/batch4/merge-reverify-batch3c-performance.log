@@ -1,0 +1,14 @@
+candidate: b7f860bf3525b0ecd5859a240e66e6714296a692 | merge-reverify batch3c-performance on merged tree (fresh stackup DB, aligned env: default attachments root, worker up) | started: 2026-12-12T23:50:07Z
+✔ B3C W3-01 performance surface: admin only, honest empty shape for a fresh tenant (1503.567247ms)
+✔ B3C W3-02 metering: durations flush with the counters and agree exactly (X-W8 cross-check) (3991.294555ms)
+✔ B3C W3-03 performance surface: seeded aggregates, distribution and hints (658.990873ms)
+✔ B3C W3-04 rollup: watermark build is exactly-once and reads never double-count (51191.868838ms)
+✔ B3C W3-05 platform host endpoint: fail-closed 404 while no ops token is configured (816.367982ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 58250.056349
