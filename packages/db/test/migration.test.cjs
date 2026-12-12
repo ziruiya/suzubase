@@ -41,7 +41,7 @@ test('all Drizzle migrations run from an empty PostgreSQL database and can be re
       ORDER BY c.relname
     `);
     assert.deepEqual(rows.map(({ relname }) => relname), [
-      'ai_feature_settings', 'ai_proposals', 'ai_provider_keys', 'ai_usage_daily', 'ai_usage_events', 'api_tokens', 'app_counters', 'app_customization_resource_versions', 'app_customization_resources', 'app_favorites', 'app_groups', 'app_purge_task_files', 'app_purge_tasks', 'app_request_counters_daily', 'app_request_counters_hourly', 'app_request_counters_minute', 'app_versions', 'app_webhook_configs', 'apps', 'auto_number_counters',
+      'ai_analysis_runs', 'ai_feature_settings', 'ai_proposals', 'ai_provider_keys', 'ai_review_runs', 'ai_thread_summaries', 'ai_usage_daily', 'ai_usage_events', 'api_tokens', 'app_counters', 'app_customization_resource_versions', 'app_customization_resources', 'app_favorites', 'app_groups', 'app_purge_task_files', 'app_purge_tasks', 'app_request_counters_daily', 'app_request_counters_hourly', 'app_request_counters_minute', 'app_versions', 'app_webhook_configs', 'apps', 'auto_number_counters',
       'automation_audit_events', 'automation_cadence_plans', 'automation_cadence_slots', 'automation_date_backfills', 'automation_grants', 'automation_problem_chains', 'automation_rule_versions', 'automation_rules',
       'automation_run_actions', 'automation_runs', 'automation_schedules', 'automation_webhook_attempts', 'automation_webhook_deliveries', 'automation_webhook_endpoints',
       'bulk_delete_tasks', 'chart_snapshots', 'comment_mentions', 'csv_import_mappings', 'csv_jobs', 'deployment_instance', 'directory_csv_jobs', 'directory_tokens', 'export_jobs',

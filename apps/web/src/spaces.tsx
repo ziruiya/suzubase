@@ -2,6 +2,7 @@ import { useLanguage, type Translate } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, appPath, download, json, message, response, type AppSummary, type Session } from './api';
 import { PostBody, type TopicEmbed } from './portal';
+import { ThreadSummaryBox } from './ai-tools';
 import { RichTextEditor, RichTextValue } from './rich-text';
 
 export interface SpaceRow {
@@ -696,6 +697,7 @@ export function SpacePage({ session, spaceId, back, openApp }: {
             <div className="inline"><button className="primary" disabled={!draft.trim()}>{t('f1Post')}</button>
               <NotifyPicker detail={detail} topicId={topic.id} token={token} /></div>
           </form>
+          <ThreadSummaryBox session={session} spaceId={spaceId} topicId={topic.id} />
         </>}
       </section>
       <aside className="stack" aria-label={t('f1SpaceSidebar')}>
