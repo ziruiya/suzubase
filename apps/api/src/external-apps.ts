@@ -373,6 +373,20 @@ export class ExternalDataService {
     return client;
   }
 
+  /**
+   * XW5-P2-1: probe the bound DB object's type through the (cached)
+   * source client. Null for non-DB bindings and for inconclusive
+   * probes; callers that must not guess treat null as "not a view".
+   */
+  async dbObjectType(binding: ExternalBinding): Promise<'table' | 'view' | null> {
+    if (binding.kind !== 'relational_db' || !binding.dbConfig) return null;
+    try {
+      return await this.dbClient(binding).objectType();
+    } catch {
+      return null;
+    }
+  }
+
   /** Convert one external row into SuzuBase record strings (fieldId keys). */
   convertRow(binding: ExternalBinding, row: Record<string, unknown>, visible?: Set<string>): {
     key: string | null;
@@ -836,6 +850,23 @@ export class ExternalAppsService {
 
   // -- external app definitions -------------------------------------------
 
+  /**
+   * XW5-P2-1: at definition time a view binding is forced read-only,
+   * whatever was declared. The probe is best-effort: when it is
+   * inconclusive (source unreachable, object not yet visible in the
+   * catalog) the definition is stored as declared -- verification
+   * re-probes and persists the forced flag, and the write path refuses
+   * view writes by object type regardless of the stored flag.
+   */
+  private async entityForStorage(
+    probe: ExternalBinding,
+    entity: ExternalEntityConfig,
+  ): Promise<ExternalEntityConfig> {
+    if (entity.kind !== 'relational_db' || (entity as ExternalEntityDb).readOnly) return entity;
+    const type = await this.data.dbObjectType({ ...probe, entity });
+    return type === 'view' ? { ...(entity as ExternalEntityDb), readOnly: true } : entity;
+  }
+
   private async appView(tx: TenantTransaction, context: TenantContext, appId: string) {
     const binding = await this.data.binding(tx, context, appId);
     if (!binding) throw new NotFoundException('无权限');
@@ -882,6 +913,27 @@ export class ExternalAppsService {
     if (pkFields.length !== 1) {
       throw new BadRequestException('Exactly one mapped field must be the primary key');
     }
+    // XW5-P2-1: fetch the connection outside the write transaction
+    // (the same phase split as testConnection) so a view binding can
+    // be probed and forced read-only before it is stored.
+    const connection = await withTenantTransaction(context, async (tx) => {
+      await this.gate(tx, context);
+      await this.requireAdmin(tx, context);
+      const [row] = await tx.select().from(externalConnections).where(and(
+        eq(externalConnections.tenantId, context.tenantId), eq(externalConnections.id, input.connectionId),
+      ));
+      if (!row) throw new NotFoundException('无权限');
+      return row;
+    });
+    const entity = await this.entityForStorage({
+      kind: connection.kind,
+      restConfig: connection.kind === 'rest' ? connection.config as ExternalRestConfig : null,
+      dbConfig: connection.kind === 'relational_db' ? connection.config as ExternalDbConfig : null,
+      credentialEncrypted: connection.credentialEncrypted,
+      allowPrivateNetwork: connection.allowPrivateNetwork,
+      connectionId: connection.id, connectionUpdatedAt: new Date(connection.updatedAt),
+      entity: input.entity,
+    } as ExternalBinding, input.entity);
     return withTenantTransaction(context, async (tx) => {
       await this.gate(tx, context);
       await this.requireAdmin(tx, context);
@@ -921,7 +973,7 @@ export class ExternalAppsService {
       await this.appSchema.publish(context, app.id, undefined, tx);
       await tx.insert(externalApps).values({
         tenantId: context.tenantId, appId: app.id, connectionId: input.connectionId,
-        entity: input.entity, primaryKeyExternal: input.primaryKeyExternal,
+        entity, primaryKeyExternal: input.primaryKeyExternal,
         conflictDetection: input.conflictDetection ?? null, createdBy: context.userId,
       });
       for (const field of input.fields) {
@@ -941,6 +993,19 @@ export class ExternalAppsService {
   }
 
   async updateApp(context: TenantContext, appId: string, input: z.infer<typeof externalAppUpdateInput>) {
+    // XW5-P2-1: an entity change is probed outside the write
+    // transaction, exactly as at creation time, so a retarget onto a
+    // view is stored forced read-only as well.
+    let entity = input.entity;
+    if (entity?.kind === 'relational_db' && !(entity as ExternalEntityDb).readOnly) {
+      const prepared = await withTenantTransaction(context, async (tx) => {
+        await this.gate(tx, context);
+        await this.requireAdmin(tx, context);
+        return this.data.binding(tx, context, appId);
+      });
+      if (!prepared) throw new NotFoundException('无权限');
+      entity = await this.entityForStorage(prepared, entity) as typeof entity;
+    }
     return withTenantTransaction(context, async (tx) => {
       await this.gate(tx, context);
       await this.requireAdmin(tx, context);
@@ -955,7 +1020,7 @@ export class ExternalAppsService {
         changed.push('name');
       }
       const patch: Record<string, unknown> = { updatedAt: sql`clock_timestamp()` };
-      if (input.entity !== undefined) { patch.entity = input.entity; definitionChanged = true; changed.push('entity'); }
+      if (entity !== undefined) { patch.entity = entity; definitionChanged = true; changed.push('entity'); }
       if (input.primaryKeyExternal !== undefined) {
         patch.primaryKeyExternal = input.primaryKeyExternal; definitionChanged = true; changed.push('primaryKeyExternal');
       }
@@ -1075,8 +1140,20 @@ export class ExternalAppsService {
         return failure(`Mapped external field ${mapping.externalName} is absent from the sample`);
       }
     }
+    // XW5-P2-1: verification re-probes the object type; a view binding
+    // is persisted forced read-only here even when the definition was
+    // stored before detection could run (or before it existed).
+    const objectType = binding.kind === 'relational_db'
+      ? await this.data.dbObjectType(binding) : null;
+    const forcedEntity = objectType === 'view'
+      && !(binding.entity as ExternalEntityDb).readOnly
+      ? { ...(binding.entity as ExternalEntityDb), readOnly: true }
+      : null;
     await withTenantTransaction(context, async (tx) => {
-      await tx.update(externalApps).set({ validated: true, updatedAt: sql`clock_timestamp()` }).where(and(
+      await tx.update(externalApps).set({
+        validated: true, updatedAt: sql`clock_timestamp()`,
+        ...(forcedEntity && { entity: forcedEntity }),
+      }).where(and(
         eq(externalApps.tenantId, context.tenantId), eq(externalApps.appId, appId),
       ));
       await writeTenantAudit(tx, context, 'external-app.verify', 'external-app', appId, {

@@ -158,7 +158,7 @@ export function ExternalAppsPanel({ session }: { session: Session }) {
             listShape: String(data.get('listShape') ?? 'array'),
             paging: { type: String(data.get('pagingType') ?? 'none') },
           }
-        : { kind: 'relational_db', table: String(data.get('table') ?? ''), readOnly: false };
+        : { kind: 'relational_db', table: String(data.get('table') ?? ''), readOnly: data.get('readOnly') === 'on' };
       await api('/tenant/external-apps', token, json('POST', {
         connectionId: connection.id,
         code: String(data.get('code') ?? ''),
@@ -271,6 +271,7 @@ export function ExternalAppsPanel({ session }: { session: Session }) {
         {connections.map((connection) => <option key={connection.id} value={connection.id}>{connection.name}</option>)}
       </select></label>
       <label>{t('xw5Table')} <input name="table" placeholder="customers" /></label>
+      <label>{t('xw5ReadOnly')} <input type="checkbox" name="readOnly" /></label>
       <label>{t('xw5ResourcePath')} <input name="resourcePath" placeholder="items" /></label>
       <label>{t('xw5OpList')} <input name="opList" placeholder="items" /></label>
       <label>{t('xw5OpGet')} <input name="opGet" placeholder="items/{key}" /></label>
@@ -290,6 +291,7 @@ export function ExternalAppsPanel({ session }: { session: Session }) {
     {apps.map((app) => <div className="panel" key={app.appId}>
       <strong>{app.name}</strong> <span className="muted">{app.code}</span>
       <span className="muted"> {app.validated ? t('xw5Verified') : t('xw5NotVerified')}</span>
+      {app.entity?.readOnly === true && <span className="muted"> · {t('xw5ReadOnly')}</span>}
       {app.conflictUndetectable && <p className="muted">{language === 'zh' ? CAVEAT_W3.zh : CAVEAT_W3.ja}</p>}
       <div className="inline">
         <button onClick={() => void verifyApp(app)}>{t('xw5Verify')}</button>

@@ -594,12 +594,19 @@ async function resolveHostAddresses(host: string): Promise<string[]> {
   return records.map((record) => record.address);
 }
 
+function splitDbObjectName(name: string): { schema: string | null; object: string } {
+  const parts = name.split('.');
+  return parts.length === 2 ? { schema: parts[0], object: parts[1] } : { schema: null, object: name };
+}
+
 export class DbSourceClient {
   private pgPool: PgPool | null = null;
   private mysqlPool: MysqlPool | null = null;
   private connectHost: string | null = null;
   private inUse = 0;
   private readonly waiters: (() => void)[] = [];
+  private detectedObjectType: 'table' | 'view' | null = null;
+  private objectTypeProbed = false;
 
   constructor(
     private readonly config: ExternalDbConfig,
@@ -769,7 +776,7 @@ export class DbSourceClient {
   }
 
   async create(primaryKey: string, payload: Record<string, unknown>): Promise<Record<string, unknown> | null> {
-    if (this.entity.readOnly) throw new ExternalCallFailure('unsupported', 'This external application is read-only');
+    await this.assertWritable();
     const names = Object.keys(payload);
     if (!names.length) throw new ExternalCallFailure('validation', 'No writable values were supplied');
     const columns = names.map((name) => this.column(name)).join(', ');
@@ -788,7 +795,7 @@ export class DbSourceClient {
 
   async update(primaryKey: string, key: string, payload: Record<string, unknown>,
     versionColumn?: string, versionValue?: unknown): Promise<Record<string, unknown> | null> {
-    if (this.entity.readOnly) throw new ExternalCallFailure('unsupported', 'This external application is read-only');
+    await this.assertWritable();
     const names = Object.keys(payload);
     if (!names.length) throw new ExternalCallFailure('validation', 'No writable values were supplied');
     const values: unknown[] = [];
@@ -827,7 +834,7 @@ export class DbSourceClient {
   }
 
   async remove(primaryKey: string, key: string): Promise<void> {
-    if (this.entity.readOnly) throw new ExternalCallFailure('unsupported', 'This external application is read-only');
+    await this.assertWritable();
     if (this.config.engine === 'postgresql') {
       const rows = await this.query(
         `DELETE FROM ${this.table()} WHERE ${this.column(primaryKey)} = ${this.placeholder(1)} RETURNING ${this.column(primaryKey)}`, [key]);
@@ -841,6 +848,69 @@ export class DbSourceClient {
 
   async sample(limit: number): Promise<Record<string, unknown>[]> {
     return this.query(`SELECT * FROM ${this.table()} LIMIT ${this.placeholder(1)}`, [limit]);
+  }
+
+  /**
+   * XW5-P2-1: probe the bound object's type in the external catalog
+   * (PostgreSQL and MySQL both expose it via information_schema.tables).
+   * A definitive answer is cached on the client -- the entity is part of
+   * the client fingerprint, so the answer cannot go stale for a
+   * different object. An inconclusive probe (object not visible in the
+   * catalog, transient failure) yields null and is NOT cached.
+   */
+  async objectType(): Promise<'table' | 'view' | null> {
+    if (this.objectTypeProbed) return this.detectedObjectType;
+    let detected: 'table' | 'view' | null = null;
+    try {
+      const { schema, object } = splitDbObjectName(this.entity.table);
+      let rows: Record<string, unknown>[];
+      if (this.config.engine === 'postgresql') {
+        rows = schema
+          ? await this.query(
+            'SELECT table_type FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2',
+            [schema, object])
+          : await this.query(
+            `SELECT table_type FROM information_schema.tables
+              WHERE table_name = $1 AND table_schema = ANY(current_schemas(false))
+              ORDER BY array_position(current_schemas(false), table_schema) LIMIT 1`,
+            [object]);
+      } else {
+        rows = schema
+          ? await this.query(
+            'SELECT TABLE_TYPE AS table_type FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?',
+            [schema, object])
+          : await this.query(
+            'SELECT TABLE_TYPE AS table_type FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
+            [object]);
+      }
+      const raw = rows[0]?.table_type;
+      if (raw === 'VIEW') detected = 'view';
+      else if (raw === 'BASE TABLE') detected = 'table';
+    } catch {
+      detected = null;
+    }
+    if (detected !== null) {
+      this.detectedObjectType = detected;
+      this.objectTypeProbed = true;
+    }
+    return detected;
+  }
+
+  /**
+   * XW5-P2-1 write gate. The declared readOnly flag is honoured, but it
+   * is not the authority: a bound VIEW is read-only by object type --
+   * including definitions stored before view detection existed with
+   * readOnly=false. PostgreSQL accepts writes through simple
+   * (auto-updatable) views, so relying on the external side to refuse
+   * them is not a control.
+   */
+  private async assertWritable(): Promise<void> {
+    if (this.entity.readOnly) {
+      throw new ExternalCallFailure('unsupported', 'This external application is read-only');
+    }
+    if (await this.objectType() === 'view') {
+      throw new ExternalCallFailure('unsupported', 'The bound external object is a view; views are read-only');
+    }
   }
 
   /** DDL-privilege probe (spec 5.3): warn, never refuse. */

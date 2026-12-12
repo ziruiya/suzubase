@@ -82,6 +82,21 @@ per engine and never interpolated from values; every value is a bound
 parameter. One client pool is kept per
 (connection, config, private-network flag, entity) fingerprint.
 
+**Views are read-only by object type (XW5-P2-1).** At definition time
+and at verification time the bound object is probed in the external
+catalog (`information_schema.tables` on both engines); a view binding
+is stored with `readOnly: true` whatever was declared, and the
+application view shows that state. Independently of the stored flag,
+the write path probes the object type and refuses writes to a view
+(`unsupported`) -- including definitions stored before this rule
+existed with `readOnly: false`. This cannot be delegated to the
+external side: PostgreSQL accepts writes through simple
+(auto-updatable) views, so only non-updatable views would refuse on
+their own. A definition whose probe was inconclusive (source
+unreachable, object not yet visible) is stored as declared; it stays
+unverified until verification re-probes, and its writes remain guarded
+by the write-path probe.
+
 ## Conflict detection
 
 Optionally declared per application: `etag` (REST: the read ETag is

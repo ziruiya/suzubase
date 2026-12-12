@@ -573,6 +573,7 @@ const messages = {
   xw5Apps: ["外部アプリ", "外部应用"],
   xw5Connection: ["接続", "连接"],
   xw5Table: ["テーブル名（DB）", "表名（DB）"],
+  xw5ReadOnly: ["読み取り専用（DB）※ビューは自動で読み取り専用になります", "只读（DB）※视图将自动强制只读"],
   xw5ListPath: ["一覧パス（REST）", "列表路径（REST）"],
   xw5ItemPath: ["単体パス（REST）", "单体路径（REST）"],
   xw5CreatePath: ["作成パス（REST）", "创建路径（REST）"],

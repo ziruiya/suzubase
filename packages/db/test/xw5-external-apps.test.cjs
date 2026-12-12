@@ -436,6 +436,136 @@ test('X-W5 DB: U-11 private-network gate, DDL warning, write-through CRUD', asyn
   assert.equal(removed.deleted, true);
 });
 
+test('X-W5 views (XW5-P2-1): views are read-only by object type, declared or not', async () => {
+  // External side: a base table, a simple (auto-updatable) view over
+  // it and an aggregate (non-updatable) view, all created by the
+  // external account itself so the connection role can read them.
+  const extUrl = new URL(process.env.ADMIN_DATABASE_URL);
+  extUrl.pathname = '/xw5_external';
+  extUrl.username = 'xw5_ext';
+  extUrl.password = 'xw5-ext-pass';
+  const ext = new Client({ connectionString: extUrl.toString() });
+  await ext.connect();
+  await ext.query('DROP VIEW IF EXISTS view_agg');
+  await ext.query('DROP VIEW IF EXISTS view_simple');
+  await ext.query('DROP TABLE IF EXISTS view_base');
+  await ext.query('CREATE TABLE view_base (code text PRIMARY KEY, label text, qty numeric(12,2))');
+  await ext.query("INSERT INTO view_base VALUES ('V1','Violet',1.5),('V2','Vanilla',2.5)");
+  await ext.query('CREATE VIEW view_simple AS SELECT * FROM view_base');
+  await ext.query('CREATE VIEW view_agg AS SELECT label, count(*)::int AS n FROM view_base GROUP BY label');
+  await ext.end();
+
+  // Bound WITHOUT declaring readOnly: definition-time detection must
+  // force it for a view, and the application view must show it.
+  const viewApp = await expectRequest(201, '/tenant/external-apps', {
+    token, method: 'POST',
+    body: {
+      connectionId: dbConnection.id, code: 'xw5-view-simple', name: 'Simple View',
+      entity: { kind: 'relational_db', table: 'view_simple' },
+      primaryKeyExternal: 'code',
+      fields: [
+        { externalName: 'code', code: 'code', name: 'Code', type: 'text', required: true },
+        { externalName: 'label', code: 'label', name: 'Label', type: 'text' },
+        { externalName: 'qty', code: 'qty', name: 'Qty', type: 'number' },
+      ],
+    },
+  });
+  assert.equal(viewApp.entity.readOnly, true,
+    'a view binding is forced read-only at definition time: ' + JSON.stringify(viewApp.entity));
+  const verifiedView = await expectRequest(200, `/tenant/external-apps/${viewApp.appId}/verify`, {
+    token, method: 'POST', body: {},
+  });
+  assert.equal(verifiedView.validated, true, JSON.stringify(verifiedView));
+
+  const fields = fieldsByCode(viewApp);
+  const base = `/tenant/external-apps/${viewApp.appId}/records`;
+  const page = await expectRequest(200, base + '?limit=10', { token });
+  assert.deepEqual(page.items.map((item) => item.id).sort(), ['V1', 'V2'], 'reads through a view work');
+
+  for (const attempt of [
+    () => request(base, { token, method: 'POST', body: { data: { [fields.code]: 'V3', [fields.label]: 'Nope' } } }),
+    () => request(base + '/V1', { token, method: 'PUT', body: { data: { [fields.label]: 'Nope' } } }),
+    () => request(base + '/V1', { token, method: 'DELETE' }),
+  ]) {
+    const refused = await attempt();
+    assert.equal(refused.status, 400, 'view writes are refused: ' + JSON.stringify(refused.body));
+    assert.equal(refused.body.category, 'unsupported');
+  }
+  const checkBase = await adminClient('xw5_external');
+  try {
+    const rows = await checkBase.query('SELECT count(*)::int AS n FROM view_base');
+    assert.equal(rows.rows[0].n, 2, 'no write reached the base table through the view');
+  } finally {
+    await checkBase.end().catch(() => undefined);
+  }
+
+  // Legacy definitions: a stored readOnly=false on the same view (as
+  // stored before XW5-P2-1) must still be refused at the write path,
+  // which keys on the object type, not the stored flag.
+  const suzu = await adminClient();
+  try {
+    await suzu.query(
+      `UPDATE external_apps SET entity = entity || '{"readOnly": false}'::jsonb WHERE app_id = $1`,
+      [viewApp.appId]);
+  } finally {
+    await suzu.end().catch(() => undefined);
+  }
+  const legacy = await request(base, {
+    token, method: 'POST', body: { data: { [fields.code]: 'V4', [fields.label]: 'Legacy' } },
+  });
+  assert.equal(legacy.status, 400,
+    'legacy readOnly=false on a view is still refused: ' + JSON.stringify(legacy.body));
+  assert.equal(legacy.body.category, 'unsupported');
+
+  // A non-updatable (aggregate) view: forced read-only as well, and
+  // its rows still read back.
+  const aggApp = await expectRequest(201, '/tenant/external-apps', {
+    token, method: 'POST',
+    body: {
+      connectionId: dbConnection.id, code: 'xw5-view-agg', name: 'Aggregate View',
+      entity: { kind: 'relational_db', table: 'view_agg' },
+      primaryKeyExternal: 'label',
+      fields: [
+        { externalName: 'label', code: 'label', name: 'Label', type: 'text', required: true },
+        { externalName: 'n', code: 'n', name: 'Count', type: 'number' },
+      ],
+    },
+  });
+  assert.equal(aggApp.entity.readOnly, true,
+    'an aggregate view binding is forced read-only too: ' + JSON.stringify(aggApp.entity));
+  const verifiedAgg = await expectRequest(200, `/tenant/external-apps/${aggApp.appId}/verify`, {
+    token, method: 'POST', body: {},
+  });
+  assert.equal(verifiedAgg.validated, true, JSON.stringify(verifiedAgg));
+  const aggFields = fieldsByCode(aggApp);
+  const aggPage = await expectRequest(200, `/tenant/external-apps/${aggApp.appId}/records?limit=10`, { token });
+  assert.equal(aggPage.items.length, 2, 'aggregate view rows read back');
+  const aggWrite = await request(`/tenant/external-apps/${aggApp.appId}/records`, {
+    token, method: 'POST', body: { data: { [aggFields.label]: 'Nope', [aggFields.n]: '1' } },
+  });
+  assert.equal(aggWrite.status, 400);
+  assert.equal(aggWrite.body.category, 'unsupported');
+
+  // Regression: retargeting the same app at the base TABLE through an
+  // entity update does not force readOnly, and writes flow again.
+  const retargeted = await expectRequest(200, `/tenant/external-apps/${viewApp.appId}`, {
+    token, method: 'PUT',
+    body: { entity: { kind: 'relational_db', table: 'view_base' } },
+  });
+  assert.equal(retargeted.entity.readOnly, false, 'a table binding is not forced read-only');
+  const reverified = await expectRequest(200, `/tenant/external-apps/${viewApp.appId}/verify`, {
+    token, method: 'POST', body: {},
+  });
+  assert.equal(reverified.validated, true, JSON.stringify(reverified));
+  const created = await expectRequest(201, base, {
+    token, method: 'POST',
+    body: { data: { [fields.code]: 'V9', [fields.label]: 'TableWrite', [fields.qty]: '3' } },
+  });
+  assert.equal(created.id, 'V9');
+  const removed = await expectRequest(200, base + '/V9', { token, method: 'DELETE' });
+  assert.equal(removed.deleted, true);
+});
+
 test('X-W5: disabling a connection blocks its apps; internal routes refuse external apps', async () => {
   await expectRequest(200, `/tenant/external-connections/${restConnection.id}`, {
     token, method: 'PUT', body: { enabled: false },
