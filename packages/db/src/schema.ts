@@ -3294,3 +3294,107 @@ export const aiProposals = pgTable('ai_proposals', {
   check('ai_proposals_status_check', sql`${t.status} IN ('draft', 'partially_landed', 'landed', 'discarded')`),
   index('ai_proposals_tenant_created_idx').on(t.tenantId, t.createdAt),
 ]);
+
+// ---------------------------------------------------------------------------
+// Batch 3-B (AI features): durable feature outputs. Review runs (X-AI5) and
+// analysis runs (X-AI2) are point-in-time reports; thread summaries (X-AI3)
+// keep superseded versions so a refresh never silently overwrites.
+// ---------------------------------------------------------------------------
+
+export interface AiReviewItem {
+  /** 'rule-engine' items are X-W2 conclusions quoted verbatim (authoritative);
+   * 'ai' items are model findings that survived server-side verification. */
+  source: 'rule-engine' | 'ai';
+  dimension: string;
+  kind: 'assertion' | 'suggestion' | 'confirm' | 'rule-violation';
+  title: string;
+  detail: string;
+  /** Verified citation for assertion items: the fact-sheet value matched. */
+  citation?: { fieldCode?: string; setting: string; value: unknown };
+  /** Rule violation id referenced by 'confirm' items （要確認 against X-W2). */
+  ruleRef?: string;
+}
+
+export interface AiReviewStats {
+  ruleItems: number;
+  aiItemsReturned: number;
+  aiItemsKept: number;
+  /** Assertion-bearing items the server dropped because their citation did
+   * not match the fact sheet (or the dimension was not AI-owned). */
+  droppedAssertions: number;
+  droppedOther: number;
+  /** Assertions in the persisted output: zero by construction (verified). */
+  falseAssertionsInOutput: number;
+  misreportRate: number;
+}
+
+export const aiReviewRuns = pgTable('ai_review_runs', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  appId: uuid('app_id').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  items: jsonb().$type<AiReviewItem[]>().notNull().default(sql`'[]'::jsonb`),
+  stats: jsonb().$type<AiReviewStats>().notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.appId], foreignColumns: [apps.tenantId, apps.id] }),
+  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  index('ai_review_runs_tenant_app_idx').on(t.tenantId, t.appId, t.createdAt),
+]);
+
+export interface AiAnalysisAction {
+  id: string;
+  title: string;
+  rationale: string;
+  /** Automation rule config proposed by the model, validated against the X1
+   * rule schema at propose time. Null = text-only proposal (no draft path). */
+  ruleName: string | null;
+  ruleConfig: Record<string, unknown> | null;
+  /** Set when the action was converted into an X1 draft rule. */
+  draftedRuleId: string | null;
+  draftedKind: 'automation' | 'reminder' | null;
+}
+
+export const aiAnalysisRuns = pgTable('ai_analysis_runs', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  appId: uuid('app_id').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  filter: jsonb().$type<{ viewId?: string; conditions?: unknown[] }>().notNull().default(sql`'{}'::jsonb`),
+  sampleCount: integer('sample_count').notNull(),
+  aggregates: jsonb().$type<Record<string, unknown>>().notNull(),
+  report: text().notNull(),
+  actions: jsonb().$type<AiAnalysisAction[]>().notNull().default(sql`'[]'::jsonb`),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.appId], foreignColumns: [apps.tenantId, apps.id] }),
+  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  index('ai_analysis_runs_tenant_app_idx').on(t.tenantId, t.appId, t.createdAt),
+]);
+
+export const aiThreadSummaries = pgTable('ai_thread_summaries', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  spaceId: uuid('space_id').notNull(),
+  topicId: uuid('topic_id').notNull(),
+  status: text().$type<'current' | 'superseded'>().notNull().default('current'),
+  summary: text().notNull(),
+  anchors: jsonb().$type<{ postId: string }[]>().notNull().default(sql`'[]'::jsonb`),
+  fingerprint: text().notNull(),
+  postCount: integer('post_count').notNull(),
+  provider: text().notNull(),
+  model: text().notNull(),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({
+    columns: [t.tenantId, t.spaceId, t.topicId],
+    foreignColumns: [spaceTopics.tenantId, spaceTopics.spaceId, spaceTopics.id],
+  }),
+  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  check('ai_thread_summaries_status_check', sql`${t.status} IN ('current', 'superseded')`),
+  index('ai_thread_summaries_tenant_topic_idx').on(t.tenantId, t.spaceId, t.topicId, t.createdAt),
+]);

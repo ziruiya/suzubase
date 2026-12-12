@@ -1,4 +1,5 @@
 import { RecordList, recordTitle, type ListPage, type ListTotals } from './record-list';
+import { AiToolsPanel } from './ai-tools';
 import { LanguageProvider, LanguageSwitcher, localizedField, useLanguage } from './i18n';
 import { TenantBrand, usePublicBranding } from './branding';
 import { CsvExport } from './csv-export';
@@ -260,7 +261,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     const now = new Date();
     return now.getFullYear() * 12 + now.getMonth();
   });
-  const [screen, setScreen] = useState<'list' | 'detail' | 'edit' | 'new' | 'settings' | 'recycle' | 'tasks' | 'unassigned' | 'notifications' | 'print-record' | 'print-list'>(initialSettingsTab ? 'settings' : 'list');
+  const [screen, setScreen] = useState<'list' | 'detail' | 'edit' | 'new' | 'settings' | 'recycle' | 'tasks' | 'unassigned' | 'notifications' | 'print-record' | 'print-list' | 'ai'>(initialSettingsTab ? 'settings' : 'list');
   const [search, setSearch] = useState<Search>();
   const [searchField, setSearchField] = useState('');
   const [feedback, setFeedback] = useState('');
@@ -506,6 +507,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     {(screen === 'tasks' || screen === 'unassigned') && <Tasks token={token} appId={app.id} unassigned={screen === 'unassigned'}
       open={(_, recordId) => void open(recordId)} />}
     {screen === 'recycle' && <RecycleBin path={root} session={session} back={back} />}
+    {screen === 'ai' && <AiToolsPanel session={session} app={app} />}
     {screen === 'settings' && app.can.manage && (!narrow || session.profile.isAdmin) &&
       <Settings app={app} session={session} narrow={narrow} onClose={back} reload={reload} initialTab={initialSettingsTab} />}
     {(screen === 'new' || screen === 'edit') && selectors.error && <p role="alert">{t('f1OptionLoadError')}{selectors.error}</p>}
@@ -638,6 +640,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
         <div><h1>{app.name}</h1>{app.description && <p className="muted">{app.description}</p>}</div>
         <div className="inline">
           {app.can.manage && (!narrow || session.profile.isAdmin) && <button onClick={() => setScreen('settings')}>{t('f1Settings')}</button>}
+          <button type="button" onClick={() => setScreen('ai')}>{t('b3bToolsButton')}</button>
           {app.can.edit && !app.archivedAt && items.length > 0 && <button onClick={() => setBulkEdit(!bulkEdit)}>{t('f1BulkEdit')}</button>}
           {app.can.edit && !app.archivedAt && items.length > 0 && app.workflowStates.length > 0 &&
             <button onClick={() => setWorkflowBatch(!workflowBatch)}>{t('f1BulkProcess')}</button>}

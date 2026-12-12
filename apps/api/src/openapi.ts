@@ -24,6 +24,7 @@ import { statisticsHttp } from './statistics';
 import { governanceHttp } from './governance';
 import { siemHttp } from './siem';
 import { aiHttp } from './ai';
+import { aiFeaturesHttp } from './ai-features';
 import { appWebhookHttp, bulkDeleteHttp } from './admin-collab';
 import { workflowRuntimeHttp } from './workflow-runtime';
 import { workflowHttp } from './workflow-definitions';
@@ -574,6 +575,30 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
       description: 'BATCH3-A U3-02: adopt items and land them as DRAFTS only (schema draft fields / workflow draft save); unchanged items can never be adopted; publishing is never part of a decision.' } },
   '/tenant/ai/proposals/{id}/discard': { post: { status: 200, reply: aiHttp.proposalReply,
       description: 'BATCH3-A U3-02: discard a proposal.' } },
+  '/tenant/ai/features/app-creation/propose': { post: { status: 201, body: aiFeaturesHttp.proposeStructureInput, reply: aiFeaturesHttp.proposalEnvelope,
+      description: 'BATCH3-B C7: incremental app-structure proposal. The model may only add/modify fields by code; the server appends unchanged items for every untouched field, so existing fields can never be dropped or silently rewritten by generation.' } },
+  '/tenant/ai/features/app-review/run': { post: { status: 201, body: aiFeaturesHttp.reviewRunInput, reply: aiFeaturesHttp.reviewRunReply,
+      description: 'BATCH3-B X-AI5: settings review. X-W2 rule-engine conclusions are quoted as authoritative items; AI assertion items are kept only when their citation verifies against the server-built fact sheet (false assertions in output: zero by construction).' } },
+  '/tenant/ai/features/app-review/runs': { get: { query: aiFeaturesHttp.appScopedQuery, reply: aiFeaturesHttp.reviewRunsReply,
+      description: 'BATCH3-B X-AI5: recent review runs for one app (app managers).' } },
+  '/tenant/ai/features/record-search/ask': { post: { status: 200, body: aiFeaturesHttp.recordSearchInput, reply: aiFeaturesHttp.recordSearchReply,
+      description: 'BATCH3-B X-AI1 (U3-03): record Q&A over the in-process global search service. Candidates are re-verified by direct authorized reads before entering the model context; citations are server markers validated against the context set. No candidates -> explicit no-evidence answer without a model call.' } },
+  '/tenant/ai/features/record-analysis/analyze': { post: { status: 201, body: aiFeaturesHttp.analysisInput, reply: aiFeaturesHttp.analysisRunReply,
+      description: 'BATCH3-B X-AI2 (U3-04): next-action analysis. All numbers are computed server-side through the aggregation engine over authorized records only; sample < 2 returns an explicit insufficiency result. Actions are proposals only.' } },
+  '/tenant/ai/features/record-analysis/runs': { get: { query: aiFeaturesHttp.appScopedQuery, reply: aiFeaturesHttp.analysisRunsReply,
+      description: 'BATCH3-B X-AI2: recent analysis runs for one app (own runs; administrators see all).' } },
+  '/tenant/ai/features/record-analysis/runs/{runId}/actions/{actionId}/draft': { post: { status: 200, body: aiFeaturesHttp.analysisDraftInput, reply: aiFeaturesHttp.analysisDraftReply,
+      description: 'BATCH3-B X-AI2 (U3-04): convert one proposed action into an X1 automation rule DRAFT (always disabled, draft version). The AI has no path to enable a rule; enabling is a separate human action in the automation UI.' } },
+  '/tenant/ai/features/thread-summary/summarize': { post: { status: 201, body: aiFeaturesHttp.threadSummaryInput, reply: aiFeaturesHttp.threadSummaryReply,
+      description: 'BATCH3-B X-AI3: thread summary over ALL posts (attachment content never enters the context; names only). Long threads are chunk-summarized then merged. Regeneration supersedes the previous summary row.' } },
+  '/tenant/ai/features/thread-summary': { get: { query: aiFeaturesHttp.threadSummaryInput, reply: aiFeaturesHttp.threadSummaryReply,
+      description: 'BATCH3-B X-AI3: the current summary plus a stale flag computed from the live topic fingerprint; a stale summary is reported, never silently overwritten.' } },
+  '/tenant/ai/features/process-settings/propose': { post: { status: 201, body: aiFeaturesHttp.processProposeInput, reply: aiFeaturesHttp.processProposeReply,
+      description: 'BATCH3-B X-AI4: incremental process-setting proposal on the shared framework. Missing assignee sources or model-flagged uncertainties return 422 with a clarification list and create NO proposal — the model may not fill gaps.' } },
+  '/tenant/ai/features/process-settings/proposals/{proposalId}/prepare-decision': { post: { status: 200, body: aiFeaturesHttp.prepareDecisionInput, reply: aiFeaturesHttp.proposalEnvelope,
+      description: 'BATCH3-B X-AI4: rewrite the proposal graph item from ONLY the add items the user checked, so the framework decision lands exactly the adopted subset as a workflow draft.' } },
+  '/tenant/ai/features/app-finder/find': { post: { status: 200, body: aiFeaturesHttp.finderInput, reply: aiFeaturesHttp.finderReply,
+      description: 'BATCH3-B N1-12 (K-4: independent from X-AI1): app discovery over the same global-search foundation. Candidates are only apps the caller may view — unauthorized apps never enter the count, prompt or result. Returns app metadata only, never record content.' } },
   '/public-branding/{tenantId}': { get: { reply: brandingHttp.publicView,
     description: 'B2-C X-S4: public (pre-login) branding for one tenant: display name, logo link target and asset URLs.' } },
   '/public-branding/{tenantId}/logo': { get: { download: ['image/png', 'image/jpeg', 'image/webp'],
