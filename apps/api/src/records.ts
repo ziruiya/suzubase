@@ -20,6 +20,7 @@ import { NotificationPlanner } from './notification-planner';
 import { RecordQueryService } from './record-query';
 import { AggregationService } from './aggregation';
 import { fieldChanges, serializeRecord, writeRecordEvent, type EventCausation } from './record-events';
+import { writeStandaloneTenantAudit } from './tenant-audit';
 import { FileService, fileIds } from './files';
 import { assertCategoryAssignments, categoryIdsInput, recordCategoryIds, replaceRecordCategories } from './categories';
 import { SearchService, searchInput } from './search';
@@ -1205,6 +1206,35 @@ export class RecordService {
   }
 
   async changeLifecycle(context: TenantContext, appId: string, id: string, revision: number, restore: boolean,
+    guard?: (tx: TenantTransaction) => Promise<void>, egressAudit = false) {
+    // B2-G X-S9 (difference 1): single-record delete / restore are
+    // audited egress surfaces (record.deleted / record.restored). The
+    // bulk-delete path keeps its task-level audit (app.bulk_delete.*)
+    // and passes egressAudit = false, so a bulk run never fans out into
+    // per-record entries. Denials (Forbidden / NotFound) are recorded
+    // with detail.result = 'denied'; a revision Conflict is a stale
+    // client, not a denial.
+    const action = restore ? 'record.restored' : 'record.deleted';
+    try {
+      const result = await this.changeLifecycleInner(context, appId, id, revision, restore, guard);
+      if (egressAudit) {
+        await writeStandaloneTenantAudit(context, action, {
+          targetType: 'record', targetId: id,
+          detail: { appId, recordNo: String((result as { recordNo?: unknown }).recordNo ?? '') },
+        });
+      }
+      return result;
+    } catch (error) {
+      if (egressAudit && (error instanceof ForbiddenException || error instanceof NotFoundException)) {
+        await writeStandaloneTenantAudit(context, action, {
+          targetType: 'record', targetId: id, denied: true, detail: { appId },
+        });
+      }
+      throw error;
+    }
+  }
+
+  private async changeLifecycleInner(context: TenantContext, appId: string, id: string, revision: number, restore: boolean,
     guard?: (tx: TenantTransaction) => Promise<void>) {
     if (await isSampleGuest(context)) throw new ForbiddenException('サンプル環境のゲストはレコードの削除・復元はできません');
     return withTenantTransaction(context, async (tx) => {
@@ -1277,7 +1307,30 @@ export class RecordService {
     });
   }
 
+  // B2-G X-S9 (difference 1): the record history export is an audited
+  // egress surface (record.history.exported). Division of labour with
+  // the record-history (record_events) trail: record_events remains the
+  // per-record content history; this tenant-audit entry records the ACT
+  // of exporting it (who took the history out, when) — see
+  // docs/audit-egress.md.
   async historyExport(context: TenantContext, appId: string, id: string, includeArchived: boolean) {
+    try {
+      const { file, recordNo } = await this.historyExportAssembled(context, appId, id, includeArchived);
+      await writeStandaloneTenantAudit(context, 'record.history.exported', {
+        targetType: 'record', targetId: id, detail: { appId, recordNo: String(recordNo), includeArchived },
+      });
+      return file;
+    } catch (error) {
+      if (error instanceof ForbiddenException || error instanceof NotFoundException) {
+        await writeStandaloneTenantAudit(context, 'record.history.exported', {
+          targetType: 'record', targetId: id, denied: true, detail: { appId, includeArchived },
+        });
+      }
+      throw error;
+    }
+  }
+
+  private async historyExportAssembled(context: TenantContext, appId: string, id: string, includeArchived: boolean) {
     return withTenantTransaction(context, async (tx) => {
       await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`);
       await this.appSchema.access(tx, context, appId, 'export');
@@ -1288,9 +1341,9 @@ export class RecordService {
         recordId: record.id, recordNo: record.recordNo, recordRevision: record.revision, ...history,
         ...(archive && { archive }),
       };
-      return new StreamableFile(Buffer.from(JSON.stringify(body, null, 2) + '\n'), {
+      return { recordNo: record.recordNo, file: new StreamableFile(Buffer.from(JSON.stringify(body, null, 2) + '\n'), {
         type: 'application/json; charset=utf-8', disposition: 'attachment; filename="record-' + record.recordNo + '-history.json"',
-      });
+      }) };
     });
   }
 
@@ -1570,7 +1623,7 @@ export class RecordsController {
     await this.guestGate(context, turnstile, cfIp, forwardedFor);
     await this.rejectExternal(context, parseInput(identifier, appId));
     const { revision } = parseInput(revisionInput, body);
-    return this.service.changeLifecycle(context, parseInput(identifier, appId), parseInput(identifier, id), revision, false);
+    return this.service.changeLifecycle(context, parseInput(identifier, appId), parseInput(identifier, id), revision, false, undefined, true);
   }
 
   @Post(':recordId/restore')
@@ -1579,7 +1632,7 @@ export class RecordsController {
     @Param('recordId') id: string, @Body() body: unknown) {
     await this.rejectExternal(context, parseInput(identifier, appId));
     const { revision } = parseInput(revisionInput, body);
-    return this.service.changeLifecycle(context, parseInput(identifier, appId), parseInput(identifier, id), revision, true);
+    return this.service.changeLifecycle(context, parseInput(identifier, appId), parseInput(identifier, id), revision, true, undefined, true);
   }
 
   @Get(':recordId/form')

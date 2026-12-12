@@ -784,6 +784,9 @@ function Root() {
     return match ? { tenantId: match[1], code: match[2] } : undefined;
   });
   const [samlFailed] = useState(() => location.hash.startsWith('#saml-error='));
+  // B2-G X-W6: Web Push click deep link (/#notice=<notificationId>)
+  // lands on the notification center once a session exists.
+  const [noticeLink] = useState(() => new URLSearchParams(location.hash.replace(/^#/, '')).get('notice'));
   const [session, setSession] = useState<Session>();
   const [sample, setSample] = useState<SampleInfo>();
   const [adminLogin, setAdminLogin] = useState(false);
@@ -803,6 +806,12 @@ function Root() {
   useEffect(() => {
     if (samlHandoff || samlFailed) history.replaceState(null, '', location.pathname + location.search);
   }, []);
+  useEffect(() => {
+    if (noticeLink) history.replaceState(null, '', location.pathname + location.search);
+  }, []);
+  useEffect(() => {
+    if (session && noticeLink) setNotificationOpen(true);
+  }, [session, noticeLink]);
   const openNotificationCenter = useCallback(() => setNotificationOpen(true), []);
   const unread = useUnread(session?.token);
   useDesktopNotifications(session?.token, openNotificationCenter);

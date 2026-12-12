@@ -8,6 +8,7 @@ import {
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
+import { writeStandaloneTenantAudit } from './tenant-audit';
 import { AuthorizationService } from './authorization';
 import { AllowApiToken, AllowOAuth, AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { attachmentKey, localAttachmentStorage } from './storage';
@@ -377,8 +378,28 @@ export class FileService {
     });
   }
 
+  // B2-G X-S9 (difference 1): attachment download and thumbnail are one
+  // audited egress action (record.file.downloaded) told apart by the
+  // variant detail (the frozen B2-G accounting rule). Only the
+  // authorization refusal inside readAuthorized counts as a denial —
+  // thumbnail availability 404s (non-image, switch off, generation
+  // failure) share the surface but are not authorization events.
   async download(context: TenantContext, appId: string, id: string) {
-    const { file, data } = await this.readAuthorized(context, appId, id);
+    let authorized: Awaited<ReturnType<FileService['readAuthorized']>>;
+    try {
+      authorized = await this.readAuthorized(context, appId, id);
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        await writeStandaloneTenantAudit(context, 'record.file.downloaded', {
+          targetType: 'file', targetId: id, denied: true, detail: { variant: 'file', appId },
+        });
+      }
+      throw error;
+    }
+    const { file, data } = authorized;
+    await writeStandaloneTenantAudit(context, 'record.file.downloaded', {
+      targetType: 'file', targetId: id, detail: { variant: 'file', appId, bytes: data.length },
+    });
     return new StreamableFile(data, {
       type: 'application/octet-stream',
       disposition: "attachment; filename*=UTF-8''" + encodeURIComponent(file.name).replace(/[!'()*]/g,
@@ -396,7 +417,18 @@ export class FileService {
    * the process-level cache (file bytes are immutable per file id).
    */
   async thumbnail(context: TenantContext, appId: string, id: string, size: number) {
-    const { file, data } = await this.readAuthorized(context, appId, id);
+    let authorized: Awaited<ReturnType<FileService['readAuthorized']>>;
+    try {
+      authorized = await this.readAuthorized(context, appId, id);
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        await writeStandaloneTenantAudit(context, 'record.file.downloaded', {
+          targetType: 'file', targetId: id, denied: true, detail: { variant: 'thumbnail', appId, size },
+        });
+      }
+      throw error;
+    }
+    const { file, data } = authorized;
     if (file.contentType !== 'image/png' && file.contentType !== 'image/jpeg') {
       throw new NotFoundException('Thumbnail not available');
     }
@@ -409,10 +441,18 @@ export class FileService {
     if (!enabled) throw new NotFoundException('Thumbnail not available');
     const cacheKey = file.id + ':' + size + ':' + file.sha256;
     const cached = thumbnailCache.get(cacheKey);
-    if (cached) return new StreamableFile(cached.data, { type: cached.contentType });
+    if (cached) {
+      await writeStandaloneTenantAudit(context, 'record.file.downloaded', {
+        targetType: 'file', targetId: id, detail: { variant: 'thumbnail', appId, size, bytes: cached.data.length },
+      });
+      return new StreamableFile(cached.data, { type: cached.contentType });
+    }
     const generated = makeThumbnail(data, file.contentType, size);
     if (!generated) throw new NotFoundException('Thumbnail not available');
     thumbnailCache.set(cacheKey, generated);
+    await writeStandaloneTenantAudit(context, 'record.file.downloaded', {
+      targetType: 'file', targetId: id, detail: { variant: 'thumbnail', appId, size, bytes: generated.data.length },
+    });
     return new StreamableFile(generated.data, { type: generated.contentType });
   }
 }

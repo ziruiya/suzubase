@@ -1,0 +1,29 @@
+B2-G baseline flake reruns (individual, post-suite)
+2026-12-13T01:24:24+09:00
+0f58f489a26cf4836c290862f1ba5374328f4849
+=== packages/db/test/batch3c-performance.test.cjs ===
+✔ B3C W3-01 performance surface: admin only, honest empty shape for a fresh tenant (1817.980995ms)
+✔ B3C W3-02 metering: durations flush with the counters and agree exactly (X-W8 cross-check) (3269.768863ms)
+✔ B3C W3-03 performance surface: seeded aggregates, distribution and hints (828.959441ms)
+✖ B3C W3-04 rollup: watermark build is exactly-once and reads never double-count (122497.270332ms)
+✔ B3C W3-05 platform host endpoint: fail-closed 404 while no ops token is configured (780.708016ms)
+ℹ tests 5
+ℹ pass 4
+ℹ fail 1
+✖ failing tests:
+✖ B3C W3-04 rollup: watermark build is exactly-once and reads never double-count (122497.270332ms)
+=== packages/db/test/gate1-auto-number.test.cjs ===
+✔ G1-09 concurrent scoped sequences issue distinct immutable numbers and never reuse deleted numbers (2028.257801ms)
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0
+=== packages/db/test/hygiene-rollup.test.cjs ===
+✖ HYG-B2D-1 counters rollup: repeated runs never double-count (move semantics) (25971.27357ms)
+✔ HYG-B2D-2 counters rollup: the daily step splits at the tenant time zone day boundary (14129.231513ms)
+✔ HYG-B3C-1 duration rollup: a minute row flushed after its hour closed is folded in by the rescan, exactly once (8913.835933ms)
+ℹ tests 3
+ℹ pass 2
+ℹ fail 1
+✖ failing tests:
+✖ HYG-B2D-1 counters rollup: repeated runs never double-count (move semantics) (25971.27357ms)
+FLAKE_RERUN_DONE

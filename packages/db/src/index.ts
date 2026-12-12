@@ -28,6 +28,7 @@ export {
   appRequestDurationMinute, appRequestDurationHourly, appRequestDurationState,
   governanceRules, governanceRuleExemptions, governanceCodeApprovals, governanceRuns, governanceAppSnapshots, governanceWeeklySnapshots, governanceViolations, governanceViolationEvents, type GovernanceSeverity, type GovernanceRunStatus, type GovernanceViolationStatus,
   siemDestinations, siemDestinationState, siemDeliveries, siemPullTokens, type SiemDestinationKind, type SiemDeliveryPolicy, type SiemDeliveryStatus, type SiemDestinationFilter, type SiemRedactionPolicy,
+  searchTokens, pushSubscriptions, pushDeliveries, type PushDeliveryStatus,
   tenantAiSettings, aiProviderKeys, aiFeatureSettings, aiUsageEvents, aiUsageDaily, aiProposals, aiReviewRuns, aiAnalysisRuns, aiThreadSummaries, AI_FEATURE_IDS, type AiFeatureId, type AiProposalItem, type AiReviewItem, type AiReviewStats, type AiAnalysisAction,
   tenantFeatureStates, FEATURE_GATE_STATES, type FeatureGateState,
   externalConnections, externalApps, externalAppFields, EXTERNAL_CONNECTION_KINDS, EXTERNAL_FIELD_TYPES, type ExternalConnectionKind, type ExternalFieldType, type ExternalRestConfig, type ExternalDbConfig, type ExternalEntityConfig, type ExternalEntityRest, type ExternalEntityDb, type ExternalConflictDetection,
@@ -276,6 +277,22 @@ export async function verifyScimToken(token: string) {
 export async function verifySiemToken(token: string) {
   const result = await pool.query<TenantContext & { tokenId: string }>(
     'SELECT tenant_id AS "tenantId", user_id AS "userId", id AS "tokenId" FROM authentication.verify_siem_token($1)',
+    [apiTokenHash(token)],
+  );
+  const identity = result.rows[0];
+  if (!identity) return undefined;
+  if (await isSystemPrincipal(identity.tenantId, identity.userId)) return undefined;
+  return identity;
+}
+
+// B2-G N2-F1 (plan C): global-search token (sbg1_) verification. The
+// definer function only returns live tokens whose issuing member is an
+// active human tenant member and stamps last_used_at (migration 0114).
+// The token confers no standing privilege: GlobalSearchService
+// re-derives visibility from the issuer's current ACL per request.
+export async function verifySearchToken(token: string) {
+  const result = await pool.query<TenantContext & { tokenId: string }>(
+    'SELECT tenant_id AS "tenantId", user_id AS "userId", id AS "tokenId" FROM authentication.verify_search_token($1)',
     [apiTokenHash(token)],
   );
   const identity = result.rows[0];

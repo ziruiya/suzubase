@@ -1,0 +1,7 @@
+B2G-W6 browser solo rerun in the correct environment (VAPID-configured API — the final-suite runner omitted the VAPID env, the component honestly showed unconfigured there)
+2026-12-13T03:25:02+09:00
+0f58f489a26cf4836c290862f1ba5374328f4849
+✔ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (7027.217929ms)
+ℹ pass 1
+ℹ fail 0
+W6_RERUN_DONE

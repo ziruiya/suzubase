@@ -1,0 +1,11 @@
+B2-G targeted seg2 rerun 4
+2026-12-13T01:33:48+09:00
+✔ B2G-S2 search token: issue, closed mapping, ACL re-derivation, N1-20 exclusion, revoke (4076.025996ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4160.07502

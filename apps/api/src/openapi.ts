@@ -41,6 +41,8 @@ import { spacesHttp } from './spaces';
 import { spaceFileHttp } from './space-files';
 import { guestHttp } from './guests';
 import { searchHttp } from './global-search';
+import { searchTokenHttp } from './search-tokens';
+import { pushHttp } from './push';
 import { aggregateQueryInput, chartInput } from './chart-input';
 
 const id = identifier;
@@ -766,11 +768,16 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     put: { body: externalAppsHttp.recordUpdateInput, reply: externalAppsHttp.externalRecordReply, description: 'X-W5: synchronous write-through update of the provided mapped fields only; unmapped external fields are never overwritten.' },
     delete: { reply: z.object({ deleted: z.boolean() }), description: 'X-W5: write-through delete; complete only on the external success response.' },
   },
-  '/search/global': { get: { query: searchHttp.globalQuery, reply: searchHttp.globalReply } },
+  '/search/global': { get: { query: searchHttp.globalQuery, reply: searchHttp.globalReply, description: 'Session or an sbg1_ search token (B2-G N2-F1). Token callers are re-authorized per request against the issuing member current ACL; N1-20 index-excluded apps never appear.' } },
   '/search/admin/status': { get: { reply: searchHttp.statusReply, description: 'Tenant administrators only.' } },
   '/search/admin/reprojection-tasks': { get: { reply: searchHttp.reprojectionTasksReply, description: 'Tenant administrators only. Recent search reprojection tasks (O4): a task is DONE only after its reprojection has actually been applied by the indexer.' } },
   '/search/admin/rebuild': { post: { body: z.object({}), reply: searchHttp.rebuildReply, status: 200, conflict: errorSchema, description: 'Tenant administrators only. A build already in progress is a 409.' } },
   '/search/admin/sync': { post: { body: z.object({}), reply: searchHttp.syncReply, status: 200, description: 'Tenant administrators only.' } },
+  '/search/admin/tokens': {
+    get: { reply: searchTokenHttp.listReply, description: 'Tenant administrators only. B2-G N2-F1 (plan C): tenant global-search tokens (sbg1_).' },
+    post: { body: searchTokenHttp.createInput, reply: searchTokenHttp.issueReply, description: 'Tenant administrators only. Issues an sbg1_ search token; the secret is returned exactly once. Issue is written to the tenant audit log (search_token.issued).' },
+  },
+  '/search/admin/tokens/{id}': { delete: { reply: searchTokenHttp.revokeReply, description: 'Tenant administrators only. Revokes an sbg1_ search token (search_token.revoked).' } },
   '/portals': {
     get: { query: portalHttp.portalListQuery, reply: z.array(portalSummary), description: 'Tenant administrators only.' },
     post: { body: portalHttp.createPortalInput, reply: portalSummary, description: 'Tenant administrators only.' },
@@ -905,6 +912,12 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   '/notifications': { get: { query: notificationHttp.centerFilter, reply: notificationHttp.centerReply } },
   '/notification-preferences': { get: { reply: notificationHttp.preferences }, put: { body: notificationHttp.preferences, reply: notificationHttp.preferences } },
   '/notifications/unread': { get: { query: notificationHttp.appFilter, reply: z.object({ count: recordNo }) } },
+  '/notifications/push/public-key': { get: { reply: pushHttp.publicKeyReply, description: 'B2-G X-W6: the platform VAPID public key for PushManager.subscribe; configured=false when the platform keys are not set.' } },
+  '/notifications/push/subscriptions': {
+    get: { reply: pushHttp.listReply, description: 'B2-G X-W6: the caller own Web Push subscriptions.' },
+    post: { body: pushHttp.subscribeInput, reply: z.object({ subscription: pushHttp.subscriptionReply }), description: 'B2-G X-W6: register (or refresh) this browser Web Push subscription for the caller. Explicit opt-in only; subscriptions default off.' },
+    delete: { body: pushHttp.unsubscribeInput, reply: pushHttp.unsubscribeReply, description: 'B2-G X-W6: remove the caller subscription for one endpoint.' },
+  },
   '/notifications/read-all': { post: { query: notificationHttp.appFilter, reply: result('read') } },
   '/notifications/system/deliver': { post: {
     body: systemNotificationHttp.systemNotificationInput,

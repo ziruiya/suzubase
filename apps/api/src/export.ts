@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import {
-  BadRequestException, Controller, Get, Injectable, NotFoundException, Param, Post, StreamableFile, UseGuards,
+  BadRequestException, Controller, ForbiddenException, Get, Injectable, NotFoundException, Param, Post, StreamableFile, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
@@ -17,6 +17,7 @@ import { AuthenticatedTenant, SessionGuard } from './identity';
 import { readWorkflowGraph } from './workflow-graph';
 import { attachmentKey, localAttachmentStorage } from './storage';
 import { identifier, parseInput } from './validation';
+import { writeStandaloneTenantAudit, writeTenantAudit } from './tenant-audit';
 import {
   MINIMUM_PROGRAM_VERSION, PACKAGE_FORMAT_VERSION, PACKAGE_VERSION_COMPONENTS, SENSITIVE_DATA_NOTICE, countPayload, emptyCounts,
   sealPackage, type ObjectCounts, type PackageManifest,
@@ -50,14 +51,30 @@ export class ExportService {
   private readonly storage = localAttachmentStorage();
   constructor(private readonly schema: AppSchemaService) {}
 
+  // B2-G X-S9 (difference 1): the application package export is an
+  // audited egress surface accounted at the JOB level (the frozen B2-G
+  // accounting rule): app.package_export.created at initiation,
+  // .completed / .failed at the run outcome (actor = the requesting
+  // member, via the job context), and .downloaded at the actual
+  // download. Denials carry detail.result = 'denied' on the same action.
   async create(context: TenantContext, appId: string) {
-    return withTenantTransaction(context, async (tx) => {
-      await this.schema.access(tx, context, appId, 'export');
-      const [job] = await tx.insert(exportJobs).values({
-        tenantId: context.tenantId, appId, requestedBy: context.userId,
-      }).returning();
-      return jobView(job);
-    });
+    try {
+      return await withTenantTransaction(context, async (tx) => {
+        await this.schema.access(tx, context, appId, 'export');
+        const [job] = await tx.insert(exportJobs).values({
+          tenantId: context.tenantId, appId, requestedBy: context.userId,
+        }).returning();
+        await writeTenantAudit(tx, context, 'app.package_export.created', 'app', appId, { jobId: job.id });
+        return jobView(job);
+      });
+    } catch (error) {
+      if (error instanceof ForbiddenException || error instanceof NotFoundException) {
+        await writeStandaloneTenantAudit(context, 'app.package_export.created', {
+          targetType: 'app', targetId: appId, denied: true,
+        });
+      }
+      throw error;
+    }
   }
 
   async list(context: TenantContext, appId: string) {
@@ -101,21 +118,38 @@ export class ExportService {
   }
 
   async download(context: TenantContext, appId: string, id: string) {
-    const job = await withTenantTransaction(context, async (tx) => {
-      await this.schema.access(tx, context, appId, 'export');
-      const [found] = await tx.select().from(exportJobs).where(scope(context, appId, id));
-      if (!found) throw new NotFoundException('无权限');
-      return found;
-    });
+    let job: typeof exportJobs.$inferSelect;
+    try {
+      job = await withTenantTransaction(context, async (tx) => {
+        await this.schema.access(tx, context, appId, 'export');
+        const [found] = await tx.select().from(exportJobs).where(scope(context, appId, id));
+        if (!found) throw new NotFoundException('无权限');
+        return found;
+      });
+    } catch (error) {
+      if (error instanceof ForbiddenException || error instanceof NotFoundException) {
+        await writeStandaloneTenantAudit(context, 'app.package_export.downloaded', {
+          targetType: 'app', targetId: appId, denied: true, detail: { jobId: id },
+        });
+      }
+      throw error;
+    }
     if (job.status !== 'sealed' || !job.packageSha256) {
       throw new BadRequestException('Only a sealed package can be downloaded');
     }
     const data = await readFile(this.packagePath(context.tenantId, id)).catch(() => {
+      // A missing/unreadable sealed package file surfaces only after
+      // authorization has passed: an infrastructure failure, neither a
+      // success nor a denial -- the egress ledger writes no entry
+      // (docs/audit-egress.md; B2G-P2-1).
       throw new NotFoundException('Sealed package file is missing');
     });
     if (createHash('sha256').update(data).digest('hex') !== job.packageSha256) {
       throw new BadRequestException('Sealed package checksum does not match the job record');
     }
+    await writeStandaloneTenantAudit(context, 'app.package_export.downloaded', {
+      targetType: 'app', targetId: appId, detail: { jobId: id, bytes: data.length },
+    });
     return new StreamableFile(data, {
       type: 'application/zip',
       disposition: `attachment; filename="suzubase-export-${id}.zip"`,
@@ -168,19 +202,29 @@ export class ExportService {
       const staging = `${path}.staging-${claimed.attempts}`;
       await writeFile(staging, archive, { mode: 0o600 });
       await rename(staging, path);
-      const [sealed] = await withTenantTransaction(context, (tx) => tx.update(exportJobs).set({
-        status: 'sealed', stage: 'sealed', manifest,
-        packageSha256: createHash('sha256').update(archive).digest('hex'),
-        packageBytes: archive.length, sealedAt: sql`clock_timestamp()`, updatedAt: sql`clock_timestamp()`,
-        progress: manifest.counts.actual,
-      }).where(scope(context, appId, id)).returning());
+      const [sealed] = await withTenantTransaction(context, async (tx) => {
+        const [row] = await tx.update(exportJobs).set({
+          status: 'sealed', stage: 'sealed', manifest,
+          packageSha256: createHash('sha256').update(archive).digest('hex'),
+          packageBytes: archive.length, sealedAt: sql`clock_timestamp()`, updatedAt: sql`clock_timestamp()`,
+          progress: manifest.counts.actual,
+        }).where(scope(context, appId, id)).returning();
+        await writeTenantAudit(tx, jobContext, 'app.package_export.completed', 'app', appId,
+          { jobId: id, bytes: archive.length });
+        return [row];
+      });
       return { ...jobView(sealed), manifest };
     } catch (error) {
       await rm(this.packagePath(context.tenantId, id), { force: true }).catch(() => undefined);
       const message = error instanceof Error ? error.message : String(error);
-      const [failed] = await withTenantTransaction(context, (tx) => tx.update(exportJobs).set({
-        status: 'failed', error: message, updatedAt: sql`clock_timestamp()`,
-      }).where(scope(context, appId, id)).returning());
+      const [failed] = await withTenantTransaction(context, async (tx) => {
+        const [row] = await tx.update(exportJobs).set({
+          status: 'failed', error: message, updatedAt: sql`clock_timestamp()`,
+        }).where(scope(context, appId, id)).returning();
+        await writeTenantAudit(tx, jobContext, 'app.package_export.failed', 'app', appId,
+          { jobId: id, error: message.slice(0, 200) });
+        return [row];
+      });
       return { ...jobView(failed), manifest: null };
     }
   }

@@ -1,0 +1,11 @@
+sample-guest isolation rerun 2 (API siteverify -> 127.0.0.2 stub)
+2026-12-13T02:58:47+09:00
+✔ sample discovery reports the configured site key (2738.331657ms)
+✔ sample session requires a passing turnstile token (190.81696ms)
+✔ guest browses the sample app but not other tenants (90.870533ms)
+✔ guest submits require turnstile and accept structured values only (349.796983ms)
+✔ guest cannot delete, upload, or comment (140.087493ms)
+✔ non-guest users are unaffected by sample rules (77.816213ms)
+ℹ tests 6
+ℹ pass 6
+ℹ fail 0
