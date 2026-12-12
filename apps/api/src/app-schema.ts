@@ -1554,6 +1554,7 @@ export class AppSchemaService {
         thumbnailsEnabled: app.thumbnailsEnabled,
         historyDisabled: app.historyDisabled,
         maintenanceMode: app.maintenanceMode,
+        searchExcluded: app.searchExcluded,
         fiscalYearStartMonth: app.fiscalYearStartMonth,
         actions: (await this.getVersion(tx, context, appId, app.publishedSchemaVersion)).actions,
         workflowStates: await publishedWorkflowStates(tx, { tenantId: context.tenantId, appId }),

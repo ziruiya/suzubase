@@ -113,7 +113,7 @@ const app = appSummary.extend({
   tenantId: id, icon: text.nullable(), themeColor: text.nullable(), titleFieldId: nullableId, duplicateHint: flag,
   numericPrecision: integer, attachmentMaxBytes: integer, attachmentMaxCount: integer, attachmentTypes: z.array(text),
   localDrafts: flag, commentsEnabled: flag, inlineEditEnabled: flag, adminMemo: text, createdBy: id, publishedSchemaVersion: integer,
-  historyDisabled: flag.optional(), maintenanceMode: flag.optional(), fiscalYearStartMonth: integer.optional(),
+  historyDisabled: flag.optional(), maintenanceMode: flag.optional(), searchExcluded: flag.optional(), fiscalYearStartMonth: integer.optional(),
   draftSchemaVersion: integer.nullable(), draftStatus,
 });
 const creationPreview = z.object({
