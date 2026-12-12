@@ -23,6 +23,7 @@ import { brandingHttp } from './branding';
 import { statisticsHttp } from './statistics';
 import { governanceHttp } from './governance';
 import { siemHttp } from './siem';
+import { aiHttp } from './ai';
 import { appWebhookHttp, bulkDeleteHttp } from './admin-collab';
 import { workflowRuntimeHttp } from './workflow-runtime';
 import { workflowHttp } from './workflow-definitions';
@@ -549,6 +550,30 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     description: 'X-M1-S: send a test mail with the submitted (not necessarily saved) SMTP settings. A failed attempt is recorded in the tenant send failure history. Tenant administrators only.' } },
   '/tenant/mail-failures': { get: { reply: tenantHttp.mailFailuresReply,
     description: 'B2-C X-M1-P: the send failure history -- the last 10 failed attempts within the last month (recipient, time, server, error).' } },
+  '/tenant/ai/settings': { get: { reply: aiHttp.settingsReply,
+      description: 'BATCH3-A X-AI6: AI management plane -- master switch (default off), channel preference, BYOK cap, platform channel status (trial grade, configured providers, monthly cap), per-feature settings and BYOK keys (keySet only, never the secret). Tenant administrators only.' },
+    put: { body: aiHttp.settingsInput, reply: aiHttp.settingsReply,
+      description: 'BATCH3-A X-AI6: update the master switch, channel preference and the tenant BYOK monthly cap (null clears it). Tenant administrators only.' } },
+  '/tenant/ai/features/{featureId}': { put: { body: aiHttp.featureInput, reply: aiHttp.featureReply,
+      description: 'BATCH3-A X-AI6: per-feature switch, user/group restriction, app scope, BYOK key assignment and model override. Tenant administrators only.' } },
+  '/tenant/ai/keys': { post: { status: 201, body: aiHttp.keyCreateInput, reply: aiHttp.keyReply,
+      description: 'BATCH3-A: register a BYOK provider key. The secret is stored only as gcm1 credential ciphertext and is never returned (keySet only). Tenant administrators only.' } },
+  '/tenant/ai/keys/{keyId}': { delete: { reply: aiHttp.deletedReply,
+      description: 'BATCH3-A: delete a BYOK key; features referencing it fall back to no key. Tenant administrators only.' } },
+  '/tenant/ai/usage': { get: { query: aiHttp.usageQuery, reply: aiHttp.usageReply,
+      description: 'BATCH3-A U3-06 metering surface: calls + tokens in tenant x feature x user dimensions (detail 90 days, daily aggregates 13 months). No billing data exists. Tenant administrators only.' } },
+  '/tenant/ai/invoke': { post: { status: 200, body: aiHttp.invokeInput, reply: aiHttp.invokeReply,
+      description: 'BATCH3-A U3-01 AI gateway: feature-gated dual-channel call (BYOK first by default, platform trial channel as configured alternative; per-feature degradation, failures surface their category). Every call is metered and audited with metadata only -- prompts and replies are never logged.' } },
+  '/tenant/ai/proposals': { post: { status: 201, body: aiHttp.proposalCreateInput, reply: aiHttp.proposalReply,
+      description: 'BATCH3-A U3-02 proposal framework intake (app-structure for C7, process-config for X-AI4): items are add / modify / unchanged with rationale and source references. Requires the source feature to be enabled for the caller.' },
+    get: { reply: aiHttp.proposalsReply,
+      description: 'BATCH3-A U3-02: proposals visible to the caller (own proposals; administrators see the tenant list).' } },
+  '/tenant/ai/proposals/{id}': { get: { reply: aiHttp.proposalReply,
+      description: 'BATCH3-A U3-02: one proposal with its item states.' } },
+  '/tenant/ai/proposals/{id}/decide': { post: { status: 200, body: aiHttp.proposalDecideInput, reply: aiHttp.proposalReply,
+      description: 'BATCH3-A U3-02: adopt items and land them as DRAFTS only (schema draft fields / workflow draft save); unchanged items can never be adopted; publishing is never part of a decision.' } },
+  '/tenant/ai/proposals/{id}/discard': { post: { status: 200, reply: aiHttp.proposalReply,
+      description: 'BATCH3-A U3-02: discard a proposal.' } },
   '/public-branding/{tenantId}': { get: { reply: brandingHttp.publicView,
     description: 'B2-C X-S4: public (pre-login) branding for one tenant: display name, logo link target and asset URLs.' } },
   '/public-branding/{tenantId}/logo': { get: { download: ['image/png', 'image/jpeg', 'image/webp'],

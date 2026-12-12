@@ -3143,3 +3143,154 @@ export const siemPullTokens = authentication.table('siem_pull_tokens', {
   unique('siem_pull_tokens_secret_hash_unique').on(t.secretHash),
   foreignKey({ columns: [t.tenantId, t.issuedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
 ]);
+
+// ---------------------------------------------------------------------------
+// BATCH3-A (migration 0109): AI foundation -- AI gateway settings, BYOK
+// provider keys, per-feature management (X-AI6), usage metering (U3-06)
+// and the shared incremental proposal framework (U3-02). AI features are
+// OFF by default; the platform default channel is environment-level
+// platform configuration and never stored here.
+// ---------------------------------------------------------------------------
+
+export const AI_FEATURE_IDS = [
+  'app-creation', 'record-search', 'record-analysis', 'thread-summary',
+  'process-settings', 'app-review', 'app-finder',
+] as const;
+export type AiFeatureId = (typeof AI_FEATURE_IDS)[number];
+export type AiProviderKind = 'openai-compatible' | 'anthropic' | 'gemini';
+export type AiChannel = 'byok' | 'platform';
+export type AiChannelPreference = 'byok-first' | 'platform-first';
+
+export interface AiProposalReference {
+  label: string;
+  appId?: string;
+  recordId?: string;
+  fieldCode?: string;
+  source?: string;
+}
+
+export interface AiProposalItem {
+  id: string;
+  change: 'add' | 'modify' | 'unchanged';
+  title: string;
+  rationale: { text: string; refs: AiProposalReference[] };
+  sourceRef?: string;
+  payload?: Record<string, unknown>;
+  landed?: boolean;
+  landedRef?: string;
+}
+
+export const tenantAiSettings = pgTable('tenant_ai_settings', {
+  tenantId: tenantId(),
+  masterEnabled: boolean('master_enabled').notNull().default(false),
+  channelPreference: text('channel_preference').$type<AiChannelPreference>().notNull().default('byok-first'),
+  byokMonthlyCap: integer('byok_monthly_cap'),
+  updatedBy: uuid('updated_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId] }),
+  foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }),
+  check('tenant_ai_settings_channel_preference_check', sql`${t.channelPreference} IN ('byok-first', 'platform-first')`),
+  check('tenant_ai_settings_byok_cap_check', sql`${t.byokMonthlyCap} IS NULL OR ${t.byokMonthlyCap} > 0`),
+]);
+
+export const aiProviderKeys = pgTable('ai_provider_keys', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  label: text().notNull(),
+  providerKind: text('provider_kind').$type<AiProviderKind>().notNull(),
+  baseUrl: text('base_url'),
+  secretCiphertext: text('secret_ciphertext').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  check('ai_provider_keys_kind_check', sql`${t.providerKind} IN ('openai-compatible', 'anthropic', 'gemini')`),
+]);
+
+export const aiFeatureSettings = pgTable('ai_feature_settings', {
+  tenantId: tenantId(),
+  featureId: text('feature_id').$type<AiFeatureId>().notNull(),
+  enabled: boolean().notNull().default(false),
+  restrictionMode: text('restriction_mode').$type<'all' | 'selected'>().notNull().default('all'),
+  allowedUserIds: jsonb('allowed_user_ids').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  allowedGroupIds: jsonb('allowed_group_ids').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  appScopeMode: text('app_scope_mode').$type<'all' | 'selected'>().notNull().default('all'),
+  appScopeIds: jsonb('app_scope_ids').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  keyId: uuid('key_id'),
+  modelOverride: text('model_override'),
+  updatedBy: uuid('updated_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.featureId] }),
+  foreignKey({ columns: [t.tenantId, t.keyId], foreignColumns: [aiProviderKeys.tenantId, aiProviderKeys.id] }),
+  check('ai_feature_settings_feature_check', sql`${t.featureId} IN ('app-creation', 'record-search', 'record-analysis', 'thread-summary', 'process-settings', 'app-review', 'app-finder')`),
+  check('ai_feature_settings_restriction_check', sql`${t.restrictionMode} IN ('all', 'selected')`),
+  check('ai_feature_settings_app_scope_check', sql`${t.appScopeMode} IN ('all', 'selected')`),
+]);
+
+export const aiUsageEvents = pgTable('ai_usage_events', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  userId: uuid('user_id').notNull(),
+  featureId: text('feature_id').$type<AiFeatureId>().notNull(),
+  channel: text().$type<AiChannel>().notNull(),
+  provider: text().notNull(),
+  model: text().notNull(),
+  inputTokens: integer('input_tokens'),
+  outputTokens: integer('output_tokens'),
+  status: text().$type<'succeeded' | 'failed'>().notNull(),
+  failureCategory: text('failure_category'),
+  targetAppIds: jsonb('target_app_ids').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  targetRecordCount: integer('target_record_count').notNull().default(0),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  check('ai_usage_events_channel_check', sql`${t.channel} IN ('byok', 'platform')`),
+  check('ai_usage_events_status_check', sql`${t.status} IN ('succeeded', 'failed')`),
+  index('ai_usage_events_tenant_created_idx').on(t.tenantId, t.createdAt),
+]);
+
+export const aiUsageDaily = pgTable('ai_usage_daily', {
+  tenantId: tenantId(),
+  day: date('day').notNull(),
+  featureId: text('feature_id').$type<AiFeatureId>().notNull(),
+  userId: uuid('user_id').notNull(),
+  channel: text().$type<AiChannel>().notNull(),
+  calls: integer().notNull().default(0),
+  failures: integer().notNull().default(0),
+  inputTokens: bigint('input_tokens', { mode: 'number' }).notNull().default(0),
+  outputTokens: bigint('output_tokens', { mode: 'number' }).notNull().default(0),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.day, t.featureId, t.userId, t.channel] }),
+  check('ai_usage_daily_channel_check', sql`${t.channel} IN ('byok', 'platform')`),
+]);
+
+export const aiProposals = pgTable('ai_proposals', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  kind: text().$type<'app-structure' | 'process-config'>().notNull(),
+  featureId: text('feature_id').$type<AiFeatureId>().notNull(),
+  targetAppId: uuid('target_app_id').notNull(),
+  title: text().notNull(),
+  status: text().$type<'draft' | 'partially_landed' | 'landed' | 'discarded'>().notNull().default('draft'),
+  items: jsonb().$type<AiProposalItem[]>().notNull().default(sql`'[]'::jsonb`),
+  createdBy: uuid('created_by').notNull(),
+  decidedBy: uuid('decided_by'),
+  decidedAt: time('decided_at'),
+  landingNote: text('landing_note'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.targetAppId], foreignColumns: [apps.tenantId, apps.id] }),
+  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  check('ai_proposals_kind_check', sql`${t.kind} IN ('app-structure', 'process-config')`),
+  check('ai_proposals_status_check', sql`${t.status} IN ('draft', 'partially_landed', 'landed', 'discarded')`),
+  index('ai_proposals_tenant_created_idx').on(t.tenantId, t.createdAt),
+]);
