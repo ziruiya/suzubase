@@ -51,16 +51,16 @@ const CHART_TYPE_KEYS: Record<ChartType, MessageKey> = {
   area: 'f1cChartArea', surface: 'f1cChartSurface', pie: 'f1cChartPie', table: 'f1cChartTable', crosstab: 'f1cChartCrosstab',
 };
 
-export function keyLabel(field: Field | undefined, value: string | null, timeZone: string, directory?: SelectorOptions) {
+export function keyLabel(field: Field | undefined, value: string | null, timeZone: string, directory?: SelectorOptions, timeFormat?: '12h' | '24h') {
   if (value === null) return translate('f1cEmpty');
   if (!field) return value;
-  return displayValue(field, value, timeZone, directory);
+  return displayValue(field, value, timeZone, directory, timeFormat);
 }
 
 interface Series { name: string; values: (number | null)[] }
 
 function seriesModel(fields: Field[], groupBy: AggregateGroupKey[], measures: AggregateMeasure[],
-  result: AggregateResult, timeZone: string, directory?: SelectorOptions) {
+  result: AggregateResult, timeZone: string, directory?: SelectorOptions, timeFormat?: '12h' | '24h') {
   const categories: string[] = [];
   const categoryKeys: (string | null)[] = [];
   const seen = new Map<string, number>();
@@ -69,7 +69,7 @@ function seriesModel(fields: Field[], groupBy: AggregateGroupKey[], measures: Ag
     if (!seen.has(key)) {
       seen.set(key, categories.length);
       categoryKeys.push(row.keys[0] ?? null);
-      categories.push(keyLabel(fields.find(({ fieldId }) => fieldId === groupBy[0]?.fieldId), row.keys[0] ?? null, timeZone, directory));
+      categories.push(keyLabel(fields.find(({ fieldId }) => fieldId === groupBy[0]?.fieldId), row.keys[0] ?? null, timeZone, directory, timeFormat));
     }
   }
   const series: Series[] = [];
@@ -79,7 +79,7 @@ function seriesModel(fields: Field[], groupBy: AggregateGroupKey[], measures: Ag
       const key = JSON.stringify(row.keys[1] ?? null);
       if (!second.has(key)) {
         second.set(key, {
-          label: keyLabel(fields.find(({ fieldId }) => fieldId === groupBy[1].fieldId), row.keys[1] ?? null, timeZone, directory),
+          label: keyLabel(fields.find(({ fieldId }) => fieldId === groupBy[1].fieldId), row.keys[1] ?? null, timeZone, directory, timeFormat),
           values: Array(categories.length).fill(null),
         });
       }
@@ -105,16 +105,16 @@ function seriesModel(fields: Field[], groupBy: AggregateGroupKey[], measures: Ag
   return { categories, series };
 }
 
-export function ChartRenderer({ fields, type, style, groupBy, measures, result, crosstab, timeZone, directory }: {
+export function ChartRenderer({ fields, type, style, groupBy, measures, result, crosstab, timeZone, directory, timeFormat }: {
   fields: Field[]; type: ChartType; style?: ChartStyle; groupBy: AggregateGroupKey[];
   measures: AggregateMeasure[]; result?: AggregateResult; crosstab?: CrosstabBundle;
-  timeZone: string; directory?: SelectorOptions;
+  timeZone: string; directory?: SelectorOptions; timeFormat?: '12h' | '24h';
 }) {
   const { t } = useLanguage();
-  if (type === 'crosstab' && crosstab) return <CrosstabTable fields={fields} groupBy={groupBy} bundle={crosstab} timeZone={timeZone} directory={directory} />;
+  if (type === 'crosstab' && crosstab) return <CrosstabTable fields={fields} groupBy={groupBy} bundle={crosstab} timeZone={timeZone} directory={directory} timeFormat={timeFormat} />;
   if (!result) return <p className="muted">{t('f1cChartNoData')}</p>;
-  if (type === 'table' || type === 'crosstab') return <AggregateTable fields={fields} groupBy={groupBy} measures={measures} result={result} timeZone={timeZone} directory={directory} />;
-  const { categories, series } = seriesModel(fields, groupBy, measures, result, timeZone, directory);
+  if (type === 'table' || type === 'crosstab') return <AggregateTable fields={fields} groupBy={groupBy} measures={measures} result={result} timeZone={timeZone} directory={directory} timeFormat={timeFormat} />;
+  const { categories, series } = seriesModel(fields, groupBy, measures, result, timeZone, directory, timeFormat);
   if (!categories.length) return <p className="muted">{t('f1cChartNoData')}</p>;
   const width = 720;
   const max = Math.max(0, ...series.flatMap(({ values }) => values.map((v) => v ?? 0)));
@@ -246,9 +246,9 @@ function Legend({ series, color }: { series: Series[]; color: (i: number) => str
     <rect width="10" height="10" fill={color(i)} /><text x="14" y="10" fontSize="12">{s.name}</text></g>)}</g>;
 }
 
-function AggregateTable({ fields, groupBy, measures, result, timeZone, directory }: {
+function AggregateTable({ fields, groupBy, measures, result, timeZone, directory, timeFormat }: {
   fields: Field[]; groupBy: AggregateGroupKey[]; measures: AggregateMeasure[];
-  result: AggregateResult; timeZone: string; directory?: SelectorOptions;
+  result: AggregateResult; timeZone: string; directory?: SelectorOptions; timeFormat?: '12h' | '24h';
 }) {
   const { t } = useLanguage();
   return <div className="stack">
@@ -258,7 +258,7 @@ function AggregateTable({ fields, groupBy, measures, result, timeZone, directory
         : `${fields.find(({ fieldId }) => fieldId === measure.fieldId)?.name ?? ''} ${measure.kind}`}</th>)}
     </tr></thead><tbody>
       {result.rows.map((row, i) => <tr key={i}>
-        {row.keys.map((key, ki) => <td key={ki}>{keyLabel(fields.find(({ fieldId }) => fieldId === groupBy[ki]?.fieldId), key, timeZone, directory)}</td>)}
+        {row.keys.map((key, ki) => <td key={ki}>{keyLabel(fields.find(({ fieldId }) => fieldId === groupBy[ki]?.fieldId), key, timeZone, directory, timeFormat)}</td>)}
         {row.measures.map((value, mi) => <td key={mi}>{fmt(value)}</td>)}
       </tr>)}
     </tbody></table>
@@ -270,8 +270,8 @@ function AggregateTable({ fields, groupBy, measures, result, timeZone, directory
   </div>;
 }
 
-function CrosstabTable({ fields, groupBy, bundle, timeZone, directory }: {
-  fields: Field[]; groupBy: AggregateGroupKey[]; bundle: CrosstabBundle; timeZone: string; directory?: SelectorOptions;
+function CrosstabTable({ fields, groupBy, bundle, timeZone, directory, timeFormat }: {
+  fields: Field[]; groupBy: AggregateGroupKey[]; bundle: CrosstabBundle; timeZone: string; directory?: SelectorOptions; timeFormat?: '12h' | '24h';
 }) {
   const { t } = useLanguage();
   const rowField = fields.find(({ fieldId }) => fieldId === groupBy[0]?.fieldId);
@@ -280,11 +280,11 @@ function CrosstabTable({ fields, groupBy, bundle, timeZone, directory }: {
   return <div className="stack">
     <table className="data-table"><thead><tr>
       <th>{rowField?.name} \ {colField?.name}</th>
-      {bundle.colTotals.rows.map((row, i) => <th key={i}>{keyLabel(colField, row.keys[0], timeZone, directory)}</th>)}
+      {bundle.colTotals.rows.map((row, i) => <th key={i}>{keyLabel(colField, row.keys[0], timeZone, directory, timeFormat)}</th>)}
       <th>{t('f1Total')}</th>
     </tr></thead><tbody>
       {bundle.rowTotals.rows.map((rowTotal, i) => <tr key={i}>
-        <th>{keyLabel(rowField, rowTotal.keys[0], timeZone, directory)}</th>
+        <th>{keyLabel(rowField, rowTotal.keys[0], timeZone, directory, timeFormat)}</th>
         {bundle.colTotals.rows.map((colTotal, ci) => {
           const measures = cellMap.get(JSON.stringify([rowTotal.keys[0], colTotal.keys[0]]));
           return <td key={ci}>{measures ? measures.map(fmt).join(' / ') : '—'}</td>;
@@ -417,8 +417,8 @@ export function ChartEditor({ fields, views, value, onChange, saved }: {
   </div>;
 }
 
-export function ChartsPanel({ app, token, viewId, timeZone, directory, close }: {
-  app: App; token: string; viewId?: string; timeZone: string; directory?: SelectorOptions; close: () => void;
+export function ChartsPanel({ app, token, viewId, timeZone, directory, close, timeFormat }: {
+  app: App; token: string; viewId?: string; timeZone: string; directory?: SelectorOptions; close: () => void; timeFormat?: '12h' | '24h';
 }) {
   const { t } = useLanguage();
   const base = appPath(app.id);
@@ -518,7 +518,7 @@ export function ChartsPanel({ app, token, viewId, timeZone, directory, close }: 
         measures={(snapshotView.chart ?? chart)?.measures ?? draft.measures}
         result={snapshotView.kind === 'aggregate' ? snapshotView.result : undefined}
         crosstab={snapshotView.kind === 'crosstab' ? snapshotView : undefined}
-        timeZone={timeZone} directory={directory} /></div>
+        timeZone={timeZone} directory={directory} timeFormat={timeFormat} /></div>
       : response && <ChartRenderer fields={chartFields} type={effectiveType} style={effectiveStyle}
         groupBy={response.chart?.groupBy ?? draft.groupBy}
         measures={response.chart?.measures ?? draft.measures}

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   and, apps, eq, fileExtractions, fileReferences, files, gt, inArray, isNull, lte, memberGroups,
   organizations, recordComments, records,
-  searchDocuments, searchIndexOutbox, searchIndexState, searchReprojectionTasks,
+  searchDocuments, searchIndexOutbox, searchIndexState, searchReprojectionTasks, spaces,
   sql, tableFileReferences, tenants, users, withTenantTransaction, type TenantContext, type TenantTransaction,
 } from '@suzubase/db';
 import type { FieldDefinition } from '@suzubase/shared-types';
@@ -183,6 +183,22 @@ export class SearchIndexer {
     return docs;
   }
 
+  /**
+   * N4 N1-20: the search-scope designation lives at the INDEX layer.
+   * An application is out of scope when the application itself is
+   * designated excluded, or when it belongs to a space that is. The
+   * designation is an authorization-independent narrowing: excluded
+   * content is never projected, whatever the reader's permissions.
+   */
+  private async appSearchExcluded(tx: TenantTransaction, tenantId: string,
+    app: typeof apps.$inferSelect): Promise<boolean> {
+    if (app.searchExcluded) return true;
+    if (!app.spaceId) return false;
+    const [space] = await tx.select({ searchExcluded: spaces.searchExcluded }).from(spaces)
+      .where(and(eq(spaces.tenantId, tenantId), eq(spaces.id, app.spaceId)));
+    return space?.searchExcluded ?? false;
+  }
+
   private async applyRecord(tx: TenantTransaction, context: TenantContext, generation: number,
     appId: string, recordId: string, seq: number, app?: typeof apps.$inferSelect) {
     const scope = and(eq(searchDocuments.tenantId, context.tenantId),
@@ -190,7 +206,8 @@ export class SearchIndexer {
     const [record] = await tx.select().from(records).where(and(
       eq(records.tenantId, context.tenantId), eq(records.appId, appId), eq(records.id, recordId),
     ));
-    if (!record || record.deletedAt || !app || app.deletedAt) {
+    if (!record || record.deletedAt || !app || app.deletedAt
+      || await this.appSearchExcluded(tx, context.tenantId, app)) {
       await tx.delete(searchDocuments).where(scope);
       return;
     }
@@ -205,7 +222,7 @@ export class SearchIndexer {
     const [app] = await tx.select().from(apps).where(and(
       eq(apps.tenantId, context.tenantId), eq(apps.id, appId),
     ));
-    if (!app || app.deletedAt) {
+    if (!app || app.deletedAt || await this.appSearchExcluded(tx, context.tenantId, app)) {
       await tx.delete(searchDocuments).where(and(eq(searchDocuments.tenantId, context.tenantId),
         eq(searchDocuments.generation, generation), eq(searchDocuments.appId, appId)));
       return;
@@ -269,8 +286,14 @@ export class SearchIndexer {
       eq(searchDocuments.generation, target)));
     const appRows = await tx.select().from(apps).where(and(
       eq(apps.tenantId, tenantId), isNull(apps.deletedAt), eq(apps.activationState, 'active'),
+      eq(apps.searchExcluded, false),
     ));
+    // N4 N1-20: space-level exclusion -- load the tenant's space
+    // flags once and skip every application inside an excluded space.
+    const spaceFlags = new Map((await tx.select({ id: spaces.id, searchExcluded: spaces.searchExcluded })
+      .from(spaces).where(eq(spaces.tenantId, tenantId))).map((row) => [row.id, row.searchExcluded]));
     for (const app of appRows) {
+      if (app.spaceId && spaceFlags.get(app.spaceId)) continue;
       const fields = await this.schema.getFields(tx, context, app.id, app.publishedSchemaVersion);
       let lastNo = -1n;
       for (;;) {

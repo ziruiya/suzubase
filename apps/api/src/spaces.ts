@@ -17,6 +17,8 @@ import { AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { topicEmbedInput } from './portal-widgets';
 import { sanitizeRichText } from './rich-text';
 import { identifier, parseInput } from './validation';
+import { enqueueSearchEvent } from './search-projection';
+import { writeTenantAudit } from './tenant-audit';
 
 const subjectKind = z.enum(['user', 'organization', 'group']);
 const createSpaceInput = z.strictObject({
@@ -33,6 +35,7 @@ const patchSpaceInput = z.strictObject({
   portalMultiTopic: z.boolean().optional(),
   lockMembership: z.boolean().optional(),
   onlyAdminsCreateApps: z.boolean().optional(),
+  searchExcluded: z.boolean().optional(),
 }).refine((value) => Object.keys(value).length > 0);
 const memberInput = z.strictObject({
   subjectKind, subjectId: identifier,
@@ -345,6 +348,20 @@ export class SpacesService {
       if (visibility && visibility !== access.space.visibility) {
         await this.audit(tx, context, 'space.visibility.change', { spaceId },
           { from: access.space.visibility, to: visibility });
+      }
+      // N4 N1-20: a space-level search-scope change reaches the index
+      // layer by enqueueing an application event for every live
+      // application in the space; the indexer drops or rebuilds each
+      // application's documents per the new designation.
+      if (input.searchExcluded !== undefined && input.searchExcluded !== access.space.searchExcluded) {
+        await writeTenantAudit(tx, context, 'space.search-scope.update', 'space', spaceId,
+          { from: access.space.searchExcluded, to: input.searchExcluded });
+        const members = await tx.select({ id: apps.id }).from(apps).where(and(
+          eq(apps.tenantId, context.tenantId), eq(apps.spaceId, spaceId), isNull(apps.deletedAt),
+        ));
+        for (const member of members) {
+          await enqueueSearchEvent(tx, context.tenantId, 'app', member.id);
+        }
       }
       return row;
     });

@@ -33,6 +33,9 @@ const changeTotpInput = enrollTotpInput.extend({ factor: factorInput });
 const changePasswordInput = z.strictObject({ currentPassword: passwordInput, newPassword: passwordInput });
 const localeInput = z.strictObject({
   language: z.enum(['ja', 'zh']).nullable().optional(),
+  // N4 N1-16: per-member time-format override; null clears back to
+  // the platform default ('24h').
+  timeFormat: z.enum(['12h', '24h']).nullable().optional(),
   displayTimeZone: z.string().max(64).nullable().optional().refine((value) => {
     if (value === undefined || value === null) return true;
     try {
@@ -46,6 +49,7 @@ const localeInput = z.strictObject({
 const localeReply = z.object({
   language: z.enum(['ja', 'zh']), systemLanguage: z.enum(['ja', 'zh']),
   timeZone: z.string(), displayTimeZone: z.string().nullable(), systemTimeZone: z.string(),
+  timeFormat: z.enum(['12h', '24h']), memberTimeFormat: z.enum(['12h', '24h']).nullable(),
 });
 export const authHttp = { loginInput, enrollTotpInput, changeTotpInput, changePasswordInput, localeInput, localeReply };
 
@@ -687,6 +691,7 @@ export class SessionProfileController {
         canManageRecycleBin: tenantMembers.canManageRecycleBin, canReadArchivedFields: tenantMembers.canReadArchivedFields, canCreateApps: tenantMembers.canCreateApps,
         allowAppCreation: tenants.allowAppCreation, timeZone: tenants.timeZone, localDrafts: tenants.localDrafts,
         memberLanguage: tenantMembers.language, displayTimeZone: tenantMembers.displayTimeZone,
+        memberTimeFormat: tenantMembers.timeFormat,
         systemLanguage: tenants.systemLanguage,
       }).from(tenantMembers).innerJoin(users, and(
         eq(users.tenantId, tenantMembers.tenantId), eq(users.id, tenantMembers.userId),
@@ -694,7 +699,7 @@ export class SessionProfileController {
         eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId),
       ));
       if (!profile) throw new UnauthorizedException('无权限');
-      const { memberLanguage, displayTimeZone, systemLanguage, timeZone: systemTimeZone, ...rest } = profile;
+      const { memberLanguage, displayTimeZone, memberTimeFormat, systemLanguage, timeZone: systemTimeZone, ...rest } = profile;
       return {
         ...rest, ...context, localDraftLogout: 'clear', draftExpiryHours: 168,
         guest: context.principalKind === 'guest',
@@ -710,6 +715,10 @@ export class SessionProfileController {
         timeZone: displayTimeZone ?? systemTimeZone,
         displayTimeZone,
         systemTimeZone,
+        // N4 N1-16: the member's EFFECTIVE time format (override, else
+        // the platform default '24h') plus the raw override itself.
+        timeFormat: memberTimeFormat ?? '24h',
+        memberTimeFormat,
       };
     });
   }
@@ -728,9 +737,13 @@ export class SessionProfileController {
       const [updated] = await tx.update(tenantMembers).set({
         ...(input.language !== undefined && { language: input.language }),
         ...(input.displayTimeZone !== undefined && { displayTimeZone: input.displayTimeZone }),
+        ...(input.timeFormat !== undefined && { timeFormat: input.timeFormat }),
       }).where(and(
         eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId),
-      )).returning({ language: tenantMembers.language, displayTimeZone: tenantMembers.displayTimeZone });
+      )).returning({
+        language: tenantMembers.language, displayTimeZone: tenantMembers.displayTimeZone,
+        timeFormat: tenantMembers.timeFormat,
+      });
       if (!updated) throw new UnauthorizedException('无权限');
       const [tenant] = await tx.select({ systemLanguage: tenants.systemLanguage, timeZone: tenants.timeZone })
         .from(tenants).where(eq(tenants.id, context.tenantId));
@@ -740,6 +753,8 @@ export class SessionProfileController {
         timeZone: updated.displayTimeZone ?? tenant.timeZone,
         displayTimeZone: updated.displayTimeZone,
         systemTimeZone: tenant.timeZone,
+        timeFormat: updated.timeFormat ?? '24h',
+        memberTimeFormat: updated.timeFormat,
       };
     });
   }

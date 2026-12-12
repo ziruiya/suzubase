@@ -7,6 +7,7 @@ import { GovernancePanel } from './governance-settings';
 import { PerformancePanel } from './performance-panel';
 import { SiemPanel } from './siem-settings';
 import { AiPanel } from './ai-settings';
+import { FeatureGatesPanel } from './feature-gates';
 import { SamlPanel } from './saml';
 import { SecureAccessPanel } from './secure-access';
 import { BasicGatePanel } from './basic-gate';
@@ -213,6 +214,7 @@ const directoryTabs = {
   "Governance": 'b2dGovernance',
   "SIEM": 'b2eSiem',
   "AI": 'b3aTitle',
+  "Feature gates": 'n4TabFeatureGates',
   "Performance": 'b3cPerformance',
   "Tenant settings": 'f1TenantSettings',
 } as const;
@@ -488,6 +490,7 @@ export function Directory({ session, back }: { session: Session; back: () => voi
       {tab === 'Governance' && <GovernancePanel session={session} />}
       {tab === 'SIEM' && <SiemPanel session={session} />}
       {tab === 'AI' && <AiPanel session={session} />}
+      {tab === 'Feature gates' && <FeatureGatesPanel session={session} />}
       {tab === 'Performance' && <PerformancePanel session={session} />}
       {tab === 'Tenant settings' && <Form onSubmit={(data) => mutate('settings', 'PUT', {
         timeZone: data.get('timeZone'), localDrafts: data.has('localDrafts'), allowAppCreation: data.has('allowAppCreation'),

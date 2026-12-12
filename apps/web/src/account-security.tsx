@@ -8,18 +8,20 @@ import { api, json, message } from './api';
 function LocaleSection({ token }: { token: string }) {
   const { t, choose } = useLanguage();
   const [language, setLanguage] = useState<'ja' | 'zh'>('ja');
+  const [timeFormat, setTimeFormat] = useState<'' | '12h' | '24h'>('');
   const [timeZone, setTimeZone] = useState('');
   const [systemTimeZone, setSystemTimeZone] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   useEffect(() => {
     let active = true;
-    api<{ language?: 'ja' | 'zh'; displayTimeZone?: string | null; systemTimeZone?: string }>('/auth/profile', token)
+    api<{ language?: 'ja' | 'zh'; displayTimeZone?: string | null; systemTimeZone?: string; memberTimeFormat?: '12h' | '24h' | null }>('/auth/profile', token)
       .then((profile) => {
         if (!active) return;
         if (profile.language) setLanguage(profile.language);
         setTimeZone(profile.displayTimeZone ?? '');
         setSystemTimeZone(profile.systemTimeZone ?? '');
+        setTimeFormat(profile.memberTimeFormat ?? '');
       })
       .catch((error) => { if (active) setError(message(error)); });
     return () => { active = false; };
@@ -30,6 +32,7 @@ function LocaleSection({ token }: { token: string }) {
     try {
       const next = await api<{ language: 'ja' | 'zh'; timeZone: string }>('/auth/profile/locale', token, json('PUT', {
         language, displayTimeZone: timeZone.trim() ? timeZone.trim() : null,
+        timeFormat: timeFormat === '' ? null : timeFormat,
       }));
       choose(next.language);
       setNotice(t('f1DirectorySaved'));
@@ -45,6 +48,10 @@ function LocaleSection({ token }: { token: string }) {
       <option value="ja">日本語</option><option value="zh">简体中文</option></select></label>
     <label>{t('b2cDisplayTimeZone')} <input value={timeZone} placeholder={systemTimeZone}
       onChange={(event) => setTimeZone(event.target.value)} /></label>
+    <label>{t('n4TimeFormat')} <select value={timeFormat} onChange={(event) => setTimeFormat(event.target.value as '' | '12h' | '24h')}>
+      <option value="">—</option>
+      <option value="24h">{t('n4TimeFormat24')}</option>
+      <option value="12h">{t('n4TimeFormat12')}</option></select></label>
     <button>{t('b2cSaveLocale')}</button>
   </form>;
 }

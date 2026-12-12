@@ -18,6 +18,10 @@ export interface Profile {
   systemLanguage?: 'ja' | 'zh';
   displayTimeZone?: string | null;
   systemTimeZone?: string;
+  // N4 N1-16: effective time format (member override, else '24h')
+  // and the raw override itself.
+  timeFormat?: '12h' | '24h';
+  memberTimeFormat?: '12h' | '24h' | null;
   draftExpiryHours: number;
   guest?: boolean;
   sampleGuest?: boolean;
@@ -61,6 +65,7 @@ export interface App extends AppSummary, ViewConfiguration {
   thumbnailsEnabled?: boolean;
   historyDisabled?: boolean;
   maintenanceMode?: boolean;
+  searchExcluded?: boolean;
   fiscalYearStartMonth?: number;
   actions?: AppRecordAction[];
   workflowStates: { code: string; name: string }[];
@@ -70,6 +75,9 @@ export interface App extends AppSummary, ViewConfiguration {
   categories: CategoryConfiguration;
   can: { create: boolean; edit: boolean; delete: boolean; manage: boolean; export: boolean };
 }
+
+/** N4 N1-16: the Intl hourCycle for a member's effective time format. */
+export const memberHourCycle = (timeFormat?: '12h' | '24h'): 'h12' | 'h23' => (timeFormat === '12h' ? 'h12' : 'h23');
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly body: Record<string, unknown>) {

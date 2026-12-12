@@ -99,6 +99,11 @@ export const tenantMembers = pgTable('tenant_members', {
   // system values".
   language: text().$type<'ja' | 'zh'>(),
   displayTimeZone: text('display_time_zone'),
+  // N4 N1-16 (migration 0112): per-member time-format override
+  // ('12h' | '24h'). NULL means no override: the effective format is
+  // the platform default '24h' (there is no tenant-level time-format
+  // setting in the X-M1-L locale trio).
+  timeFormat: text('time_format').$type<'12h' | '24h'>(),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.userId] }),
   foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [users.tenantId, users.id] }),
@@ -107,6 +112,7 @@ export const tenantMembers = pgTable('tenant_members', {
   // R7 sub-gate B: a guest row can never carry tenant privilege bits; the
   // group-membership side is enforced by triggers (migration 0074).
   check('tenant_members_guest_row_check', sql`${t.memberKind} <> 'guest' OR (${t.isAdmin} = false AND ${t.canCreateApps} = false AND ${t.organizationId} IS NULL)`),
+  check('tenant_members_time_format_check', sql`${t.timeFormat} IN ('12h','24h')`),
 ]);
 
 export const authentication = pgSchema('authentication');
@@ -155,6 +161,10 @@ export const spaces = pgTable('spaces', {
   // space list (the official portal extension classifies spaces by
   // category); null = uncategorized.
   category: text(),
+  // N4 N1-20 (migration 0112): exclude this space's applications
+  // from the global-search index (index-layer designation, consumed
+  // by the search indexer; orthogonal to authorization).
+  searchExcluded: boolean('search_excluded').notNull().default(false),
   visibility: text().$type<'public' | 'members-only'>().notNull().default('public'),
   coverRef: text('cover_ref'),
   portalMultiTopic: boolean('portal_multi_topic').notNull().default(false),
@@ -256,6 +266,10 @@ export const apps = pgTable('apps', {
   themeColor: text('theme_color'),
   titleFieldId: uuid('title_field_id'),
   duplicateHint: boolean('duplicate_hint').notNull().default(false),
+  // N4 N1-20 (migration 0112): exclude this application from the
+  // global-search index (index-layer designation, consumed by the
+  // search indexer; orthogonal to authorization).
+  searchExcluded: boolean('search_excluded').notNull().default(false),
   numericPrecision: integer('numeric_precision').notNull().default(2),
   attachmentMaxBytes: integer('attachment_max_bytes').notNull().default(1048576),
   attachmentMaxCount: integer('attachment_max_count').notNull().default(5),
@@ -3479,4 +3493,35 @@ export const aiThreadSummaries = pgTable('ai_thread_summaries', {
   foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
   check('ai_thread_summaries_status_check', sql`${t.status} IN ('current', 'superseded')`),
   index('ai_thread_summaries_tenant_topic_idx').on(t.tenantId, t.spaceId, t.topicId, t.createdAt),
+]);
+
+// ---------------------------------------------------------------------------
+// N4 (migration 0112): N1-17 update options, plan B -- a platform-wide
+// feature-gate state table (tenant x feature). Deliberately separate
+// from ai_feature_settings: the AI plane keeps its own rows and is not
+// migrated (main-line ruling B). The feature registry itself lives in
+// code (apps/api/src/feature-gates.ts) as the single source; this table
+// stores only per-tenant state overrides, so no feature_id CHECK is
+// duplicated here -- the service validates ids against the registry.
+// A missing row means "follow the registry factory state". States:
+// 'available' (usable), 'deferred' (delivered but not enabled for the
+// tenant; also the rollback-off state -- data is never deleted),
+// 'preview' (tenant administrators only).
+// ---------------------------------------------------------------------------
+
+export const FEATURE_GATE_STATES = ['available', 'deferred', 'preview'] as const;
+export type FeatureGateState = (typeof FEATURE_GATE_STATES)[number];
+
+export const tenantFeatureStates = pgTable('tenant_feature_states', {
+  tenantId: tenantId(),
+  featureId: text('feature_id').notNull(),
+  state: text().$type<FeatureGateState>().notNull(),
+  updatedBy: uuid('updated_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.featureId] }),
+  foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }),
+  foreignKey({ columns: [t.tenantId, t.updatedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  check('tenant_feature_states_state_check', sql`${t.state} IN ('available','deferred','preview')`),
 ]);

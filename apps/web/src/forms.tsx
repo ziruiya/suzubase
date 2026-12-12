@@ -132,7 +132,32 @@ export function defaultRecordValues(fields: Field[], timeZone: string): RecordDa
   return data;
 }
 
-export function displayValue(field: Field, value: string, timeZone: string, directory?: SelectorOptions) {
+/** N4 N1-16: render a zoned plain datetime ('YYYY-MM-DDTHH:MM:SS', as
+ * produced by inputValue) in the member's effective time format. The
+ * 24h rendering is byte-identical to the historical format. */
+export function formatZonedDateTime(local: string, timeFormat?: '12h' | '24h'): string {
+  const base = local.replace('T', ' ').replace(/^(\d{4})-(\d{2})-(\d{2})/, '$1/$2/$3');
+  if (timeFormat !== '12h') return base;
+  const match = /^(.* )([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/.exec(base);
+  if (!match) return base;
+  const hour = Number(match[2]);
+  const suffix = hour < 12 ? 'AM' : 'PM';
+  const hour12 = String(hour % 12 === 0 ? 12 : hour % 12).padStart(2, '0');
+  return `${match[1]}${hour12}:${match[3]}${match[4] ? ':' + match[4] : ''} ${suffix}`;
+}
+
+/** N4 N1-16: render a stored time-of-day ('HH:MM:SS') in 12h form. */
+export function formatTimeOfDay(value: string, timeFormat?: '12h' | '24h'): string {
+  if (timeFormat !== '12h') return value;
+  const match = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/.exec(value);
+  if (!match) return value;
+  const hour = Number(match[1]);
+  const suffix = hour < 12 ? 'AM' : 'PM';
+  const hour12 = String(hour % 12 === 0 ? 12 : hour % 12).padStart(2, '0');
+  return `${hour12}:${match[2]}${match[3] ? ':' + match[3] : ''} ${suffix}`;
+}
+
+export function displayValue(field: Field, value: string, timeZone: string, directory?: SelectorOptions, timeFormat?: '12h' | '24h') {
   if (directoryType(field.type)) {
     const option = directory?.[field.type].find(({ id }) => id === value);
     return option ? option.name + (option.disabled ? translateMessage('f1cInactive') : '') : value;
@@ -147,7 +172,8 @@ export function displayValue(field: Field, value: string, timeZone: string, dire
     }).join(', ');
   }
   if (field.type === 'date') return value.slice(0, 10).replaceAll('-', '/');
-  if (field.type === 'datetime') return inputValue(field, value, timeZone).replace('T', ' ').replace(/^(\d{4})-(\d{2})-(\d{2})/, '$1/$2/$3');
+  if (field.type === 'datetime') return formatZonedDateTime(inputValue(field, value, timeZone), timeFormat);
+  if (field.type === 'time') return formatTimeOfDay(value, timeFormat);
   if (field.type === 'attachment') return parseArray(value).length ? translateMessage('f1cAttachmentCount', { count: parseArray(value).length }) : '';
   return value;
 }
@@ -193,7 +219,7 @@ export function RuntimeField({
     onPending(next.map(({ file }) => file.name));
   }
   const id = controlId ?? 'field-' + field.fieldId;
-  if (!field.editable) return <output id={id}>{value ? displayValue(field, value, session.profile.timeZone, directory) : '—'}
+  if (!field.editable) return <output id={id}>{value ? displayValue(field, value, session.profile.timeZone, directory, session.profile.timeFormat) : '—'}
     {field.type === 'attachment' && app.thumbnailsEnabled !== false &&
       <AttachmentThumbs appId={app.id} field={field} value={value} session={session} />}</output>;
   if (directoryType(field.type)) {

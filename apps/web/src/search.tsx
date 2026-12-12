@@ -1,6 +1,6 @@
 import { useLanguage } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, message, type AppSummary, type Session } from './api';
+import { api, memberHourCycle, message, type AppSummary, type Session } from './api';
 
 interface SearchSegment { text: string; hit: boolean }
 interface SearchSource {
@@ -43,7 +43,7 @@ export function GlobalSearchPage({ session, initial, onOpen, back }: {
 }) {
   const { language, t } = useLanguage();
   const formatDate = (value: string) => new Date(value).toLocaleString(language === 'zh' ? 'zh-CN' : 'ja-JP',
-    { timeZone: session.profile.timeZone });
+    { timeZone: session.profile.timeZone, hourCycle: memberHourCycle(session.profile.timeFormat) });
   const token = session.token;
   const [q, setQ] = useState(initial.q);
   const [type, setType] = useState('');

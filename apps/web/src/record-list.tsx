@@ -52,7 +52,7 @@ export function RecordList({ app, session, view: selectedView, items, directory,
     const value = record.data[field.fieldId];
     if (field.table) return value ? value + ' ' + t('viewRows') : '—';
     if (field.lookup) return record.data[field.lookup.localKeyFieldId] ? lookupDisplay(field, record.data) : '—';
-    return value ? displayValue(field, value, session.profile.timeZone, directory) : '—';
+    return value ? displayValue(field, value, session.profile.timeZone, directory, session.profile.timeFormat) : '—';
   }
 
   return <section aria-label={selectedView?.list ? t('viewRecords') : t('r4Records')} className={selectedView?.list ? 'record-grid designed-list' : 'record-grid'}>{items.map((record) =>

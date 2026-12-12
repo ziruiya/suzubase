@@ -245,7 +245,10 @@ export function installRequestMetering(instance: MeteringHost, sessionSecret: st
   });
   const timer = setInterval(() => { void flushRequestMeters(); }, FLUSH_INTERVAL_MS);
   timer.unref();
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-    process.once(signal, () => { void flushRequestMeters(); });
-  }
+  // N4 HYG-F1: no signal listeners here. A flush-only SIGTERM/SIGINT
+  // listener suppresses the default termination and the process then
+  // never exits (the hygiene batch root-caused SEG3-HANG to exactly
+  // this). Shutdown is owned by the process bootstrap (main.ts): it
+  // closes the HTTP server first, then awaits flushRequestMeters()
+  // under a hard deadline before exiting.
 }
