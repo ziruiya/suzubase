@@ -1,0 +1,27 @@
+candidate: 487cf46f9ea495c6834182d727ccf11bbbe96005 | rerun: gate1-openapi | started: 2026-12-12T22:24:33Z
+✖ GF-11 Gate 1 OpenAPI documents live request, query, and response contracts (167.333185ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 251.722652
+
+✖ failing tests:
+
+test at packages/db/test/gate1-openapi.test.cjs:4:1
+✖ GF-11 Gate 1 OpenAPI documents live request, query, and response contracts (167.333185ms)
+  AssertionError [ERR_ASSERTION]: get /people/files/{fileId}
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/packages/db/test/gate1-openapi.test.cjs:16:14)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

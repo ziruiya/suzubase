@@ -1,0 +1,10 @@
+candidate: 487cf46f9ea495c6834182d727ccf11bbbe96005 | rerun2 (aligned env: default attachments root + worker up + vapid on api) b2g-push-ui | started: 2026-12-12T22:31:26Z
+✔ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (20505.770987ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 21235.749895

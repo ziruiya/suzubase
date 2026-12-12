@@ -1,0 +1,14 @@
+candidate: 487cf46f9ea495c6834182d727ccf11bbbe96005 | rerun2 (aligned env: default attachments root + worker up + vapid on api) batch3c-performance | started: 2026-12-12T22:30:04Z
+✔ B3C W3-01 performance surface: admin only, honest empty shape for a fresh tenant (1686.615262ms)
+✔ B3C W3-02 metering: durations flush with the counters and agree exactly (X-W8 cross-check) (10535.457963ms)
+✔ B3C W3-03 performance surface: seeded aggregates, distribution and hints (694.838294ms)
+✔ B3C W3-04 rollup: watermark build is exactly-once and reads never double-count (67461.115122ms)
+✔ B3C W3-05 platform host endpoint: fail-closed 404 while no ops token is configured (917.996196ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 81422.82692
