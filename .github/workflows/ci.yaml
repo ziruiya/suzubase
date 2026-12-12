@@ -60,6 +60,10 @@ jobs:
           echo $! > "$RUNNER_TEMP/suzubase-api.pid"
           curl --retry 12 --retry-all-errors --retry-delay 1 -fsS "$TEST_API_URL/health"
       - name: Integration tests
+        env:
+          # B2A-P3-3: the XS2-12 API-log secret scan is a standing
+          # assertion; point it at the log captured above.
+          TEST_API_LOG: ${{ runner.temp }}/suzubase-api.log
         run: pnpm test
       - name: Audit integrity (post-suite database)
         run: node tools/audit/audit-integrity.mjs --sample 20

@@ -20,6 +20,19 @@ const DAILY_RETENTION_DAYS = 400;
 // BATCH3-C X-W3 (U3-08 frozen retention): duration minute rows live
 // 7 days, duration hourly aggregates 90 days.
 const DURATION_MINUTE_RETENTION_MS = 7 * 24 * 3_600_000;
+// Hygiene batch (B3C-P3-1): each cycle also rescans this window below
+// the watermark and REPLACES those hours' aggregates with the current
+// minute-row sums. A minute row flushed after its hour was already
+// aggregated (the flush interval straddling the hour boundary) used
+// to fall outside both sides of the performance read split and was
+// never counted; the rescan folds it in. Replace semantics keep the
+// invariant: an hour's hourly row always equals the sum of its
+// retained minute rows, so re-running can never double-count. The
+// window (2h) dwarfs the 15s flush interval; a row delayed longer
+// than that cannot exist while the API process lives (its pending
+// counters are in memory), and process death loses pending counters
+// outright -- the metering module's documented semantics, unchanged.
+const DURATION_ROLLUP_RESCAN_MS = 2 * 3_600_000;
 const DURATION_HOURLY_RETENTION_MS = 90 * 24 * 3_600_000;
 
 async function rollupTenant(tenantId: string, userId: string, now: Date): Promise<void> {
@@ -114,7 +127,8 @@ interface DurationMinuteRow {
  * hour strictly before the watermark in app_request_duration_state
  * has been aggregated. Aggregation runs in JS because the histogram
  * buckets need element-wise sums; the per-cycle volume is bounded
- * (one tenant's newly closed hours).
+ * (one tenant's newly closed hours plus the B3C-P3-1 rescan window
+ * below the watermark, whose hours are re-derived by replacement).
  */
 async function rollupDurationsTx(
   tx: TenantTransaction, tenantId: string, now: Date,
@@ -132,11 +146,12 @@ async function rollupDurationsTx(
     `) as unknown as { rows: { first_hour: Date | string | null }[] };
     watermark = firstResult.rows[0]?.first_hour ? new Date(firstResult.rows[0].first_hour) : horizon;
   }
-  if (watermark < horizon) {
+  if (watermark <= horizon) {
+    const rescanStart = new Date(watermark.getTime() - DURATION_ROLLUP_RESCAN_MS);
     const minuteResult = await tx.execute(sql`
       SELECT attribution, app_id, bucket_start, total, succeeded, failed, throttled, total_ms, max_ms, buckets
       FROM app_request_duration_minute
-      WHERE bucket_start >= ${watermark.toISOString()}::timestamptz
+      WHERE bucket_start >= ${rescanStart.toISOString()}::timestamptz
         AND bucket_start < ${horizon.toISOString()}::timestamptz
       ORDER BY bucket_start
     `) as unknown as { rows: DurationMinuteRow[] };
@@ -162,9 +177,32 @@ async function rollupDurationsTx(
       row.buckets.forEach((value, index) => { aggregate.buckets[index] += BigInt(value); });
       hours.set(key, aggregate);
     }
+    const watermarkIso = watermark.toISOString();
     for (const [key, aggregate] of hours) {
       const [attribution, appId, hourIso] = key.split('|');
       const bucketValues = aggregate.buckets.map((value) => sql`${value.toString()}::bigint`);
+      if (hourIso < watermarkIso) {
+        // Rescan window: this hour was already aggregated. Replace
+        // its row with the current minute-row sums so a minute row
+        // flushed late is folded in exactly once (B3C-P3-1).
+        await tx.execute(sql`
+          INSERT INTO app_request_duration_hourly (tenant_id, attribution, app_id, bucket_start, total, succeeded, failed, throttled, total_ms, max_ms, buckets)
+          VALUES (${tenantId}::uuid, ${attribution}, ${appId}::uuid, ${hourIso}::timestamptz,
+            ${aggregate.total.toString()}::bigint, ${aggregate.succeeded.toString()}::bigint,
+            ${aggregate.failed.toString()}::bigint, ${aggregate.throttled.toString()}::bigint,
+            ${aggregate.totalMs.toString()}::bigint, ${aggregate.maxMs},
+            ARRAY[${sql.join(bucketValues, sql`, `)}]::bigint[])
+          ON CONFLICT (tenant_id, attribution, app_id, bucket_start) DO UPDATE SET
+            total = EXCLUDED.total,
+            succeeded = EXCLUDED.succeeded,
+            failed = EXCLUDED.failed,
+            throttled = EXCLUDED.throttled,
+            total_ms = EXCLUDED.total_ms,
+            max_ms = EXCLUDED.max_ms,
+            buckets = EXCLUDED.buckets
+        `);
+        continue;
+      }
       await tx.execute(sql`
         INSERT INTO app_request_duration_hourly (tenant_id, attribution, app_id, bucket_start, total, succeeded, failed, throttled, total_ms, max_ms, buckets)
         VALUES (${tenantId}::uuid, ${attribution}, ${appId}::uuid, ${hourIso}::timestamptz,

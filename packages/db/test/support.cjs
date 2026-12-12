@@ -89,4 +89,26 @@ async function publish(token, appId) {
   return expectRequest(201, `/apps/${appId}/publish`, { method: 'POST', token });
 }
 
-module.exports = { addField, configureRuntime, createApp, expectRequest, login, provision, publish, request };
+
+// Test hygiene (SEG3-HANG): a child spawned by a test file must never
+// outlive the file. A bare kill('SIGTERM') is fire-and-forget and is
+// NOT sufficient for the API: request-metering installs a flush-only
+// SIGTERM listener, so the API process survives SIGTERM and the file
+// process then hangs on the child handle (and the child leaks as an
+// orphan when the runner is killed). Await the exit, escalating to
+// SIGKILL after the grace period, so teardown is deterministic.
+async function stopChildProcess(child, graceMs = 5000) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise((resolvePromise) => child.once('exit', resolvePromise));
+  child.kill('SIGTERM');
+  const graceful = await Promise.race([
+    exited.then(() => true),
+    new Promise((resolvePromise) => setTimeout(() => resolvePromise(false), graceMs)),
+  ]);
+  if (!graceful) {
+    child.kill('SIGKILL');
+    await exited;
+  }
+}
+
+module.exports = { addField, configureRuntime, createApp, expectRequest, login, provision, publish, request, stopChildProcess };
