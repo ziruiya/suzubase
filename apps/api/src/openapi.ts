@@ -20,7 +20,7 @@ import { samlHttp } from './saml';
 import { secureAccessHttp } from './secure-access';
 import { basicGateHttp } from './basic-gate-admin';
 import { brandingHttp } from './branding';
-import { statisticsHttp } from './statistics';
+import { performanceHttp, statisticsHttp } from './statistics';
 import { governanceHttp } from './governance';
 import { siemHttp } from './siem';
 import { aiHttp } from './ai';
@@ -72,7 +72,16 @@ const recordAction = z.object({
   })),
 });
 const announcement = z.object({
-  tenantId: id, id, title: text, body: text, pinned: flag, createdBy: id, createdAt: timestamp, updatedAt: timestamp,
+  tenantId: id, id, kind: z.enum(['announcement', 'todo']), title: text, body: text, pinned: flag, createdBy: id, createdAt: timestamp, updatedAt: timestamp,
+});
+const displayTarget = z.object({
+  principalKind: z.enum(['user', 'group', 'organization']), principalId: id, includeDescendants: flag,
+});
+const displayTargetsReply = z.object({ itemKind: z.enum(['app', 'space', 'announcement']), itemId: id, targets: z.array(displayTarget) });
+const displayTargetsOverview = z.object({
+  apps: z.array(z.object({ id, name: text, targets: z.array(displayTarget) })),
+  spaces: z.array(z.object({ id, name: text, targets: z.array(displayTarget) })),
+  announcements: z.array(z.object({ id, title: text, kind: z.enum(['announcement', 'todo']), targets: z.array(displayTarget) })),
 });
 const templateInfo = z.object({
   id: text, name: text, category: text, description: text, creates: z.array(text),
@@ -703,6 +712,17 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     delete: { reply: result('deleted'), description: 'Tenant administrators only.' },
   },
   '/work-inbox': { get: { reply: workInbox } },
+  '/portal-display-targets': {
+    get: { reply: displayTargetsOverview, description: 'BATCH3-C X-W1: portal display targets overview (tenant administrators only). An item with an empty target list is visible to everyone.' },
+    put: { body: portalHttp.displayTargetInput, reply: displayTargetsReply, description: 'Tenant administrators only. Replaces the audience of one portal item; audited as portal.display_target.update.' },
+  },
+  '/portal-display-targets/item': {
+    get: { query: portalHttp.displayTargetQuery, reply: displayTargetsReply, description: 'Tenant administrators only.' },
+  },
+  '/tenant/performance': { get: { query: performanceHttp.query, reply: performanceHttp.reply,
+    description: 'BATCH3-C X-W3: tenant performance surface (tenant administrators only) over the X-W8 metering store extended with response durations: minute buckets retained 7 days, hourly aggregates 90 days, split by the rollup watermark. loadIndex is the official parallel-processing equivalent (total response seconds per window second).' } },
+  '/platform/performance/host': { get: { reply: z.looseObject({ sampledAt: timestamp, cpuPercent: z.number().nullable(), memoryUsedPercent: z.number().nullable(), loadAverage: z.array(z.number()).nullable() }),
+    description: 'Platform operations only: guarded by the SUZUBASE_PLATFORM_OPS_TOKEN environment token; answers 404 when the token is not configured or does not match. Host CPU / memory never appear on tenant surfaces.' } },
   '/search/global': { get: { query: searchHttp.globalQuery, reply: searchHttp.globalReply } },
   '/search/admin/status': { get: { reply: searchHttp.statusReply, description: 'Tenant administrators only.' } },
   '/search/admin/reprojection-tasks': { get: { reply: searchHttp.reprojectionTasksReply, description: 'Tenant administrators only. Recent search reprojection tasks (O4): a task is DONE only after its reprojection has actually been applied by the indexer.' } },

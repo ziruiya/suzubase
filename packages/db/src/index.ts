@@ -24,6 +24,8 @@ export {
   scimConnectors, scimTokens, scimUsers, memberLocalLoginInvitations,
   organizationReservations, tenantBrandingAssets, mailSendFailures, tenantMailConfigs, type OrganizationReservationStatus, type OrganizationReservationOperation, type OrganizationReservationBaseline,
   appRequestCountersMinute, appRequestCountersHourly, appRequestCountersDaily, statisticsMeteringState, NO_APP_ID, type RequestAttribution,
+  portalDisplayTargets, type PortalDisplayItemKind, type PortalDisplayPrincipalKind,
+  appRequestDurationMinute, appRequestDurationHourly, appRequestDurationState,
   governanceRules, governanceRuleExemptions, governanceCodeApprovals, governanceRuns, governanceAppSnapshots, governanceWeeklySnapshots, governanceViolations, governanceViolationEvents, type GovernanceSeverity, type GovernanceRunStatus, type GovernanceViolationStatus,
   siemDestinations, siemDestinationState, siemDeliveries, siemPullTokens, type SiemDestinationKind, type SiemDeliveryPolicy, type SiemDeliveryStatus, type SiemDestinationFilter, type SiemRedactionPolicy,
   tenantAiSettings, aiProviderKeys, aiFeatureSettings, aiUsageEvents, aiUsageDaily, aiProposals, aiReviewRuns, aiAnalysisRuns, aiThreadSummaries, AI_FEATURE_IDS, type AiFeatureId, type AiProposalItem, type AiReviewItem, type AiReviewStats, type AiAnalysisAction,

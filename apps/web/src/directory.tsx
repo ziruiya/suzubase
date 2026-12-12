@@ -4,6 +4,7 @@ import { api, appPath, ApiError, json, message, type Session } from './api';
 import { PasswordPolicyPanel } from './password-policy';
 import { BrandingPanel } from './branding-settings';
 import { GovernancePanel } from './governance-settings';
+import { PerformancePanel } from './performance-panel';
 import { SiemPanel } from './siem-settings';
 import { AiPanel } from './ai-settings';
 import { SamlPanel } from './saml';
@@ -212,6 +213,7 @@ const directoryTabs = {
   "Governance": 'b2dGovernance',
   "SIEM": 'b2eSiem',
   "AI": 'b3aTitle',
+  "Performance": 'b3cPerformance',
   "Tenant settings": 'f1TenantSettings',
 } as const;
 
@@ -486,6 +488,7 @@ export function Directory({ session, back }: { session: Session; back: () => voi
       {tab === 'Governance' && <GovernancePanel session={session} />}
       {tab === 'SIEM' && <SiemPanel session={session} />}
       {tab === 'AI' && <AiPanel session={session} />}
+      {tab === 'Performance' && <PerformancePanel session={session} />}
       {tab === 'Tenant settings' && <Form onSubmit={(data) => mutate('settings', 'PUT', {
         timeZone: data.get('timeZone'), localDrafts: data.has('localDrafts'), allowAppCreation: data.has('allowAppCreation'),
         notificationEmailDisabled: data.has('notificationEmailDisabled'), systemLanguage: data.get('systemLanguage'),

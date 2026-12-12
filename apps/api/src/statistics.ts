@@ -15,11 +15,12 @@
 //     presenting an undercount as a complete day.
 // The X-W2 governance analyzer consumes THIS service in-process; it
 // never calls the public endpoints and never builds its own counters.
-import { Controller, Get, Injectable, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, ForbiddenException, Get, Injectable, Query, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import {
   and, apiTokens, appCustomizationResources, appGroups, appRequestCountersDaily,
-  appRequestCountersHourly, appRequestCountersMinute, appWebhookConfigs, apps, eq, files,
+  appRequestCountersHourly, appRequestCountersMinute, appRequestDurationHourly,
+  appRequestDurationMinute, appRequestDurationState, appWebhookConfigs, apps, eq, files,
   groupMembers, guestMemberships, inArray, isNull, organizations, records, spaceMembers,
   spaces, sql, statisticsMeteringState, tenantMembers, tenants, users, withTenantTransaction,
   type TenantContext, type TenantTransaction,
@@ -29,6 +30,7 @@ import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { parseInput } from './validation';
 import { dayWindowUtc } from './statistics-time';
+import { DURATION_BUCKET_BOUNDS_MS } from './request-metering';
 
 const person = z.object({ code: z.string().nullable(), name: z.string() }).nullable();
 const statisticsMeta = z.object({
@@ -88,6 +90,53 @@ export const statisticsHttp = {
     })),
   }),
 };
+
+const performanceHint = z.object({
+  code: z.enum(['slow-app', 'failing-app', 'high-p95', 'dominant-app']),
+  appId: z.string().nullable(),
+  appName: z.string().nullable(),
+  values: z.record(z.string(), z.union([z.string(), z.number()])),
+});
+
+export const performanceHttp = {
+  query: z.object({
+    from: z.string().datetime().optional(),
+    to: z.string().datetime().optional(),
+    granularity: z.enum(['minute', 'hour']).optional(),
+  }),
+  reply: z.object({
+    meta: z.object({
+      asOf: z.string(),
+      timeZone: z.string(),
+      meteringCoverageStart: z.string().nullable(),
+      meteringStatus: z.enum(['ok', 'partial', 'unknown']),
+      durationWatermark: z.string().nullable(),
+      granularity: z.enum(['minute', 'hour']),
+      from: z.string(),
+      to: z.string(),
+    }),
+    series: z.array(z.object({
+      bucketStart: z.string(),
+      total: z.string(), succeeded: z.string(), failed: z.string(), throttled: z.string(),
+      avgMs: z.number(), maxMs: z.number(), loadIndex: z.number(),
+    })),
+    apps: z.array(z.object({
+      appId: z.string(), name: z.string(),
+      total: z.string(), succeeded: z.string(), failed: z.string(), throttled: z.string(),
+      failureRatePercent: z.number(), avgMs: z.number(), maxMs: z.number(),
+      p95Ms: z.number().nullable(), sharePercent: z.number(),
+    })),
+    distribution: z.object({
+      buckets: z.array(z.object({ upperBoundMs: z.number().nullable(), count: z.string() })),
+      total: z.string(), avgMs: z.number(), maxMs: z.number(),
+      p50Ms: z.number().nullable(), p90Ms: z.number().nullable(),
+      p95Ms: z.number().nullable(), p99Ms: z.number().nullable(),
+    }),
+    hints: z.array(performanceHint),
+  }),
+};
+
+export type PerformanceQuery = z.infer<typeof performanceHttp.query>;
 
 export type StatisticsQuery = z.infer<typeof statisticsHttp.query>;
 type MeteringStatus = 'ok' | 'partial' | 'unknown';
@@ -360,6 +409,216 @@ export class StatisticsService {
         };
       });
       return { statistics: meta, total, limit: query.limit, offset: query.offset, spaces: items };
+    });
+  }
+
+  /**
+   * BATCH3-C X-W3: the tenant performance surface. Reads ONLY the
+   * X-W8 metering store extended with durations (U3-08: no second
+   * statistics system): minute duration rows are retained 7 days,
+   * hourly aggregates 90 days, and the rollup watermark decides
+   * which store serves which part of the window so nothing is
+   * double-counted. Tenant administrators only -- CPU / memory of
+   * the host are platform operations data and never appear here.
+   */
+  async performance(context: TenantContext, query: PerformanceQuery) {
+    const now = new Date();
+    return withTenantTransaction(context, async (tx) => {
+      const [member] = await tx.select({
+        isAdmin: tenantMembers.isAdmin, disabledAt: tenantMembers.disabledAt,
+      }).from(tenantMembers).where(and(
+        eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId),
+      ));
+      if (!member?.isAdmin || member.disabledAt) throw new ForbiddenException('Tenant administrator required');
+      const { meta } = await this.meteringMeta(tx, context, now);
+      const to = query.to ? new Date(query.to) : now;
+      const from = query.from ? new Date(query.from) : new Date(to.getTime() - 24 * 3_600_000);
+      if (!(from < to) || to.getTime() - from.getTime() > 31 * 24 * 3_600_000) {
+        throw new BadRequestException('Invalid performance window');
+      }
+      const granularity = query.granularity ?? (to.getTime() - from.getTime() <= 6 * 3_600_000 ? 'minute' : 'hour');
+      const [durationState] = await tx.select({ hourWatermark: appRequestDurationState.hourWatermark })
+        .from(appRequestDurationState).where(eq(appRequestDurationState.tenantId, context.tenantId));
+      const watermark = durationState?.hourWatermark ? new Date(durationState.hourWatermark) : null;
+
+      interface DurationRow {
+        attribution: string; appId: string; bucketStart: Date | string;
+        total: bigint; succeeded: bigint; failed: bigint; throttled: bigint;
+        totalMs: bigint; maxMs: number; buckets: bigint[];
+      }
+      const rows: DurationRow[] = [];
+      const minuteRows = await tx.select().from(appRequestDurationMinute).where(and(
+        eq(appRequestDurationMinute.tenantId, context.tenantId),
+        sql`${appRequestDurationMinute.bucketStart} >= ${from.toISOString()}::timestamptz`,
+        sql`${appRequestDurationMinute.bucketStart} < ${to.toISOString()}::timestamptz`,
+        ...(watermark ? [sql`${appRequestDurationMinute.bucketStart} >= ${watermark.toISOString()}::timestamptz`] : []),
+      ));
+      rows.push(...minuteRows);
+      if (watermark) {
+        const hourlyRows = await tx.select().from(appRequestDurationHourly).where(and(
+          eq(appRequestDurationHourly.tenantId, context.tenantId),
+          sql`${appRequestDurationHourly.bucketStart} >= ${from.toISOString()}::timestamptz`,
+          sql`${appRequestDurationHourly.bucketStart} < ${to.toISOString()}::timestamptz`,
+          sql`${appRequestDurationHourly.bucketStart} < ${watermark.toISOString()}::timestamptz`,
+        ));
+        rows.push(...hourlyRows);
+      }
+
+      interface Aggregate {
+        total: bigint; succeeded: bigint; failed: bigint; throttled: bigint;
+        totalMs: bigint; maxMs: number; buckets: bigint[];
+      }
+      const empty = (): Aggregate => ({
+        total: 0n, succeeded: 0n, failed: 0n, throttled: 0n,
+        totalMs: 0n, maxMs: 0, buckets: new Array<bigint>(12).fill(0n),
+      });
+      const add = (target: Aggregate, row: DurationRow) => {
+        target.total += BigInt(row.total);
+        target.succeeded += BigInt(row.succeeded);
+        target.failed += BigInt(row.failed);
+        target.throttled += BigInt(row.throttled);
+        target.totalMs += BigInt(row.totalMs);
+        target.maxMs = Math.max(target.maxMs, Number(row.maxMs));
+        row.buckets.forEach((value, index) => { target.buckets[index] += BigInt(value); });
+      };
+      const bucketSeconds = granularity === 'minute' ? 60 : 3600;
+      const bucketOf = (date: Date) => {
+        const bucket = new Date(date);
+        if (granularity === 'hour') bucket.setUTCMinutes(0, 0, 0);
+        else bucket.setUTCSeconds(0, 0);
+        return bucket.toISOString();
+      };
+      const seriesMap = new Map<string, Aggregate>();
+      const appMap = new Map<string, Aggregate>();
+      const overall = empty();
+      for (const row of rows) {
+        const key = bucketOf(new Date(row.bucketStart));
+        const seriesAggregate = seriesMap.get(key) ?? empty();
+        add(seriesAggregate, row);
+        seriesMap.set(key, seriesAggregate);
+        add(overall, row);
+        if (row.attribution === 'app') {
+          const appAggregate = appMap.get(row.appId) ?? empty();
+          add(appAggregate, row);
+          appMap.set(row.appId, appAggregate);
+        }
+      }
+      const round2 = (value: number) => Math.round(value * 100) / 100;
+      const avgOf = (aggregate: Aggregate) => aggregate.total > 0n
+        ? round2(Number(aggregate.totalMs) / Number(aggregate.total)) : 0;
+      // Percentile estimate by linear interpolation inside the
+      // histogram bucket; the overflow bucket (>= 15000ms) has no
+      // upper bound, so a percentile landing there reports null.
+      const percentileOf = (aggregate: Aggregate, q: number): number | null => {
+        const total = Number(aggregate.total);
+        if (!total) return null;
+        const target = total * q;
+        let cumulative = 0;
+        for (let index = 0; index < aggregate.buckets.length; index += 1) {
+          const count = Number(aggregate.buckets[index]);
+          if (cumulative + count >= target) {
+            if (index >= DURATION_BUCKET_BOUNDS_MS.length) return null;
+            const lower = index === 0 ? 0 : DURATION_BUCKET_BOUNDS_MS[index - 1];
+            const upper = DURATION_BUCKET_BOUNDS_MS[index];
+            if (!count) return lower;
+            return round2(lower + ((target - cumulative) / count) * (upper - lower));
+          }
+          cumulative += count;
+        }
+        return null;
+      };
+      const series = [...seriesMap.entries()].sort(([a], [b]) => a.localeCompare(b))
+        .map(([bucketStart, aggregate]) => ({
+          bucketStart,
+          total: aggregate.total.toString(),
+          succeeded: aggregate.succeeded.toString(),
+          failed: aggregate.failed.toString(),
+          throttled: aggregate.throttled.toString(),
+          avgMs: avgOf(aggregate),
+          maxMs: aggregate.maxMs,
+          loadIndex: round2(Number(aggregate.totalMs) / 1000 / bucketSeconds),
+        }));
+      const appIds = [...appMap.keys()];
+      const nameRows = appIds.length ? await tx.select({ id: apps.id, name: apps.name }).from(apps)
+        .where(and(eq(apps.tenantId, context.tenantId), inArray(apps.id, appIds))) : [];
+      const names = new Map(nameRows.map((row) => [row.id, row.name]));
+      const overallTotal = Number(overall.total);
+      const appEntries = [...appMap.entries()].map(([appId, aggregate]) => ({
+        appId, aggregate,
+        name: names.get(appId) ?? appId,
+        totalNumber: Number(aggregate.total),
+      })).sort((a, b) => b.totalNumber - a.totalNumber);
+      const appViews = appEntries.map(({ appId, aggregate, name, totalNumber }) => ({
+        appId,
+        name,
+        total: aggregate.total.toString(),
+        succeeded: aggregate.succeeded.toString(),
+        failed: aggregate.failed.toString(),
+        throttled: aggregate.throttled.toString(),
+        failureRatePercent: totalNumber
+          ? round2((Number(aggregate.failed) + Number(aggregate.throttled)) / totalNumber * 100) : 0,
+        avgMs: avgOf(aggregate),
+        maxMs: aggregate.maxMs,
+        p95Ms: percentileOf(aggregate, 0.95),
+        sharePercent: overallTotal ? round2(totalNumber / overallTotal * 100) : 0,
+      }));
+      const distribution = {
+        buckets: overall.buckets.map((count, index) => ({
+          upperBoundMs: index < DURATION_BUCKET_BOUNDS_MS.length
+            ? DURATION_BUCKET_BOUNDS_MS[index] : null,
+          count: count.toString(),
+        })),
+        total: overall.total.toString(),
+        avgMs: avgOf(overall),
+        maxMs: overall.maxMs,
+        p50Ms: percentileOf(overall, 0.5),
+        p90Ms: percentileOf(overall, 0.9),
+        p95Ms: percentileOf(overall, 0.95),
+        p99Ms: percentileOf(overall, 0.99),
+      };
+      // Performance hints: a small deterministic rule set over the
+      // measured aggregates (thresholds documented in
+      // docs/performance.md). Every hint carries the measured values
+      // it fired on; nothing here is generated or speculative.
+      const hints: z.infer<typeof performanceHint>[] = [];
+      for (const view of appViews) {
+        const totalNumber = Number(view.total);
+        if (totalNumber >= 30 && view.avgMs >= 1000) {
+          hints.push({
+            code: 'slow-app', appId: view.appId, appName: view.name,
+            values: { avgMs: view.avgMs, requests: view.total },
+          });
+        }
+        if (totalNumber >= 30 && view.failureRatePercent >= 5) {
+          hints.push({
+            code: 'failing-app', appId: view.appId, appName: view.name,
+            values: { failureRatePercent: view.failureRatePercent, requests: view.total },
+          });
+        }
+        if (totalNumber >= 30 && view.p95Ms !== null && view.p95Ms >= 2500) {
+          hints.push({
+            code: 'high-p95', appId: view.appId, appName: view.name,
+            values: { p95Ms: view.p95Ms, requests: view.total },
+          });
+        }
+        if (view.sharePercent >= 50 && view.avgMs >= 500) {
+          hints.push({
+            code: 'dominant-app', appId: view.appId, appName: view.name,
+            values: { sharePercent: view.sharePercent, avgMs: view.avgMs },
+          });
+        }
+      }
+      return {
+        meta: {
+          asOf: now.toISOString(),
+          timeZone: meta.timeZone,
+          meteringCoverageStart: meta.meteringCoverageStart,
+          meteringStatus: meta.meteringStatus,
+          durationWatermark: watermark?.toISOString() ?? null,
+          granularity, from: from.toISOString(), to: to.toISOString(),
+        },
+        series, apps: appViews, distribution, hints,
+      };
     });
   }
 }

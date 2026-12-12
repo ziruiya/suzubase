@@ -41,7 +41,7 @@ test('all Drizzle migrations run from an empty PostgreSQL database and can be re
       ORDER BY c.relname
     `);
     assert.deepEqual(rows.map(({ relname }) => relname), [
-      'ai_analysis_runs', 'ai_feature_settings', 'ai_proposals', 'ai_provider_keys', 'ai_review_runs', 'ai_thread_summaries', 'ai_usage_daily', 'ai_usage_events', 'api_tokens', 'app_counters', 'app_customization_resource_versions', 'app_customization_resources', 'app_favorites', 'app_groups', 'app_purge_task_files', 'app_purge_tasks', 'app_request_counters_daily', 'app_request_counters_hourly', 'app_request_counters_minute', 'app_versions', 'app_webhook_configs', 'apps', 'auto_number_counters',
+      'ai_analysis_runs', 'ai_feature_settings', 'ai_proposals', 'ai_provider_keys', 'ai_review_runs', 'ai_thread_summaries', 'ai_usage_daily', 'ai_usage_events', 'api_tokens', 'app_counters', 'app_customization_resource_versions', 'app_customization_resources', 'app_favorites', 'app_groups', 'app_purge_task_files', 'app_purge_tasks', 'app_request_counters_daily', 'app_request_counters_hourly', 'app_request_counters_minute', 'app_request_duration_hourly', 'app_request_duration_minute', 'app_request_duration_state', 'app_versions', 'app_webhook_configs', 'apps', 'auto_number_counters',
       'automation_audit_events', 'automation_cadence_plans', 'automation_cadence_slots', 'automation_date_backfills', 'automation_grants', 'automation_problem_chains', 'automation_rule_versions', 'automation_rules',
       'automation_run_actions', 'automation_runs', 'automation_schedules', 'automation_webhook_attempts', 'automation_webhook_deliveries', 'automation_webhook_endpoints',
       'bulk_delete_tasks', 'chart_snapshots', 'comment_mentions', 'csv_import_mappings', 'csv_jobs', 'deployment_instance', 'directory_csv_jobs', 'directory_tokens', 'export_jobs',
@@ -49,7 +49,7 @@ test('all Drizzle migrations run from an empty PostgreSQL database and can be re
       'issued_auto_numbers', 'login_credentials', 'login_events', 'mail_send_failures', 'member_groups', 'member_local_login_invitations', 'member_transfer_exceptions',
       'migration_audit_log', 'migration_tokens', 'notifications', 'oauth_authorization_codes', 'oauth_clients', 'oauth_consent_transactions', 'oauth_grants',
       'oauth_tokens', 'organization_reservations', 'organizations', 'outbox', 'password_history', 'permission_audit', 'portal_audit_events',
-      'portal_versions', 'portals', 'record_categories', 'record_comments', 'record_create_keys', 'record_events', 'record_references',
+      'portal_display_targets', 'portal_versions', 'portals', 'record_categories', 'record_comments', 'record_create_keys', 'record_events', 'record_references',
       'record_search_values', 'record_table_rows', 'record_unique_values', 'record_workflow_state', 'records', 'runtime_indexes', 'saml_authn_requests',
       'saml_identity_links', 'saml_login_handoffs', 'sample_site', 'scim_connectors', 'scim_tokens', 'scim_users', 'search_documents', 'search_index_outbox',
       'search_index_state', 'search_reprojection_tasks', 'siem_deliveries', 'siem_destination_state', 'siem_destinations', 'siem_pull_tokens', 'space_audit_events', 'space_covers', 'space_file_cleanup_tasks', 'space_files',
