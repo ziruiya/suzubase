@@ -1,0 +1,10 @@
+candidate: PRE-COMMIT working tree (base ab91ae9) | started: 2026-12-12T21:36:09Z | phase: browser-smoke-rerun4
+✔ B4-UI people surface: follow, message, notice round trip, post/comment/like, gate switch (7004.138549ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7280.399189

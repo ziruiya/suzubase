@@ -12,6 +12,7 @@ import { removeDrafts } from './drafts';
 import { displayValue, normalizeInForm, RecordEditor, RecordValues, RuntimeField } from './forms';
 import { useSelectorOptions } from './selector-options';
 import { NotificationCenter, useDesktopNotifications, useUnread } from './notification-center';
+import { PeoplePage, type PeopleTarget } from './people';
 import { AttachmentThumbs } from './thumbs';
 import { Turnstile, sampleInfo, type SampleInfo } from './turnstile';
 import { SampleWatermark } from './watermark';
@@ -799,6 +800,9 @@ function Root() {
   const [portalAdmin, setPortalAdmin] = useState(false);
   const [notifyAdmin, setNotifyAdmin] = useState(false);
   const [globalSearch, setGlobalSearch] = useState<{ q: string; appId?: string }>();
+  const [peopleOpen, setPeopleOpen] = useState(false);
+  const [peopleTarget, setPeopleTarget] = useState<PeopleTarget>();
+  const [peopleUsable, setPeopleUsable] = useState(false);
   const [conditionSearch, setConditionSearch] = useState(false);
   const [importsOpen, setImportsOpen] = useState(false);
   const [notice, setNotice] = useState(() => samlFailed ? t('w3SsoFailed') : '');
@@ -813,6 +817,20 @@ function Root() {
     if (session && noticeLink) setNotificationOpen(true);
   }, [session, noticeLink]);
   const openNotificationCenter = useCallback(() => setNotificationOpen(true), []);
+  // Batch 4: the People entry point exists only while the tenant's
+  // xc-people-messages gate leaves the feature usable; when the gate
+  // is switched off the button disappears and an open People surface
+  // closes (the data itself is retained on the API side).
+  useEffect(() => {
+    if (!session) { setPeopleUsable(false); return; }
+    void api<{ features: { id: string; usable: boolean }[] }>('/tenant/feature-gates/availability', session.token)
+      .then((result) => {
+        const usable = result.features.some((feature) => feature.id === 'xc-people-messages' && feature.usable);
+        setPeopleUsable(usable);
+        if (!usable) setPeopleOpen(false);
+      })
+      .catch(() => setPeopleUsable(false));
+  }, [session]);
   const unread = useUnread(session?.token);
   useDesktopNotifications(session?.token, openNotificationCenter);
   useEffect(() => {
@@ -855,7 +873,7 @@ function Root() {
   return session ? <>
     {session.profile.sampleGuest && <SampleWatermark />}
     <header className="top"><div className="top-inner inline spread">
-      <TenantBrand tenantId={session.profile.tenantId} onHome={() => { setCurrent(undefined); setSpaceId(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); setGlobalSearch(undefined); }} />
+      <TenantBrand tenantId={session.profile.tenantId} onHome={() => { setCurrent(undefined); setSpaceId(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); setGlobalSearch(undefined); setPeopleOpen(false); }} />
       <form className="global-search-form" onSubmit={(event) => {
         event.preventDefault();
         const value = String(new FormData(event.currentTarget).get('q') ?? '').trim();
@@ -865,8 +883,12 @@ function Root() {
         <button type="submit" aria-label={t('f1SubmitSearch')}>{t('f1Search')}</button></form>
       <button type="button" onClick={() => { setConditionSearch(true); setGlobalSearch(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>{t('f1ConditionSearch')}</button>
       <div className="inline account">{(!current || notificationOpen || security || directory || portalAdmin || notifyAdmin || globalSearch || conditionSearch || oauthSearch) && <LanguageSwitcher />}<span>{session.profile.displayName ?? session.profile.email}</span>
+        {peopleUsable && <button type="button" aria-expanded={peopleOpen}
+          onClick={() => { setPeopleOpen(!peopleOpen); setPeopleTarget(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>
+          {t('xcPeople')}
+        </button>}
         <button type="button" aria-label={t('f1UnreadNotifications', { count: unread.count })} aria-expanded={notificationOpen}
-          onClick={() => { setNotificationOpen(!notificationOpen); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>
+          onClick={() => { setNotificationOpen(!notificationOpen); setPeopleOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>
           <span aria-hidden="true">🔔</span> {unread.count}
         </button>
         {session.profile.isAdmin && <>
@@ -889,7 +911,12 @@ function Root() {
       : notifyAdmin ? <NotificationAdmin session={session} back={() => setNotifyAdmin(false)}
         onJump={(appId, tab) => { setNotifyAdmin(false); setCurrent({ appId, settingsTab: tab }); }} />
       : portalAdmin ? <PortalManager session={session} back={() => setPortalAdmin(false)} />
-        : notificationOpen ? <NotificationCenter session={session} onRead={unread.reload} onOpen={(appId, recordId) => {
+        : peopleOpen ? <PeoplePage session={session} initialTarget={peopleTarget} back={() => setPeopleOpen(false)} />
+        : notificationOpen ? <NotificationCenter session={session} onRead={unread.reload} onOpenPeople={(target) => {
+        setPeopleTarget(target);
+        setPeopleOpen(true);
+        setNotificationOpen(false);
+      }} onOpen={(appId, recordId) => {
         setCurrent({ appId, recordId });
         setSpaceId(undefined);
         setNotificationOpen(false);

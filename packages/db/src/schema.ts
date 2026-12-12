@@ -1387,7 +1387,7 @@ export const portalAuditEvents = pgTable('portal_audit_events', {
 export const notifications = pgTable('notifications', {
   tenantId: tenantId(),
   id: uuid().notNull().defaultRandom(),
-  sourceType: text('source_type').$type<'RECORD' | 'SYSTEM' | 'SPACE'>().notNull().default('RECORD'),
+  sourceType: text('source_type').$type<'RECORD' | 'SYSTEM' | 'SPACE' | 'PEOPLE'>().notNull().default('RECORD'),
   appId: uuid('app_id'),
   recordId: uuid('record_id'),
   eventId: uuid('event_id'),
@@ -3705,4 +3705,169 @@ export const externalAppFields = pgTable('external_app_fields', {
   foreignKey({ columns: [t.tenantId, t.appId], foreignColumns: [externalApps.tenantId, externalApps.appId] }),
   foreignKey({ columns: [t.tenantId, t.appId, t.fieldId], foreignColumns: [fields.tenantId, fields.appId, fields.fieldId] }),
   check('external_app_fields_external_type_check', sql`${t.externalType} IN ('text','number','date','datetime','boolean','select')`),
+]);
+
+// ---------------------------------------------------------------------------
+// Batch 4 (migration 0116): X-C1 People + X-C2 direct messages. The
+// people surface is tenant-level and person-owned: posts / comments /
+// likes / follows hang off tenant members, never off apps, spaces or
+// records (boundary vs space topics, portal announcements and record
+// comments is written in docs/people-messages.md). Direct messages are
+// strictly 1-to-1; deletion is single-sided via people_message_hides
+// (the row hides the thread up to hidden_at for that member only).
+// Message attachments reuse the staged-file lifecycle shape of the
+// space domain but live in their own tables and storage namespace
+// (peopleAttachmentKey, version segment 3).
+// ---------------------------------------------------------------------------
+
+export const peoplePosts = pgTable('people_posts', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  authorId: uuid('author_id').notNull(),
+  body: text().notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  deletedAt: time('deleted_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.authorId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }).onDelete('cascade'),
+  index('people_posts_timeline_idx').on(t.tenantId, t.createdAt.desc(), t.id.desc()),
+  index('people_posts_author_idx').on(t.tenantId, t.authorId, t.createdAt.desc(), t.id.desc()),
+  check('people_posts_body_check', sql`char_length(${t.body}) BETWEEN 1 AND 4000`),
+]);
+
+export const peoplePostMentions = pgTable('people_post_mentions', {
+  tenantId: tenantId(),
+  postId: uuid('post_id').notNull(),
+  userId: uuid('user_id').notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.postId, t.userId] }),
+  foreignKey({ columns: [t.tenantId, t.postId], foreignColumns: [peoplePosts.tenantId, peoplePosts.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }).onDelete('cascade'),
+]);
+
+export const peopleComments = pgTable('people_comments', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  postId: uuid('post_id').notNull(),
+  authorId: uuid('author_id').notNull(),
+  body: text().notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  deletedAt: time('deleted_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.postId], foreignColumns: [peoplePosts.tenantId, peoplePosts.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.authorId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }).onDelete('cascade'),
+  index('people_comments_post_idx').on(t.tenantId, t.postId, t.createdAt, t.id),
+  check('people_comments_body_check', sql`char_length(${t.body}) BETWEEN 1 AND 4000`),
+]);
+
+export const peopleCommentMentions = pgTable('people_comment_mentions', {
+  tenantId: tenantId(),
+  commentId: uuid('comment_id').notNull(),
+  userId: uuid('user_id').notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.commentId, t.userId] }),
+  foreignKey({ columns: [t.tenantId, t.commentId], foreignColumns: [peopleComments.tenantId, peopleComments.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }).onDelete('cascade'),
+]);
+
+export const peopleLikes = pgTable('people_likes', {
+  tenantId: tenantId(),
+  postId: uuid('post_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.postId, t.userId] }),
+  foreignKey({ columns: [t.tenantId, t.postId], foreignColumns: [peoplePosts.tenantId, peoplePosts.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }).onDelete('cascade'),
+]);
+
+export const peopleFollows = pgTable('people_follows', {
+  tenantId: tenantId(),
+  followerId: uuid('follower_id').notNull(),
+  followeeId: uuid('followee_id').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.followerId, t.followeeId] }),
+  foreignKey({ columns: [t.tenantId, t.followerId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.followeeId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }).onDelete('cascade'),
+  index('people_follows_followee_idx').on(t.tenantId, t.followeeId),
+  check('people_follows_no_self_check', sql`${t.followerId} <> ${t.followeeId}`),
+]);
+
+export const peopleFiles = pgTable('people_files', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  uploadedBy: uuid('uploaded_by').notNull(),
+  name: text().notNull(),
+  contentType: text('content_type').notNull(),
+  bytes: integer().notNull(),
+  sha256: text(),
+  state: fileState().notNull().default('TEMPORARY'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  deletedAt: time('deleted_at'),
+  purgedAt: time('purged_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.uploadedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }).onDelete('cascade'),
+]);
+
+export const peopleConversations = pgTable('people_conversations', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  userAId: uuid('user_a_id').notNull(),
+  userBId: uuid('user_b_id').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  lastMessageAt: time('last_message_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique('people_conversations_pair_unique').on(t.tenantId, t.userAId, t.userBId),
+  foreignKey({ columns: [t.tenantId, t.userAId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.userBId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }).onDelete('cascade'),
+  check('people_conversations_order_check', sql`${t.userAId} < ${t.userBId}`),
+]);
+
+export const peopleMessages = pgTable('people_messages', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  conversationId: uuid('conversation_id').notNull(),
+  senderId: uuid('sender_id').notNull(),
+  body: text().notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.conversationId], foreignColumns: [peopleConversations.tenantId, peopleConversations.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.senderId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }).onDelete('cascade'),
+  index('people_messages_thread_idx').on(t.tenantId, t.conversationId, t.createdAt.desc(), t.id.desc()),
+  check('people_messages_body_check', sql`char_length(${t.body}) BETWEEN 1 AND 4000`),
+]);
+
+export const peopleMessageAttachments = pgTable('people_message_attachments', {
+  tenantId: tenantId(),
+  fileId: uuid('file_id').notNull(),
+  conversationId: uuid('conversation_id'),
+  messageId: uuid('message_id'),
+  uploadedBy: uuid('uploaded_by').notNull(),
+  state: text().$type<'staged' | 'active' | 'released'>().notNull().default('staged'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  activatedAt: time('activated_at'),
+  releasedAt: time('released_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.fileId] }),
+  foreignKey({ columns: [t.tenantId, t.fileId], foreignColumns: [peopleFiles.tenantId, peopleFiles.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.conversationId], foreignColumns: [peopleConversations.tenantId, peopleConversations.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.messageId], foreignColumns: [peopleMessages.tenantId, peopleMessages.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.uploadedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }).onDelete('cascade'),
+  check('people_message_attachments_state_check', sql`${t.state} IN ('staged','active','released')`),
+]);
+
+export const peopleMessageHides = pgTable('people_message_hides', {
+  tenantId: tenantId(),
+  conversationId: uuid('conversation_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  hiddenAt: time('hidden_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.conversationId, t.userId] }),
+  foreignKey({ columns: [t.tenantId, t.conversationId], foreignColumns: [peopleConversations.tenantId, peopleConversations.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }).onDelete('cascade'),
 ]);

@@ -43,6 +43,13 @@ export const FEATURE_GATE_REGISTRY: readonly FeatureGateDefinition[] = [
   // X-W10 workflow diagram state names: frozen pending the upstream
   // release it depends on.
   { id: 'xw10-workflow-diagram-states', factoryState: 'deferred' },
+  // Batch 4: X-C1 People + X-C2 direct messages share ONE gate entry
+  // (the kintone trial showed a single combined switch, "enable users
+  // and messages"). Factory state available mirrors the kintone
+  // factory-on shape; a tenant administrator may switch it off, which
+  // hides both surfaces and refuses their APIs while retaining all
+  // data (main-line freeze ruling, 2026-12-12).
+  { id: 'xc-people-messages', factoryState: 'available' },
 ];
 
 export function featureGateDefinition(featureId: string): FeatureGateDefinition | undefined {

@@ -43,6 +43,7 @@ import { guestHttp } from './guests';
 import { searchHttp } from './global-search';
 import { searchTokenHttp } from './search-tokens';
 import { pushHttp } from './push';
+import { peopleHttp } from './people';
 import { aggregateQueryInput, chartInput } from './chart-input';
 
 const id = identifier;
@@ -918,6 +919,37 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     post: { body: pushHttp.subscribeInput, reply: z.object({ subscription: pushHttp.subscriptionReply }), description: 'B2-G X-W6: register (or refresh) this browser Web Push subscription for the caller. Explicit opt-in only; subscriptions default off.' },
     delete: { body: pushHttp.unsubscribeInput, reply: pushHttp.unsubscribeReply, description: 'B2-G X-W6: remove the caller subscription for one endpoint.' },
   },
+  '/people/members': { get: { query: peopleHttp.pageQuery, reply: peopleHttp.membersReply,
+    description: 'Batch 4 X-C1: the member index (active human tenant members only; guests and deactivated members are not part of X-C). Feature-gated by xc-people-messages.' } },
+  '/people/users/{userId}': { get: { query: peopleHttp.pageQuery, reply: peopleHttp.pageReply,
+    description: 'Batch 4 X-C1: one member page -- directory profile fields, the caller follow state and the member post stream (newest first). Deactivated members answer 404 (surface frozen, data retained).' } },
+  '/people/posts': { post: { body: peopleHttp.postInput, reply: peopleHttp.postReply, status: 201,
+    description: 'Batch 4 X-C1: publish a post. Posts have no visibility scoping and no edit path; mentions arrive through the notification center.' } },
+  '/people/posts/{postId}': { delete: { reply: peopleHttp.deletedReply,
+    description: 'Batch 4 X-C1: soft-delete a post (author only).' } },
+  '/people/posts/{postId}/comments': { post: { body: peopleHttp.commentInput, reply: peopleHttp.commentReply, status: 201,
+    description: 'Batch 4 X-C1: comment on a post; the post author and mentioned members are notified through the center.' } },
+  '/people/posts/{postId}/comments/{commentId}': { delete: { reply: peopleHttp.deletedReply,
+    description: 'Batch 4 X-C1: soft-delete a comment (comment author only).' } },
+  '/people/posts/{postId}/like': {
+    put: { reply: peopleHttp.likeReply, description: 'Batch 4 X-C1: like a post (idempotent); the author is notified once.' },
+    delete: { reply: peopleHttp.likeReply, description: 'Batch 4 X-C1: remove a like (idempotent).' } },
+  '/people/posts/{postId}/likes': { get: { query: peopleHttp.pageQuery, reply: peopleHttp.likesReply,
+    description: 'Batch 4 X-C1: the liker list of a post.' } },
+  '/people/follows/{userId}': {
+    put: { reply: peopleHttp.followReply, description: 'Batch 4 X-C1: follow a member (free follow, no approval state; idempotent). The followed member is notified once.' },
+    delete: { reply: peopleHttp.followReply, description: 'Batch 4 X-C1: unfollow a member (idempotent).' } },
+  '/people/messages/{userId}': {
+    get: { query: peopleHttp.threadQuery, reply: peopleHttp.threadReply,
+      description: 'Batch 4 X-C2: the caller side of the 1-to-1 thread with one member (newest first). A deactivated peer keeps the history readable and answers canSend=false. There is no administrator read surface for message bodies.' },
+    post: { body: peopleHttp.messageInput, reply: peopleHttp.messageReply, status: 201,
+      description: 'Batch 4 X-C2: send a direct message, optionally activating staged people files onto it. The recipient is notified through the center; no email is ever sent.' },
+    delete: { reply: peopleHttp.hiddenReply,
+      description: 'Batch 4 X-C2: delete the thread on the caller side only (single-sided hide); the peer keeps everything and a new message lifts the hide.' } },
+  '/people/files': { post: { body: z.unknown(), reply: peopleHttp.fileReply, status: 201,
+    description: 'Batch 4 X-C2: stage one message attachment (raw binary body, name/type as query parameters; the space-domain staged lifecycle in the people domain).' } },
+  '/people/files/{fileId}': { get: { reply: z.unknown(),
+    description: 'Batch 4 X-C2: download a people file (the uploader while staged, or a participant of the conversation it is attached to).' } },
   '/notifications/read-all': { post: { query: notificationHttp.appFilter, reply: result('read') } },
   '/notifications/system/deliver': { post: {
     body: systemNotificationHttp.systemNotificationInput,

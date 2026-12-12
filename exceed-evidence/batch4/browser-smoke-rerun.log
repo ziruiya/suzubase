@@ -1,0 +1,25 @@
+candidate: PRE-COMMIT working tree (base ab91ae9) | started: 2026-12-12T21:32:24Z | phase: browser-smoke-rerun
+✖ B4-UI people surface: follow, message, notice round trip, post/comment/like, gate switch (3162.499995ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3608.65589
+
+✖ failing tests:
+
+test at test/browser/batch4-people.test.cjs:23:1
+✖ B4-UI people surface: follow, message, notice round trip, post/comment/like, gate switch (3162.499995ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: '戻る' }) resolved to 2 elements:
+      1) <button type="button">戻る</button> aka getByRole('button', { name: '戻る' }).first()
+      2) <button type="button">戻る</button> aka getByRole('button', { name: '戻る' }).nth(1)
+  
+  Call log:
+    - waiting for getByRole('button', { name: '戻る' })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/batch4-people.test.cjs:48:53) {
+    log: [ "  - waiting for getByRole('button', { name: '戻る' })" ]
+  }
