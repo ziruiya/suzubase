@@ -23,6 +23,7 @@ import { TenantAdminService } from './tenant-admin';
 import { rollupStatistics } from './statistics-rollup';
 import { processGovernance } from './governance-worker';
 import { processSiem } from './siem-worker';
+import { processAiUsageRetention } from './ai';
 
 function configuredInteger(name: string, fallback: number) {
   const value = Number(process.env[name] ?? fallback);
@@ -175,6 +176,10 @@ async function main() {
       // B2-D X-W2: governance analysis (queued manual runs, the daily
       // scheduled run, weekly trend snapshots, retention).
       await processGovernance();
+      // BATCH3-A U3-06: AI metering retention (closed-day aggregates,
+      // 90-day detail, 13-month aggregates); per-tenant failures are
+      // logged inside and never break the cycle.
+      await processAiUsageRetention();
       const tenants = await maintenanceTenants();
       for (const context of tenants) {
         if (stopping) break;
