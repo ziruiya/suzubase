@@ -45,3 +45,31 @@ browserup 完成全部检查（web: 200、BROWSER-UP DONE 已输出）后，其 
 
 ### 拆栈读回
 API／worker／vite 按确切 PID＋cwd 认领停妥（3020/5192），18777 在 sample-guest 自清后已空，sbb4-pg 按名 stop/rm；四端口 3020/18777/5192/15451 读回全空、无 sbb4 容器残留；正式实例 /opt/suzubase 全程未碰；一次性 VAPID 测试键文件已删。
+
+## 返工段（2026-12-13，主审第 1 审 FAIL 三件必修；返工提交 9e2ff1c）
+
+裁决正本 exceed-evidence/batch4/REVIEW-VERDICT-20261213.md。三件同一提交、范围未扩围（4 文件：openapi.ts／people.tsx／migration.test.cjs／batch4-people.test.cjs）。
+
+### B4-P2-1（GF-11）关闭
+- openapi.ts `/people/files/{fileId}` GET 注册由 `reply: z.unknown()` 改为 `download: ['application/octet-stream']`（照仓内先例 /spaces/{id}/cover、applications files 同形态）。
+- gate1-openapi 单跑 PASS（rework-gate1-openapi.log）；活体 /docs-json 该 op 200 content 仅 application/octet-stream、schema={type:string, format:binary}，Content-Disposition 头在册（rework-docs-json-people-files.log）。
+
+### B4-P2-2（Web/API 字段错位）关闭——改 Web 侧，API 合同不动
+最终字段表（全仓一形状）：
+| 视图 | 字段 | 来源 |
+|---|---|---|
+| Post | likedByMe: boolean | API postView 原样，Web 直读（toggleLike 与 aria-pressed） |
+| Post | mine（派生） | post.authorId === session.profile.userId → 删帖钮渲染 |
+| Comment | mine（派生） | comment.authorId === session.profile.userId → 删评论钮渲染 |
+| Message | mine（派生） | message.senderId === session.profile.userId → 线程内自他标注 |
+- people.tsx 本地类型删除永不下发的 liked／mine 字段，PostView 改 likedByMe；PostCard 新增 selfId 派生。API 侧 zod 合同与活体载荷零改动（主审已双证其自洽）。
+- 冒烟扩覆盖三条 UI 路径：成员 UI 取消点赞（(1)→点→(0)）、评论作者 UI 删评论（postCard 作用域内定位）、作者 UI 删帖（admin 侧）。B4-UI 重跑 PASS 1/1（rework-b4-ui.log，8.4s）。
+
+### B4-P3-1（migration 清单）关闭
+- migration.test.cjs 预期清单按字母序（仓内 C 排序惯例：people_comment_mentions 先于 people_comments）补 0116 的 11 张 people_* 表；migration 单跑 PASS（rework-migration.log）；stackup 从零 116 条迁移全应用。
+
+### 终验（差分快审口径，四份单跑＋活体留档，抬头均带时间戳与返工 hash 9e2ff1c）
+- gate1-openapi 1/1 PASS；migration 1/1 PASS；batch4 db 定向 7/7 PASS（B4-01～07 不回归，rework-batch4-db.log）；B4-UI 1/1 PASS（含新覆盖三路径）。
+- db 全量按裁决口径留合流轮（main 上复跑须恰基线 5）；本轮未跑。
+- 环境注记：browserup 的 bash 本轮再现 do_wait 楔住（vite 已起、200 在册），按前轮既定处置以确切 PID＋cwd/cmdline 双验后单杀该 bash（pid 2968090，cwd=apps/web），vite/桩被 init 收养无损、verify 续行至 DONE。
+- 拆栈：API(3020)／vite(5192)／桩(18777) 均按确切 PID＋cwd 验属本树后单杀，sbb4-pg 按名 stop/rm；四端口读回全空、无 sbb4 容器残留；正式实例 /opt/suzubase 未碰；他线（staffagency-testenv 等）进程零触碰，全程无 pkill/killall/模式杀进程。
