@@ -10,8 +10,11 @@
 // system openssl CLI (fictitious test PKI). Direct DB access (admin role) is
 // used only to arrange edge states and read back ground truth.
 //
-// Optional: TEST_API_LOG=<path of the API's stdout/stderr log> additionally
-// asserts that no secret / Basic credential ever reached the API log.
+// TEST_API_LOG=<path of the API's stdout/stderr log> enables the
+// XS2-12 log scan (standing assertion, B2A-P3-3): when the variable
+// is set the scan must run -- a missing file fails the case instead
+// of silently skipping the only log-side secret evidence. CI always
+// sets it; a run without it reports the gap as a test diagnostic.
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { execFileSync } = require('node:child_process');
@@ -466,7 +469,7 @@ describe('Batch2-A seg4 X-S2 BASIC perimeter gate', () => {
     await expectCall(200, `/auth/perimeter/${ctx.tenantId}`, { ip, basic: ctx.secret });
   });
 
-  it('XS2-12 the secret appears only in its one-time generation response: never in other responses, audits, storage or logs', async () => {
+  it('XS2-12 the secret appears only in its one-time generation response: never in other responses, audits, storage or logs', async (t) => {
     const ctx = await gateTenant();
     const ip = outsideIp();
     const secret = ctx.secret;
@@ -502,9 +505,12 @@ describe('Batch2-A seg4 X-S2 BASIC perimeter gate', () => {
       /tenant_basic_gates_hash_check/);
     await assert.rejects(adminQuery("UPDATE tenant_basic_gates SET enabled = true, secret_hash = NULL, secret_id = NULL, secret_created_at = NULL WHERE tenant_id = $1",
       [ctx.tenantId]), /tenant_basic_gates_enabled_check/);
-    // API log (when the runner points at it).
+    // API log scan (standing assertion, B2A-P3-3 -- see header).
     const logPath = process.env.TEST_API_LOG;
-    if (logPath && existsSync(logPath)) {
+    if (!logPath) {
+      t.diagnostic('TEST_API_LOG not set: XS2-12 API-log secret scan did not run in this environment');
+    } else {
+      assert.ok(existsSync(logPath), 'TEST_API_LOG is set but the file does not exist: ' + logPath);
       const log = readFileSync(logPath, 'utf8');
       for (const value of [secret, encoded, ctx.secret]) assert.ok(!log.includes(value), 'secret found in the API log');
     }

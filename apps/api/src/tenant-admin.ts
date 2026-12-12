@@ -107,7 +107,6 @@ const groupCreate = groupInput.extend({ code: directoryCode.optional() });
 // Dedicated code change (closure ①): the caller states the code it saw, so a
 // concurrent change is detected instead of silently overwritten.
 const codeChange = z.strictObject({ expectedCode: z.string().min(1).max(100), newCode: directoryCode });
-const userCodeChange = z.strictObject({ expectedCode: z.string().min(1).max(100), newCode: loginCode });
 const servicesInput = z.strictObject({
   canCreateApps: z.boolean().optional(), canManageRecycleBin: z.boolean().optional(), canReadArchivedFields: z.boolean().optional(),
 }).refine((value) => Object.keys(value).length > 0, 'Set at least one service flag');
@@ -228,7 +227,7 @@ function mailConfigView(row: MailConfigRow | undefined) {
   };
 }
 
-export const tenantHttp = { scimConnectorInput, scimRotateInput, provisioningPermissionInput, localLoginAcceptInput, policy, passwordPolicyInput, passwordPolicyPreviewInput: passwordPolicyShape, newUser, organizationCreate, groupCreate, codeChange, userCodeChange, servicesInput, directoryTokenInput, userPatch, resetInput, transfereeInput, transferInput, exceptionQuery, organization, organizationReservationOperations, organizationReservationSchedule, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput,
+export const tenantHttp = { scimConnectorInput, scimRotateInput, provisioningPermissionInput, localLoginAcceptInput, policy, passwordPolicyInput, passwordPolicyPreviewInput: passwordPolicyShape, newUser, organizationCreate, groupCreate, codeChange, servicesInput, directoryTokenInput, userPatch, resetInput, transfereeInput, transferInput, exceptionQuery, organization, organizationReservationOperations, organizationReservationSchedule, groupInput, membershipInput, auditQuery, loginQuery, permissionQuery, ipPolicyInput,
   oauthClientCreateInput, oauthClientSummary, oauthClientCreated, oauthClientRotated,
   oauthClientsReply: z.object({ clients: z.array(oauthClientSummary) }),
   // B2-C X-M1-P: platform mail status + send failure history replies.

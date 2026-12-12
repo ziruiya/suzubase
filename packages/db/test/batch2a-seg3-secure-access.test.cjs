@@ -19,7 +19,7 @@ const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { Client } = require('pg');
 const { describe, it, before, after } = require('node:test');
-const { createApp, login, provision } = require('./support.cjs');
+const { createApp, login, provision, stopChildProcess } = require('./support.cjs');
 
 const API = process.env.TEST_API_URL ?? 'http://api:3000';
 const SPAWN_PORT = 13094;
@@ -165,7 +165,7 @@ async function spawned() {
     await new Promise((r) => setTimeout(r, 500));
   }
 }
-after(() => { child?.kill('SIGTERM'); });
+after(async () => { await stopChildProcess(child); });
 
 describe('Batch2-A seg3 X-S1 Secure Access', () => {
   it('XS1-01 registration derives serial / fingerprint / validity from the certificate; nothing can be typed in', async () => {

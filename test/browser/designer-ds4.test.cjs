@@ -139,6 +139,19 @@ for (const [language, text] of Object.entries(translations)) {
         assert.deepEqual(await first.locator('dt').allTextContents(), ['Amount', 'Title', 'Units']);
         assert.deepEqual(await first.locator('dl > div').evaluateAll((nodes) => nodes.map((node) => node.style.flexBasis)), ['260px', '160px', '100px']);
         assert.deepEqual(await first.locator('dl > div').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().width)), [260, 160, 100]);
+        // XM1S-P3-1: the totals node unmounts and remounts between
+        // renders, so a one-shot sample can catch it mid-remount
+        // (empty or partial). Wait until two consecutive samples,
+        // 250ms apart, agree on the full pair before asserting.
+        let previous = null;
+        const totalsDeadline = Date.now() + 15_000;
+        for (;;) {
+          const dd = await total.locator('dd').allTextContents();
+          if (dd.length === 2 && previous !== null && dd.join('|') === previous.join('|')) break;
+          previous = dd;
+          assert.ok(Date.now() < totalsDeadline, 'list totals did not stabilize: ' + JSON.stringify(dd));
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
         assert.deepEqual(await total.locator('dd').allTextContents(), ['50', '3']);
         assert.equal(await total.getByText('Units · ' + text.count, { exact: true }).count(), 1);
         return first.locator('dl').innerHTML();

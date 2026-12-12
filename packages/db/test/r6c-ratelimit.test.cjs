@@ -3,7 +3,7 @@ const { spawn } = require('node:child_process');
 const { resolve } = require('node:path');
 const { Client } = require('pg');
 const { after, before, test } = require('node:test');
-const { provision } = require('./support.cjs');
+const { provision, stopChildProcess } = require('./support.cjs');
 
 // R6-6A rate-limit governance runs against a dedicated API instance with
 // tiny budgets: read 5/min, write 3/min, export 2/min per principal.
@@ -52,7 +52,7 @@ before(async () => {
   }
 }, { timeout: 120000 });
 
-after(() => { child?.kill('SIGTERM'); });
+after(async () => { await stopChildProcess(child); });
 
 test('R6C-L1 read tier: 5 pass, 6th is a unified 429; re-login does not reset the budget; hit lands in the tenant audit', { timeout: 120000 }, async () => {
   const user = await provision({ isAdmin: true });
