@@ -1,0 +1,17 @@
+B2-G rework B2G-P2-1 targeted seg1 (rerun 2, final tree after mutation restore)
+2026-12-13T03:41:33+09:00
+base HEAD: 07ed09fb91705e0a78a1d7fc65cd5b0783515ef0 + rework working diff
+ apps/api/src/export.ts                          |  9 +++++----
+ packages/db/test/b2g-seg1-audit-egress.test.cjs | 25 +++++++++++++++++++++++++
+ 2 files changed, 30 insertions(+), 4 deletions(-)
+✔ B2G-S1 egress audit: CSV export, file download/thumbnail, delete/restore, history export, package export (+denied) (2947.242596ms)
+✔ B2G-S1 retention: both trails keep 1095 days (login_events aligned by the B2-G ruling) (416.923687ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3632.809161
+SEG1_EXIT=0

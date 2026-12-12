@@ -21,3 +21,10 @@
 - browser 全量: 57 tests / 53 pass / 4 fail = 基线 {DS-1, Gate 1} + B2G-W6 (终验 runner 漏传 VAPID env, 组件如实显示未配置; 正确环境单跑 PASS, w6-browser-rerun.log) + N4 browser (偏好读回竞态, 单跑 PASS, n4-browser-rerun.log)。
 - 机器负载背景: 终验期间 UMIDORI load 多时 10–13 (X-W5 返工栈并行), 为多件计时类失败的共同环境因子; 全部争议项均以单跑/对照/隔离三种方式之一闭环。
 - 结论: 本批引入的新增失败 = 0。W6 按派单口径表述为「施工关闭、最终验证待真机门」。
+
+## 2026-12-13 03:33–03:45 JST B2G-P2-1 返工轮（单项，主审 FAIL 差分返工）
+- 改动（仅 2 文件）：apps/api/src/export.ts -- ExportService.download 的 readFile catch 去掉 app.package_export.downloaded + denied:true 误写，文件缺失只抛 NotFound 不写任何条目（授权已过后的基础设施失败，非成功非拒绝，合 docs/audit-egress.md 冻结口径）；packages/db/test/b2g-seg1-audit-egress.test.cjs -- 包下载段补两组断言：真权限拒绝（outsider 下载）仍记 result='denied'（actor=outsider）、封包后删磁盘文件再下载 → 404 且 downloaded 行数不增（先断言文件存在再删，防路径算错假过）。
+- 栈：复用 sbb2g-stackup.sh 重建（PG 15447／API 3010，与 sbxw5m 合流栈 15448／3014 错开）；build + migrate-from-empty 114 条 + API health ok。worker/stub 未起（db 定向口径，同原批）。
+- 定向 seg1：首跑 PASS 2/2（targeted-seg1-rework.log）；**变异判别**：git stash 仅 export.ts 还原旧代码重 build 后同套件 FAIL 于新断言（downloaded 3 !== 2，targeted-seg1-rework-mutation.log），且失败点在缺失文件断言处、denied 断言在其之前已通过（拒绝路径不回归双向得证）；恢复修复重 build 后终跑 PASS 2/2（targeted-seg1-rework-final.log）。
+- 全量口径明示：db 全量**未跑** -- X-W5 合流的全量 db 套件（sbxw5m-final-db）03:41 时仍在跑（进度 R5B），按错峰纪律不并发第二套全量；本项差分快审口径以 seg1 定向齐全 + 变异判别为终验，browser 无前端面未跑。合流前如需全量，由合流轮在 main 上复跑对账时覆盖（export.ts 在影响链内）。
+- 收尾：sbb2g 栈拆净（见 teardown 输出）；正式实例未碰；未合 main、未 push、未部署。

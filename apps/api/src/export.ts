@@ -137,10 +137,11 @@ export class ExportService {
     if (job.status !== 'sealed' || !job.packageSha256) {
       throw new BadRequestException('Only a sealed package can be downloaded');
     }
-    const data = await readFile(this.packagePath(context.tenantId, id)).catch(async () => {
-      await writeStandaloneTenantAudit(context, 'app.package_export.downloaded', {
-        targetType: 'app', targetId: appId, denied: true, detail: { jobId: id },
-      });
+    const data = await readFile(this.packagePath(context.tenantId, id)).catch(() => {
+      // A missing/unreadable sealed package file surfaces only after
+      // authorization has passed: an infrastructure failure, neither a
+      // success nor a denial -- the egress ledger writes no entry
+      // (docs/audit-egress.md; B2G-P2-1).
       throw new NotFoundException('Sealed package file is missing');
     });
     if (createHash('sha256').update(data).digest('hex') !== job.packageSha256) {

@@ -5,6 +5,8 @@
 // rule, and the 1095-day retention alignment for both audit trails.
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
+const { existsSync, unlinkSync } = require('node:fs');
+const { resolve: resolvePath } = require('node:path');
 const { test } = require('node:test');
 const { Client } = require('pg');
 const { configureRuntime, createApp, addField, expectRequest, login, provision, publish, request } = require('./support.cjs');
@@ -150,6 +152,29 @@ test('B2G-S1 egress audit: CSV export, file download/thumbnail, delete/restore, 
   rows = await auditRows(owner.tenantId, 'app.package_export.downloaded');
   assert.equal(rows.length, 1);
   assert.equal(rows[0].detail.jobId, job.id);
+
+  // --- package download: a real permission denial still books denied ---
+  const deniedPkg = await raw(base + '/exports/' + job.id + '/package', outsiderToken);
+  assert.ok(deniedPkg.status === 403 || deniedPkg.status === 404, 'denied package download ' + deniedPkg.status);
+  rows = await auditRows(owner.tenantId, 'app.package_export.downloaded');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1].detail.result, 'denied');
+  assert.equal(rows[1].actor_id, outsider.userId);
+
+  // --- package download: sealed file missing writes NO entry (B2G-P2-1) ---
+  // Authorization passes and the job is sealed, but the package file is
+  // gone from disk: an infrastructure failure, neither a success nor a
+  // denial -- the egress ledger must stay silent (docs/audit-egress.md).
+  const exportDir = process.env.EXPORT_DIRECTORY
+    ? resolvePath(process.env.EXPORT_DIRECTORY)
+    : resolvePath(__dirname, '../../..', process.env.ATTACHMENT_DIRECTORY ?? 'attachments', 'exports');
+  const packageFile = resolvePath(exportDir, owner.tenantId, job.id + '.zip');
+  assert.ok(existsSync(packageFile), 'sealed package file present before removal: ' + packageFile);
+  unlinkSync(packageFile);
+  const missingPkg = await raw(base + '/exports/' + job.id + '/package', token);
+  assert.equal(missingPkg.status, 404);
+  rows = await auditRows(owner.tenantId, 'app.package_export.downloaded');
+  assert.equal(rows.length, 2, 'a missing sealed package file writes no downloaded entry');
 });
 
 test('B2G-S1 retention: both trails keep 1095 days (login_events aligned by the B2-G ruling)', async () => {
