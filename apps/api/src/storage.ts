@@ -96,3 +96,12 @@ export class LocalStorageAdapter implements StorageAdapter {
     await this.remove(key);
   }
 }
+
+/**
+ * People-domain storage keys (Batch 4): same shape, version segment 3,
+ * scoped by the uploader user id, so the app (1), space (2) and people
+ * (3) key namespaces can never collide.
+ */
+export function peopleAttachmentKey(tenantId: string, userId: string, fileId: string) {
+  return [tenantId, userId, fileId, 3].join('/').toLowerCase();
+}

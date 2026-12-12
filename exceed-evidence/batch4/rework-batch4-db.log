@@ -1,0 +1,16 @@
+candidate: 9e2ff1cacead7431e586c8c9f8267d5ddf6f94eb | started: 2026-12-12T22:54:00Z | phase: rework-batch4-db
+✔ B4-01 member index and member pages are reachable; strangers and other tenants are not (3912.089337ms)
+✔ B4-02 post, mention, comment, like: full chain through the notification center (2413.312124ms)
+✔ B4-03 follows are free, idempotent, and refuse self-follow (2057.10834ms)
+✔ B4-04 direct messages round-trip with a staged attachment; third parties cannot read (5053.986616ms)
+✔ B4-05 single-sided delete hides only my side; a new message lifts the hide (2087.151981ms)
+✔ B4-06 deactivation freezes the X-C surface, retains data, reactivation restores (2667.8857ms)
+✔ B4-07 the shared gate hides both surfaces with data retained, and restores them (2414.81875ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 20699.696829

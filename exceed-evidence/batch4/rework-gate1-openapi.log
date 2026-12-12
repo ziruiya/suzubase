@@ -1,0 +1,11 @@
+candidate: 9e2ff1cacead7431e586c8c9f8267d5ddf6f94eb | started: 2026-12-12T22:53:54Z | phase: rework-gate1-openapi
+✔ GF-11 Gate 1 OpenAPI documents live request, query, and response contracts (386.980921ms)
+ℹ 548 live operations with response schemas
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 448.58403

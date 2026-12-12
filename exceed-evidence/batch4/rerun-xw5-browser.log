@@ -1,0 +1,25 @@
+candidate: 487cf46f9ea495c6834182d727ccf11bbbe96005 | rerun: xw5-browser | started: 2026-12-12T22:24:29Z
+✖ X-W5 browser: external apps tab end-to-end (4081.168334ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4499.999659
+
+✖ failing tests:
+
+test at test/browser/xw5-external-apps.test.cjs:48:1
+✖ X-W5 browser: external apps tab end-to-end (4081.168334ms)
+  locator.waitFor: Error: strict mode violation: getByText('検証済み') resolved to 2 elements:
+      1) <p role="status">検証済み</p> aka getByRole('status')
+      2) <span class="muted"> 検証済み</span> aka locator('span').filter({ hasText: '検証済み' })
+  
+  Call log:
+    - waiting for getByText('検証済み') to be visible
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/xw5-external-apps.test.cjs:105:52) {
+    log: [ "  - waiting for getByText('検証済み') to be visible" ]
+  }

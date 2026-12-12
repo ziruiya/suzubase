@@ -1,0 +1,10 @@
+candidate: 9e2ff1cacead7431e586c8c9f8267d5ddf6f94eb | started: 2026-12-12T22:57:52Z | phase: rework-b4-ui
+✔ B4-UI people surface: follow, message, notice round trip, post/comment/like, gate switch (8374.690306ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8715.910872

@@ -7,7 +7,8 @@ type Notice = {
   appName: string;
   title: string;
   body: string;
-  sourceType: 'RECORD' | 'SYSTEM' | 'SPACE';
+  sourceType: 'RECORD' | 'SYSTEM' | 'SPACE' | 'PEOPLE';
+  payload?: { kind?: string; postId?: string; conversationId?: string; actorUserId?: string; authorUserId?: string };
   ruleKey: string;
   createdAt: string;
   readAt: string | null;
@@ -29,7 +30,7 @@ const FIXED_NOTICE_BODIES: Record<string, MessageKey> = {
 };
 
 export function localizeNoticeText(
-  notice: { sourceType?: 'RECORD' | 'SYSTEM' | 'SPACE' | null; ruleKey?: string | null; appName?: string | null; title: string; body: string },
+  notice: { sourceType?: 'RECORD' | 'SYSTEM' | 'SPACE' | 'PEOPLE' | null; ruleKey?: string | null; appName?: string | null; title: string; body: string },
   t: Translate,
 ): { title: string; body: string } {
   if (notice.sourceType !== 'SYSTEM') {
@@ -143,8 +144,9 @@ export function EmailPreferences({ token }: { token: string }) {
   </fieldset>;
 }
 
-export function NotificationCenter({ session, appId, onOpen, onRead }: {
+export function NotificationCenter({ session, appId, onOpen, onRead, onOpenPeople }: {
   session: Session; appId?: string; onOpen: (appId: string, recordId: string) => void; onRead: () => void;
+  onOpenPeople?: (target: { userId?: string; threadWith?: string }) => void;
 }) {
   const { t } = useLanguage();
   const { token } = session;
@@ -220,9 +222,19 @@ export function NotificationCenter({ session, appId, onOpen, onRead }: {
           {display.body && <p className="comment-body">{display.body}</p>}
         <div className="inline">
           <button type="button" disabled={busy} onClick={() => void mutate(async () => {
-            const target = await api<{ appId: string; recordId: string }>(path + '/' + item.id + '/open', token, json('POST'));
+            const target = await api<{ appId: string | null; recordId: string | null; sourceType?: string; payload?: Notice['payload'] }>(path + '/' + item.id + '/open', token, json('POST'));
             onRead();
-            onOpen(target.appId, target.recordId);
+            if (item.sourceType === 'PEOPLE' && onOpenPeople) {
+              // Batch 4: people arrival lands on the People surface --
+              // a message opens its thread, everything else opens the
+              // acting member's page.
+              const payload = target.payload ?? item.payload ?? {};
+              onOpenPeople(payload.kind === 'message'
+                ? { threadWith: payload.actorUserId }
+                : { userId: payload.authorUserId ?? payload.actorUserId });
+              return;
+            }
+            onOpen(target.appId ?? '', target.recordId ?? '');
           })}>{t('f1OpenRecord')}</button>
           {!item.readAt && <button type="button" disabled={busy} onClick={() => void mark(item.id)}>{t('f1MarkRead')}</button>}
           <button type="button" disabled={busy} onClick={() => void mutate(async () => {

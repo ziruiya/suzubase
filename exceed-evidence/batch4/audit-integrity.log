@@ -1,0 +1,66 @@
+candidate: 487cf46f9ea495c6834182d727ccf11bbbe96005 | audit-integrity本体 --sample 25 (seed fixed in tool) | started: 2026-12-12T22:36:45Z | DB population: fresh stackup DB (post-rerun3)
+PASS history-vs-revision sample: 12 formal-population records sampled (seed 0.20261123), 0 problem records; 0 staged-population records excluded from check 1 by stratification (历次失败全因命中 staged、从未观测正式人口失败; zero-false-positive scope: formal population x fixed-seed sample only)
+PASS migrated provenance four elements: 0 migration events sampled, 0 missing elements
+PASS import outbox reconciliation (zero side effects): 0 outbox rows joined to migration-sourced events
+PASS notification duplicates: 0 duplicated notification keys
+PASS processed outbox sample readable: 15 processed outbox rows, 15 with empty delivery lists (rules may legitimately match nobody)
+PASS manual automation notifications reconcile to run actions: 0 event-less automation notifications without a matching run action
+PASS manual automation notification duplicates: 0 duplicated (run, user, rule_key) manual notification keys
+{
+  "sampleSize": 25,
+  "sampleSeed": 0.20261123,
+  "checks": [
+    {
+      "name": "history-vs-revision sample",
+      "ok": true,
+      "detail": "12 formal-population records sampled (seed 0.20261123), 0 problem records; 0 staged-population records excluded from check 1 by stratification (历次失败全因命中 staged、从未观测正式人口失败; zero-false-positive scope: formal population x fixed-seed sample only)",
+      "population": "formal",
+      "stagedExcluded": 0,
+      "sampledRecordIds": [
+        "d76af94c-6f7a-47ef-8c6d-eb3770548653",
+        "b8f57fd5-cbba-429f-a6fc-3a18ceb92f56",
+        "aa799afa-6721-4e7d-bb76-b0b66ae58d69",
+        "168e0836-1c70-4e39-bce3-ee7cd6e5770f",
+        "7d12cb40-c1fa-44fd-9d96-3c9ab6d63bd4",
+        "72a13259-e3c0-495b-914c-c632bfc3d199",
+        "04442832-5ca6-4f25-ac93-5deef119b739",
+        "7d52be2e-179c-4989-97a3-bfc856b766f0",
+        "ac695193-f621-4bbd-8804-43839914abde",
+        "7a814701-41e2-4676-ba76-4041ce26f1d2",
+        "b7d66084-7ea8-401f-bf1c-316cd042f1d2",
+        "26ad7c0c-0035-4888-887b-1ac3fb9c97a0"
+      ]
+    },
+    {
+      "name": "migrated provenance four elements",
+      "ok": true,
+      "detail": "0 migration events sampled, 0 missing elements"
+    },
+    {
+      "name": "import outbox reconciliation (zero side effects)",
+      "ok": true,
+      "detail": "0 outbox rows joined to migration-sourced events"
+    },
+    {
+      "name": "notification duplicates",
+      "ok": true,
+      "detail": "0 duplicated notification keys"
+    },
+    {
+      "name": "processed outbox sample readable",
+      "ok": true,
+      "detail": "15 processed outbox rows, 15 with empty delivery lists (rules may legitimately match nobody)"
+    },
+    {
+      "name": "manual automation notifications reconcile to run actions",
+      "ok": true,
+      "detail": "0 event-less automation notifications without a matching run action"
+    },
+    {
+      "name": "manual automation notification duplicates",
+      "ok": true,
+      "detail": "0 duplicated (run, user, rule_key) manual notification keys"
+    }
+  ],
+  "failures": 0
+}
