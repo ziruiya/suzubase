@@ -1,0 +1,16 @@
+candidate: 61b0317ba12786293931cf12d6d04fd840347fea + lifecycle fix | run 2 of j1-form-variants | started: 2026-12-13T18:30:34Z
+✔ J1 gate: deferred hides the definition API and leaves runtime untouched (C7) (2012.378123ms)
+✔ J1 definitions: save-time validation refuses unknown fields and missing required fields (C2, C3) (2099.173372ms)
+✔ J1 lifecycle: draft variants are inert until publish; resolution, priority and fallback (C1, C4, C10) (2605.51827ms)
+✔ J1 group subjects resolve through membership (C4) (2269.986896ms)
+✔ J1 enforcement: writes outside the resolved variant are refused, stored values preserved (C5) (2492.132961ms)
+✔ J1 gate round-trip: deferred hides variants without deleting them (C7) (2655.442929ms)
+✔ J1 regression: an app without variants keeps the exact standard payload (C8) (2727.600364ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 16962.773553

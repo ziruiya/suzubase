@@ -70,3 +70,21 @@ seg1-targeted5.log（定向终版）、seg3-browser8.log（browser 定向终版�
   - 拆栈：三轮 runner 均按确切 PID＋cwd 拆净、端口全空、/opt/suzubase 未碰；browserup 的 do_wait 挂起复现 1 次（25 分钟，按原轮成法杀其 bash 本体、vite/桩无恙续跑）。
 - **新发现（请主审裁，超出本返工范围未修）——J1 变体同顺位裁决不确定性**：j1-form-variants lifecycle 测试在同 priority 并列断言（test 第 179 行）间歇失败（本轮 3/3 败、原轮全过）。DB 实证：publish 后新草稿物化时，旧变体被复制重插，与新变体的创建落在同一事务——复制行与新行 created_at 完全相同（事务 now()），解析排序（priority→createdAt→id）遂落入 UUID 序抽签。原候选过审系抽签运气。此为 J1 产品侧缺陷：草稿复制未保留原始作成顺。建议修法（未实施）：复制时保留原 created_at，或为变体排序加单调序号。候选代码该处与原候选逐字一致，非 rebase/返工引入。
 - 效率注记：本轮墙钟主要耗在五线并行饱和下的全量时长（db 全量约 100 分钟）与 18777 桩串行等待（44 分钟）；定向与裁定环节本身无返工。
+
+## §7 lifecycle 修复追记（2026-12-14，窄幅修复：变体同顺位排序不确定性）
+
+- **缺陷与机理**：即 §6 末尾「新发现」。`beginDraft` 与草稿首个变更同事务执行：`copyVariantRows` 复制旧变体时未传 created_at，落库走 `defaultNow()`＝复制事务的 now()；同事务内新建的变体同得该 now()，同 priority 时排序（priority→createdAt→id）落入 UUID 抽签，lifecycle 同顺位断言（test 第 179 行）间歇失败（返工轮 3/3 败、原轮全过系运气）。
+- **修法（提交 c596cc4，产品代码 1 文件）**：`apps/api/src/form-variants.ts` 的 `copyVariantRows` 插入副本时显式带 `createdAt: row.createdAt`，并在函数注释中写明机理。仅动该物化路径，未扩围。
+- **取舍说明**：备选「单调序号」需新增列＋新迁移（迁移须保持 118，且改动面更大），不采；保留 created_at＋既有的 id 保留，使副本的解析顺序与源版本逐项恒等——源行之间若同 priority 同 created_at，原靠 id 定序，副本 id 不变、定序亦不变；副本行相对同事务新建行则恢复真实作成先后（源行 created_at 必早于新建行）。updated_at 不保留：副本的 updatedBy 已改写为开启草稿的 actor，updated_at 取复制时刻与之语义一致，且排序不依赖 updated_at。
+- **重验数字（脚本 sbb4-j1lc.sh，日志 lc-*.log）**：
+  - **lifecycle 连跑**：stackup（fresh 重建＋迁移自空库）后，`j1-form-variants.test.cjs` 全文件连跑 **5 次全过**（每次 7/7，lifecycle 用例每次 ✔；lc-j1-run1..5.log）。db 全量内同用例再过 1 次，合计 6 次连续通过——对照返工轮 3/3 败，间歇性已消除。
+  - **db 全量**：920 测 909 过 **11 败**（lc-db-full.log）。逐件对账，全部落在返工轮已裁定集合内：基线 5{P3-C、P3-D、R6C-C1、R6C-C3、SG-A-19}＋对齐 5{W3-04、P4-T5、R5B-04、R5B-08、SG-B-21}＋超时类 R6B-18{签名 [TimeoutError]、与返工轮同型}。**集合外新增 0 件**。附带改善：R5-14 本轮全量内通过（18.2s）；j2-public-forms、sample-guest 本轮正常跑完并通过（18777 无占用，未走文件级中止记账）；HYG-B2D-1 通过（运行时段在其 JST 00:00–02:00 敏感窗外，与其时窗机理一致）。
+  - **audit-integrity 本体：PASS**（exit 0、failures 0，lc-audit-integrity.log）。
+  - **迁移计数 118**（stackup 自空库迁移后读回，lc-stackup.log）。
+  - 拆栈：API 按确切 PID＋cwd 停、sbb4-pg 删除、四端口全空、/opt/suzubase 未碰（lc-fullrun.log）。
+  - 效率注记：本轮 db 全量约 40 分钟（返工轮饱和时约 100 分钟）；无桩等待。
+
+### 送审标注（按补审裁决追加要求，逐字落实）
+
+1. **本包主审须亲跑 j1-form-variants.test.cjs 全文件一次**——本修复包的稳定性结论以主审亲跑该文件全量一次为送审条件之一；施工方连跑 5 次证据（lc-j1-run1..5.log）随包附上，不替代主审亲跑。
+2. **§4 补审裁决不得替代对 lifecycle 用例整体稳定性的判定（失败点不在 §4 六项路径）**——§4 中间 6 项补审关闭只及 §4 六项自身；lifecycle 用例的失败点（变体复制物化路径的 created_at 定序）不在 §4 六项路径之内，其整体稳定性须由本修复包按上列连跑证据＋主审亲跑独立判定，不得援引 §4 补审裁决视为已判。
