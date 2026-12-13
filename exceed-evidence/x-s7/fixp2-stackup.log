@@ -1,0 +1,7 @@
+✓ built in 5.98s
+$ tsc
+$ tsc
+Applying Drizzle migrations to suzubase_xs7 as suzubase_migration
+Drizzle migrations complete (118 applied in total)
+{"status":"ok","database":"connected"}
+xs7 stack up: api pid 3652074

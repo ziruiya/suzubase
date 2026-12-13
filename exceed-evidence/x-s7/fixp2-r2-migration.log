@@ -1,0 +1,16 @@
+candidate: b121ae2e742de1678a5ffabd2d6e8371a05e713d | xs7fix-r2 migration | started: 2026-12-13T19:27:39Z
+✔ all Drizzle migrations run from an empty PostgreSQL database and can be rerun (3352.250773ms)
+ℹ Run 1 on empty database
+Applying Drizzle migrations to suzubase_empty_3a4dcadf0d5b as suzubase_migration
+Drizzle migrations complete (118 applied in total)
+ℹ Run 2 on migrated database
+Applying Drizzle migrations to suzubase_empty_3a4dcadf0d5b as suzubase_migration
+Drizzle migrations complete (118 applied in total)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3435.896301
