@@ -17,7 +17,7 @@ import { AppSchemaService } from './app-schema';
 import { AuthorizationService, formulaReferences, RecordAccess } from './authorization';
 import { AllowApiToken, AllowOAuth, AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { NotificationPlanner } from './notification-planner';
-import { RecordQueryService } from './record-query';
+import { RecordQueryService, workflowStatePredicate } from './record-query';
 import { AggregationService } from './aggregation';
 import { fieldChanges, serializeRecord, writeRecordEvent, type EventCausation } from './record-events';
 import { writeStandaloneTenantAudit } from './tenant-audit';
@@ -80,6 +80,7 @@ const conditionSearchInput = z.strictObject({
 });
 const calendarQuery = z.strictObject({
   view: identifier,
+  workflowState: pageInput.shape.workflowState,
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
 });
 const aggregateQuery = z.strictObject({
@@ -1125,7 +1126,7 @@ export class RecordService {
    * tenant-local month bounds), capped at 1000 rows with an honest
    * truncation flag instead of silently showing only the loaded page.
    */
-  async calendarMonth(context: TenantContext, appId: string, { view, month }: z.infer<typeof calendarQuery>) {
+  async calendarMonth(context: TenantContext, appId: string, { view, month, workflowState }: z.infer<typeof calendarQuery>) {
     return withTenantTransaction(context, async (tx) => {
       const { where, data, view: savedView } = await this.query.scope(tx, context, appId, view);
       if (!savedView?.calendar) throw new BadRequestException('View is not a calendar view');
@@ -1150,13 +1151,16 @@ export class RecordService {
           sql`(${raw})::timestamptz >= (${start}::date)::timestamp AT TIME ZONE ${tenant.timeZone}`,
           sql`(${raw})::timestamptz < (${end}::date)::timestamp AT TIME ZONE ${tenant.timeZone}`);
       }
+      if (workflowState && !(await publishedWorkflowStates(tx, { tenantId: context.tenantId, appId }))
+        .some(({ code }) => code === workflowState)) throw new BadRequestException('Unknown workflow state');
+      const stateCondition = workflowState ? workflowStatePredicate(workflowState) : undefined;
       const limit = 1000;
       const rows = await tx.select({
         id: records.id, tenantId: records.tenantId, appId: records.appId, recordNo: records.recordNo,
         schemaVersion: records.schemaVersion, revision: records.revision, status: records.status,
         createdAt: records.createdAt, createdBy: records.createdBy, updatedAt: records.updatedAt,
         updatedBy: records.updatedBy, deletedAt: records.deletedAt, deletedBy: records.deletedBy, data,
-      }).from(records).where(and(where, range)).orderBy(records.recordNo).limit(limit + 1);
+      }).from(records).where(and(where, range, stateCondition)).orderBy(records.recordNo).limit(limit + 1);
       return { items: rows.slice(0, limit).map(serializeRecord), truncated: rows.length > limit };
     });
   }

@@ -30,7 +30,12 @@ test('B2F browser: diagram, hidden button, required comment, status chips, desig
   const base = '/apps/' + app.id;
   const write = (path, body, method = 'POST', status = 201) =>
     expectRequest(status, base + path, { token, body, method });
-  await addField(token, app.id, 'title', 'text');
+  const title = await addField(token, app.id, 'title', 'text');
+  const { views: [filteredView] } = await write('/draft/views', {
+    name: 'Included records',
+    columns: [],
+    conditions: [{ fieldId: title.fieldId, operator: 'eq', value: 'Included' }],
+  });
   await publish(token, app.id);
   const draft = state('draft', 'Draft', { initial: true, assignees: [{ kind: 'creator' }] });
   const review = state('review', 'Review');
@@ -43,11 +48,11 @@ test('B2F browser: diagram, hidden button, required comment, status chips, desig
   await write('/workflow/publish');
   await write('/workflow/enabled', { enabled: true }, 'PATCH', 200);
   await write('/records', { data: {} });
-  await write('/records', { data: {} });
+  await write('/records', { data: { [title.fieldId]: 'Included' } });
 
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined });
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 1400 } });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1400 }, hasTouch: true });
     page.setDefaultTimeout(10000);
     const button = (name) => page.getByRole('button', { name, exact: true });
     await page.goto(origin);
@@ -56,6 +61,7 @@ test('B2F browser: diagram, hidden button, required comment, status chips, desig
     await button('ログイン').click();
     await page.locator('.app-card').filter({ hasText: code }).click();
     await button('レコード 1').waitFor();
+    assert.equal(await page.locator('.workflow-overview').count(), 0);
 
     // --- Record detail: diagram + hidden button + required comment ---
     await button('レコード 1').click();
@@ -85,6 +91,41 @@ test('B2F browser: diagram, hidden button, required comment, status chips, desig
     assert.equal(await button('レコード 2').count(), 0);
     await chips.getByRole('button', { name: 'Review', exact: true }).click();
     await button('レコード 2').waitFor();
+
+    // X-W10: re-enter the list after enabling the overview, then intersect
+    // the selected view with the clicked state.
+    await expectRequest(200, '/tenant/feature-gates/xw10-workflow-diagram-states', {
+      token, method: 'PUT', body: { state: 'available' },
+    });
+    await button('レコード 1').click();
+    await diagram.locator('[data-current="true"]').waitFor();
+    await page.locator('.breadcrumb').getByRole('button', { name: 'Orders', exact: true }).click();
+    const overview = page.locator('.workflow-overview');
+    await overview.waitFor();
+    assert.equal(await overview.locator('.workflow-legend li').count(), 6);
+    assert.equal(await overview.locator('[data-state-id="' + done.id + '"]').getAttribute('data-count'), '0');
+
+    const viewPicker = page.locator('.toolbar select').filter({ has: page.getByRole('option', { name: filteredView.name }) });
+    const included = button('レコード 2');
+    await viewPicker.selectOption(filteredView.id);
+    await included.waitFor();
+    const reviewNode = overview.getByRole('button', { name: /^Review/ });
+    const filtered = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname.endsWith(base + '/records') && url.searchParams.get('view') === filteredView.id
+        && url.searchParams.get('workflowState') === 'review' && response.ok();
+    });
+    await reviewNode.click();
+    await filtered;
+    await included.waitFor({ state: 'detached' });
+    assert.equal(await reviewNode.getAttribute('aria-pressed'), 'true');
+    assert.equal(await viewPicker.inputValue(), filteredView.id);
+    await reviewNode.press('Space');
+    await included.waitFor();
+    await reviewNode.tap();
+    await included.waitFor({ state: 'detached' });
+    await reviewNode.tap();
+    await included.waitFor();
 
     // --- Designer settings: the same diagram renders as draft preview ---
     await button('設定').click();

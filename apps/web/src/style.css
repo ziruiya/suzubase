@@ -262,6 +262,15 @@ legend { font-weight: 600; padding: 0 .4rem; }
 .workflow-node .workflow-node-note { font-size: 10px; fill: #5b7186; }
 .workflow-node.current rect { fill: #ffe3c2; stroke: #e07b00; stroke-width: 2.5; }
 .workflow-node.terminal rect { stroke-dasharray: 5 3; }
+.workflow-overview .workflow-node.selectable { cursor: pointer; }
+.workflow-overview .workflow-node.selectable:focus-visible > rect,
+.workflow-overview .workflow-node.selectable:hover > rect { stroke: #176393; stroke-width: 2.5; }
+.workflow-overview .workflow-node.selected > rect { fill: #d2eeff; stroke: #176393; stroke-width: 3; }
+.workflow-overview .workflow-node-count circle { fill: #164c70; }
+.workflow-overview .workflow-node-count text { fill: #fff; font-size: 11px; }
+.workflow-overview .workflow-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 0; margin: 0; list-style: none; }
+.workflow-overview .workflow-legend li { display: flex; align-items: center; gap: 4px; }
+.workflow-overview .workflow-legend .workflow-node-note { font-size: 7px; }
 .workflow-edge path { fill: none; stroke: #5b7186; stroke-width: 1.6; }
 .workflow-edge.rejected path { stroke: #b3261e; stroke-dasharray: 6 4; }
 .workflow-edge-label { font-size: 11px; fill: #33475c; paint-order: stroke; stroke: #fff; stroke-width: 3px; }

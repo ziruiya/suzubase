@@ -1505,11 +1505,11 @@ export class AppSchemaService {
   }
 
   async access(
-    tx: TenantTransaction, context: TenantContext, appId: string, action: AppAction, lock = false,
+    tx: TenantTransaction, context: TenantContext, appId: string, action: AppAction, lock = false, missingMessage = '无权限',
   ) {
     const query = tx.select().from(apps).where(this.authorization.appScope(context, appId, action));
     const [app] = await (lock ? query.for('update') : query);
-    if (!app) throw new NotFoundException('无权限');
+    if (!app) throw new NotFoundException(missingMessage);
     if (app.maintenanceMode) {
       // R7-B (Q10): maintenance mode closes the application to everyone
       // except its managers -- tenant administrators and holders of the
