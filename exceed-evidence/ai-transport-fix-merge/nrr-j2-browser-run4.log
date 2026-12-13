@@ -1,0 +1,11 @@
+candidate: c9c360a903d50f609d8999f76ab8c5b91c89daa4 | rerun: J2 browser run4 (isolated nrr stack, api 3121, web 5194, stub 18780) | started: 2026-12-13T11:28:25Z
+✔ J2 browser: anonymous submit lands in the inbox; reviewer imports it (4056.010103ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4416.888392
+exit: 0

@@ -1,0 +1,11 @@
+candidate: c9c360a903d50f609d8999f76ab8c5b91c89daa4 | reviewer rerun: J2 browser run1 (isolated stack, api 3121, web 5194, stub 18780, API env incl. TURNSTILE_SITE_KEY) | started: 2026-12-13T11:35:51Z
+✔ J2 browser: anonymous submit lands in the inbox; reviewer imports it (3623.863224ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3903.634703
+exit: 0

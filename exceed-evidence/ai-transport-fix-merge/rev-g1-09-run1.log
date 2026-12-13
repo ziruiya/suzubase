@@ -1,0 +1,12 @@
+candidate: c9c360a903d50f609d8999f76ab8c5b91c89daa4 | reviewer rerun: G1-09 run1 (isolated stack, api 3121, fresh db, no worker, API env incl. TURNSTILE_SITE_KEY) | started: 2026-12-13T11:35:10Z
+✔ G1-09 concurrent scoped sequences issue distinct immutable numbers and never reuse deleted numbers (1158.180632ms)
+ℹ {"attempts":20,"unique":20,"first":"G-0008","last":"G-0027","afterDelete":"G-0028"}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1217.192411
+exit: 0

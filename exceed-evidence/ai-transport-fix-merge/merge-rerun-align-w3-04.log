@@ -1,0 +1,33 @@
+candidate: c9c360a903d50f609d8999f76ab8c5b91c89daa4 | rerun: align-w3-04 (worker up) | started: 2026-12-13T10:45:12Z
+✔ B3C W3-01 performance surface: admin only, honest empty shape for a fresh tenant (1641.676667ms)
+✔ B3C W3-02 metering: durations flush with the counters and agree exactly (X-W8 cross-check) (13349.160263ms)
+✔ B3C W3-03 performance surface: seeded aggregates, distribution and hints (660.318892ms)
+✖ B3C W3-04 rollup: watermark build is exactly-once and reads never double-count (121841.837205ms)
+✔ B3C W3-05 platform host endpoint: fail-closed 404 while no ops token is configured (488.338065ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 4
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 138062.01559
+
+✖ failing tests:
+
+test at packages/db/test/batch3c-performance.test.cjs:108:1
+✖ B3C W3-04 rollup: watermark build is exactly-once and reads never double-count (121841.837205ms)
+  AssertionError [ERR_ASSERTION]: the closed hour was aggregated into the hourly table
+  
+  0 !== 10
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-atfm/packages/db/test/batch3c-performance.test.cjs:141:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 10,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
