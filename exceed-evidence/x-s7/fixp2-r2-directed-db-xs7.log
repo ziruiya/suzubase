@@ -1,0 +1,21 @@
+candidate: b121ae2e742de1678a5ffabd2d6e8371a05e713d | xs7fix-r2 directed-db-xs7 | started: 2026-12-13T19:27:06Z
+✔ XS7-C1/C2 four types: create, write, read back per type (3552.226581ms)
+✔ XS7-C3 value validation: four negative families + DB check backstop (4372.856364ms)
+✔ XS7-C4 visibility: PRIVATE hidden from peers on the API surface (2753.136258ms)
+✔ XS7-C5 self-edit switch: both states (2641.146257ms)
+✔ XS7-C6 type and code are immutable after creation (house rule) (2400.322688ms)
+✔ XS7-C7 definition surface is administrator-only (2455.702596ms)
+✔ XS7-C8 archive: references block, confirm archives, values preserved (2554.974149ms)
+✔ XS7-C9 display order is shared by the definition list and the profile (2068.686082ms)
+✔ XS7-C10 workflow assignee source: qualification + resolution (2652.302668ms)
+✔ XS7-C10b assignee resolution respects PRIVATE visibility (P2-1) (3152.561208ms)
+✔ XS7-C11 the 50-field cap refuses the 51st active field (1777.274571ms)
+✔ XS7 directory user view carries customFields including PRIVATE (2338.025682ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 32932.616207

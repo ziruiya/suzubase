@@ -1,0 +1,36 @@
+candidate: 2c8f2fa80f23aaf7d43c19c526ce90102255fe54 | started: 2026-12-13T17:36:01Z | phase: reverify migration.test.cjs
+✖ all Drizzle migrations run from an empty PostgreSQL database and can be rerun (6606.137555ms)
+ℹ Run 1 on empty database
+Applying Drizzle migrations to suzubase_empty_42c3be2101b9 as postgres
+Drizzle migrations complete (118 applied in total)
+ℹ Run 2 on migrated database
+Applying Drizzle migrations to suzubase_empty_42c3be2101b9 as postgres
+Drizzle migrations complete (118 applied in total)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6886.093025
+
+✖ failing tests:
+
+test at packages/db/test/migration.test.cjs:18:1
+✖ all Drizzle migrations run from an empty PostgreSQL database and can be rerun (6606.137555ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert.ok(rows.every(({ relrowsecurity, owner }) => relrowsecurity && owner === 'suzubase_migration'))
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xs7/packages/db/test/migration.test.cjs:62:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

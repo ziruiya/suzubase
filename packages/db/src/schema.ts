@@ -1,7 +1,7 @@
 import { fieldTypes, workflowInstructionsMaxLength, type AclConfiguration, type ApiTokenAction, type AutoNumberConfiguration, type CategoryConfiguration, type FieldChange, type FieldOption, type RecordData, type RecordResponse, type ViewConfiguration, type AppRecordAction, type TextSearchMode, type Formula, type LayoutElement, type FieldDefinition, type FormLayout, type IndexPurpose, type FieldType, type LookupConfiguration, type RelatedConfiguration, type TableConfiguration, type FieldAttributes, type AclSubject, type FormVariantLayout, type NotificationRule, type NotificationDelivery, type WorkflowCondition, type AssigneeSource, type ViewCondition, type ChartConfiguration } from '@suzubase/shared-types';
 import { sql } from 'drizzle-orm';
 import {
-  bigint, boolean, check, customType, date, foreignKey, index, integer, jsonb, pgEnum, pgSchema, pgTable, primaryKey, uniqueIndex,
+  bigint, boolean, check, customType, date, foreignKey, index, integer, jsonb, numeric, pgEnum, pgSchema, pgTable, primaryKey, uniqueIndex,
   text, timestamp, unique, uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -113,6 +113,65 @@ export const tenantMembers = pgTable('tenant_members', {
   // group-membership side is enforced by triggers (migration 0074).
   check('tenant_members_guest_row_check', sql`${t.memberKind} <> 'guest' OR (${t.isAdmin} = false AND ${t.canCreateApps} = false AND ${t.organizationId} IS NULL)`),
   check('tenant_members_time_format_check', sql`${t.timeFormat} IN ('12h','24h')`),
+]);
+
+// X-S7 (migration 0118): tenant-defined custom profile fields for
+// members. field_type domain: SINGLE_LINE_TEXT / USER_SELECT are the
+// official kintone set; NUMBER / DATE are SuzuBase extensions
+// (docs/profile-fields.md). visibility PUBLIC/PRIVATE: a PRIVATE value
+// is readable only by the member themself and tenant administrators.
+// A field type never changes after creation (house rule, service
+// enforced). Deletion is archive-only; values are preserved.
+export type ProfileFieldType = 'SINGLE_LINE_TEXT' | 'NUMBER' | 'DATE' | 'USER_SELECT';
+export type ProfileFieldVisibility = 'PUBLIC' | 'PRIVATE';
+
+export const userProfileFields = pgTable('user_profile_fields', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  code: text().notNull(),
+  name: text().notNull(),
+  fieldType: text('field_type').$type<ProfileFieldType>().notNull(),
+  visibility: text().$type<ProfileFieldVisibility>().notNull().default('PUBLIC'),
+  userEditable: boolean('user_editable').notNull().default(true),
+  workflowAssignee: boolean('workflow_assignee').notNull().default(false),
+  displayOrder: integer('display_order').notNull(),
+  archivedAt: time('archived_at'),
+  archivedBy: uuid('archived_by'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedBy: uuid('updated_by').notNull(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique('user_profile_fields_tenant_code_unique').on(t.tenantId, t.code),
+  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  foreignKey({ columns: [t.tenantId, t.updatedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  foreignKey({ columns: [t.tenantId, t.archivedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  check('user_profile_fields_type_check', sql`${t.fieldType} IN ('SINGLE_LINE_TEXT','NUMBER','DATE','USER_SELECT')`),
+  check('user_profile_fields_visibility_check', sql`${t.visibility} IN ('PUBLIC','PRIVATE')`),
+  check('user_profile_fields_assignee_check', sql`NOT ${t.workflowAssignee} OR ${t.fieldType} = 'USER_SELECT'`),
+]);
+
+export const userProfileValues = pgTable('user_profile_values', {
+  tenantId: tenantId(),
+  userId: uuid('user_id').notNull(),
+  fieldId: uuid('field_id').notNull(),
+  valueText: text('value_text'),
+  valueNumber: numeric('value_number', { mode: 'string' }),
+  valueDate: date('value_date', { mode: 'string' }),
+  valueUserId: uuid('value_user_id'),
+  updatedBy: uuid('updated_by').notNull(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.userId, t.fieldId] }),
+  foreignKey({ columns: [t.tenantId, t.fieldId], foreignColumns: [userProfileFields.tenantId, userProfileFields.id] }),
+  foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ columns: [t.tenantId, t.valueUserId], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ columns: [t.tenantId, t.updatedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  index('user_profile_values_field_idx').on(t.tenantId, t.fieldId),
+  // Verbatim the migration 0118 constraint: at most one of the four
+  // typed value columns may be non-null (single-value storage).
+  check('user_profile_values_single_value_check', sql`num_nonnulls("value_text","value_number","value_date","value_user_id") <= 1`),
 ]);
 
 export const authentication = pgSchema('authentication');

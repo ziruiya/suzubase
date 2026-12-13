@@ -1,0 +1,10 @@
+candidate: b121ae2e742de1678a5ffabd2d6e8371a05e713d | xs7fix directed-browser-xs7 | started: 2026-12-13T19:22:10Z
+✔ XS7-UI profile fields: admin panel, owner view/edit, peer privacy, non-admin surface absence (7614.933213ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8001.266286

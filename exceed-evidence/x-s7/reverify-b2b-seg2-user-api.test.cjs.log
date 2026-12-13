@@ -1,0 +1,19 @@
+candidate: 2c8f2fa80f23aaf7d43c19c526ce90102255fe54 | started: 2026-12-13T17:22:12Z | phase: reverify b2b-seg2-user-api.test.cjs
+✔ B2B-S2-01 directory token: separate credential, shown once, fixed scopes, closed route mapping (2164.223177ms)
+✔ B2B-S2-02 scope-escalation counter-examples: an application token can never act as a directory token (1622.335401ms)
+✔ B2B-S2-03 high-privilege isolation: no administrator elevation, administrators untouchable by directory tokens (2843.409493ms)
+✔ B2B-S2-04 internal id axis + code locators; dedicated code change with uniqueness, concurrency guard and audit (2963.304079ms)
+✔ B2B-S2-05 DELETE = deactivation (seg1 chain), deactivate / reactivate, OpenAPI states it (6190.593436ms)
+✔ B2B-S2-06 relationships: organization membership, role (group) assignment, service permissions, group members (3717.338801ms)
+✔ B2B-S2-07 CSV atomic default: a hard error in the middle rolls back the whole file and returns row errors (2533.824145ms)
+✔ B2B-S2-08 CSV partial mode is explicit; each row atomic; dependants of a failed row are not written (1467.356755ms)
+✔ B2B-S2-09 CSV preflight preview, duplicate-submission guard, idempotent retry, stale-preview protection (2211.658737ms)
+✔ B2B-S2-10 authentication order (U-06): token > password (not replicated) > session; SessionGuard merge point (4267.917613ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 30268.370954

@@ -1,0 +1,18 @@
+candidate: 2c8f2fa80f23aaf7d43c19c526ce90102255fe54 | started: 2026-12-13T17:22:43Z | phase: reverify batch2d-statistics.test.cjs
+✔ B2-D W8-01a app statistics: a tenant with no metering history reports unknown coverage (1265.055316ms)
+✔ B2-D W8-01 app statistics: shape, string counts, values (1706.428084ms)
+✔ B2-D W8-02 app statistics: CHANGED status, paging contract and validation (1608.799699ms)
+✔ B2-D W8-03 app statistics: only applications the caller manages are visible (3496.711461ms)
+✔ B2-D W8-04 metering: session and token requests attribute to the application; coverage turns partial (16269.962655ms)
+✔ B2-D W8-05 metering: pre-seeded coverage reports ok and exact daily counts (1202.23703ms)
+✔ B2-D W8-06 space statistics: visibility, member expansion, admin counts (2229.79698ms)
+✔ B2-D W8-07 statistics endpoints are registered in the OpenAPI document (1496.438003ms)
+✔ B2-D W8-08 statistics endpoints require a session (API tokens are refused) (1339.628001ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 30833.331004

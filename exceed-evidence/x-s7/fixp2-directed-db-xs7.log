@@ -1,0 +1,51 @@
+candidate: b121ae2e742de1678a5ffabd2d6e8371a05e713d | xs7fix directed-db-xs7 | started: 2026-12-13T18:39:44Z
+✔ XS7-C1/C2 four types: create, write, read back per type (2932.70173ms)
+✖ XS7-C3 value validation: four negative families + DB check backstop (3513.155133ms)
+✔ XS7-C4 visibility: PRIVATE hidden from peers on the API surface (2694.756825ms)
+✔ XS7-C5 self-edit switch: both states (2747.505406ms)
+✔ XS7-C6 type and code are immutable after creation (house rule) (2167.632119ms)
+✔ XS7-C7 definition surface is administrator-only (2565.667407ms)
+✔ XS7-C8 archive: references block, confirm archives, values preserved (2487.087609ms)
+✔ XS7-C9 display order is shared by the definition list and the profile (2673.565762ms)
+✔ XS7-C10 workflow assignee source: qualification + resolution (2865.749115ms)
+✔ XS7-C10b assignee resolution respects PRIVATE visibility (P2-1) (4363.230868ms)
+✔ XS7-C11 the 50-field cap refuses the 51st active field (2444.53091ms)
+✔ XS7 directory user view carries customFields including PRIVATE (3204.320462ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 11
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 34827.587044
+
+✖ failing tests:
+
+test at packages/db/test/xs7-profile-fields.test.cjs:65:1
+✖ XS7-C3 value validation: four negative families + DB check backstop (3513.155133ms)
+  error: new row for relation "tenant_members" violates check constraint "tenant_members_status_access_check"
+      at /root/dev/suzubase-xs7/node_modules/.pnpm/pg@8.23.1/node_modules/pg/lib/client.js:694:17
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async sql (/root/dev/suzubase-xs7/packages/db/test/xs7-profile-fields.test.cjs:17:17)
+      at async TestContext.<anonymous> (/root/dev/suzubase-xs7/packages/db/test/xs7-profile-fields.test.cjs:86:3)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    length: 438,
+    severity: 'ERROR',
+    code: '23514',
+    detail: 'Failing row contains (4c1c6384-e6b3-4e07-ba55-05e95638d3b0, 22c9ee2c-f7fe-4067-bf8d-3e7d054c5684, t, f, 2026-12-13 18:39:50.859756+00, 0, null, f, f, t, all, text, member, f, f, active, null, f, null, null, null).',
+    hint: undefined,
+    position: undefined,
+    internalPosition: undefined,
+    internalQuery: undefined,
+    where: undefined,
+    schema: 'public',
+    table: 'tenant_members',
+    column: undefined,
+    dataType: undefined,
+    constraint: 'tenant_members_status_access_check',
+    file: 'execMain.c',
+    line: '2090',
+    routine: 'ExecConstraints'
+  }

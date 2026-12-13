@@ -1,0 +1,87 @@
+candidate: 2c8f2fa80f23aaf7d43c19c526ce90102255fe54 | xs7-final audit-integrity | started: 2026-12-13T18:23:35Z
+PASS history-vs-revision sample: 25 formal-population records sampled (seed 0.20261123), 0 problem records (zero-event 0, event-revision-exceeds 0, missing-meta 0); 0 staged-population records excluded from check 1 by stratification; 0 migration-provenance records excluded from check 1 (record-level provenance verified by check 2); check-1 scope: formal everyday population x fixed-seed sample only
+PASS migrated provenance four elements: 0 migration events sampled, 0 missing elements
+PASS migrated record provenance (record level): 0 migration-sourced records, 0 missing record-level provenance elements
+PASS import outbox reconciliation (zero side effects): 0 outbox rows joined to migration-sourced events
+PASS notification duplicates: 0 duplicated notification keys
+PASS processed outbox sample readable: 2265 processed outbox rows, 2261 with empty delivery lists (rules may legitimately match nobody)
+PASS manual automation notifications reconcile to run actions: 0 event-less automation notifications without a matching run action
+PASS manual automation notification duplicates: 0 duplicated (run, user, rule_key) manual notification keys
+{
+  "sampleSize": 25,
+  "sampleSeed": 0.20261123,
+  "checks": [
+    {
+      "name": "history-vs-revision sample",
+      "ok": true,
+      "detail": "25 formal-population records sampled (seed 0.20261123), 0 problem records (zero-event 0, event-revision-exceeds 0, missing-meta 0); 0 staged-population records excluded from check 1 by stratification; 0 migration-provenance records excluded from check 1 (record-level provenance verified by check 2); check-1 scope: formal everyday population x fixed-seed sample only",
+      "population": "formal",
+      "stagedExcluded": 0,
+      "migrationExcluded": 0,
+      "problemRecordIds": [],
+      "sampledRecordIds": [
+        "8f523abb-10d2-4dae-8114-375718fa82ce",
+        "6e79d528-3614-42b9-95a4-564de5e88488",
+        "4a8a2716-264f-49c6-8d41-88076bfa1de1",
+        "611558e2-31f8-46e0-bbad-88d31ba85d1c",
+        "f83b066f-57bc-4881-aefa-a00f87ce7c52",
+        "c91a498e-a4cb-4f6e-afed-17e73822bd59",
+        "bb58adc3-a0e0-4880-95c3-e0cdacf12a33",
+        "2807c185-975e-474f-b3f9-eeb2f08c6aa8",
+        "5b914f22-d3ca-49f6-b735-de346ee7011c",
+        "587ca146-d236-4f3c-8e8f-f9dba7b053bb",
+        "b19cad58-2eec-4bff-857e-6dab5ec921fc",
+        "a28ccf88-f863-46ec-8457-740a2b8cb973",
+        "7da982ee-1a81-4191-9cd9-17bf8e7d0ce7",
+        "38bcfd56-0d20-4905-975c-09e49e99f71d",
+        "56b3ad0f-b568-44a1-ac72-e503ef2dd14a",
+        "90dae2b3-e7b5-4df6-94f4-f509daf9dec4",
+        "6dd673fa-0c45-4a90-8277-c9d56656906e",
+        "f3a9d4fd-ed48-4a2c-a745-2c4b620d9ce0",
+        "8dbea461-e314-404e-b887-5b0515ebab4a",
+        "528e2f60-9eb0-48ec-a2bb-cc85eb50f1a9",
+        "3e6725ab-83b2-403b-84af-6597332f5302",
+        "a8adad35-9441-49ac-b3b9-58b10c0101e2",
+        "71aa0355-d6cd-4406-b507-b27695711fd9",
+        "6a0dbfe0-d3de-457f-9535-466c6f171f5d",
+        "50d842c3-5946-47d9-b955-db2acb416998"
+      ]
+    },
+    {
+      "name": "migrated provenance four elements",
+      "ok": true,
+      "detail": "0 migration events sampled, 0 missing elements"
+    },
+    {
+      "name": "migrated record provenance (record level)",
+      "ok": true,
+      "detail": "0 migration-sourced records, 0 missing record-level provenance elements"
+    },
+    {
+      "name": "import outbox reconciliation (zero side effects)",
+      "ok": true,
+      "detail": "0 outbox rows joined to migration-sourced events"
+    },
+    {
+      "name": "notification duplicates",
+      "ok": true,
+      "detail": "0 duplicated notification keys"
+    },
+    {
+      "name": "processed outbox sample readable",
+      "ok": true,
+      "detail": "2265 processed outbox rows, 2261 with empty delivery lists (rules may legitimately match nobody)"
+    },
+    {
+      "name": "manual automation notifications reconcile to run actions",
+      "ok": true,
+      "detail": "0 event-less automation notifications without a matching run action"
+    },
+    {
+      "name": "manual automation notification duplicates",
+      "ok": true,
+      "detail": "0 duplicated (run, user, rule_key) manual notification keys"
+    }
+  ],
+  "failures": 0
+}

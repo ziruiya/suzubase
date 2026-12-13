@@ -1,0 +1,36 @@
+candidate: 2c8f2fa80f23aaf7d43c19c526ce90102255fe54 | started: 2026-12-13T17:23:45Z | phase: reverify j2-public-forms.test.cjs
+node:internal/test_runner/harness:117
+      throw err;
+      ^
+
+Error: listen EADDRINUSE: address already in use 127.0.0.1:18777
+    at Server.setupListenHandle [as _listen2] (node:net:2390:16)
+    at listenInCluster (node:net:2504:12)
+    at node:net:2733:7
+    at process.processTicksAndRejections (node:internal/process/task_queues:90:21)
+Emitted 'error' event on Server instance at:
+    at emitErrorNT (node:net:2483:8)
+    at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {
+  code: 'EADDRINUSE',
+  errno: -98,
+  syscall: 'listen',
+  address: '127.0.0.1',
+  port: 18777
+}
+
+Node.js v24.24.0
+✖ packages/db/test/j2-public-forms.test.cjs (186.419581ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 208.21363
+
+✖ failing tests:
+
+test at packages/db/test/j2-public-forms.test.cjs:1:1
+✖ packages/db/test/j2-public-forms.test.cjs (186.419581ms)
+  'test failed'

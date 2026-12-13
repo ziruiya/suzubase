@@ -13,6 +13,7 @@ import {
 import { z } from 'zod';
 import { AllowDirectoryScope, AuthenticatedTenant, isDirectoryToken, SessionGuard } from './identity';
 import { directoryCode, TenantAdminService, tenantHttp } from './tenant-admin';
+import { ProfileFieldService } from './profile-fields';
 import { identifier, parseInput } from './validation';
 import { writeTenantAudit } from './tenant-audit';
 
@@ -573,7 +574,8 @@ export class DirectoryCsvService {
 @UseGuards(SessionGuard)
 @Controller('directory')
 export class DirectoryController {
-  constructor(private readonly admin: TenantAdminService, private readonly csv: DirectoryCsvService) {}
+  constructor(private readonly admin: TenantAdminService, private readonly csv: DirectoryCsvService,
+    private readonly profileFields: ProfileFieldService) {}
 
   @Get('users') @AllowDirectoryScope('directory.users.read')
   listUsers(@AuthenticatedTenant() context: TenantContext, @Query() query: unknown) {
@@ -594,7 +596,13 @@ export class DirectoryController {
 
   @Get('users/:id') @AllowDirectoryScope('directory.users.read')
   getUser(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
-    return this.admin.withAdministration(context, (tx) => this.admin.directoryUserTx(tx, context, parseInput(identifier, id)));
+    // X-S7: the directory view carries the member's custom profile
+    // fields. The directory credential is a management credential, so
+    // PRIVATE values are included (docs/profile-fields.md).
+    return this.admin.withAdministration(context, async (tx) => {
+      const user = await this.admin.directoryUserTx(tx, context, parseInput(identifier, id));
+      return { ...user, customFields: await this.profileFields.directoryProfileTx(tx, context, user.id) };
+    });
   }
 
   @Patch('users/:id') @AllowDirectoryScope('directory.users.write')

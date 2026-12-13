@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatMemberTimestamp, api, download, json, type Session } from './api';
 import { useLanguage } from './i18n';
+import { ProfileCustomFields } from './profile-fields';
 
 // Batch 4 X-C1/X-C2: the People surface. One screen with the member
 // index on the left and the selected member's page on the right; a
@@ -154,6 +155,9 @@ function MemberPage({ session, page, members, reload, loadMore, openThread }: {
       <strong>{profile.displayName ?? profile.email}</strong>
       <small>{profile.email}</small>
       {profile.organizationName && <small>{t('xcOrganization')}: {profile.organizationName}</small>}
+    </div>
+    <ProfileCustomFields session={session} userId={profile.userId} isSelf={page.isSelf} />
+    <div className="panel stack">
       {!page.isSelf && <div className="inline">
         <button type="button" onClick={() => void toggleFollow()}>
           {page.following ? t('xcUnfollow') : t('xcFollow')}</button>

@@ -1,0 +1,10 @@
+candidate: 2c8f2fa80f23aaf7d43c19c526ce90102255fe54 | started: 2026-12-13T17:29:53Z | phase: reverify r7-calendar-truncation.test.cjs
+✔ R7-K calendar truncation: >1000 rows in a month cap at 1000 with truncated=true (81135.952793ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 81521.320611

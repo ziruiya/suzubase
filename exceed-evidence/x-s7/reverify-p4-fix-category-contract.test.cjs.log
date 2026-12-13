@@ -1,0 +1,11 @@
+candidate: 2c8f2fa80f23aaf7d43c19c526ce90102255fe54 | started: 2026-12-13T17:23:32Z | phase: reverify p4-fix-category-contract.test.cjs
+✔ P4-fix C2: categoryIds four-case response contract (2608.478956ms)
+✔ P4-fix C2: OpenAPI documents categoryIds as optional with the semantic lock (412.073391ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3232.980572

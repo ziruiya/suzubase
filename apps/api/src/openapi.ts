@@ -47,6 +47,7 @@ import { pushHttp } from './push';
 import { peopleHttp } from './people';
 import { publicFormsHttp } from './public-forms';
 import { formVariantInput, formVariantsHttp } from './form-variants';
+import { profileFieldHttp } from './profile-fields';
 import { aggregateQueryInput, chartInput } from './chart-input';
 
 const id = identifier;
@@ -1582,6 +1583,25 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     post: { binaryBody: true, query: publicFormsHttp.uploadQuery, reply: publicFormsHttp.uploadReply, status: 201, description: 'J2: stage one attachment for a public form (Turnstile header x-turnstile-token required, fail-closed). The file stays in quarantine until a reviewer imports the submission.' } },
   '/public/forms/{token}/submissions': {
     post: { body: publicFormsHttp.submissionBody, reply: publicFormsHttp.submitReply, status: 201, description: 'J2: submit to a public form (Turnstile header x-turnstile-token required, fail-closed). The submission lands in the quarantine inbox as pending; it never becomes a record directly.' } },
+  '/tenant/profile-fields': {
+    get: { reply: profileFieldHttp.fieldListReply, description: 'X-S7: custom profile field definitions of the tenant (administrators only), including archived fields.' },
+    post: { body: profileFieldHttp.createFieldInput, reply: profileFieldHttp.fieldReply, status: 201, description: 'X-S7: create a custom profile field. Types SINGLE_LINE_TEXT / USER_SELECT are the official set; NUMBER / DATE are SuzuBase extensions. A type never changes after creation (house rule). At most 50 active fields per tenant.' } },
+  '/tenant/profile-fields/reorder': {
+    post: { body: profileFieldHttp.reorderInput, reply: profileFieldHttp.fieldListReply, status: 201, description: 'X-S7: set the display order of every active profile field at once (administrators only).' } },
+  '/tenant/profile-fields/{fieldId}': {
+    patch: { body: profileFieldHttp.updateFieldInput, reply: profileFieldHttp.fieldReply, description: 'X-S7: update a profile field (name, visibility, self-edit switch, workflow-assignee flag). Type and code are immutable; sending either is rejected with profile_field_type_immutable.' } },
+  '/tenant/profile-fields/{fieldId}/references': {
+    get: { reply: profileFieldHttp.referencesReply, description: 'X-S7: reference listing of a profile field (value holders and the workflow-assignee flag), shown before archiving.' } },
+  '/tenant/profile-fields/{fieldId}/archive': {
+    post: { body: profileFieldHttp.archiveInput, reply: profileFieldHttp.fieldReply, status: 201, description: 'X-S7: archive a profile field (deletion is archive-only; values are preserved). Archiving a field that still holds values needs confirm=true, otherwise 409 with the reference listing.' } },
+  '/profile/custom-fields': {
+    get: { reply: profileFieldHttp.profileReply, description: 'X-S7: the signed-in member profile custom fields with their own values (every active field).' } },
+  '/users/{userId}/custom-fields': {
+    get: { reply: profileFieldHttp.profileReply, description: 'X-S7: a member profile custom fields, viewer-relative: PRIVATE fields appear only for the member themself and tenant administrators.' } },
+  '/users/{userId}/custom-fields/{fieldId}': {
+    put: { body: profileFieldHttp.valueInput, reply: profileFieldHttp.valueReply, description: 'X-S7: set (or clear with null) a profile field value. The member themself may write only fields whose self-edit switch is on; administrators may always write.' } },
+  '/users/{userId}/custom-fields/{fieldId}/assignee': {
+    get: { reply: profileFieldHttp.assigneeReply, description: 'X-S7: resolve the workflow assignee named by a flagged USER_SELECT profile field on the subject member.' } },
 };
 
 function schema(value: z.ZodType, io: 'input' | 'output' = 'output'): SchemaObject {

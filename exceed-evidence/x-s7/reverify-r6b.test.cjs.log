@@ -1,0 +1,42 @@
+candidate: 2c8f2fa80f23aaf7d43c19c526ce90102255fe54 | started: 2026-12-13T17:25:28Z | phase: reverify r6b.test.cjs
+✔ R6B-1 K6 countersign: frozen set, votes accumulate, single transition at unanimity (6245.627541ms)
+✔ R6B-2 K6 concurrency + rejection closes the instance at once (5163.916624ms)
+✔ R6B-3 K6 administration: reassign pending executors + act on behalf (5692.599138ms)
+✔ R6B-4 T6 tokens: workflow:execute gate, countersign forbidden, comment read, attribution (5835.59734ms)
+✔ R6B-5 K10 batch: per-item truth, already-done, countersign pending, failures (6290.338318ms)
+✔ R6B-6 M6 app groups: CRUD, assignment, and no implicit ACL (6915.49767ms)
+✔ R6B-7 M7 permission overview: effective vs configured, by user and organization (5750.722847ms)
+✔ R6B-8 T5 login history + audit trail + CSV export + T6 revoke-all (7178.626961ms)
+✔ R6B-9 F4 bulk delete: opt-in gate, frozen set, honest partial failure, idempotency (7748.302023ms)
+✔ R6B-10 T8 app webhook config materializes managed automation rules (7457.092726ms)
+✔ R6B-11 F4 lease: a held lease rejects a second executor; an expired lease is taken over (8266.56072ms)
+✔ R6B-12 F4 retry semantics: empty failure set is a no-op; progress never resets (6703.311706ms)
+✖ R6B-13 F4 concurrency: two executors race; the task completes exactly once (36319.527068ms)
+✔ R6B-14 T8 phase-A failure: old live set untouched, config unchanged, no enabled orphans (7431.974962ms)
+✔ R6B-15 T8 retire pending: archive failures stay visible and are retried on the next save (7584.789726ms)
+✔ R6B-16 T8 concurrent saves: exactly one live rule set survives (8833.056989ms)
+✔ R6B-17 T8 workflow republish rematerializes workflow-event rules (10483.930474ms)
+✖ R6B-18 F4 lease loss mid-run: the displaced executor stops mutating at once (P1-01-R1) (66625.531532ms)
+✔ R6B-19 T8 switch lease: a save in progress blocks concurrent saves deterministically (P1-03-R1) (6640.259098ms)
+✔ R6B-20 T8 persistence failure mid-switch rolls the live set back (P1-03-R1) (8938.997733ms)
+✔ R6B-21 F4 check-and-delete are atomic: a takeover cannot seize the lease mid-delete (P1-01-R2) (11620.853937ms)
+✔ R6B-22 T8 switch lease loss mid-save: the displaced save cannot touch the new live set (P1-03-R2) (10236.981284ms)
+✔ R6B-23 T8 check-and-mutate are atomic: ownership cannot change hands mid-enable (P1-03-R3) (10156.0183ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 21
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 264514.133918
+
+✖ failing tests:
+
+test at packages/db/test/r6b.test.cjs:505:1
+✖ R6B-13 F4 concurrency: two executors race; the task completes exactly once (36319.527068ms)
+  [TimeoutError: The operation was aborted due to timeout]
+
+test at packages/db/test/r6b.test.cjs:664:1
+✖ R6B-18 F4 lease loss mid-run: the displaced executor stops mutating at once (P1-01-R1) (66625.531532ms)
+  [TimeoutError: The operation was aborted due to timeout]
