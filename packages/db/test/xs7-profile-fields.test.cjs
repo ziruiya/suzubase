@@ -63,7 +63,7 @@ test('XS7-C1/C2 four types: create, write, read back per type', async () => {
 });
 
 test('XS7-C3 value validation: four negative families + DB check backstop', async () => {
-  const { memberB, adminToken } = await setup();
+  const { admin, memberB, adminToken } = await setup();
   const text = await createField(adminToken, { code: unique('t_'), name: 'T', type: 'SINGLE_LINE_TEXT' });
   const number = await createField(adminToken, { code: unique('n_'), name: 'N', type: 'NUMBER' });
   const date = await createField(adminToken, { code: unique('d_'), name: 'D', type: 'DATE' });
@@ -79,9 +79,20 @@ test('XS7-C3 value validation: four negative families + DB check backstop', asyn
   // a member of another tenant cannot be selected
   const outsider = await provision({});
   assert.equal((await put(user.id, outsider.userId)).status, 400);
-  // disabled member cannot be newly selected
-  const { memberC } = await setup().catch(() => ({}));
-  void memberC;
+  // disabled member cannot be newly selected (live negative, P3-1:
+  // the member belongs to this tenant but is disabled, so the live
+  // selection request is rejected by validateValue)
+  const disabledMember = await provision({ tenantId: admin.tenantId });
+  // tenant_members keeps disabled_at and status in lockstep
+  // (tenant_members_status_access_check, migration 0096): a disabled
+  // member is written with a non-active status, as the production
+  // deactivation path and the 0096 backfill both do
+  await sql("UPDATE tenant_members SET disabled_at = now(), status = 'inactive' WHERE tenant_id = $1 AND user_id = $2",
+    [admin.tenantId, disabledMember.userId]);
+  const disabledAttempt = await put(user.id, disabledMember.userId);
+  assert.equal(disabledAttempt.status, 400);
+  assert.ok(JSON.stringify(disabledAttempt.body).includes('profile_value_invalid'),
+    'disabled member selection is rejected as profile_value_invalid');
   await assert.rejects(sql(
     `INSERT INTO user_profile_fields (tenant_id, code, name, field_type, display_order, created_by, updated_by)
      SELECT tenant_id, 'badtype', 'Bad', 'RICH_TEXT', 99, user_id, user_id FROM tenant_members LIMIT 1`, []));
@@ -195,6 +206,47 @@ test('XS7-C10 workflow assignee source: qualification + resolution', async () =>
   const plain = await createField(adminToken, { code: unique('pl_'), name: 'Plain', type: 'USER_SELECT' });
   const refused = await request(`/users/${memberB.userId}/custom-fields/${plain.id}/assignee`, { token: adminToken });
   assert.equal(refused.status, 400);
+});
+
+test('XS7-C10b assignee resolution respects PRIVATE visibility (P2-1)', async () => {
+  const { admin, memberB, memberC, adminToken, bToken } = await setup();
+  const peer = await provision({ tenantId: admin.tenantId });
+  const peerToken = await login(peer);
+  const secret = await createField(adminToken, {
+    code: unique('sm_'), name: 'SecretManager', type: 'USER_SELECT', visibility: 'PRIVATE', workflowAssignee: true,
+  });
+  await expectRequest(200, `/users/${memberB.userId}/custom-fields/${secret.id}`,
+    { method: 'PUT', token: adminToken, body: { value: memberC.userId } });
+  // a peer must not learn the PRIVATE field assignee: the answer is
+  // the same 404 as an unknown field id (existence is not disclosed)
+  assert.equal((await request(
+    `/users/${memberB.userId}/custom-fields/${secret.id}/assignee`, { token: peerToken })).status, 404);
+  // the subject themself and an administrator may resolve
+  const self = await expectRequest(200,
+    `/users/${memberB.userId}/custom-fields/${secret.id}/assignee`, { token: bToken });
+  assert.equal(self.assigneeUserId, memberC.userId);
+  const byAdmin = await expectRequest(200,
+    `/users/${memberB.userId}/custom-fields/${secret.id}/assignee`, { token: adminToken });
+  assert.equal(byAdmin.assigneeUserId, memberC.userId);
+  // visibility precedes the assignee-source check: a PRIVATE field
+  // that is not flagged still answers a peer with 404, never with the
+  // not-an-assignee-source 400 that would disclose its existence
+  const unflagged = await createField(adminToken, {
+    code: unique('su_'), name: 'SecretUnflagged', type: 'USER_SELECT', visibility: 'PRIVATE',
+  });
+  assert.equal((await request(
+    `/users/${memberB.userId}/custom-fields/${unflagged.id}/assignee`, { token: peerToken })).status, 404);
+  assert.equal((await request(
+    `/users/${memberB.userId}/custom-fields/${unflagged.id}/assignee`, { token: adminToken })).status, 400);
+  // PUBLIC assignee fields stay resolvable by any member
+  const open = await createField(adminToken, {
+    code: unique('om_'), name: 'OpenManager', type: 'USER_SELECT', workflowAssignee: true,
+  });
+  await expectRequest(200, `/users/${memberB.userId}/custom-fields/${open.id}`,
+    { method: 'PUT', token: adminToken, body: { value: memberC.userId } });
+  const openResolved = await expectRequest(200,
+    `/users/${memberB.userId}/custom-fields/${open.id}/assignee`, { token: peerToken });
+  assert.equal(openResolved.assigneeUserId, memberC.userId);
 });
 
 test('XS7-C11 the 50-field cap refuses the 51st active field', async () => {

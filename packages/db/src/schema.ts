@@ -169,6 +169,9 @@ export const userProfileValues = pgTable('user_profile_values', {
   foreignKey({ columns: [t.tenantId, t.valueUserId], foreignColumns: [users.tenantId, users.id] }),
   foreignKey({ columns: [t.tenantId, t.updatedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
   index('user_profile_values_field_idx').on(t.tenantId, t.fieldId),
+  // Verbatim the migration 0118 constraint: at most one of the four
+  // typed value columns may be non-null (single-value storage).
+  check('user_profile_values_single_value_check', sql`num_nonnulls("value_text","value_number","value_date","value_user_id") <= 1`),
 ]);
 
 export const authentication = pgSchema('authentication');

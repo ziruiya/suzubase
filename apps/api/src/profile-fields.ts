@@ -403,10 +403,19 @@ export class ProfileFieldService {
   // Workflow assignee resolution primitive: the value of a flagged
   // USER_SELECT profile field on the subject member names the assignee
   // (e.g. the member's manager). Only fields an administrator created
-  // as USER_SELECT and explicitly flagged qualify.
+  // as USER_SELECT and explicitly flagged qualify. A PRIVATE field
+  // resolves only for the subject themself and tenant administrators:
+  // for any other member the answer is the same 404 as an unknown
+  // field id, so the existence of the field is not disclosed (P2-1).
   resolveWorkflowAssignee(context: TenantContext, fieldId: string, subjectUserId: string) {
-    return this.memberTx(context, async (tx) => {
+    return this.memberTx(context, async (tx, viewer) => {
       const field = await this.fieldById(tx, context, fieldId);
+      // Visibility precedes the assignee-source check below: applying
+      // the profile surface PRIVATE rule here keeps a peer from
+      // learning even that a PRIVATE field exists, let alone its value.
+      if (field.visibility === 'PRIVATE' && !viewer.isAdmin && context.userId !== subjectUserId) {
+        throw new NotFoundException();
+      }
       if (field.archivedAt || field.fieldType !== 'USER_SELECT' || !field.workflowAssignee) {
         throw new BadRequestException({ field: 'fieldId', code: 'profile_field_not_assignee_source', message: 'Field is not a workflow assignee source' });
       }
