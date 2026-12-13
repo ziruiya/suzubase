@@ -1,0 +1,31 @@
+candidate: e13daa6d15b26fec15cce7b9384f819ae3d85217 (fix reverted for mutation check) | started: 2026-12-13T02:04:02Z | phase: mutation-unfixed
+✖ SEARCHFIX-1 token and session global search survive comment docs beside an attachment field (two apps) (3453.017709ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3674.244134
+
+✖ failing tests:
+
+test at packages/db/test/searchfix-search-cast-guard.test.cjs:30:1
+✖ SEARCHFIX-1 token and session global search survive comment docs beside an attachment field (two apps) (3453.017709ms)
+  AssertionError [ERR_ASSERTION]: {"statusCode":500,"code":"internal_error","message":"Internal server error"}
+  
+  500 !== 200
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/packages/db/test/searchfix-search-cast-guard.test.cjs:59:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 500,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+test exit: 1

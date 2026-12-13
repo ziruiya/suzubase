@@ -1,0 +1,8 @@
+candidate: e13daa6d15b26fec15cce7b9384f819ae3d85217 + working-tree fix (uncommitted) | started: 2026-12-13T02:01:56Z | phase: verify-after-fix
+upload status 201 file state READY
+SESSION status 200 count 1 items [{"recordId":"bb2d9ed8-605c-4022-beff-9a156714da04","appId":"dc77bc00-2754-4b7a-940a-f13db556e16c","sources":["comment","field"]}]
+TOKEN status 200 count 1 items [{"recordId":"bb2d9ed8-605c-4022-beff-9a156714da04","appId":"dc77bc00-2754-4b7a-940a-f13db556e16c","sources":["comment","field"]}]
+RESULT_SETS_EQUAL true
+repro exit: 0
+--- API log uuid error lines (total incl. pre-fix run) ---
+0
