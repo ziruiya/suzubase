@@ -12,3 +12,19 @@ F1 rerun j4-mail-sharing.test.cjs with sbj4c2-env | started: 2026-12-13T21:57:39
 ✔ J4 extras: bulk, confirmer notice, audit trail (C7/C12/C14) (60.815327ms)
 ✔ J4 extras: third consecutive pull failure notifies admins (C2) (2111.250505ms)
 ✔ J4 extras: auto transfer at pull time + trash purge (C9/C13) (4475.089816ms)
+✖ packages/db/test/j4-mail-sharing.test.cjs (2030787.0505ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 13
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2030806.453861
+
+✖ failing tests:
+
+test at packages/db/test/j4-mail-sharing.test.cjs:1:1
+✖ packages/db/test/j4-mail-sharing.test.cjs (2030787.0505ms)
+  'test failed'
+EXIT=1
