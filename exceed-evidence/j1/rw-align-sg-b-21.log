@@ -1,0 +1,33 @@
+candidate: 6cc5c78764c48691dee37253db9e5fa628008a15 | rerun: sg-b-21 (fresh stack, API+worker+test all ATTACHMENT_DIRECTORY unset, worker up) | started: 2026-12-13T16:16:21Z
+✔ SG-B-01 invite -> accept -> login: guest identity, membership and space entry (3624.471686ms)
+✔ SG-B-02 boundary: public space without guest access and spaceless apps are invisible (4718.855041ms)
+✔ SG-B-03 guestAccess switch off defeats an active membership at once (4600.407861ms)
+✔ SG-B-04 the App/Record/Field ACL still decides inside the boundary (2709.675488ms)
+✔ SG-B-05 record single CRUD works; single delete is ACL-gated, batch/recycle stay capability-denied (3965.108775ms)
+✔ SG-B-06 capability default-deny across management surfaces (3405.378862ms)
+✔ SG-B-07 invitation conflicts, re-issue invalidation and expiry (2394.166063ms)
+✔ SG-B-08 acceptance re-checks: guest access off, space deleted, inviter demoted (2727.073886ms)
+✔ SG-B-09 existing guest account reuse requires dual proof (3516.241538ms)
+✔ SG-B-10 revoke invalidates live sessions tenant-wide at once (3280.467846ms)
+✔ SG-B-11 guest leave ends the membership and the session (3649.053756ms)
+✔ SG-B-12 database backstops: CHECK and triggers reject guest privilege rows (3975.099048ms)
+✔ SG-B-13 files plan B: binding required, consumed on attach, never public before attach (3959.77973ms)
+✔ SG-B-14 files plan B: record-bound upload attaches only to that record (3414.19249ms)
+✔ SG-B-15 portal: guests see only the home portal, published, first page (2445.335458ms)
+✔ SG-B-16 directory and member management are closed to guests (2464.465423ms)
+✔ SG-B-17 search and comments follow the same boundary (4719.159376ms)
+✔ SG-B-18 a member is never affected by the guest machinery (regression) (2849.337143ms)
+✔ SG-B-19 accept issues a session: usable at once, reuse accept too, revoke kills it (SGB-CODE-03) (2870.737076ms)
+✔ SG-B-20 plan B tightening: existing-record upload needs app edit; bindings are mode-bound (SGB-CODE-02) (4254.353253ms)
+✔ SG-B-21 staged bindings expire into the cleanup loop (SGB-CODE-04) (4104.426135ms)
+✔ SG-B-22 notification email is re-checked at send time (SGB-CODE-05) (5103.147839ms)
+✔ SG-B-23 historical notifications mask on access loss and stay masked under a pending re-invite (SGB-CODE-05) (4488.879692ms)
+✔ a guest with app view access cannot set or unset a favorite (2877.928509ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 24
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 86374.193826

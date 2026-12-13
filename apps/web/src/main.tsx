@@ -4,7 +4,7 @@ import { LanguageProvider, LanguageSwitcher, localizedField, useLanguage } from 
 import { TenantBrand, usePublicBranding } from './branding';
 import { CsvExport } from './csv-export';
 import { formatDecimal } from './decimal-format';
-import { categoryPath, fieldContract, isRecordInput, type FormLayout, type RecordData, type RecordResponse } from '@suzubase/shared-types';
+import { categoryPath, fieldContract, isRecordInput, type FormLayout, type FormVariantLayout, type RecordData, type RecordResponse } from '@suzubase/shared-types';
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ApiError, appPath, download, json, memberHourCycle, message, type App, type AppSummary, type Field, type Profile, type Session } from './api';
@@ -76,7 +76,11 @@ function AppLoading() {
 }
 
 type Item = Pick<RecordResponse, 'id' | 'recordNo' | 'data' | 'revision' | 'schemaVersion'> & { status?: string };
-type RecordForm = { record: RecordResponse; fields: Field[]; formLayout: FormLayout; can: { edit: boolean; delete: boolean } };
+type RecordForm = {
+  record: RecordResponse; fields: Field[]; formLayout: FormLayout; can: { edit: boolean; delete: boolean };
+  /** J1: present only when a form variant resolves for the caller. */
+  editForm?: { variantId: string; name: string; color: string | null; fields: Field[]; formLayout: FormVariantLayout };
+};
 type Search = { field: string; mode: string; query: string };
 type Archive = { data: Record<string, string>; definitions: Record<string, Field> };
 type History = {
@@ -514,7 +518,12 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       <Settings app={app} session={session} narrow={narrow} onClose={back} reload={reload} initialTab={initialSettingsTab} />}
     {(screen === 'new' || screen === 'edit') && selectors.error && <p role="alert">{t('f1OptionLoadError')}{selectors.error}</p>}
     {(screen === 'new' || screen === 'edit') && <RecordEditor key={form?.record.id ?? 'new'}
-      session={session} app={app} directory={selectors.options} fields={screen === 'edit' ? form!.fields : app.fields} layout={screen === 'edit' ? form!.formLayout : app.formLayout}
+      session={session} app={app} directory={selectors.options}
+      fields={screen === 'edit' ? (form!.editForm?.fields ?? form!.fields) : (app.formVariant?.fields ?? app.fields)}
+      layout={screen === 'edit' ? (form!.editForm?.formLayout ?? form!.formLayout) : (app.formVariant?.formLayout ?? app.formLayout)}
+      variant={screen === 'edit'
+        ? (form!.editForm ? { name: form!.editForm.name, color: form!.editForm.color } : undefined)
+        : (app.formVariant ? { name: app.formVariant.name, color: app.formVariant.color } : undefined)}
       desktopSupported={!narrow}
       record={screen === 'edit' ? form!.record : undefined}
       initialData={screen === 'new' ? (localPrefill ?? prefill) : undefined}

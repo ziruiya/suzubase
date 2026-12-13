@@ -1,4 +1,4 @@
-import type { AppRecordAction, AutoNumberConfiguration, CategoryConfiguration, FieldAttributes, FieldOption, FieldType, FormLayout, Formula, LayoutElement, LookupConfiguration, RelatedConfiguration, TableConfiguration, TextSearchMode, ViewConfiguration } from '@suzubase/shared-types';
+import type { AppRecordAction, AutoNumberConfiguration, CategoryConfiguration, FieldAttributes, FieldOption, FieldType, FormLayout, FormVariantLayout, Formula, LayoutElement, LookupConfiguration, RelatedConfiguration, TableConfiguration, TextSearchMode, ViewConfiguration } from '@suzubase/shared-types';
 import { translate } from './i18n';
 
 export interface Profile {
@@ -55,6 +55,15 @@ export interface Field {
   table?: TableConfiguration | null;
 }
 
+/** J1: a form variant resolved for the caller (create form payload). */
+export interface ResolvedFormVariant {
+  id: string;
+  name: string;
+  color: string | null;
+  fields: Field[];
+  formLayout: FormVariantLayout;
+}
+
 export interface App extends AppSummary, ViewConfiguration {
   icon?: string | null;
   schemaVersion: number;
@@ -72,6 +81,8 @@ export interface App extends AppSummary, ViewConfiguration {
   localDrafts: boolean;
   fields: Field[];
   formLayout: FormLayout;
+  /** J1: present only when a form variant resolves for the caller. */
+  formVariant?: ResolvedFormVariant;
   categories: CategoryConfiguration;
   can: { create: boolean; edit: boolean; delete: boolean; manage: boolean; export: boolean };
 }

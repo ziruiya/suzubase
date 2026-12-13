@@ -38,11 +38,14 @@ function buildEngine(deps = {}) {
   const { RecordService } = require('../../../apps/api/dist/records.js');
   const { FileService } = require('../../../apps/api/dist/files.js');
   const { WorkflowRuntimeService } = require('../../../apps/api/dist/workflow-runtime.js');
+  const { FeatureGateService } = require('../../../apps/api/dist/feature-gates.js');
+  const { ExternalDataService } = require('../../../apps/api/dist/external-apps.js');
   const authorization = new AuthorizationService();
-  const schema = new AppSchemaService(authorization);
+  const schema = new AppSchemaService(authorization, new FeatureGateService());
   const planner = new NotificationPlanner(schema, authorization);
+  const externalData = new ExternalDataService(schema, authorization);
   const records = new RecordService(schema, authorization,
-    new RecordQueryService(schema, authorization), new FileService(schema, authorization), planner);
+    new RecordQueryService(schema, authorization, externalData), new FileService(schema, authorization), planner, externalData, new FeatureGateService());
   const service = new AutomationService(schema, authorization, records,
     new WorkflowRuntimeService(schema, authorization, planner));
   if (deps.webhook) service.webhookDeps = deps.webhook;

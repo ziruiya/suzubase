@@ -1,0 +1,41 @@
+J1RW RUNNER START candidate=6cc5c78764c48691dee37253db9e5fa628008a15 at 2026-12-13T15:09:21Z
+=== preflight: sbb4 ports ===
+all sbb4 ports free
+=== stackup #1 (fresh) ===
+migrate ok
+118
+API health: {"status":"ok","database":"connected"}
+STACK-UP DONE (no worker, no stub)
+=== targeted cluster (5 files) ===
+targeted exit: 1
+=== db full ===
+db exit: 1
+=== teardown stack #1 (exact PID + cwd) ===
+api 2628301 stopped
+sbb4-pg removed
+=== stackup #2 (fresh, for alignment reproof) ===
+migrate ok
+118
+API health: {"status":"ok","database":"connected"}
+STACK-UP DONE (no worker, no stub)
+=== restart API without ATTACHMENT_DIRECTORY ===
+api 3120032 stopped for env restart
+API health (no ATTACHMENT_DIRECTORY): {"status":"ok","database":"connected"}
+=== worker up (no ATTACHMENT_DIRECTORY) + alignment reproof ===
+align w3-04 exit: 0
+align p4-t5 exit: 0
+align r5b exit: 0
+align sg-b-21 exit: 0
+worker stopped
+=== browserup ===
+ABORT: port 18777 held by foreign pid 2857482 (cwd=/root/dev/suzubase-xs7)
+browserup nonzero (continuing to browser run)
+browser exit: 1
+audit exit: 0
+=== teardown final (exact PID + cwd) ===
+port 3020 pid 3120300 (cwd=/root/dev/suzubase-xm1s) stopped
+port 18777 held by foreign pid 2857482 (cwd=/root/dev/suzubase-xs7); left alone
+sbb4-pg removed
+LISTEN 0      511                                 127.0.0.1:18777      0.0.0.0:*   
+/opt/suzubase present, untouched
+J1RW FULLRUN DONE

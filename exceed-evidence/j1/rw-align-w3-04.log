@@ -1,0 +1,14 @@
+candidate: 6cc5c78764c48691dee37253db9e5fa628008a15 | rerun: w3-04 (fresh stack, API+worker+test all ATTACHMENT_DIRECTORY unset, worker up) | started: 2026-12-13T16:13:58Z
+✔ B3C W3-01 performance surface: admin only, honest empty shape for a fresh tenant (2043.154487ms)
+✔ B3C W3-02 metering: durations flush with the counters and agree exactly (X-W8 cross-check) (6931.487263ms)
+✔ B3C W3-03 performance surface: seeded aggregates, distribution and hints (1036.337007ms)
+✔ B3C W3-04 rollup: watermark build is exactly-once and reads never double-count (48677.154421ms)
+✔ B3C W3-05 platform host endpoint: fail-closed 404 while no ops token is configured (1335.038978ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 60240.291403

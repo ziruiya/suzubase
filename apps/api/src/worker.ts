@@ -8,6 +8,7 @@ import { processPublicFormRetention } from './public-forms';
 import { ExportService } from './export';
 import { ImportExecutionService, ImportFinalizer, ImportOrchestrator, ImportService } from './import';
 import { AppSchemaService } from './app-schema';
+import { FeatureGateService } from './feature-gates';
 import { SpacesService } from './spaces';
 import { AuthorizationService } from './authorization';
 import { AutomationService } from './automation';
@@ -128,7 +129,7 @@ async function main() {
   // 5-second index-latency target holds independently of the 60-second
   // maintenance cycle. Lag beyond 30s is logged as the alerting signal and
   // is also exposed on the admin status endpoint.
-  const searchIndexer = new SearchIndexer(new AppSchemaService(new AuthorizationService()));
+  const searchIndexer = new SearchIndexer(new AppSchemaService(new AuthorizationService(), new FeatureGateService()));
   const attachmentExtractor = new AttachmentExtractionService();
   const searchLoop = (async () => {
     while (!stopping) {
@@ -211,12 +212,12 @@ async function main() {
         }
         try {
           const authorization = new AuthorizationService();
-          const schema = new AppSchemaService(authorization);
+          const schema = new AppSchemaService(authorization, new FeatureGateService());
           const planner = new NotificationPlanner(schema, authorization);
           const externalData = new ExternalDataService(schema, authorization);
           const automation = new AutomationService(schema, authorization,
             new RecordService(schema, authorization, new RecordQueryService(schema, authorization, externalData),
-              new FileService(schema, authorization), planner, externalData),
+              new FileService(schema, authorization), planner, externalData, new FeatureGateService()),
             new WorkflowRuntimeService(schema, authorization, planner));
           const processed = await automation.processOutbox(context);
           if (processed.events || processed.createdRuns) console.info('Automation outbox', { tenantId: context.tenantId, ...processed });
@@ -252,7 +253,7 @@ async function main() {
         }
         try {
           const authorization = new AuthorizationService();
-          const schema = new AppSchemaService(authorization);
+          const schema = new AppSchemaService(authorization, new FeatureGateService());
           const planner = new NotificationPlanner(schema, authorization);
           const admin = new TenantAdminService(schema, authorization,
             new WorkflowRuntimeService(schema, authorization, planner));
@@ -267,7 +268,7 @@ async function main() {
         }
         try {
           const authorization = new AuthorizationService();
-          const schema = new AppSchemaService(authorization);
+          const schema = new AppSchemaService(authorization, new FeatureGateService());
           const query = new RecordQueryService(schema, authorization, new ExternalDataService(schema, authorization));
           const charts = new ChartsService(schema, new AggregationService(schema, authorization, query));
           const snapshots = await charts.processScheduledSnapshots(context);
@@ -280,7 +281,7 @@ async function main() {
           if (once) process.exitCode = 1;
         }
         try {
-          const exports = new ExportService(new AppSchemaService(new AuthorizationService()));
+          const exports = new ExportService(new AppSchemaService(new AuthorizationService(), new FeatureGateService()));
           const done = await exports.processQueued(context);
           for (const job of done) {
             if (job.status === 'sealed') console.info('Export sealed', { tenantId: context.tenantId, ...job });
@@ -293,7 +294,7 @@ async function main() {
         }
         try {
           const authorization = new AuthorizationService();
-          const schema = new AppSchemaService(authorization);
+          const schema = new AppSchemaService(authorization, new FeatureGateService());
           const imports = new ImportService(schema);
           const orchestrator = new ImportOrchestrator(
             new ImportExecutionService(schema, authorization, imports),
@@ -330,7 +331,7 @@ async function main() {
         }
         try {
           // R7-W2 Q11: drive queued application purge tasks.
-          const purge = new AppPurgeService(new AuthorizationService(), new AppSchemaService(new AuthorizationService()));
+          const purge = new AppPurgeService(new AuthorizationService(), new AppSchemaService(new AuthorizationService(), new FeatureGateService()));
           const processed = await purge.processPending(context);
           if (processed) console.info('Application purge', { tenantId: context.tenantId, processed });
         } catch (error) {

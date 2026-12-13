@@ -1,6 +1,6 @@
 import { translate as translateMessage, useLanguage, type MessageKey, type Translate } from './i18n';
 import { Temporal } from '@js-temporal/polyfill';
-import { customizationV1FieldSupport, multiOptionFieldTypes, normalizeCustomizationFieldValue, optionFieldTypes, type CategoryNode, type FormLayout, type RecordData, type RecordResponse, type TableField, type TableRow } from '@suzubase/shared-types';
+import { customizationV1FieldSupport, multiOptionFieldTypes, normalizeCustomizationFieldValue, optionFieldTypes, type CategoryNode, type FormLayout, type FormVariantInterface, type FormVariantLayout, type RecordData, type RecordResponse, type TableField, type TableRow } from '@suzubase/shared-types';
 import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
@@ -178,11 +178,80 @@ export function displayValue(field: Field, value: string, timeZone: string, dire
   return value;
 }
 
+/** J1 signature pad: freehand canvas exported as a PNG file and fed
+ * through the exact same upload channel as a picked attachment. */
+export function SignaturePad({ disabled, onSave }: {
+  disabled: boolean; onSave: (file: File) => void;
+}) {
+  const { t } = useLanguage();
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const drawing = useRef(false);
+  const last = useRef<{ x: number; y: number } | undefined>(undefined);
+  const [hasInk, setHasInk] = useState(false);
+  function point(event: React.PointerEvent<HTMLCanvasElement>) {
+    const canvas = canvasRef.current!;
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (event.clientX - rect.left) * (canvas.width / rect.width),
+      y: (event.clientY - rect.top) * (canvas.height / rect.height),
+    };
+  }
+  return <div className="signature-pad stack">
+    <canvas ref={canvasRef} width={600} height={200} aria-label={t('variantInterfaceSignature')}
+      onPointerDown={(event) => {
+        if (disabled) return;
+        drawing.current = true;
+        last.current = point(event);
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        if (!drawing.current || disabled) return;
+        const canvas = canvasRef.current!;
+        const context = canvas.getContext('2d');
+        if (!context || !last.current) return;
+        const next = point(event);
+        context.strokeStyle = '#142638';
+        context.lineWidth = 2.5;
+        context.lineCap = 'round';
+        context.beginPath();
+        context.moveTo(last.current.x, last.current.y);
+        context.lineTo(next.x, next.y);
+        context.stroke();
+        last.current = next;
+        setHasInk(true);
+      }}
+      onPointerUp={() => { drawing.current = false; last.current = undefined; }}
+      onPointerCancel={() => { drawing.current = false; last.current = undefined; }} />
+    <div className="inline">
+      <button type="button" disabled={disabled || !hasInk} onClick={() => {
+        const canvas = canvasRef.current!;
+        canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+        setHasInk(false);
+      }}>{t('variantSignatureClear')}</button>
+      <button type="button" disabled={disabled || !hasInk} onClick={() => {
+        canvasRef.current?.toBlob((blob) => {
+          if (blob) onSave(new File([blob], 'signature.png', { type: 'image/png' }));
+        }, 'image/png');
+      }}>{t('variantSignatureSave')}</button>
+    </div>
+  </div>;
+}
+
+/** Decimal-safe stepper arithmetic (record values are decimal strings). */
+function stepDecimal(value: string, delta: number): string {
+  const decimals = Math.max((value.split('.')[1] ?? '').length,
+    (String(delta).split('.')[1] ?? '').length);
+  const scale = 10 ** Math.min(decimals, 10);
+  return String((Math.round(Number(value || 0) * scale) + Math.round(delta * scale)) / scale);
+}
+
 export function RuntimeField({
-  field, value, onChange, session, app, onPending, disabled, directory, controlId, translate,
+  field, value, onChange, session, app, onPending, disabled, directory, controlId, translate, variantUi,
 }: {
   field: Field; value: string; onChange: (value: string) => void; session: Session; app: App;
   onPending: (names: string[]) => void; disabled: boolean; directory?: SelectorOptions; controlId?: string; translate?: Translate;
+  /** J1: per-cell interface mode, set only on variant forms. */
+  variantUi?: FormVariantInterface;
 }) {
   const { t } = useLanguage();
   const label = translate ?? t;
@@ -232,6 +301,33 @@ export function RuntimeField({
       </option>)}
     </select>;
   }
+  if (variantUi?.kind === 'large-choice' && (field.type === 'radio' || field.type === 'select')) {
+    return <div id={id} role="radiogroup" aria-labelledby={id + '-label'} className="choice-cards">{field.options.map((option) =>
+      <button type="button" key={option.value} className="choice-card" aria-pressed={value === option.value}
+        disabled={disabled || option.disabled} onClick={() => onChange(option.value)}>
+        {option.label}{option.disabled ? label('inactiveOption') : ''}
+      </button>)}</div>;
+  }
+  if (variantUi?.kind === 'large-choice' && multiOptionFieldTypes.has(field.type)) {
+    return <div id={id} role="group" aria-labelledby={id + '-label'} className="choice-cards">{field.options.map((option) =>
+      <button type="button" key={option.value} className="choice-card" aria-pressed={values.includes(option.value)}
+        disabled={disabled || option.disabled}
+        onClick={() => onChange(JSON.stringify(values.includes(option.value)
+          ? values.filter((entry) => entry !== option.value) : [...values, option.value]))}>
+        {option.label}{option.disabled ? label('inactiveOption') : ''}
+      </button>)}</div>;
+  }
+  if (variantUi?.kind === 'count' && field.type === 'number') {
+    const step = variantUi.step ?? 1;
+    return <div className="count-stepper inline">
+      <button type="button" aria-label={label('variantCountDown')} disabled={disabled}
+        onClick={() => onChange(stepDecimal(value, -step))}>−</button>
+      <input id={id} type="text" inputMode="decimal" value={value} disabled={disabled}
+        onChange={(event) => onChange(event.target.value)} />
+      <button type="button" aria-label={label('variantCountUp')} disabled={disabled}
+        onClick={() => onChange(stepDecimal(value, step))}>＋</button>
+    </div>;
+  }
   if (field.type === 'richText') return <RichTextEditor id={id} html={value} disabled={disabled} onChange={onChange} translate={label} />;
   if (field.type === 'multiline') return <textarea id={id} rows={5} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} />;
   if (multiOptionFieldTypes.has(field.type)) {
@@ -276,6 +372,8 @@ export function RuntimeField({
         <button type="button" disabled={uploading || disabled} onClick={() => void upload(pending.map(({ file }) => file))}>{t('f1RetryUpload')}</button>
         <button type="button" disabled={uploading || disabled} onClick={() => { setPending([]); onPending([]); }}>{t('f1DiscardFailedUpload')}</button>
       </div>}
+      {variantUi?.kind === 'signature' && <SignaturePad disabled={uploading || disabled}
+        onSave={(file) => void upload([file])} />}
     </div>;
   }
   const type = ({
@@ -377,11 +475,13 @@ export function RecordValues({ fields, layout, record, session, app, directory, 
 }
 
 export function RecordEditor({
-  session, app, fields, layout, record, onSaved, onCancel, directory, initialData, desktopSupported = true,
+  session, app, fields, layout, record, onSaved, onCancel, directory, initialData, desktopSupported = true, variant,
 }: {
   session: Session; app: App; fields: Field[]; layout: FormLayout; directory?: SelectorOptions; record?: RecordResponse;
   initialData?: RecordData;
   desktopSupported?: boolean;
+  /** J1: set when the fields/layout above are a resolved form variant. */
+  variant?: { name: string; color?: string | null };
   onSaved: (record: RecordResponse) => void; onCancel: () => void;
 }) {
   const { t } = useLanguage();
@@ -423,6 +523,8 @@ export function RecordEditor({
   const [selecting, setSelecting] = useState<Field>();
   const [categoryIds, setCategoryIds] = useState<string[]>(record?.categoryIds ?? []);
   const watchedValues = useWatch({ control: form.control });
+  const uiByField = new Map((layout as FormVariantLayout).flatMap((row) => row.cells)
+    .filter((cell) => cell.ui).map((cell) => [cell.fieldId, cell.ui!] as const));
   function editableValues(values: RecordData): RecordData {
     return Object.fromEntries(fields.filter(({ editable, fieldId }) => editable && Object.hasOwn(values, fieldId))
       .map(({ fieldId }) => [fieldId, values[fieldId]]));
@@ -525,7 +627,7 @@ export function RecordEditor({
   }
   const titleField = fields.find(({ searchMode }) => searchMode === 'name');
   const recordTitle = record && titleField ? record.data[titleField.fieldId] : undefined;
-  return <form className="editor stack" onSubmit={form.handleSubmit(submit)} noValidate>
+  return <form className={variant ? 'editor stack variant-form' : 'editor stack'} onSubmit={form.handleSubmit(submit)} noValidate>
     <CustomizationRuntime
       appId={app.id}
       session={session}
@@ -555,6 +657,8 @@ export function RecordEditor({
     <div className="inline spread"><h2>{record ? (recordTitle ? t('f1cEditRecordNamed', { title: recordTitle }) : t('f1cEditRecord')) : t('f1cNewRecord')}</h2>
       <button type="button" onClick={onCancel} disabled={busy}>{t('f1Cancel')}</button></div>
     <p role="status">{t(statusText[state])}</p>
+    {variant && <p className="variant-banner"><span className="variant-dot"
+      style={variant.color ? { background: variant.color } : undefined} />{variant.name}</p>}
     {error && <p role="alert" className="error">{error}</p>}
     {recovery && <section className="notice" aria-label={t('f1RecoverDraft')}>
       <p>{recovery.scope[4] === scope[4] ? t('f1DraftAvailable') :
@@ -614,7 +718,7 @@ export function RecordEditor({
       </> :
       <Controller name={field.fieldId} control={form.control} defaultValue="" render={({ field: input, fieldState }) => <>
         <RuntimeField field={field} value={input.value ?? ''} session={session} app={app} disabled={busy} directory={directory}
-          translate={t}
+          translate={t} variantUi={uiByField.get(field.fieldId)}
           onChange={(value) => { input.onChange(value); if (!latest) setState('editing'); }}
           onPending={(names) => pending.current.set(field.fieldId, names)} />
         {fieldState.error && <p role="alert" className="error">{fieldState.error.message}</p>}

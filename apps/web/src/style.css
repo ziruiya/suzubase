@@ -269,3 +269,35 @@ legend { font-weight: 600; padding: 0 .4rem; }
 .workflow-edge.rejected .workflow-diagram-arrow { fill: #b3261e; }
 .workflow-comment { white-space: pre-wrap; overflow-wrap: anywhere; background: #f4f7fa; border-left: 3px solid #8294a6; padding: .35rem .6rem; margin: .3rem 0; }
 .workflow-status-filter { align-items: center; }
+
+/* J1 form variants: large touch-first controls, only inside a
+   resolved variant form (.variant-form) or the designer preview, so
+   standard forms keep their exact existing rendering. */
+.variant-banner {
+  display: inline-flex; align-items: center; gap: .5rem; font-weight: 600;
+  border: 1px solid var(--border, #d8d8d8); border-radius: 999px; padding: .2rem .8rem;
+}
+.variant-dot {
+  display: inline-block; width: .8rem; height: .8rem; border-radius: 50%;
+  background: var(--accent, #b3541e); flex: none;
+}
+.variant-form input, .variant-form select, .variant-form textarea { min-height: 52px; font-size: 1.05rem; }
+.variant-form .option { min-height: 52px; font-size: 1.05rem; }
+.variant-form button { min-height: 52px; }
+.choice-cards { display: grid; gap: .6rem; }
+.choice-card {
+  min-height: 64px; font-size: 1.15rem; text-align: left; padding: .8rem 1rem;
+  border: 2px solid var(--border, #ccc); border-radius: 10px; background: var(--panel, #fff);
+}
+.choice-card[aria-pressed="true"] {
+  border-color: var(--accent, #b3541e); background: var(--panel-muted, #f6f6f6); font-weight: 700;
+}
+.count-stepper { align-items: stretch; gap: .5rem; }
+.count-stepper button { width: 64px; min-height: 56px; font-size: 1.5rem; }
+.count-stepper input { text-align: center; font-size: 1.2rem; }
+.signature-pad canvas {
+  width: 100%; height: 200px; touch-action: none; background: #fff;
+  border: 1px solid var(--border, #ccc); border-radius: 8px;
+}
+.variant-panel .variant-editor { max-width: 720px; }
+.variant-preview { border-top: 1px solid var(--border, #ddd); padding-top: 1rem; }

@@ -1,0 +1,17 @@
+candidate: 6cc5c78764c48691dee37253db9e5fa628008a15 | narrow browser: track-a-r2 + test/browser/designer-ds4.test.cjs | started: 2026-12-13T18:15:35Z
+✔ DS-4 list designer and runtime (ja) (9996.864833ms)
+✔ DS-4 list designer and runtime (zh) (9623.285884ms)
+✔ A-M01: a failed save is NOT cleared by a later successful save; publish is blocked until retry lands it (6929.80443ms)
+✔ A-M02: typing registers dirty immediately — instant field switch still saves; invalid name never shows saved and blocks publish (4858.100003ms)
+✔ A-M03: conflict overwrite is conditional — a third window write survives; load-latest resyncs and old tasks are not resent (15167.414325ms)
+✔ A-M04: canvas inline rename then property-panel required toggle must not resurrect the old name (4022.715728ms)
+✔ A-M05: sharing publish shows everyone as the audience, resets the share toggle, and a real member can open the app (6850.652979ms)
+✔ A-M02 race: publish clicked during an in-flight save cannot slip through with the older value while newer input is unconfirmed (25424.839434ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 83956.316464

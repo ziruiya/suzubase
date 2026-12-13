@@ -2,13 +2,13 @@ import { validateListView } from './list-view';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Headers, HttpCode, Injectable, NotFoundException,
-  Delete, Param, Patch, Post, Put, Query, ServiceUnavailableException, UseGuards,
+  Delete, Param, Patch, Post, Put, Query, ServiceUnavailableException, UnprocessableEntityException, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, appFavorites, appGroups, appPurgeTasks, apps, appCounters, appVersions, automationRules, automationRuleVersions, eq, records, fields, isNull, lte, memberGroups, organizations, or, recordReferences, recordUniqueValues, spaceAuditEvents, spaces, sql, tenantMembers, testrunSessions, users, workflowDefinitions, TenantContext, TenantTransaction, withTenantTransaction,
+  and, appFavorites, appGroups, appPurgeTasks, apps, appCounters, appVersions, appFormVariants, automationRules, automationRuleVersions, eq, records, fields, isNull, lte, memberGroups, organizations, or, recordReferences, recordUniqueValues, spaceAuditEvents, spaces, sql, tenantMembers, testrunSessions, users, workflowDefinitions, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
-import { AclConfiguration, AppAction, appActions, autoNumberHelp, bucketFieldTypeOk, calculationDisplayFormats, conditionFieldTypeOk, defaultNowSentinel, fieldContract, fieldTypes, groupableFieldType, measureFieldTypeOk, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, notificationPlaceholders, optionFieldTypes, recordActions, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, type NotificationRule, SavedView, type AssigneeSource, type WorkflowAction, type WorkflowState, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
+import { AclConfiguration, AppAction, appActions, autoNumberHelp, bucketFieldTypeOk, calculationDisplayFormats, conditionFieldTypeOk, defaultNowSentinel, fieldContract, fieldTypes, groupableFieldType, measureFieldTypeOk, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, notificationPlaceholders, optionFieldTypes, recordActions, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, type FormVariantDefinition, type NotificationRule, SavedView, type AssigneeSource, type WorkflowAction, type WorkflowState, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
 import {
   buildVersionRow, CARRIED_COMPONENTS, classifyVersionCompleteness, componentDigest, componentHash,
   componentHashesOf, insertVersionRow, isEmptyComponent, lockVersionRow, readDraftChain,
@@ -19,6 +19,12 @@ import { AuthorizationService, formulaReferences, RecordAccess } from './authori
 import { AllowApiToken, AllowOAuth, AuthenticatedTenant, SessionGuard } from './identity';
 import { inboundReferences, inspectWorkflowChanges, lockSchemaChanges, moveToAdministratorPool, outgoingReferences } from './collaboration-preflight';
 import { writeTenantAudit } from './tenant-audit';
+import { FeatureGateService } from './feature-gates';
+import {
+  copyVariantRows, formVariantInput, listVariantRows, resolveFormVariant, stripFieldFromVariantRows,
+  variantDefinition, variantFieldIds, variantLayoutProblems, FORM_VARIANTS_GATE_ID,
+  type FormVariantInput,
+} from './form-variants';
 
 /** R7-B (Q10): raised when a non-manager touches an application whose
  * maintenance mode is on. Managers (tenant administrators and holders of
@@ -651,7 +657,10 @@ function remapNotificationsForCarry(
 
 @Injectable()
 export class AppSchemaService {
-  constructor(private readonly authorization: AuthorizationService) {}
+  constructor(
+    private readonly authorization: AuthorizationService,
+    private readonly featureGates: FeatureGateService,
+  ) {}
 
   private auditRef(context: TenantContext, app: { id: string; spaceId?: string | null }) {
     return {
@@ -1541,6 +1550,13 @@ export class AppSchemaService {
       const definitions = this.formFields(fields, access);
       const can = await this.formActions(tx, context, appId);
       const views = this.visibleViews(await this.getViews(tx, context, appId, app.publishedSchemaVersion), access);
+      // J1: when a form variant resolves for this caller, the create
+      // form payload rides along as an additive key; without a match
+      // the response is byte-identical to the standard shape.
+      const variant = await resolveFormVariant(tx, this.featureGates, context, appId,
+        app.publishedSchemaVersion, access.principal);
+      const variantFields = variant
+        ? definitions.filter((field) => variantFieldIds(variant.layout).has(field.fieldId)) : undefined;
       return { id: app.id, name: app.name, code: app.code, description: app.description, icon: app.icon,
         spaceId: app.spaceId,
         themeColor: app.themeColor,
@@ -1558,7 +1574,11 @@ export class AppSchemaService {
         fiscalYearStartMonth: app.fiscalYearStartMonth,
         actions: (await this.getVersion(tx, context, appId, app.publishedSchemaVersion)).actions,
         workflowStates: await publishedWorkflowStates(tx, { tenantId: context.tenantId, appId }),
-        schemaVersion: app.publishedSchemaVersion, fields: definitions, ...views };
+        schemaVersion: app.publishedSchemaVersion, fields: definitions,
+        ...(variant && variantFields ? { formVariant: {
+          id: variant.id, name: variant.name, color: variant.color, fields: variantFields,
+          formLayout: this.visibleLayout(variant.layout, variantFields),
+        } } : {}), ...views };
     });
   }
 
@@ -1701,6 +1721,10 @@ export class AppSchemaService {
       await writeVersionAuditEvent(tx, this.auditRef(context, app), 'app-draft.begin', {
         draftVersion: version, baselineVersion: app.publishedSchemaVersion,
       });
+      // J1: form variants are version-scoped rows, not a carried
+      // component; copy them forward with ids preserved so a variant
+      // keeps its identity across versions.
+      await copyVariantRows(tx, context.tenantId, appId, app.publishedSchemaVersion, version, context.userId);
     }
     await tx.update(apps).set({ draftSchemaVersion: version, draftStatus: 'editing' })
       .where(and(eq(apps.tenantId, context.tenantId), eq(apps.id, appId)));
@@ -1893,6 +1917,9 @@ export class AppSchemaService {
       const revision = await this.bumpDraftRevision(tx, context, appId);
       if (!patch) {
         await this.recordComponentEdit(tx, context, app, version, 'formLayout', draftRow.formLayout, nextLayout);
+        // J1: a deleted field also leaves every draft variant layout
+        // (publish re-validates the remainder).
+        await stripFieldFromVariantRows(tx, context.tenantId, appId, version, fieldId);
       }
       if (edited) return { ...edited, revision };
       // R2-A (A-M04): deleting a field also rewrites the layout, so the
@@ -2337,6 +2364,18 @@ export class AppSchemaService {
         }
       }
       dependencyProblems.push(...await inboundReferences(tx, context, this, this.authorization, appId, currentFields, draftFields));
+      // J1: enabled draft variants must stay valid against the draft
+      // fields (a field edit after the variant save can invalidate
+      // one); disabled variants are inert and never block a publish.
+      const draftVariants = await listVariantRows(tx, context.tenantId, appId, version);
+      const publishedVariants = await listVariantRows(tx, context.tenantId, appId, app.publishedSchemaVersion);
+      for (const variant of draftVariants) {
+        if (!variant.enabled) continue;
+        for (const reason of variantLayoutProblems(draftFields, variant.layout)) {
+          dependencyProblems.push({ fieldId: '', dependency: 'form-variant',
+            reason: `Form variant "${variant.name}": ${reason}` });
+        }
+      }
       const view = await this.access(tx, context, appId, 'view').catch((error: unknown) => {
         if (error instanceof NotFoundException) return undefined;
         throw error;
@@ -2416,8 +2455,8 @@ export class AppSchemaService {
       // shared draft still compares equal and a true no-change publish is
       // still refused.
       const effectiveDraftAcl = guard?.shareWithColleagues ? aclWithColleagueShare(draft.aclConfiguration) : draft.aclConfiguration;
-      const changes = JSON.stringify([draftFields, draft.formLayout, draft.viewConfiguration, effectiveDraftAcl, draft.notificationRules, draft.categoryConfiguration, draft.actions, draft.chartConfiguration]) !==
-        JSON.stringify([currentFields, previous.formLayout, previous.viewConfiguration, previous.aclConfiguration, previous.notificationRules, previous.categoryConfiguration, previous.actions, previous.chartConfiguration]);
+      const changes = JSON.stringify([draftFields, draft.formLayout, draft.viewConfiguration, effectiveDraftAcl, draft.notificationRules, draft.categoryConfiguration, draft.actions, draft.chartConfiguration, draftVariants.map(variantDefinition)]) !==
+        JSON.stringify([currentFields, previous.formLayout, previous.viewConfiguration, previous.aclConfiguration, previous.notificationRules, previous.categoryConfiguration, previous.actions, previous.chartConfiguration, publishedVariants.map(variantDefinition)]);
       const needsMigration = destructive && plan.length > 0 && !migration;
       if (!changes || issues.length || dependencyProblems.length || needsMigration) {
         await tx.update(apps).set({ draftStatus: 'validation-failed' }).where(scope);
@@ -2554,6 +2593,108 @@ export class AppSchemaService {
       const app = await this.managedApp(tx, context, appId);
       return this.getCharts(tx, context, appId, app.draftSchemaVersion ?? app.publishedSchemaVersion);
     });
+  }
+
+  // ---- J1 form variants -------------------------------------------------
+  //
+  // Definitions live on the draft version and take effect only on
+  // publish (brief 8 C10). The whole surface answers 404 while the
+  // j1-form-variants gate is not usable for the caller (C7), exactly
+  // like the J2/J3 gated surfaces.
+
+  private async assertFormVariantsGate(tx: TenantTransaction, context: TenantContext) {
+    if (!await this.featureGates.isUsable(tx, context, FORM_VARIANTS_GATE_ID)) {
+      throw new NotFoundException();
+    }
+  }
+
+  async draftFormVariants(context: TenantContext, appId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const app = await this.managedApp(tx, context, appId);
+      await this.assertFormVariantsGate(tx, context);
+      const version = app.draftSchemaVersion ?? app.publishedSchemaVersion;
+      const rows = await listVariantRows(tx, context.tenantId, appId, version);
+      return { variants: rows.map(variantDefinition), revision: app.draftRevision };
+    });
+  }
+
+  async saveFormVariant(context: TenantContext, appId: string, variantId: string | undefined,
+    input: FormVariantInput) {
+    return withTenantTransaction(context, async (tx) => {
+      const app = await this.managedApp(tx, context, appId);
+      await this.assertFormVariantsGate(tx, context);
+      const version = await this.beginDraft(tx, context, app);
+      await this.lockDraftRow(tx, context, appId, version);
+      const fields = await this.getFields(tx, context, appId, version);
+      const problems = variantLayoutProblems(fields, input.layout);
+      // Brief 8 C2/C3 fix the refusal status at 422 (the codebase's
+      // validation-refusal status, cf. ai-features).
+      if (problems.length) throw new UnprocessableEntityException(problems);
+      const before = (await listVariantRows(tx, context.tenantId, appId, version)).map(variantDefinition);
+      const values = {
+        name: input.name, color: input.color ?? null, layout: input.layout, subjects: input.subjects,
+        priority: input.priority ?? 100, enabled: input.enabled ?? true, updatedBy: context.userId,
+      };
+      let id = variantId;
+      if (id) {
+        const [updated] = await tx.update(appFormVariants).set(values).where(and(
+          eq(appFormVariants.tenantId, context.tenantId), eq(appFormVariants.appId, appId),
+          eq(appFormVariants.appVersion, version), eq(appFormVariants.id, id),
+        )).returning();
+        if (!updated) throw new NotFoundException();
+      } else {
+        const [created] = await tx.insert(appFormVariants).values({
+          tenantId: context.tenantId, appId, appVersion: version, ...values, createdBy: context.userId,
+        }).returning();
+        id = created.id;
+      }
+      const after = (await listVariantRows(tx, context.tenantId, appId, version)).map(variantDefinition);
+      await this.recordFormVariantEdit(tx, context, app, version, before, after);
+      const revision = await this.bumpDraftRevision(tx, context, appId);
+      return { variant: after.find((variant) => variant.id === id)!, revision };
+    });
+  }
+
+  async deleteFormVariant(context: TenantContext, appId: string, variantId: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const app = await this.managedApp(tx, context, appId);
+      await this.assertFormVariantsGate(tx, context);
+      const version = await this.beginDraft(tx, context, app);
+      await this.lockDraftRow(tx, context, appId, version);
+      const before = (await listVariantRows(tx, context.tenantId, appId, version)).map(variantDefinition);
+      const deleted = await tx.delete(appFormVariants).where(and(
+        eq(appFormVariants.tenantId, context.tenantId), eq(appFormVariants.appId, appId),
+        eq(appFormVariants.appVersion, version), eq(appFormVariants.id, variantId),
+      )).returning({ id: appFormVariants.id });
+      if (!deleted.length) throw new NotFoundException();
+      const after = (await listVariantRows(tx, context.tenantId, appId, version)).map(variantDefinition);
+      await this.recordFormVariantEdit(tx, context, app, version, before, after);
+      const revision = await this.bumpDraftRevision(tx, context, appId);
+      return { deleted: true, revision };
+    });
+  }
+
+  /**
+   * J1 variant changes join the draft's audit chain through the same
+   * 'app-config.set' event stream as the carried components (C10):
+   * the chain reader only tracks the closed carried-component set, so
+   * the extra component key advances headRevision without disturbing
+   * the snapshot completeness checks, and the stored hashes make
+   * every variant mutation attributable in the version history.
+   */
+  private async recordFormVariantEdit(
+    tx: TenantTransaction, context: TenantContext, app: { id: string; spaceId?: string | null },
+    version: number, before: FormVariantDefinition[], after: FormVariantDefinition[],
+  ): Promise<number> {
+    const chain = await readDraftChain(tx, context.tenantId, app.id, version);
+    const revision = chain.headRevision + 1;
+    const digest = (list: FormVariantDefinition[]) => ({ count: list.length, ids: list.map(({ id }) => id) });
+    await writeVersionAuditEvent(tx, this.auditRef(context, app), 'app-config.set', {
+      draftVersion: version, component: 'formVariants',
+      beforeDigest: digest(before), afterDigest: digest(after),
+      beforeHash: componentHash(before), afterHash: componentHash(after), revision,
+    });
+    return revision;
   }
 
   /** Chart configurations across the published and draft versions, deduped. */
@@ -3775,6 +3916,34 @@ export class AppSchemaController {
   saveCategories(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown) {
     return this.schemas.editCategories(context, parseInput(identifier, id),
       parseInput(categoryConfigurationInput, body));
+  }
+
+  @Get(':appId/draft/form-variants')
+  @AllowApiToken('manage')
+  draftFormVariants(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string) {
+    return this.schemas.draftFormVariants(context, parseInput(identifier, id));
+  }
+
+  @Post(':appId/draft/form-variants')
+  @AllowApiToken('manage')
+  createFormVariant(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string, @Body() body: unknown) {
+    return this.schemas.saveFormVariant(context, parseInput(identifier, id), undefined,
+      parseInput(formVariantInput, body));
+  }
+
+  @Put(':appId/draft/form-variants/:variantId')
+  @AllowApiToken('manage')
+  updateFormVariant(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string,
+    @Param('variantId') variantId: string, @Body() body: unknown) {
+    return this.schemas.saveFormVariant(context, parseInput(identifier, id),
+      parseInput(identifier, variantId), parseInput(formVariantInput, body));
+  }
+
+  @Delete(':appId/draft/form-variants/:variantId')
+  @AllowApiToken('manage')
+  deleteFormVariant(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string,
+    @Param('variantId') variantId: string) {
+    return this.schemas.deleteFormVariant(context, parseInput(identifier, id), parseInput(identifier, variantId));
   }
 
   @Get(':appId/draft/actions')

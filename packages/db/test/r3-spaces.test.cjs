@@ -326,11 +326,14 @@ test('R3-8 automation authorization latch and resume on re-grant', async () => {
   const { FileService } = require('../../../apps/api/dist/files.js');
   const { RecordService } = require('../../../apps/api/dist/records.js');
   const { WorkflowRuntimeService } = require('../../../apps/api/dist/workflow-runtime.js');
+  const { FeatureGateService } = require('../../../apps/api/dist/feature-gates.js');
+  const { ExternalDataService } = require('../../../apps/api/dist/external-apps.js');
   const authorization = new AuthorizationService();
-  const schema = new AppSchemaService(authorization);
+  const schema = new AppSchemaService(authorization, new FeatureGateService());
   const planner = new NotificationPlanner(schema, authorization);
+  const externalData = new ExternalDataService(schema, authorization);
   const records = new RecordService(schema, authorization,
-    new RecordQueryService(schema, authorization), new FileService(schema, authorization), planner);
+    new RecordQueryService(schema, authorization, externalData), new FileService(schema, authorization), planner, externalData, new FeatureGateService());
   const workflows = new WorkflowRuntimeService(schema, authorization, planner);
   const engine = new AutomationService(schema, authorization, records, workflows);
   const context = { tenantId: ctx.member.tenantId, userId: ctx.member.userId };
@@ -462,11 +465,14 @@ function buildEngine() {
   const { FileService } = require('../../../apps/api/dist/files.js');
   const { RecordService } = require('../../../apps/api/dist/records.js');
   const { WorkflowRuntimeService } = require('../../../apps/api/dist/workflow-runtime.js');
+  const { FeatureGateService } = require('../../../apps/api/dist/feature-gates.js');
+  const { ExternalDataService } = require('../../../apps/api/dist/external-apps.js');
   const authorization = new AuthorizationService();
-  const schema = new AppSchemaService(authorization);
+  const schema = new AppSchemaService(authorization, new FeatureGateService());
   const planner = new NotificationPlanner(schema, authorization);
+  const externalData = new ExternalDataService(schema, authorization);
   const records = new RecordService(schema, authorization,
-    new RecordQueryService(schema, authorization), new FileService(schema, authorization), planner);
+    new RecordQueryService(schema, authorization, externalData), new FileService(schema, authorization), planner, externalData, new FeatureGateService());
   const workflows = new WorkflowRuntimeService(schema, authorization, planner);
   return new AutomationService(schema, authorization, records, workflows);
 }

@@ -1,0 +1,25 @@
+J1LC START candidate=61b0317ba12786293931cf12d6d04fd840347fea (uncommitted fix on top) at 2026-12-13T18:28:38Z
+=== preflight: sbb4 ports ===
+all sbb4 ports free
+=== stackup (fresh, rebuild) ===
+migrate ok
+118
+API health: {"status":"ok","database":"connected"}
+STACK-UP DONE (no worker, no stub)
+migration count line: 118
+=== lifecycle file x5 ===
+j1 run1 exit: 0
+j1 run2 exit: 0
+j1 run3 exit: 0
+j1 run4 exit: 0
+j1 run5 exit: 0
+=== db full ===
+db exit: 1
+=== audit-integrity ===
+audit exit: 0
+=== teardown (exact PID + cwd) ===
+api 3620282 stopped
+sbb4-pg removed
+ALL SBB4 PORTS FREE
+/opt/suzubase present, untouched
+J1LC DONE

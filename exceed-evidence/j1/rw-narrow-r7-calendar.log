@@ -1,0 +1,10 @@
+candidate: 6cc5c78764c48691dee37253db9e5fa628008a15 | narrow rerun: r7-calendar | started: 2026-12-13T16:36:34Z
+✔ R7-K calendar truncation: >1000 rows in a month cap at 1000 with truncated=true (75704.948394ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 75954.656711

@@ -14,6 +14,7 @@ import { canvasCollision, FormCanvas, type FormCanvasHandle } from './form-canva
 import { completeLayout } from './form-layout';
 import { LanguageSwitcher, useLanguage } from './i18n';
 import { PropertyPanel } from './property-panel';
+import { FormVariantsPanel } from './form-variants-panel';
 import { PublishImpactPanel, type ImpactUnknown, type PublishImpactData } from './publish-impact';
 import { TestrunView } from './testrun';
 import { createDraftSaveService, useDraftSaveStatus, type DraftSaveService } from './draft-save';
@@ -74,6 +75,7 @@ export function FormDesigner({
   const [publishedWho, setPublishedWho] = useState('');
   const [deleteWarning, setDeleteWarning] = useState<{ fieldId: string; names: string[]; recordCount: number }>();
   const [testrunOpen, setTestrunOpen] = useState(false);
+  const [variantsOpen, setVariantsOpen] = useState(false);
   const [editorEpoch, setEditorEpoch] = useState(0);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor));
@@ -568,6 +570,8 @@ export function FormDesigner({
           if (!await settleSaves() && !window.confirm(t('leaveUnsavedConfirm'))) return;
           setTestrunOpen(true);
         })()}>試してみる</button>
+        <button type="button" disabled={busy} aria-expanded={variantsOpen}
+          onClick={() => setVariantsOpen((open) => !open)}>{t('variantToggle')}</button>
         <button type="button" onClick={() => void (async () => {
           await flushCanvas().catch(() => undefined);
           if (!await settleSaves() && !window.confirm(t('leaveUnsavedConfirm'))) return;
@@ -726,5 +730,7 @@ export function FormDesigner({
           : dragging ? canvasRef.current?.renderOverlay(dragging) : null}
       </DragOverlay>
     </DndContext>
+    {variantsOpen && <FormVariantsPanel app={app} session={session} definitions={definitions}
+      layout={layout} refreshDraft={refreshDraft} />}
   </section>;
 }

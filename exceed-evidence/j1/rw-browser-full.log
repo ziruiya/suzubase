@@ -1,0 +1,777 @@
+candidate: 6cc5c78764c48691dee37253db9e5fa628008a15 | started: 2026-12-13T15:09:21Z | phase: rw-browser-full
+$ node --test --test-concurrency=1 test/browser/*.test.cjs
+✖ B2B-S1-B1 directory drives disable -> pending -> exception handover -> inactive -> reactivate (4591.842ms)
+✖ B2-NBG03 UI: visible verified / unverified badges on fields, shadow records and app rules (3001.175412ms)
+✖ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (2959.826034ms)
+✖ B-UI P2-01 settings-tab publish: 409 unacknowledged items are listed one by one, confirmed, then published (3111.054326ms)
+✖ XS3-B1 login with a must-change password is routed to the change screen, then into the business surface (4052.74573ms)
+✖ XS1-B1 Secure Access tab: register CA and device certificate, see parsed fields, revoke (2611.205307ms)
+✖ XS2-B1 BASIC gate tab: issue the access password once, enable, rotate (2979.206123ms)
+✖ B2-E browser: Governance tab renders; SIEM tab manages destinations and pull tokens (1569.985071ms)
+✖ B2F browser: diagram, hidden button, required comment, status chips, designer preview (3463.91739ms)
+✖ B3A browser: AI tab renders the management plane for admins, nothing for members (3276.664712ms)
+✖ B3B browser: AI tools panel renders all sections and the finder answers (4792.426713ms)
+✖ B3C browser: performance tab, display-targets panel and Todo badge render (2711.267565ms)
+✖ B4-UI people surface: follow, message, notice round trip, post/comment/like, gate switch (3180.581417ms)
+✖ DS-1 edits a published grouped form, persists draft layout and edits formulas with localized tokens (3565.494568ms)
+✖ DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-tier properties, and bilingual zero-developer-term UI (3428.50756ms)
+✖ DS-2 verifies dual-path (click and drag) adding for all 31 components including lookup/related/group and captures bilingual DOM snapshots (4458.697284ms)
+✖ DS-3 bilingual entry, eight layouts, sample opt-in, and customer and invoice record entry (2531.351187ms)
+✖ DS-4 list designer and runtime (ja) (3805.485268ms)
+✖ DS-4 list designer and runtime (zh) (4248.910338ms)
+✖ QA-1 quick add: IME composition Enter never adds, empty name and double Enter are safe, suggestion picks the type, undo removes the field (3774.045879ms)
+✖ QA-2 bulk options append: pasted lines become options, duplicates and empty lines are explained, single-item editing stays (3555.610553ms)
+✖ QA-3 bulk options replace: removals are listed and confirmed before applying, and a published record keeps its old value (4302.877414ms)
+✖ G1-13 Chromium viewports, field ACL, date controls, upload retry and draft recovery (3748.446431ms)
+✖ G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen reference picker, workflow confirm, comments, notifications, tasks (6093.340146ms)
+✖ J1 browser: designer variant drives the tablet record form (C6) (6467.835515ms)
+✖ J2 browser: anonymous submit lands in the inbox; reviewer imports it (3500.02468ms)
+✖ M-01 regression: sourceType gates notice localization consistently across desktop, portal widget, and notification center (4126.363044ms)
+✖ M-05 T03: undo during an in-flight autosave is not overridden by its echo (4622.538153ms)
+✖ M-05 T04: redo during an in-flight autosave stays consistent (3401.07312ms)
+✖ M-05 T05: consecutive edits A->B->C, the B echo must not override C (3386.070089ms)
+✖ M-05 T06: a genuine external layout update is adopted, not mistaken for an echo (3699.703334ms)
+✖ M-05 T07: a failed save keeps undo history and can be retried (3958.792736ms)
+✖ M-05 T08: after the final save, a page reload restores the last layout (3244.700088ms)
+✖ Gate 1 browser directory, layout drag and undo, saved views, rich text, and record restore (3442.495191ms)
+✖ N4 browser: locale time format, search-exclusion toggles, feature gates (2925.999953ms)
+✖ R2 charts UI: ad hoc aggregation renders, saved chart opens from the list, settings CRUD (3860.404381ms)
+✖ R2 customization: bridge, cache, session isolation, scope and emergency behavior (5542.466364ms)
+✖ R3 spaces UI: portal lists spaces, space page shows topics/apps, non-member sees the join panel (3783.073366ms)
+✖ R4 portals UI: published widget renders for the owner, manager publishes, member sees neither (3895.535576ms)
+✖ R5 search UI: header search, highlight, open record, in-app full-text search (2863.777348ms)
+✖ R5B browser: attachment bodies (PDF and docx) hit in the global search UI with file-name sources (3690.630581ms)
+✖ FGJ browser (L7 / FGJ-CODE-01-R1-R1): a stale preference response cannot resurrect a disabled state (2825.226708ms)
+✖ FGJ browser (L7 / FGJ-CODE-01): unread rise fires exactly one desktop notification across re-renders; preference toggles apply immediately (3259.86439ms)
+✖ R7-W2Q11 browser: bin surfaces space-orphaned apps to tenant admins only (CODE-06) (3932.858731ms)
+✖ R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse with subtable rows (3173.007059ms)
+✖ R7 wave 1 browser: search-mode list print traverses beyond the first 50 matches (6667.562594ms)
+✖ A-M01: a failed save is NOT cleared by a later successful save; publish is blocked until retry lands it (3089.988248ms)
+✖ A-M02: typing registers dirty immediately — instant field switch still saves; invalid name never shows saved and blocks publish (2719.243714ms)
+✖ A-M03: conflict overwrite is conditional — a third window write survives; load-latest resyncs and old tasks are not resent (3675.1047ms)
+✖ A-M04: canvas inline rename then property-panel required toggle must not resurrect the old name (3698.757067ms)
+✖ A-M05: sharing publish shows everyone as the audience, resets the share toggle, and a real member can open the app (3738.840465ms)
+✖ A-M02 race: publish clicked during an in-flight save cannot slip through with the older value while newer input is unconfirmed (2845.234631ms)
+✖ TC-A2 (B-M03): compare unknowns are warnings with object, reason and next step — never a success state (3828.133858ms)
+✖ B-M06 E2E: submit, switch role, approve, shadow automation, zero formal writes, exit and re-enter (3358.625953ms)
+✖ B-M07: preset on an app with existing rules needs a diff + confirmation and preserves them; cancel changes nothing (3789.45382ms)
+✖ B-M07: preset on a blank app initialises directly without a diff panel (2740.257525ms)
+✔ TRACK-S API: baseRevision is enforced, revision increments, stale write gets 409 DRAFT_CONFLICT (2398.483746ms)
+✖ TRACK-S UI: rename autosaves without a save button, survives field switch and reload (2846.137738ms)
+✖ TRACK-S UI: offline edit keeps input, retry after recovery persists it (2748.972538ms)
+✖ TRACK-S UI: two tabs — stale tab is refused, A change survives, load-latest shows A change (3009.958853ms)
+✖ X-W5 browser: external apps tab end-to-end (2407.92322ms)
+ℹ tests 61
+ℹ suites 0
+ℹ pass 1
+ℹ fail 60
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 263593.026637
+
+✖ failing tests:
+
+test at test/browser/b2b-seg1-deactivation.test.cjs:14:1
+✖ B2B-S1-B1 directory drives disable -> pending -> exception handover -> inactive -> reactivate (4591.842ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/b2b-seg1-deactivation.test.cjs:35:16) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/b2fix-nbg03-testrun.test.cjs:27:1
+✖ B2-NBG03 UI: visible verified / unverified badges on fields, shadow records and app rules (3001.175412ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openTestrun (/root/dev/suzubase-xm1s/test/browser/b2fix-nbg03-testrun.test.cjs:15:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/b2fix-nbg03-testrun.test.cjs:44:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/b2g-push-ui.test.cjs:34:1
+✖ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (2959.826034ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/b2g-push-ui.test.cjs:72:16) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/batch1-publish-guard.test.cjs:12:1
+✖ B-UI P2-01 settings-tab publish: 409 unacknowledged items are listed one by one, confirmed, then published (3111.054326ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/batch1-publish-guard.test.cjs:35:16) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/batch2a-seg1-password-change.test.cjs:14:1
+✖ XS3-B1 login with a must-change password is routed to the change screen, then into the business surface (4052.74573ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/batch2a-seg1-password-change.test.cjs:27:16) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/batch2a-seg3-secure-access.test.cjs:36:1
+✖ XS1-B1 Secure Access tab: register CA and device certificate, see parsed fields, revoke (2611.205307ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/batch2a-seg3-secure-access.test.cjs:49:16) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/batch2a-seg4-basic-gate.test.cjs:19:1
+✖ XS2-B1 BASIC gate tab: issue the access password once, enable, rotate (2979.206123ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/batch2a-seg4-basic-gate.test.cjs:38:16) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/batch2e-siem.test.cjs:13:1
+✖ B2-E browser: Governance tab renders; SIEM tab manages destinations and pull tokens (1569.985071ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/batch2e-siem.test.cjs:20:16) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/batch2f-workflow-diagram.test.cjs:25:1
+✖ B2F browser: diagram, hidden button, required comment, status chips, designer preview (3463.91739ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/batch2f-workflow-diagram.test.cjs:53:16) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/batch3a-ai.test.cjs:23:1
+✖ B3A browser: AI tab renders the management plane for admins, nothing for members (3276.664712ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at login (/root/dev/suzubase-xm1s/test/browser/batch3a-ai.test.cjs:15:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/batch3a-ai.test.cjs:29:26) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/batch3b-ai.test.cjs:47:1
+✖ B3B browser: AI tools panel renders all sections and the finder answers (4792.426713ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/batch3b-ai.test.cjs:78:16) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/batch3c-surfaces.test.cjs:22:1
+✖ B3C browser: performance tab, display-targets panel and Todo badge render (2711.267565ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at login (/root/dev/suzubase-xm1s/test/browser/batch3c-surfaces.test.cjs:15:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/batch3c-surfaces.test.cjs:44:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/batch4-people.test.cjs:35:1
+✖ B4-UI people surface: follow, message, notice round trip, post/comment/like, gate switch (3180.581417ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at loginUi (/root/dev/suzubase-xm1s/test/browser/batch4-people.test.cjs:28:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/batch4-people.test.cjs:49:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/designer-ds1.test.cjs:47:1
+✖ DS-1 edits a published grouped form, persists draft layout and edits formulas with localized tokens (3565.494568ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/designer-ds1.test.cjs:64:16) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/designer-ds2.test.cjs:76:1
+✖ DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-tier properties, and bilingual zero-developer-term UI (3428.50756ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/designer-ds2.test.cjs:95:16) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/designer-ds2.test.cjs:322:1
+✖ DS-2 verifies dual-path (click and drag) adding for all 31 components including lookup/related/group and captures bilingual DOM snapshots (4458.697284ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/designer-ds2.test.cjs:355:16) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/designer-ds3.test.cjs:148:1
+✖ DS-3 bilingual entry, eight layouts, sample opt-in, and customer and invoice record entry (2531.351187ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/designer-ds3.test.cjs:162:16) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/designer-ds4.test.cjs:35:3
+✖ DS-4 list designer and runtime (ja) (3805.485268ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/designer-ds4.test.cjs:69:18) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/designer-ds4.test.cjs:35:3
+✖ DS-4 list designer and runtime (zh) (4248.910338ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/designer-ds4.test.cjs:69:18) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/designer-quickadd.test.cjs:43:1
+✖ QA-1 quick add: IME composition Enter never adds, empty name and double Enter are safe, suggestion picks the type, undo removes the field (3774.045879ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openDesigner (/root/dev/suzubase-xm1s/test/browser/designer-quickadd.test.cjs:10:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/designer-quickadd.test.cjs:51:28) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/designer-quickadd.test.cjs:113:1
+✖ QA-2 bulk options append: pasted lines become options, duplicates and empty lines are explained, single-item editing stays (3555.610553ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openDesigner (/root/dev/suzubase-xm1s/test/browser/designer-quickadd.test.cjs:10:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/designer-quickadd.test.cjs:126:28) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/designer-quickadd.test.cjs:147:1
+✖ QA-3 bulk options replace: removals are listed and confirmed before applying, and a published record keeps its old value (4302.877414ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openDesigner (/root/dev/suzubase-xm1s/test/browser/designer-quickadd.test.cjs:10:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/designer-quickadd.test.cjs:169:28) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/gate1.test.cjs:43:1
+✖ G1-13 Chromium viewports, field ACL, date controls, upload retry and draft recovery (3748.446431ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at enter (/root/dev/suzubase-xm1s/test/browser/gate1.test.cjs:10:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/gate1.test.cjs:55:15) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/gate2.test.cjs:28:1
+✖ G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen reference picker, workflow confirm, comments, notifications, tasks (6093.340146ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at enter (/root/dev/suzubase-xm1s/test/browser/gate2.test.cjs:15:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/gate2.test.cjs:39:15) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/j1-form-variants.test.cjs:29:1
+✖ J1 browser: designer variant drives the tablet record form (C6) (6467.835515ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at loginUi (/root/dev/suzubase-xm1s/test/browser/j1-form-variants.test.cjs:18:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/j1-form-variants.test.cjs:79:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/j2-public-forms.test.cjs:49:1
+✖ J2 browser: anonymous submit lands in the inbox; reviewer imports it (3500.02468ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/public/forms/jx-fwlGqFiwlUSQ_wWN0P3HdQXACxYwnpDOstJVTLQ4
+  Call log:
+    - navigating to "http://127.0.0.1:5192/public/forms/jx-fwlGqFiwlUSQ_wWN0P3HdQXACxYwnpDOstJVTLQ4", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/j2-public-forms.test.cjs:86:16) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/public/forms/jx-fwlGqFiwlUSQ_wWN0P3HdQXACxYwnpDOstJVTLQ4", waiting until "load"' ]
+  }
+
+test at test/browser/m01-notifications.test.cjs:29:1
+✖ M-01 regression: sourceType gates notice localization consistently across desktop, portal widget, and notification center (4126.363044ms)
+  page.waitForResponse: Target page, context or browser has been closed
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/m01-notifications.test.cjs:95:34) {
+    log: []
+  }
+
+test at test/browser/m05-canvas-races.test.cjs:118:1
+✖ M-05 T03: undo during an in-flight autosave is not overridden by its echo (4622.538153ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openDesigner (/root/dev/suzubase-xm1s/test/browser/m05-canvas-races.test.cjs:25:14)
+      at async TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/m05-canvas-races.test.cjs:119:13) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/m05-canvas-races.test.cjs:136:1
+✖ M-05 T04: redo during an in-flight autosave stays consistent (3401.07312ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openDesigner (/root/dev/suzubase-xm1s/test/browser/m05-canvas-races.test.cjs:25:14)
+      at async TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/m05-canvas-races.test.cjs:137:13) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/m05-canvas-races.test.cjs:157:1
+✖ M-05 T05: consecutive edits A->B->C, the B echo must not override C (3386.070089ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openDesigner (/root/dev/suzubase-xm1s/test/browser/m05-canvas-races.test.cjs:25:14)
+      at async TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/m05-canvas-races.test.cjs:158:13) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/m05-canvas-races.test.cjs:174:1
+✖ M-05 T06: a genuine external layout update is adopted, not mistaken for an echo (3699.703334ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openDesigner (/root/dev/suzubase-xm1s/test/browser/m05-canvas-races.test.cjs:25:14)
+      at async TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/m05-canvas-races.test.cjs:175:13) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/m05-canvas-races.test.cjs:197:1
+✖ M-05 T07: a failed save keeps undo history and can be retried (3958.792736ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openDesigner (/root/dev/suzubase-xm1s/test/browser/m05-canvas-races.test.cjs:25:14)
+      at async TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/m05-canvas-races.test.cjs:198:13) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/m05-canvas-races.test.cjs:214:1
+✖ M-05 T08: after the final save, a page reload restores the last layout (3244.700088ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openDesigner (/root/dev/suzubase-xm1s/test/browser/m05-canvas-races.test.cjs:25:14)
+      at async TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/m05-canvas-races.test.cjs:215:13) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/management.test.cjs:9:1
+✖ Gate 1 browser directory, layout drag and undo, saved views, rich text, and record restore (3442.495191ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/management.test.cjs:17:16) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/n4-surfaces.test.cjs:24:1
+✖ N4 browser: locale time format, search-exclusion toggles, feature gates (2925.999953ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at signIn (/root/dev/suzubase-xm1s/test/browser/n4-surfaces.test.cjs:17:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/n4-surfaces.test.cjs:40:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/r2-charts.test.cjs:10:1
+✖ R2 charts UI: ad hoc aggregation renders, saved chart opens from the list, settings CRUD (3860.404381ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/r2-charts.test.cjs:36:16) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/r2-customization.test.cjs:38:1
+✖ R2 customization: bridge, cache, session isolation, scope and emergency behavior (5542.466364ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at signIn (/root/dev/suzubase-xm1s/test/browser/r2-customization.test.cjs:10:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/r2-customization.test.cjs:182:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/r3-spaces.test.cjs:18:1
+✖ R3 spaces UI: portal lists spaces, space page shows topics/apps, non-member sees the join panel (3783.073366ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at signIn (/root/dev/suzubase-xm1s/test/browser/r3-spaces.test.cjs:11:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/r3-spaces.test.cjs:41:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/r4-portals.test.cjs:18:1
+✖ R4 portals UI: published widget renders for the owner, manager publishes, member sees neither (3895.535576ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at signIn (/root/dev/suzubase-xm1s/test/browser/r4-portals.test.cjs:11:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/r4-portals.test.cjs:55:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/r5-search.test.cjs:18:1
+✖ R5 search UI: header search, highlight, open record, in-app full-text search (2863.777348ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at signIn (/root/dev/suzubase-xm1s/test/browser/r5-search.test.cjs:11:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/r5-search.test.cjs:40:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/r5b-attachments.test.cjs:51:1
+✖ R5B browser: attachment bodies (PDF and docx) hit in the global search UI with file-name sources (3690.630581ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at signIn (/root/dev/suzubase-xm1s/test/browser/r5b-attachments.test.cjs:34:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/r5b-attachments.test.cjs:77:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/r7-w2fgj.test.cjs:19:1
+✖ FGJ browser (L7 / FGJ-CODE-01-R1-R1): a stale preference response cannot resurrect a disabled state (2825.226708ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at signIn (/root/dev/suzubase-xm1s/test/browser/r7-w2fgj.test.cjs:12:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/r7-w2fgj.test.cjs:74:13) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/r7-w2fgj.test.cjs:107:1
+✖ FGJ browser (L7 / FGJ-CODE-01): unread rise fires exactly one desktop notification across re-renders; preference toggles apply immediately (3259.86439ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at signIn (/root/dev/suzubase-xm1s/test/browser/r7-w2fgj.test.cjs:12:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/r7-w2fgj.test.cjs:149:13) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/r7-w2q11.test.cjs:16:1
+✖ R7-W2Q11 browser: bin surfaces space-orphaned apps to tenant admins only (CODE-06) (3932.858731ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at signIn (/root/dev/suzubase-xm1s/test/browser/r7-w2q11.test.cjs:9:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/r7-w2q11.test.cjs:36:13) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/r7-wave1.test.cjs:20:1
+✖ R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse with subtable rows (3173.007059ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at signIn (/root/dev/suzubase-xm1s/test/browser/r7-wave1.test.cjs:13:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/r7-wave1.test.cjs:64:13) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/r7-wave1.test.cjs:102:1
+✖ R7 wave 1 browser: search-mode list print traverses beyond the first 50 matches (6667.562594ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at signIn (/root/dev/suzubase-xm1s/test/browser/r7-wave1.test.cjs:13:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/r7-wave1.test.cjs:122:13) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/track-a-r2.test.cjs:63:1
+✖ A-M01: a failed save is NOT cleared by a later successful save; publish is blocked until retry lands it (3089.988248ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openDesigner (/root/dev/suzubase-xm1s/test/browser/track-a-r2.test.cjs:28:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/track-a-r2.test.cjs:69:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/track-a-r2.test.cjs:103:1
+✖ A-M02: typing registers dirty immediately — instant field switch still saves; invalid name never shows saved and blocks publish (2719.243714ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openDesigner (/root/dev/suzubase-xm1s/test/browser/track-a-r2.test.cjs:28:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/track-a-r2.test.cjs:109:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/track-a-r2.test.cjs:133:1
+✖ A-M03: conflict overwrite is conditional — a third window write survives; load-latest resyncs and old tasks are not resent (3675.1047ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openDesigner (/root/dev/suzubase-xm1s/test/browser/track-a-r2.test.cjs:28:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/track-a-r2.test.cjs:143:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/track-a-r2.test.cjs:186:1
+✖ A-M04: canvas inline rename then property-panel required toggle must not resurrect the old name (3698.757067ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openDesigner (/root/dev/suzubase-xm1s/test/browser/track-a-r2.test.cjs:28:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/track-a-r2.test.cjs:192:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/track-a-r2.test.cjs:217:1
+✖ A-M05: sharing publish shows everyone as the audience, resets the share toggle, and a real member can open the app (3738.840465ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openDesigner (/root/dev/suzubase-xm1s/test/browser/track-a-r2.test.cjs:28:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/track-a-r2.test.cjs:224:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/track-a-r2.test.cjs:260:1
+✖ A-M02 race: publish clicked during an in-flight save cannot slip through with the older value while newer input is unconfirmed (2845.234631ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openDesigner (/root/dev/suzubase-xm1s/test/browser/track-a-r2.test.cjs:28:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/track-a-r2.test.cjs:266:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/track-b-r2.test.cjs:42:1
+✖ TC-A2 (B-M03): compare unknowns are warnings with object, reason and next step — never a success state (3828.133858ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at signIn (/root/dev/suzubase-xm1s/test/browser/track-b-r2.test.cjs:19:14)
+      at openSettings (/root/dev/suzubase-xm1s/test/browser/track-b-r2.test.cjs:27:9)
+      at openPermissions (/root/dev/suzubase-xm1s/test/browser/track-b-r2.test.cjs:34:9)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/track-b-r2.test.cjs:68:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/track-b-r2.test.cjs:95:1
+✖ B-M06 E2E: submit, switch role, approve, shadow automation, zero formal writes, exit and re-enter (3358.625953ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at signIn (/root/dev/suzubase-xm1s/test/browser/track-b-r2.test.cjs:19:14)
+      at openSettings (/root/dev/suzubase-xm1s/test/browser/track-b-r2.test.cjs:27:9)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/track-b-r2.test.cjs:129:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/track-b-r2.test.cjs:169:1
+✖ B-M07: preset on an app with existing rules needs a diff + confirmation and preserves them; cancel changes nothing (3789.45382ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at signIn (/root/dev/suzubase-xm1s/test/browser/track-b-r2.test.cjs:19:14)
+      at openSettings (/root/dev/suzubase-xm1s/test/browser/track-b-r2.test.cjs:27:9)
+      at openPermissions (/root/dev/suzubase-xm1s/test/browser/track-b-r2.test.cjs:34:9)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/track-b-r2.test.cjs:186:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/track-b-r2.test.cjs:220:1
+✖ B-M07: preset on a blank app initialises directly without a diff panel (2740.257525ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at signIn (/root/dev/suzubase-xm1s/test/browser/track-b-r2.test.cjs:19:14)
+      at openSettings (/root/dev/suzubase-xm1s/test/browser/track-b-r2.test.cjs:27:9)
+      at openPermissions (/root/dev/suzubase-xm1s/test/browser/track-b-r2.test.cjs:34:9)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/track-b-r2.test.cjs:230:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/track-s-autosave.test.cjs:105:1
+✖ TRACK-S UI: rename autosaves without a save button, survives field switch and reload (2846.137738ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openDesigner (/root/dev/suzubase-xm1s/test/browser/track-s-autosave.test.cjs:29:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/track-s-autosave.test.cjs:111:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/track-s-autosave.test.cjs:135:1
+✖ TRACK-S UI: offline edit keeps input, retry after recovery persists it (2748.972538ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openDesigner (/root/dev/suzubase-xm1s/test/browser/track-s-autosave.test.cjs:29:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/track-s-autosave.test.cjs:141:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/track-s-autosave.test.cjs:164:1
+✖ TRACK-S UI: two tabs — stale tab is refused, A change survives, load-latest shows A change (3009.958853ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at openDesigner (/root/dev/suzubase-xm1s/test/browser/track-s-autosave.test.cjs:29:14)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/track-s-autosave.test.cjs:173:11) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+
+test at test/browser/xw5-external-apps.test.cjs:48:1
+✖ X-W5 browser: external apps tab end-to-end (2407.92322ms)
+  page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:5192/
+  Call log:
+    - navigating to "http://127.0.0.1:5192/", waiting until "load"
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/xw5-external-apps.test.cjs:56:16) {
+    name: 'Error',
+    log: [ '  - navigating to "http://127.0.0.1:5192/", waiting until "load"' ]
+  }
+[ELIFECYCLE] Command failed with exit code 1.

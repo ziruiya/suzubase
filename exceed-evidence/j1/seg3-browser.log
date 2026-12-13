@@ -1,0 +1,23 @@
+candidate: bb1811a115c332c11173f6ccb8cf96c75d5d5fb0 | started: 2026-12-13T08:33:02Z | phase: seg3-browser-targeted
+✖ J1 browser: designer variant drives the tablet record form (C6) (20781.025392ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 21696.674336
+
+✖ failing tests:
+
+test at test/browser/j1-form-variants.test.cjs:29:1
+✖ J1 browser: designer variant drives the tablet record form (C6) (20781.025392ms)
+  locator.waitFor: Timeout 15000ms exceeded.
+  Call log:
+    - waiting for locator('.form-canvas') to be visible
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/j1-form-variants.test.cjs:71:45) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.form-canvas') to be visible" ]
+  }
