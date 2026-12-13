@@ -22,6 +22,7 @@ import { basicGateHttp } from './basic-gate-admin';
 import { brandingHttp } from './branding';
 import { performanceHttp, statisticsHttp } from './statistics';
 import { featureGateHttp } from './feature-gates';
+import { connectorHttp } from './connectors';
 import { externalAppsHttp } from './external-apps';
 import { governanceHttp } from './governance';
 import { siemHttp } from './siem';
@@ -745,6 +746,35 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   },
   '/tenant/external-connections/{connectionId}/test': {
     post: { body: z.object({}), reply: externalAppsHttp.connectionTestReply, status: 200, description: 'X-W5: connection test through the same network gate as live calls. Database connections also probe for DDL privileges (warning only, spec 5.3).' },
+  },
+  '/tenant/connector-connections': {
+    get: { reply: connectorHttp.connectionListReply, description: 'J5: connector connections (tenant administrators only, feature-gated j5-connectors). Credentials are never returned; credentialSet only.' },
+    post: { body: connectorHttp.connectionInput, reply: connectorHttp.connectionReply, description: 'J5: register a Teams or Outlook connector connection; it starts pending authorization.' },
+  },
+  '/tenant/connector-connections/usage': {
+    get: { reply: connectorHttp.usageReply, description: 'J5: current-month connector step usage against the operator-configured tenant cap.' },
+  },
+  '/tenant/connector-connections/{id}': {
+    put: { body: connectorHttp.connectionUpdateInput, reply: connectorHttp.connectionReply, description: 'J5: update a connector connection.' },
+    delete: { reply: z.object({ deleted: z.boolean() }), description: 'J5: delete a connector connection and its stored credentials.' },
+  },
+  '/tenant/connector-connections/{id}/authorize-start': {
+    post: { body: z.object({}), reply: connectorHttp.authorizeStartReply, description: 'J5: begin delegated Entra authorization (authorization code + PKCE, state-checked); returns the authorize URL.' },
+  },
+  '/tenant/connector-connections/{id}/authorize-complete': {
+    post: { body: connectorHttp.authorizeCompleteInput, reply: connectorHttp.connectionReply, description: 'J5: complete delegated authorization from the identity-provider redirect parameters. A missing organization admin consent answers 422 with category consent_required and an admin-consent URL.' },
+  },
+  '/tenant/connector-connections/{id}/revoke': {
+    post: { body: z.object({}), reply: connectorHttp.connectionReply, description: 'J5: revoke a connection: stored credentials are erased and the status becomes revoked.' },
+  },
+  '/tenant/connector-connections/{id}/teams': {
+    get: { reply: connectorHttp.teamsReply, description: 'J5: teams visible to the authorized account; enumeration never leaves the authorized identity.' },
+  },
+  '/tenant/connector-connections/{id}/teams/{teamId}/channels': {
+    get: { reply: connectorHttp.channelsReply, description: 'J5: channels of one team visible to the authorized account.' },
+  },
+  '/tenant/connector-connections/{id}/calendars': {
+    get: { reply: connectorHttp.calendarsReply, description: 'J5: calendars visible to the authorized account.' },
   },
   '/tenant/external-apps': {
     get: { reply: externalAppsHttp.externalAppListReply, description: 'X-W5: external application definitions (tenant administrators only, feature-gated).' },

@@ -1,0 +1,5 @@
+run: 2026-12-14T03:01:50+09:00 candidate-base: 4a09963 branch: exceed/j5
+targeted suite (final test file, incl. dry-run assertions):
+ℹ tests 7
+ℹ pass 7
+ℹ fail 0

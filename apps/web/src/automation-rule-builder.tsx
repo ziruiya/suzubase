@@ -24,9 +24,10 @@ type WorkflowSettingsShape = { published?: WorkflowGraphShape | null; draft?: Wo
 const emptyGroup = { operator: 'and' as const, groups: [] as never[] };
 const operators = ['eq', 'ne', 'gt', 'lt', 'gte', 'lte', 'contains', 'not_contains', 'empty', 'nonempty', 'in', 'contains_any', 'contains_all', 'changed_to'] as const;
 const operatorLabels = {"eq": "eq", "ne": "ne", "gt": "f1GreaterThan", "lt": "f1LessThan", "gte": "gte", "lte": "lte", "contains": "contains", "not_contains": "notContains", "empty": "empty", "nonempty": "nonempty", "in": "f1ValueIn", "contains_any": "any", "contains_all": "f1ContainsAll", "changed_to": "f1ChangedTo"} as const;
-const actionTypes = ['NOTIFY', 'UPDATE_FIELDS', 'CREATE_RECORD', 'ADVANCE_WORKFLOW', 'WEBHOOK'] as const;
+const actionTypes = ['NOTIFY', 'UPDATE_FIELDS', 'CREATE_RECORD', 'ADVANCE_WORKFLOW', 'WEBHOOK',
+  'CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL'] as const;
 type ActionType = typeof actionTypes[number];
-const actionLabels = {"NOTIFY": "f1SendNotice", "UPDATE_FIELDS": "f1AutomationUpdateFields", "CREATE_RECORD": "f1AddRecord", "ADVANCE_WORKFLOW": "f1AutomationAdvanceWorkflow", "WEBHOOK": "f1AutomationSendWebhook"} as const;
+const actionLabels = {"NOTIFY": "f1SendNotice", "UPDATE_FIELDS": "f1AutomationUpdateFields", "CREATE_RECORD": "f1AddRecord", "ADVANCE_WORKFLOW": "f1AutomationAdvanceWorkflow", "WEBHOOK": "f1AutomationSendWebhook", "CONNECTOR_TEAMS_POST": "j5AutomationTeamsPost", "CONNECTOR_OUTLOOK_EVENT": "j5AutomationOutlookEvent", "CONNECTOR_OUTLOOK_MAIL": "j5AutomationOutlookMail"} as const;
 
 type ActionDraft = {
   key: number; type: ActionType;
@@ -34,6 +35,11 @@ type ActionDraft = {
   updateFieldId: string; updateMode: string; updateValue: string; updateSourceFieldId: string;
   targetAppId: string; mapTargetFieldId: string; mapMode: string; mapValue: string; mapSourceFieldId: string;
   workflowActionId: string; endpointId: string;
+  connectorConnectionId: string; connectorTeamId: string; connectorChannelId: string;
+  connectorCalendarId: string; connectorMessage: string; connectorSubject: string;
+  connectorBody: string; connectorStart: string; connectorEnd: string;
+  connectorDuration: string; connectorTimeZone: string; connectorRecipients: string;
+  connectorErrorEmail: boolean;
 };
 const newAction = (key: number): ActionDraft => ({
   key, type: 'NOTIFY',
@@ -41,6 +47,11 @@ const newAction = (key: number): ActionDraft => ({
   updateFieldId: '', updateMode: 'set', updateValue: '', updateSourceFieldId: '',
   targetAppId: '', mapTargetFieldId: '', mapMode: 'source', mapValue: '', mapSourceFieldId: '',
   workflowActionId: '', endpointId: '',
+  connectorConnectionId: '', connectorTeamId: '', connectorChannelId: '',
+  connectorCalendarId: '', connectorMessage: '', connectorSubject: '',
+  connectorBody: '', connectorStart: '', connectorEnd: '',
+  connectorDuration: '', connectorTimeZone: 'Asia/Tokyo', connectorRecipients: '',
+  connectorErrorEmail: false,
 });
 
 let actionKey = 1;
@@ -54,12 +65,14 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
   const [targetFields, setTargetFields] = useState<Record<string, App['fields']>>({});
   const [workflow, setWorkflow] = useState<WorkflowGraphShape>();
   const [endpoints, setEndpoints] = useState<{ id: string; name: string; url: string }[]>([]);
+  const [connections, setConnections] = useState<{ id: string; name: string; service: string; status: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
   // Builder form state.
   const [name, setName] = useState('');
+  const [group, setGroup] = useState('');
   const [triggerType, setTriggerType] = useState('record.created');
   const [triggerFieldId, setTriggerFieldId] = useState('');
   const [triggerNewValue, setTriggerNewValue] = useState('');
@@ -98,6 +111,8 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
     void api<AppSummary[]>('/apps', token, request).then(setApps).catch(() => undefined);
     void api<{ id: string; name: string; url: string }[]>(path + '/webhook-endpoints', token, request)
       .then(setEndpoints).catch(() => undefined);
+    void api<{ connections: { id: string; name: string; service: string; status: string }[] }>('/tenant/connector-connections', token, request)
+      .then((view) => setConnections(view.connections)).catch(() => undefined);
     void api<WorkflowSettingsShape>(appPath(app.id) + '/workflow', token, request)
       .then((result) => setWorkflow(result.published ?? result.draft ?? undefined)).catch(() => undefined);
     return () => abort.abort();
@@ -139,6 +154,7 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
       : emptyGroup;
     return {
       schemaVersion: 1,
+      ...(group.trim() ? { group: group.trim() } : {}),
       trigger,
       conditions: { eventSnapshot: conditionGroup, currentState: conditionGroup },
       actions: actions.map((draft) => {
@@ -165,6 +181,23 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
           }],
         };
         if (draft.type === 'ADVANCE_WORKFLOW') return { actionId, type: draft.type, workflowActionId: draft.workflowActionId };
+        if (draft.type.startsWith('CONNECTOR_')) return {
+          actionId, type: draft.type, connector: {
+            connectionId: draft.connectorConnectionId,
+            ...(draft.connectorTeamId ? { teamId: draft.connectorTeamId } : {}),
+            ...(draft.connectorChannelId ? { channelId: draft.connectorChannelId } : {}),
+            ...(draft.connectorCalendarId ? { calendarId: draft.connectorCalendarId } : {}),
+            ...(draft.connectorMessage ? { message: draft.connectorMessage } : {}),
+            ...(draft.connectorSubject ? { subject: draft.connectorSubject } : {}),
+            ...(draft.connectorBody ? { body: draft.connectorBody } : {}),
+            ...(draft.connectorStart ? { start: draft.connectorStart } : {}),
+            ...(draft.connectorEnd ? { end: draft.connectorEnd } : {}),
+            ...(draft.connectorDuration ? { durationMinutes: Number(draft.connectorDuration) } : {}),
+            ...(draft.connectorTimeZone ? { timeZone: draft.connectorTimeZone } : {}),
+            ...(draft.connectorRecipients.trim() ? { toRecipients: draft.connectorRecipients.split(',').map((v) => v.trim()).filter(Boolean) } : {}),
+            ...(draft.connectorErrorEmail ? { errorNotifyEmail: true } : {}),
+          },
+        };
         return { actionId, type: draft.type, webhook: { endpointId: draft.endpointId } };
       }),
     };
@@ -185,6 +218,11 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
       if (triggerFieldId) readableIds.add(triggerFieldId);
       if (condFieldId) readableIds.add(condFieldId);
       for (const a of actions) {
+        if (a.type.startsWith('CONNECTOR_')) {
+          for (const text of [a.connectorMessage, a.connectorSubject, a.connectorBody]) {
+            for (const match of text.matchAll(/\{\{([0-9a-f-]{36})\}\}/gi)) readableIds.add(match[1].toLowerCase());
+          }
+        }
         if (a.type === 'NOTIFY' && a.recipientFieldId) readableIds.add(a.recipientFieldId);
         if (a.type === 'UPDATE_FIELDS' && a.updateSourceFieldId) readableIds.add(a.updateSourceFieldId);
         if (a.type === 'CREATE_RECORD' && a.mapSourceFieldId) readableIds.add(a.mapSourceFieldId);
@@ -262,6 +300,7 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
     <form className="stack" onSubmit={createRule}>
       <h4>{t('f1NewRuleSteps')}</h4>
       <label>{t('f1Name')} <input value={name} onChange={(e) => setName(e.target.value)} required /></label>
+      <label>{t('j5RuleGroup')} <input value={group} onChange={(e) => setGroup(e.target.value)} /></label>
       <label>{t('f1Trigger')} <select value={triggerType} onChange={(e) => setTriggerType(e.target.value)}>
         <option value="record.created">{t('f1TriggerCreated')}</option>
         <option value="record.updated">{t('f1TriggerUpdatedFields')}</option>
@@ -367,6 +406,31 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
             <label>{t('f1Endpoint')} <select value={draft.endpointId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, endpointId: e.target.value } : a))}>
               <option value="">{t('f1ChooseEndpoint')}</option>{endpoints.map((e) => <option key={e.id} value={e.id}>{e.name} — {e.url}</option>)}
             </select></label>}
+          {draft.type.startsWith('CONNECTOR_') && <>
+            <label>{t('j5ConnectorConnection')} <select value={draft.connectorConnectionId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorConnectionId: e.target.value } : a))}>
+              <option value=""></option>{connections.filter((c) => c.service === (draft.type === 'CONNECTOR_TEAMS_POST' ? 'teams' : 'outlook')).map((c) => <option key={c.id} value={c.id}>{c.name} ({c.status})</option>)}
+            </select></label>
+            {draft.type === 'CONNECTOR_TEAMS_POST' && <>
+              <label>{t('j5ConnectorTeam')} <input value={draft.connectorTeamId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorTeamId: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorChannel')} <input value={draft.connectorChannelId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorChannelId: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorMessage')} <input value={draft.connectorMessage} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorMessage: e.target.value } : a))} /></label>
+            </>}
+            {draft.type === 'CONNECTOR_OUTLOOK_EVENT' && <>
+              <label>{t('j5ConnectorCalendar')} <input value={draft.connectorCalendarId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorCalendarId: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorSubject')} <input value={draft.connectorSubject} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorSubject: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorBody')} <input value={draft.connectorBody} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorBody: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorStart')} <input value={draft.connectorStart} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorStart: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorEnd')} <input value={draft.connectorEnd} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorEnd: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorDuration')} <input type="number" min="1" max="1440" value={draft.connectorDuration} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorDuration: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorTimeZone')} <input value={draft.connectorTimeZone} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorTimeZone: e.target.value } : a))} /></label>
+            </>}
+            {draft.type === 'CONNECTOR_OUTLOOK_MAIL' && <>
+              <label>{t('j5ConnectorRecipients')} <input value={draft.connectorRecipients} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorRecipients: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorSubject')} <input value={draft.connectorSubject} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorSubject: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorBody')} <input value={draft.connectorBody} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorBody: e.target.value } : a))} /></label>
+            </>}
+            <label className="option"><input type="checkbox" checked={draft.connectorErrorEmail} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorErrorEmail: e.target.checked } : a))} /> {t('j5ConnectorErrorEmail')}</label>
+          </>}
           {actions.length > 1 && <button type="button" disabled={busy} onClick={() => setActions(actions.filter((a) => a.key !== draft.key))}>{t('f1RemoveAction')}</button>}
         </div>)}
         <button type="button" disabled={busy} onClick={() => setActions([...actions, newAction(actionKey++)])}>{t('f1AddAction')}</button>

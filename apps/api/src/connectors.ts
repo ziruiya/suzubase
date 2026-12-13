@@ -1,0 +1,1074 @@
+import {
+  BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpException, Injectable,
+  NotFoundException, Param, Post, Put, UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import {
+  and, desc, eq, isNull, sql,
+  connectorConnections, notifications, tenantMembers, withTenantTransaction,
+  type ConnectorConnectionStatus, type ConnectorService as ConnectorServiceKind,
+  type TenantContext, type TenantTransaction,
+} from '@suzubase/db';
+import { AuthenticatedTenant, SessionGuard } from './identity';
+import { identifier, parseInput } from './validation';
+import { z } from 'zod';
+import { decryptWebhookSecret, encryptWebhookSecret } from './automation-webhook';
+import { writeTenantAudit } from './tenant-audit';
+import { FeatureGateService } from './feature-gates';
+
+/**
+ * J5 wave 1: the integration-connector framework (brief
+ * J5-CONSTRUCTION-BRIEF-20261213 §3). Connections are a first-class tenant
+ * resource (NOT the X-W5 SIEM forwarder and NOT the automation WEBHOOK
+ * action): an admin registers a connection, authorizes it once through a
+ * delegated OAuth flow (Entra authorization code + PKCE), and automation
+ * scenarios then act through it as new action types executed by the
+ * existing automation engine.
+ *
+ * Wave 1 ships the framework plus Microsoft Teams (post a channel
+ * message) and Outlook (create a calendar event, send mail) against the
+ * Microsoft Graph contract. REAL Microsoft 365 live verification is
+ * deferred by the 2026-12-13 ledger ruling: this batch closes on mock
+ * contract proof, the factory FeatureGate state stays `deferred`, and
+ * nothing here may be described as "connected to Microsoft 365" until
+ * the live gate passes.
+ *
+ * Credential material lives only in connector_connections
+ * .credential_encrypted (the gcm1 envelope shared with webhook secrets);
+ * API views expose credentialSet booleans and never the material.
+ */
+
+// ---------------------------------------------------------------- config
+
+export interface ConnectorEnvironment {
+  graphBaseUrl: string;
+  entraBaseUrl: string;
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+  allowLocalEndpoints: boolean;
+  monthlyStepCap: number;
+}
+
+export function connectorEnvironment(): ConnectorEnvironment {
+  return {
+    graphBaseUrl: (process.env.SUZUBASE_CONNECTOR_GRAPH_BASE_URL ?? 'https://graph.microsoft.com').replace(/\/+$/, ''),
+    entraBaseUrl: (process.env.SUZUBASE_CONNECTOR_ENTRA_BASE_URL ?? 'https://login.microsoftonline.com').replace(/\/+$/, ''),
+    clientId: process.env.SUZUBASE_CONNECTOR_ENTRA_CLIENT_ID ?? '',
+    clientSecret: process.env.SUZUBASE_CONNECTOR_ENTRA_CLIENT_SECRET ?? '',
+    redirectUri: process.env.SUZUBASE_CONNECTOR_REDIRECT_URI ?? '',
+    allowLocalEndpoints: process.env.SUZUBASE_CONNECTOR_ALLOW_LOCAL_ENDPOINTS === '1',
+    monthlyStepCap: Number(process.env.SUZUBASE_CONNECTOR_MONTHLY_STEP_CAP ?? 1000),
+  };
+}
+
+function assertEndpointAllowed(rawUrl: string, env: ConnectorEnvironment) {
+  let url: URL;
+  try { url = new URL(rawUrl); } catch { throw new Error('Connector endpoint is not a valid URL: ' + rawUrl); }
+  if (url.protocol === 'https:') return;
+  const loopback = ['127.0.0.1', 'localhost', '::1'].includes(url.hostname);
+  if (url.protocol === 'http:' && loopback && env.allowLocalEndpoints) return;
+  throw new Error('Connector endpoints must use https (plain http is limited to loopback test endpoints explicitly enabled by the operator)');
+}
+
+// ------------------------------------------------------- failure taxonomy
+
+/** The six provider-failure categories of brief §3.2, plus two internal
+ * categories (usage cap, consent) that never describe a provider call. */
+export type ConnectorFailureCategory =
+  | 'auth_expired' | 'forbidden' | 'rate_limited' | 'upstream'
+  | 'configuration' | 'internal' | 'usage_cap' | 'consent_required';
+
+const CATEGORY_CODES: Record<ConnectorFailureCategory, string> = {
+  auth_expired: 'CONNECTOR_AUTH_EXPIRED',
+  forbidden: 'CONNECTOR_FORBIDDEN',
+  rate_limited: 'CONNECTOR_RATE_LIMITED',
+  upstream: 'CONNECTOR_UPSTREAM_ERROR',
+  configuration: 'CONNECTOR_CONFIGURATION_ERROR',
+  internal: 'CONNECTOR_INTERNAL',
+  usage_cap: 'CONNECTOR_USAGE_CAP_REACHED',
+  consent_required: 'CONNECTOR_CONSENT_REQUIRED',
+};
+
+export class ConnectorFailure extends Error {
+  readonly category: ConnectorFailureCategory;
+  readonly code: string;
+  connectionId?: string;
+  service?: ConnectorServiceKind;
+  constructor(category: ConnectorFailureCategory, message: string, code = CATEGORY_CODES[category]) {
+    super(message);
+    this.name = 'ConnectorFailure';
+    this.category = category;
+    this.code = code;
+    // automation's actionErrorCode reads error.code; keep it visible.
+    (this as unknown as { code: string }).code = code;
+  }
+}
+
+export function asConnectorFailure(error: unknown): ConnectorFailure | undefined {
+  if (error instanceof ConnectorFailure) return error;
+  const candidate = error as { category?: unknown; code?: unknown } | null;
+  if (candidate && typeof candidate.category === 'string' && typeof candidate.code === 'string' &&
+    (Object.values(CATEGORY_CODES) as string[]).includes(candidate.code)) {
+    const failure = new ConnectorFailure(candidate.category as ConnectorFailureCategory,
+      error instanceof Error ? error.message : String(error), candidate.code as string);
+    const extra = error as { connectionId?: string; service?: ConnectorServiceKind };
+    failure.connectionId = extra.connectionId;
+    failure.service = extra.service;
+    return failure;
+  }
+  return undefined;
+}
+
+// ------------------------------------------------------------- transport
+
+export interface ConnectorHttpRequest {
+  method: 'GET' | 'POST';
+  url: string;
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+export interface ConnectorHttpResponse {
+  status: number;
+  headers: Record<string, string>;
+  bodyText: string;
+}
+
+export type ConnectorHttp = (request: ConnectorHttpRequest) => Promise<ConnectorHttpResponse>;
+
+export interface ConnectorDeps {
+  http?: ConnectorHttp;
+  now?: () => Date;
+}
+
+const defaultConnectorHttp: ConnectorHttp = async (request) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  try {
+    const response = await fetch(request.url, {
+      method: request.method, headers: request.headers, body: request.body,
+      redirect: 'manual', signal: controller.signal,
+    });
+    const headers: Record<string, string> = {};
+    response.headers.forEach((value, key) => { headers[key.toLowerCase()] = value; });
+    return { status: response.status, headers, bodyText: await response.text() };
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+function parseJsonObject(bodyText: string): Record<string, unknown> | undefined {
+  try {
+    const value = JSON.parse(bodyText) as unknown;
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? value as Record<string, unknown> : undefined;
+  } catch { return undefined; }
+}
+
+function graphErrorMessage(body: Record<string, unknown> | undefined, fallback: string): string {
+  const error = body?.error as Record<string, unknown> | undefined;
+  const message = typeof error?.message === 'string' ? error.message
+    : typeof body?.error_description === 'string' ? body.error_description : undefined;
+  const code = typeof error?.code === 'string' ? error.code : undefined;
+  return [code, message].filter(Boolean).join(': ') || fallback;
+}
+
+/** Classify a Graph/Entra HTTP failure into the §3.2 taxonomy. */
+export function classifyHttpFailure(status: number, bodyText: string, headers: Record<string, string>): ConnectorFailure {
+  const body = parseJsonObject(bodyText);
+  const message = graphErrorMessage(body, `Provider returned HTTP ${status}`);
+  if (status === 401) return new ConnectorFailure('auth_expired', message);
+  if (status === 403) return new ConnectorFailure('forbidden', message);
+  if (status === 429) {
+    const retryAfter = headers['retry-after'];
+    return new ConnectorFailure('rate_limited',
+      retryAfter ? `${message} (Retry-After: ${retryAfter})` : message);
+  }
+  if (status >= 500) return new ConnectorFailure('upstream', message);
+  // Remaining 4xx: the request itself is wrong for the provider's current
+  // state (target team/channel/calendar does not exist, malformed target,
+  // missing prerequisite) — an operator configuration problem.
+  return new ConnectorFailure('configuration', message);
+}
+
+// -------------------------------------------------------- credential blobs
+
+interface CredentialBlob {
+  accessToken: string;
+  refreshToken: string;
+  accessExpiresAt: number; // epoch ms
+  scope?: string;
+}
+
+interface PendingAuthBlob {
+  state: string;
+  codeVerifier: string;
+  createdAt: number;
+}
+
+function encryptBlob(value: unknown): string {
+  return encryptWebhookSecret(JSON.stringify(value));
+}
+
+function decryptBlob<T>(encrypted: string | null): T {
+  if (!encrypted) throw new ConnectorFailure('internal', 'Connector credential material is missing');
+  try {
+    return JSON.parse(decryptWebhookSecret(encrypted)) as T;
+  } catch {
+    throw new ConnectorFailure('internal', 'Connector credential material cannot be decrypted');
+  }
+}
+
+const SERVICE_SCOPES: Record<ConnectorServiceKind, string> = {
+  teams: 'openid profile offline_access User.Read Team.ReadBasic.All Channel.ReadBasic.All ChannelMessage.Send',
+  outlook: 'openid profile offline_access User.Read Calendars.ReadWrite Mail.Send',
+};
+
+// ------------------------------------------------------------ Entra OAuth
+
+export function buildAuthorizeUrl(env: ConnectorEnvironment, connection: {
+  service: ConnectorServiceKind; externalTenantId: string | null;
+}, pending: PendingAuthBlob): string {
+  const tenant = connection.externalTenantId ?? 'common';
+  const challenge = createHash('sha256').update(pending.codeVerifier).digest('base64url');
+  const params = new URLSearchParams({
+    client_id: env.clientId,
+    response_type: 'code',
+    redirect_uri: env.redirectUri,
+    response_mode: 'query',
+    scope: SERVICE_SCOPES[connection.service],
+    state: pending.state,
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+  });
+  return `${env.entraBaseUrl}/${encodeURIComponent(tenant)}/oauth2/v2.0/authorize?${params.toString()}`;
+}
+
+export function adminConsentUrl(env: ConnectorEnvironment, externalTenantId: string | null): string {
+  const tenant = externalTenantId ?? 'common';
+  const params = new URLSearchParams({ client_id: env.clientId, redirect_uri: env.redirectUri });
+  return `${env.entraBaseUrl}/${encodeURIComponent(tenant)}/adminconsent?${params.toString()}`;
+}
+
+function isConsentProblem(error: string | undefined, description: string | undefined): boolean {
+  const text = `${error ?? ''} ${description ?? ''}`;
+  return /AADSTS65001|consent_required|admin_consent|ConsentRequired/i.test(text)
+    || /not consented|consent (is )?required/i.test(text);
+}
+
+interface TokenResponse {
+  access_token: string;
+  refresh_token?: string;
+  expires_in?: number;
+  scope?: string;
+}
+
+async function entraTokenRequest(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  tenant: string, form: URLSearchParams): Promise<TokenResponse> {
+  const url = `${env.entraBaseUrl}/${encodeURIComponent(tenant)}/oauth2/v2.0/token`;
+  assertEndpointAllowed(url, env);
+  let response: ConnectorHttpResponse;
+  try {
+    response = await deps.http({
+      method: 'POST', url,
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+    });
+  } catch (error) {
+    throw new ConnectorFailure('upstream', 'Identity provider is unreachable: ' +
+      (error instanceof Error ? error.message : String(error)));
+  }
+  const body = parseJsonObject(response.bodyText);
+  if (response.status < 200 || response.status >= 300) {
+    const errorCode = typeof body?.error === 'string' ? body.error : undefined;
+    const description = typeof body?.error_description === 'string' ? body.error_description : undefined;
+    if (isConsentProblem(errorCode, description)) {
+      throw new ConnectorFailure('consent_required',
+        description ?? 'The organization has not granted admin consent for this application');
+    }
+    if (errorCode === 'invalid_grant') {
+      throw new ConnectorFailure('auth_expired', description ?? 'The authorization grant is no longer valid');
+    }
+    throw classifyHttpFailure(response.status, response.bodyText, response.headers);
+  }
+  if (!body || typeof body.access_token !== 'string') {
+    throw new ConnectorFailure('upstream', 'Identity provider returned a malformed token response');
+  }
+  return body as unknown as TokenResponse;
+}
+
+function blobFromToken(token: TokenResponse, now: Date, previous?: CredentialBlob): CredentialBlob {
+  return {
+    accessToken: token.access_token,
+    refreshToken: token.refresh_token ?? previous?.refreshToken ?? '',
+    accessExpiresAt: now.getTime() + (token.expires_in ?? 3600) * 1000,
+    scope: token.scope ?? previous?.scope,
+  };
+}
+
+// ------------------------------------------------------------- Graph calls
+
+async function graphCall(deps: Required<ConnectorDeps>, env: ConnectorEnvironment, accessToken: string,
+  method: 'GET' | 'POST', path: string, body?: unknown): Promise<{ status: number; headers: Record<string, string>; json: Record<string, unknown> | undefined }> {
+  const url = `${env.graphBaseUrl}${path}`;
+  assertEndpointAllowed(url, env);
+  let response: ConnectorHttpResponse;
+  try {
+    response = await deps.http({
+      method, url,
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch (error) {
+    if (error instanceof ConnectorFailure) throw error;
+    throw new ConnectorFailure('upstream', 'Microsoft Graph is unreachable: ' +
+      (error instanceof Error ? error.message : String(error)));
+  }
+  if (response.status < 200 || response.status >= 300) {
+    throw classifyHttpFailure(response.status, response.bodyText, response.headers);
+  }
+  return { status: response.status, headers: response.headers, json: parseJsonObject(response.bodyText) };
+}
+
+function graphId(json: Record<string, unknown> | undefined, fallback: string): string {
+  return typeof json?.id === 'string' && json.id ? json.id : fallback;
+}
+
+export async function graphPostTeamsMessage(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string, target: { teamId: string; channelId: string; message: string }): Promise<string> {
+  const { json } = await graphCall(deps, env, accessToken, 'POST',
+    `/v1.0/teams/${encodeURIComponent(target.teamId)}/channels/${encodeURIComponent(target.channelId)}/messages`,
+    { body: { contentType: 'text', content: target.message } });
+  return graphId(json, 'teams-message');
+}
+
+export async function graphCreateCalendarEvent(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string, event: {
+    calendarId?: string; subject: string; body?: string;
+    startIso: string; endIso: string; timeZone: string;
+  }): Promise<string> {
+  const calendar = event.calendarId ? `/calendars/${encodeURIComponent(event.calendarId)}` : '';
+  const { json } = await graphCall(deps, env, accessToken, 'POST', `/v1.0/me${calendar}/events`, {
+    subject: event.subject,
+    body: { contentType: 'text', content: event.body ?? '' },
+    start: { dateTime: event.startIso, timeZone: event.timeZone },
+    end: { dateTime: event.endIso, timeZone: event.timeZone },
+  });
+  return graphId(json, 'calendar-event');
+}
+
+export async function graphSendMail(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string, mail: { toRecipients: string[]; subject: string; body: string }): Promise<string> {
+  const { headers } = await graphCall(deps, env, accessToken, 'POST', '/v1.0/me/sendMail', {
+    message: {
+      subject: mail.subject,
+      body: { contentType: 'text', content: mail.body },
+      toRecipients: mail.toRecipients.map((address) => ({ emailAddress: { address } })),
+    },
+    saveToSentItems: false,
+  });
+  return headers['request-id'] ?? 'accepted';
+}
+
+async function graphList(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string, path: string): Promise<{ id: string; displayName: string }[]> {
+  const { json } = await graphCall(deps, env, accessToken, 'GET', path);
+  const value = Array.isArray(json?.value) ? json.value as Record<string, unknown>[] : [];
+  return value.flatMap((entry) => typeof entry?.id === 'string'
+    ? [{ id: entry.id, displayName: typeof entry.displayName === 'string' ? entry.displayName : entry.id }]
+    : []);
+}
+
+export function graphListTeams(deps: Required<ConnectorDeps>, env: ConnectorEnvironment, accessToken: string) {
+  return graphList(deps, env, accessToken, '/v1.0/me/joinedTeams');
+}
+
+export function graphListChannels(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string, teamId: string) {
+  return graphList(deps, env, accessToken, `/v1.0/teams/${encodeURIComponent(teamId)}/channels`);
+}
+
+export function graphListCalendars(deps: Required<ConnectorDeps>, env: ConnectorEnvironment, accessToken: string) {
+  return graphList(deps, env, accessToken, '/v1.0/me/calendars');
+}
+
+async function graphProfile(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string): Promise<{ subject: string }> {
+  const { json } = await graphCall(deps, env, accessToken, 'GET', '/v1.0/me');
+  const subject = typeof json?.userPrincipalName === 'string' ? json.userPrincipalName
+    : typeof json?.id === 'string' ? json.id : '';
+  if (!subject) throw new ConnectorFailure('upstream', 'Microsoft Graph returned no profile for the authorized account');
+  return { subject };
+}
+
+// -------------------------------------------------- token acquisition path
+
+type ConnectionRow = typeof connectorConnections.$inferSelect;
+
+function resolveDeps(deps: ConnectorDeps): Required<ConnectorDeps> {
+  return { http: deps.http ?? defaultConnectorHttp, now: deps.now ?? (() => new Date()) };
+}
+
+/**
+ * Load a connection and return a currently valid access token, refreshing
+ * (and persisting) through a STANDALONE tenant transaction: credential
+ * state is tenant-level operational state, not run state, so a refreshed
+ * token must survive a surrounding automation savepoint rollback.
+ */
+export async function acquireConnectorAccessToken(deps: ConnectorDeps,
+  context: TenantContext, connectionId: string,
+  tx?: TenantTransaction): Promise<{ connection: ConnectionRow; accessToken: string }> {
+  const resolved = resolveDeps(deps);
+  const env = connectorEnvironment();
+  const run = async (handle: TenantTransaction) => {
+    const [connection] = await handle.select().from(connectorConnections).where(and(
+      eq(connectorConnections.tenantId, context.tenantId), eq(connectorConnections.id, connectionId)));
+    if (!connection) {
+      throw new ConnectorFailure('configuration', 'Connector connection no longer exists',
+        'CONNECTOR_CONNECTION_NOT_FOUND');
+    }
+    if (connection.status === 'revoked') {
+      const failure = new ConnectorFailure('auth_expired', 'Connector connection was revoked by an administrator',
+        'CONNECTOR_CONNECTION_REVOKED');
+      failure.connectionId = connection.id; failure.service = connection.service;
+      throw failure;
+    }
+    if (connection.status !== 'active' || !connection.credentialEncrypted) {
+      const failure = new ConnectorFailure('auth_expired',
+        `Connector connection is not authorized (status: ${connection.status})`, 'CONNECTOR_CONNECTION_NOT_ACTIVE');
+      failure.connectionId = connection.id; failure.service = connection.service;
+      throw failure;
+    }
+    const blob = decryptBlob<CredentialBlob>(connection.credentialEncrypted);
+    if (blob.accessExpiresAt - resolved.now().getTime() > 60_000) {
+      return { connection, accessToken: blob.accessToken };
+    }
+    if (!blob.refreshToken) {
+      const failure = new ConnectorFailure('auth_expired', 'Connector authorization expired and no refresh token is stored');
+      failure.connectionId = connection.id; failure.service = connection.service;
+      throw failure;
+    }
+    const form = new URLSearchParams({
+      client_id: env.clientId, client_secret: env.clientSecret,
+      grant_type: 'refresh_token', refresh_token: blob.refreshToken,
+      scope: SERVICE_SCOPES[connection.service],
+    });
+    try {
+      const token = await entraTokenRequest(resolved, env, connection.externalTenantId ?? 'common', form);
+      const next = blobFromToken(token, resolved.now(), blob);
+      await handle.update(connectorConnections).set({
+        credentialEncrypted: encryptBlob(next), lastErrorCategory: null, lastErrorMessage: null,
+        updatedAt: sql`clock_timestamp()`,
+      }).where(and(eq(connectorConnections.tenantId, context.tenantId),
+        eq(connectorConnections.id, connection.id)));
+      return { connection, accessToken: next.accessToken };
+    } catch (error) {
+      const failure = asConnectorFailure(error) ?? new ConnectorFailure('internal',
+        error instanceof Error ? error.message : String(error));
+      failure.connectionId = connection.id; failure.service = connection.service;
+      throw failure;
+    }
+  };
+  try {
+    return tx ? await run(tx) : await withTenantTransaction(context, run);
+  } catch (error) {
+    const failure = asConnectorFailure(error);
+    if (!tx && failure?.category === 'auth_expired' && failure.connectionId) {
+      // Persist the expiry in a SEPARATE transaction: the failed one
+      // above has already rolled back, and an in-transaction update
+      // would have been rolled back with it.
+      await withTenantTransaction(context, async (handle) => {
+        await handle.update(connectorConnections).set({
+          status: 'expired' as ConnectorConnectionStatus,
+          lastErrorCategory: failure.category,
+          lastErrorMessage: failure.message.slice(0, 1000),
+          updatedAt: sql`clock_timestamp()`,
+        }).where(and(eq(connectorConnections.tenantId, context.tenantId),
+          eq(connectorConnections.id, failure.connectionId as string)));
+      }).catch(() => undefined);
+    }
+    throw error;
+  }
+}
+
+// ------------------------------------------------------------ usage counts
+
+/** Monthly connector-step usage for one tenant: successful AND failed
+ * connector action executions in automation runs of the current month,
+ * aggregated from run history (brief §3.2 — no new usage table). */
+export async function countConnectorStepsThisMonth(tx: TenantTransaction, tenantId: string): Promise<number> {
+  const rows = await tx.execute(sql`
+    SELECT count(*)::int AS steps
+    FROM automation_run_actions a
+    JOIN automation_runs r
+      ON r.tenant_id = a.tenant_id AND r.id = a.run_id
+    JOIN automation_rule_versions v
+      ON v.tenant_id = r.tenant_id AND v.rule_id = r.rule_id AND v.version = r.rule_version
+    WHERE a.tenant_id = ${tenantId}
+      AND a.status IN ('SUCCEEDED', 'FAILED')
+      AND r.started_at >= date_trunc('month', now())
+      AND EXISTS (
+        SELECT 1 FROM jsonb_array_elements(v.actions_json) AS elem
+        WHERE elem->>'actionId' = a.action_id::text
+          AND elem->>'type' IN ('CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL')
+      )`);
+  const first = (rows as unknown as { rows?: Record<string, unknown>[] }).rows?.[0]
+    ?? (rows as unknown as Record<string, unknown>[])[0];
+  return Number(first?.steps ?? 0);
+}
+
+// ------------------------------------------------------------ the executor
+
+export interface ConnectorActionInput {
+  type: 'CONNECTOR_TEAMS_POST' | 'CONNECTOR_OUTLOOK_EVENT' | 'CONNECTOR_OUTLOOK_MAIL';
+  connectionId: string;
+  teamId?: string;
+  channelId?: string;
+  calendarId?: string;
+  /** Template-rendered by the caller (automation engine masking rules). */
+  message?: string;
+  subject?: string;
+  body?: string;
+  start?: string;
+  end?: string;
+  durationMinutes?: number;
+  timeZone?: string;
+  toRecipients?: string[];
+  errorNotifyEmail?: boolean;
+}
+
+/**
+ * Execute one connector action for the automation engine. Throws a
+ * ConnectorFailure (carrying the run-level error code) on any classified
+ * failure; returns the provider-side reference on success. Failure
+ * NOTIFICATIONS are not sent here: this runs inside the engine's
+ * per-action savepoint, so side effects belong to
+ * applyConnectorFailureSideEffects, called by the engine after rollback.
+ */
+export async function executeConnectorAction(deps: ConnectorDeps,
+  tx: TenantTransaction, delegated: TenantContext,
+  args: { appId: string; runId: string; ruleId: string; input: ConnectorActionInput },
+): Promise<{ resultRef: string }> {
+  const resolved = resolveDeps(deps);
+  const env = connectorEnvironment();
+  const { input } = args;
+
+  const cap = env.monthlyStepCap;
+  if (Number.isFinite(cap) && cap > 0) {
+    const used = await countConnectorStepsThisMonth(tx, delegated.tenantId);
+    if (used >= cap) {
+      const failure = new ConnectorFailure('usage_cap',
+        `Monthly connector step cap reached (${used}/${cap}); scenarios using connectors are paused until next month`);
+      failure.connectionId = input.connectionId;
+      throw failure;
+    }
+  }
+
+  const { connection, accessToken } = await acquireConnectorAccessToken(deps, delegated, input.connectionId);
+  try {
+    if (input.type === 'CONNECTOR_TEAMS_POST') {
+      if (connection.service !== 'teams') {
+        throw new ConnectorFailure('configuration', 'The selected connection is not a Teams connection');
+      }
+      const resultRef = await graphPostTeamsMessage(resolved, env, accessToken, {
+        teamId: input.teamId ?? '', channelId: input.channelId ?? '', message: input.message ?? '',
+      });
+      return { resultRef: `teams-message:${resultRef}` };
+    }
+    if (connection.service !== 'outlook') {
+      throw new ConnectorFailure('configuration', 'The selected connection is not an Outlook connection');
+    }
+    if (input.type === 'CONNECTOR_OUTLOOK_EVENT') {
+      const startIso = input.start ?? '';
+      const start = new Date(startIso);
+      if (Number.isNaN(start.getTime())) {
+        throw new ConnectorFailure('configuration', 'Calendar event start is not a valid date-time');
+      }
+      const end = input.end ? new Date(input.end)
+        : new Date(start.getTime() + (input.durationMinutes ?? 30) * 60_000);
+      if (Number.isNaN(end.getTime()) || end <= start) {
+        throw new ConnectorFailure('configuration', 'Calendar event end must be after its start');
+      }
+      const resultRef = await graphCreateCalendarEvent(resolved, env, accessToken, {
+        calendarId: input.calendarId, subject: input.subject ?? '', body: input.body,
+        startIso: start.toISOString(), endIso: end.toISOString(), timeZone: input.timeZone ?? 'UTC',
+      });
+      return { resultRef: `calendar-event:${resultRef}` };
+    }
+    const resultRef = await graphSendMail(resolved, env, accessToken, {
+      toRecipients: input.toRecipients ?? [], subject: input.subject ?? '', body: input.body ?? '',
+    });
+    return { resultRef: `mail:${resultRef}` };
+  } catch (error) {
+    const failure = asConnectorFailure(error) ?? new ConnectorFailure('internal',
+      error instanceof Error ? error.message : String(error));
+    failure.connectionId = connection.id;
+    failure.service = connection.service;
+    throw failure;
+  }
+}
+
+/**
+ * Post-rollback side effects for a failed connector action, invoked by
+ * the automation engine in the outer run transaction: mark a connection
+ * expired when its authorization died, and land exactly one notification
+ * per failed run action (or one per month for the usage cap) in the
+ * tenant notification center for the tenant admins.
+ */
+export async function applyConnectorFailureSideEffects(tx: TenantTransaction,
+  delegated: TenantContext, args: {
+    appId: string; runId: string; ruleId: string; actionId: string;
+    errorNotifyEmail?: boolean; error: unknown;
+  }): Promise<void> {
+  const failure = asConnectorFailure(args.error);
+  if (!failure) return;
+  const now = new Date();
+  if (failure.category === 'auth_expired' && failure.connectionId) {
+    await tx.update(connectorConnections).set({
+      status: 'expired' as ConnectorConnectionStatus,
+      lastErrorCategory: failure.category, lastErrorMessage: failure.message.slice(0, 1000),
+      updatedAt: sql`clock_timestamp()`,
+    }).where(and(eq(connectorConnections.tenantId, delegated.tenantId),
+      eq(connectorConnections.id, failure.connectionId)));
+  }
+  const admins = await tx.select({ userId: tenantMembers.userId }).from(tenantMembers).where(and(
+    eq(tenantMembers.tenantId, delegated.tenantId), eq(tenantMembers.isAdmin, true),
+    isNull(tenantMembers.disabledAt)));
+  const isCap = failure.category === 'usage_cap';
+  // SYSTEM notifications require a source event id (notifications_dedup
+  // _check); event-less operational notices mint a synthetic one, the
+  // same pattern as the break-glass and public-form notices.
+  const sourceEventId = randomUUID();
+  const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+  for (const { userId } of admins) {
+    await tx.insert(notifications).values({
+      tenantId: delegated.tenantId, userId, sourceType: 'SYSTEM',
+      ruleKey: isCap ? 'CONNECTOR_USAGE_CAP_REACHED' : 'CONNECTOR_ACTION_FAILED',
+      title: isCap ? 'Connector usage cap reached' : 'Connector action failed',
+      body: isCap
+        ? 'The monthly connector step cap was reached. Scenarios using connectors are paused until next month.'
+        : `A connector action failed (${failure.category}). ${failure.message}`.slice(0, 1000),
+      dedupKey: isCap
+        ? `connector-usage-cap:${delegated.tenantId}:${month}`
+        : `connector-failure:${args.runId}:${args.actionId}`,
+      eventType: isCap ? 'CONNECTOR_USAGE_CAP_REACHED' : 'CONNECTOR_ACTION_FAILED',
+      targetRole: 'TENANT_ADMIN',
+      sourceEventId,
+      payload: {
+        runId: args.runId, ruleId: args.ruleId, actionId: args.actionId,
+        category: failure.category, code: failure.code,
+        connectionId: failure.connectionId ?? null, service: failure.service ?? null,
+      },
+      emailState: !isCap && args.errorNotifyEmail ? 'pending' : 'skipped',
+    }).onConflictDoNothing();
+  }
+}
+
+// ------------------------------------------------------------ service + API
+
+const connectionInput = z.strictObject({
+  service: z.enum(['teams', 'outlook']),
+  name: z.string().trim().min(1).max(120),
+  externalTenantId: z.string().trim().min(1).max(200).optional(),
+});
+
+const connectionUpdateInput = z.strictObject({
+  name: z.string().trim().min(1).max(120).optional(),
+  externalTenantId: z.string().trim().min(1).max(200).nullable().optional(),
+});
+
+const authorizeCompleteInput = z.strictObject({
+  code: z.string().min(1).max(8192).optional(),
+  state: z.string().min(1).max(512).optional(),
+  error: z.string().max(200).optional(),
+  errorDescription: z.string().max(2000).optional(),
+});
+
+function connectionView(row: ConnectionRow) {
+  return {
+    id: row.id,
+    service: row.service,
+    name: row.name,
+    externalTenantId: row.externalTenantId,
+    status: row.status,
+    subject: row.subject,
+    credentialSet: Boolean(row.credentialEncrypted),
+    lastErrorCategory: row.lastErrorCategory,
+    lastErrorMessage: row.lastErrorMessage,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+
+const connectionViewSchema = z.object({
+  id: z.string(), service: z.enum(['teams', 'outlook']), name: z.string(),
+  externalTenantId: z.string().nullable(),
+  status: z.enum(['pending_auth', 'active', 'expired', 'revoked', 'error']),
+  subject: z.string().nullable(), credentialSet: z.boolean(),
+  lastErrorCategory: z.string().nullable(), lastErrorMessage: z.string().nullable(),
+  createdBy: z.string(), createdAt: z.string(), updatedAt: z.string(),
+});
+const targetEntrySchema = z.object({ id: z.string(), displayName: z.string() });
+
+export const connectorHttp = {
+  connectionInput, connectionUpdateInput, authorizeCompleteInput,
+  connectionReply: z.object({ connection: connectionViewSchema }),
+  connectionListReply: z.object({ connections: z.array(connectionViewSchema) }),
+  authorizeStartReply: z.object({ authorizeUrl: z.string(), state: z.string() }),
+  usageReply: z.object({ month: z.string(), steps: z.number(), cap: z.number() }),
+  teamsReply: z.object({ teams: z.array(targetEntrySchema) }),
+  channelsReply: z.object({ channels: z.array(targetEntrySchema) }),
+  calendarsReply: z.object({ calendars: z.array(targetEntrySchema) }),
+};
+
+/** Translate a classified connector failure into the HTTP surface:
+ * the category travels in the body so clients can render the remedy
+ * (re-authorize, ask the other organization for consent, retry later)
+ * instead of a flattened generic error. */
+function connectorHttpError(error: unknown): unknown {
+  const failure = asConnectorFailure(error);
+  if (!failure) return error;
+  const status = failure.category === 'auth_expired' ? 401
+    : failure.category === 'forbidden' ? 403
+    : failure.category === 'rate_limited' ? 429
+    : failure.category === 'upstream' ? 502
+    : failure.category === 'internal' ? 500
+    : 422;
+  return new HttpException({ category: failure.category, code: failure.code, message: failure.message }, status);
+}
+
+@Injectable()
+export class ConnectorService {
+  constructor(private readonly featureGates: FeatureGateService) {}
+
+  /** Gate first (a deferred gate hides the surface entirely), then the
+   * tenant-administrator requirement of U-J-21. Both checks run inside
+   * the caller's transaction. */
+  private async guarded(tx: TenantTransaction, context: TenantContext) {
+    if (!(await this.featureGates.isUsable(tx, context, 'j5-connectors'))) {
+      throw new NotFoundException();
+    }
+    const [member] = await tx.select({
+      isAdmin: tenantMembers.isAdmin, disabledAt: tenantMembers.disabledAt,
+    }).from(tenantMembers).where(and(
+      eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId)));
+    if (!member?.isAdmin || member.disabledAt) throw new ForbiddenException('无权限');
+  }
+
+  private async load(tx: TenantTransaction, context: TenantContext, id: string): Promise<ConnectionRow> {
+    const [row] = await tx.select().from(connectorConnections).where(and(
+      eq(connectorConnections.tenantId, context.tenantId), eq(connectorConnections.id, id)));
+    if (!row) throw new NotFoundException();
+    return row;
+  }
+
+  async list(context: TenantContext) {
+    const rows = await withTenantTransaction(context, async (tx) => {
+      await this.guarded(tx, context);
+      return tx.select().from(connectorConnections)
+        .where(eq(connectorConnections.tenantId, context.tenantId))
+        .orderBy(desc(connectorConnections.createdAt));
+    });
+    return { connections: rows.map(connectionView) };
+  }
+
+  async create(context: TenantContext, body: unknown) {
+    const input = parseInput(connectionInput, body);
+    const connection = await withTenantTransaction(context, async (tx) => {
+      await this.guarded(tx, context);
+      const [row] = await tx.insert(connectorConnections).values({
+        tenantId: context.tenantId, service: input.service, name: input.name,
+        externalTenantId: input.externalTenantId ?? null, createdBy: context.userId,
+      }).returning();
+      await writeTenantAudit(tx, context, 'connector.connection.create',
+        'connector_connection', row.id, { service: input.service });
+      return row;
+    });
+    return { connection: connectionView(connection) };
+  }
+
+  async update(context: TenantContext, id: string, body: unknown) {
+    const input = parseInput(connectionUpdateInput, body);
+    const connection = await withTenantTransaction(context, async (tx) => {
+      await this.guarded(tx, context);
+      const existing = await this.load(tx, context, id);
+      const [row] = await tx.update(connectorConnections).set({
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.externalTenantId !== undefined ? { externalTenantId: input.externalTenantId } : {}),
+        updatedAt: sql`clock_timestamp()`,
+      }).where(and(eq(connectorConnections.tenantId, context.tenantId),
+        eq(connectorConnections.id, existing.id))).returning();
+      await writeTenantAudit(tx, context, 'connector.connection.update',
+        'connector_connection', row.id, {});
+      return row;
+    });
+    return { connection: connectionView(connection) };
+  }
+
+  async remove(context: TenantContext, id: string) {
+    await withTenantTransaction(context, async (tx) => {
+      await this.guarded(tx, context);
+      const existing = await this.load(tx, context, id);
+      await tx.delete(connectorConnections).where(and(
+        eq(connectorConnections.tenantId, context.tenantId),
+        eq(connectorConnections.id, existing.id)));
+      await writeTenantAudit(tx, context, 'connector.connection.delete',
+        'connector_connection', existing.id, { service: existing.service });
+    });
+    return { deleted: true };
+  }
+
+  async authorizeStart(context: TenantContext, id: string, deps: ConnectorDeps = {}) {
+    const env = connectorEnvironment();
+    if (!env.clientId || !env.redirectUri) {
+      throw new BadRequestException(
+        'Connector OAuth is not configured on this deployment (operator must set the Entra application credentials and redirect URI)');
+    }
+    const resolved = resolveDeps(deps);
+    const pending: PendingAuthBlob = {
+      state: randomBytes(32).toString('base64url'),
+      codeVerifier: randomBytes(64).toString('base64url'),
+      createdAt: resolved.now().getTime(),
+    };
+    const connection = await withTenantTransaction(context, async (tx) => {
+      await this.guarded(tx, context);
+      const existing = await this.load(tx, context, id);
+      const [row] = await tx.update(connectorConnections).set({
+        pendingAuthEncrypted: encryptBlob(pending), updatedAt: sql`clock_timestamp()`,
+      }).where(and(eq(connectorConnections.tenantId, context.tenantId),
+        eq(connectorConnections.id, existing.id))).returning();
+      return row;
+    });
+    return { authorizeUrl: buildAuthorizeUrl(env, connection, pending), state: pending.state };
+  }
+
+  async authorizeComplete(context: TenantContext, id: string, body: unknown, deps: ConnectorDeps = {}) {
+    const input = parseInput(authorizeCompleteInput, body);
+    const env = connectorEnvironment();
+    const resolved = resolveDeps(deps);
+
+    const connection = await withTenantTransaction(context, async (tx) => {
+      await this.guarded(tx, context);
+      return this.load(tx, context, id);
+    });
+
+    if (input.error !== undefined) {
+      // The identity provider redirected back with an error instead of a
+      // code. A missing organization admin consent is its own category
+      // with its own guidance (brief §3.2): never flatten it into a
+      // generic authorization failure.
+      const consent = isConsentProblem(input.error, input.errorDescription);
+      const category: ConnectorFailureCategory = consent ? 'consent_required' : 'configuration';
+      await withTenantTransaction(context, async (tx) => {
+        await tx.update(connectorConnections).set({
+          status: 'error' as ConnectorConnectionStatus, pendingAuthEncrypted: null,
+          lastErrorCategory: category,
+          lastErrorMessage: (input.errorDescription ?? input.error ?? 'authorization_error').slice(0, 1000),
+          updatedAt: sql`clock_timestamp()`,
+        }).where(and(eq(connectorConnections.tenantId, context.tenantId),
+          eq(connectorConnections.id, connection.id)));
+      });
+      if (consent) {
+        throw new HttpException({
+          category: 'consent_required',
+          message: 'The connected organization has not granted admin consent for this application. ' +
+            'An administrator of that organization must consent once before any member can authorize.',
+          adminConsentUrl: adminConsentUrl(env, connection.externalTenantId),
+        }, 422);
+      }
+      throw new BadRequestException(input.errorDescription ?? input.error);
+    }
+    if (!input.code || !input.state) {
+      throw new BadRequestException('Authorization completion requires both code and state');
+    }
+    const pending = connection.pendingAuthEncrypted
+      ? decryptBlob<PendingAuthBlob>(connection.pendingAuthEncrypted) : undefined;
+    const expected = Buffer.from(pending?.state ?? '');
+    const provided = Buffer.from(input.state);
+    if (!pending || expected.length !== provided.length || !timingSafeEqual(expected, provided)) {
+      throw new BadRequestException('Authorization state does not match the pending authorization request');
+    }
+    if (resolved.now().getTime() - pending.createdAt > 15 * 60_000) {
+      throw new BadRequestException('Authorization request expired; start authorization again');
+    }
+    const form = new URLSearchParams({
+      client_id: env.clientId, client_secret: env.clientSecret,
+      grant_type: 'authorization_code', code: input.code,
+      redirect_uri: env.redirectUri, code_verifier: pending.codeVerifier,
+      scope: SERVICE_SCOPES[connection.service],
+    });
+    let token: TokenResponse;
+    try {
+      token = await entraTokenRequest(resolved, env, connection.externalTenantId ?? 'common', form);
+    } catch (error) {
+      const failure = asConnectorFailure(error);
+      if (failure?.category === 'consent_required') {
+        await withTenantTransaction(context, async (tx) => {
+          await tx.update(connectorConnections).set({
+            status: 'error' as ConnectorConnectionStatus, pendingAuthEncrypted: null,
+            lastErrorCategory: 'consent_required',
+            lastErrorMessage: failure.message.slice(0, 1000),
+            updatedAt: sql`clock_timestamp()`,
+          }).where(and(eq(connectorConnections.tenantId, context.tenantId),
+            eq(connectorConnections.id, connection.id)));
+        });
+        throw new HttpException({
+          category: 'consent_required',
+          message: failure.message,
+          adminConsentUrl: adminConsentUrl(env, connection.externalTenantId),
+        }, 422);
+      }
+      throw new BadRequestException(failure?.message ?? 'Authorization failed');
+    }
+    const blob = blobFromToken(token, resolved.now());
+    if (!blob.refreshToken) {
+      throw new BadRequestException('Identity provider did not issue a refresh token; offline_access scope is required');
+    }
+    const { subject } = await graphProfile(resolved, env, blob.accessToken);
+    const updated = await withTenantTransaction(context, async (tx) => {
+      const [row] = await tx.update(connectorConnections).set({
+        status: 'active' as ConnectorConnectionStatus, subject,
+        credentialEncrypted: encryptBlob(blob), pendingAuthEncrypted: null,
+        lastErrorCategory: null, lastErrorMessage: null, updatedAt: sql`clock_timestamp()`,
+      }).where(and(eq(connectorConnections.tenantId, context.tenantId),
+        eq(connectorConnections.id, connection.id))).returning();
+      await writeTenantAudit(tx, context, 'connector.authorize',
+        'connector_connection', connection.id, { service: connection.service, subject });
+      return row;
+    });
+    return { connection: connectionView(updated) };
+  }
+
+  async revoke(context: TenantContext, id: string) {
+    const connection = await withTenantTransaction(context, async (tx) => {
+      await this.guarded(tx, context);
+      const existing = await this.load(tx, context, id);
+      const [row] = await tx.update(connectorConnections).set({
+        status: 'revoked' as ConnectorConnectionStatus, credentialEncrypted: null,
+        pendingAuthEncrypted: null, updatedAt: sql`clock_timestamp()`,
+      }).where(and(eq(connectorConnections.tenantId, context.tenantId),
+        eq(connectorConnections.id, existing.id))).returning();
+      await writeTenantAudit(tx, context, 'connector.revoke',
+        'connector_connection', existing.id, { service: existing.service });
+      return row;
+    });
+    return { connection: connectionView(connection) };
+  }
+
+  async usage(context: TenantContext) {
+    const env = connectorEnvironment();
+    const steps = await withTenantTransaction(context, async (tx) => {
+      await this.guarded(tx, context);
+      return countConnectorStepsThisMonth(tx, context.tenantId);
+    });
+    const now = new Date();
+    return {
+      month: `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`,
+      steps, cap: env.monthlyStepCap,
+    };
+  }
+
+  private async targetsGuard(context: TenantContext, id: string) {
+    await withTenantTransaction(context, async (tx) => {
+      await this.guarded(tx, context);
+      await this.load(tx, context, id);
+    });
+  }
+
+  async teams(context: TenantContext, id: string, deps: ConnectorDeps = {}) {
+    await this.targetsGuard(context, id);
+    try {
+      const { connection, accessToken } = await acquireConnectorAccessToken(deps, context, id);
+      if (connection.service !== 'teams') throw new BadRequestException('Connection is not a Teams connection');
+      return { teams: await graphListTeams(resolveDeps(deps), connectorEnvironment(), accessToken) };
+    } catch (error) { throw connectorHttpError(error); }
+  }
+
+  async channels(context: TenantContext, id: string, teamId: string, deps: ConnectorDeps = {}) {
+    await this.targetsGuard(context, id);
+    try {
+      const { connection, accessToken } = await acquireConnectorAccessToken(deps, context, id);
+      if (connection.service !== 'teams') throw new BadRequestException('Connection is not a Teams connection');
+      return { channels: await graphListChannels(resolveDeps(deps), connectorEnvironment(), accessToken, teamId) };
+    } catch (error) { throw connectorHttpError(error); }
+  }
+
+  async calendars(context: TenantContext, id: string, deps: ConnectorDeps = {}) {
+    await this.targetsGuard(context, id);
+    try {
+      const { connection, accessToken } = await acquireConnectorAccessToken(deps, context, id);
+      if (connection.service !== 'outlook') throw new BadRequestException('Connection is not an Outlook connection');
+      return { calendars: await graphListCalendars(resolveDeps(deps), connectorEnvironment(), accessToken) };
+    } catch (error) { throw connectorHttpError(error); }
+  }
+}
+
+@ApiTags('connectors')
+@ApiBearerAuth()
+@UseGuards(SessionGuard)
+@Controller('tenant/connector-connections')
+export class ConnectorController {
+  constructor(private readonly connectors: ConnectorService) {}
+
+  @Get()
+  list(@AuthenticatedTenant() context: TenantContext) {
+    return this.connectors.list(context);
+  }
+
+  @Get('usage')
+  usage(@AuthenticatedTenant() context: TenantContext) {
+    return this.connectors.usage(context);
+  }
+
+  @Post()
+  create(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
+    return this.connectors.create(context, body);
+  }
+
+  @Put(':id')
+  update(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
+    return this.connectors.update(context, parseInput(identifier, id), body);
+  }
+
+  @Delete(':id')
+  remove(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.connectors.remove(context, parseInput(identifier, id));
+  }
+
+  @Post(':id/authorize-start')
+  authorizeStart(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.connectors.authorizeStart(context, parseInput(identifier, id));
+  }
+
+  @Post(':id/authorize-complete')
+  authorizeComplete(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
+    return this.connectors.authorizeComplete(context, parseInput(identifier, id), body);
+  }
+
+  @Post(':id/revoke')
+  revoke(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.connectors.revoke(context, parseInput(identifier, id));
+  }
+
+  @Get(':id/teams')
+  teams(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.connectors.teams(context, parseInput(identifier, id));
+  }
+
+  @Get(':id/teams/:teamId/channels')
+  channels(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Param('teamId') teamId: string) {
+    return this.connectors.channels(context, parseInput(identifier, id), teamId);
+  }
+
+  @Get(':id/calendars')
+  calendars(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.connectors.calendars(context, parseInput(identifier, id));
+  }
+}
