@@ -268,6 +268,7 @@ export class RecordService {
     tx: TenantTransaction, context: TenantContext, appId: string, input: RecordData,
     { app, access, fields }: Awaited<ReturnType<AppSchemaService['writable']>>,
     source: 'api' | 'import', key?: string, causation?: EventCausation, categoryIds?: string[],
+    prevalidatedFileIds?: ReadonlySet<string>,
   ) {
     const schemaVersion = app.publishedSchemaVersion;
     if (categoryIds !== undefined) {
@@ -338,7 +339,7 @@ export class RecordService {
     }
     await this.saveLookupReferences(tx, context, record, references);
     await this.reserveUniqueValues(tx, context, record);
-    await this.reconcileFiles(tx, context, record, tables.replacements, undefined, 'create');
+    await this.reconcileFiles(tx, context, record, tables.replacements, prevalidatedFileIds, 'create');
     await projectSearchValues(tx, context, record, fields);
     await enqueueSearchEvent(tx, context.tenantId, 'record', appId, record.id);
     const eventId = await writeRecordEvent(tx, context, record, 'created', [...fieldChanges({}, data), ...tables.changes], source, undefined, causation);

@@ -16,6 +16,7 @@ import { CategorySettings } from './category-settings';
 import { api, ApiError, appPath, download, json, message, type App, type AppSummary, type Field, type Session } from './api';
 import { ActionsSettings } from './actions-settings';
 import { IntegrationsPanel } from './integrations';
+import { PublicFormsSettings } from './public-forms';
 import { ChartSettings } from './charts';
 import { PublishImpactPanel, type ImpactUnknown, type PublishImpactData } from './publish-impact';
 
@@ -147,7 +148,7 @@ export function attributesFromForm(input: FormData, type: FieldType): FieldAttri
   }
   return Object.keys(attributes).length ? attributes : undefined;
 }
-const tabs = ['Form', 'Views', 'Charts', 'Categories', 'Workflow', 'Automation', 'Notifications', 'Permissions', 'Customization', 'General', 'Actions', 'Integrations', 'Import / export', 'Indexes'] as const;
+const tabs = ['Form', 'Views', 'Charts', 'Categories', 'Workflow', 'Automation', 'Notifications', 'Permissions', 'Customization', 'General', 'Actions', 'Integrations', 'Import / export', 'Indexes', 'Public forms'] as const;
 const tabLabels = {
   "Form": 'f1TabForm',
   "Views": 'viewsTab',
@@ -163,6 +164,7 @@ const tabLabels = {
   "Integrations": 'f1TabIntegrations',
   "Import / export": 'f1TabImport',
   "Indexes": 'f1TabIndexes',
+  "Public forms": 'j2PublicForms',
 } as const;
 
 
@@ -477,6 +479,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
     {active === 'Actions' && <ActionsSettings app={app} session={session} fields={definitions} />}
     {active === 'Integrations' && <IntegrationsPanel app={app} session={session} openTab={(tab) => setTab(tab as (typeof tabs)[number])} />}
     {active === 'Indexes' && <IndexSettings app={app} session={session} />}
+    {active === 'Public forms' && <PublicFormsSettings app={app} session={session} />}
     {active === 'Import / export' && <div className="stack"><CsvSettings key={app.id} app={app} session={session} /><ExportPanel app={app} session={session} /></div>}
     {(active === 'Views' || active === 'Categories' || active === 'Permissions' || active === 'Notifications') && draft?.version && <div className="inline">
       <button className="primary" disabled={busy || (active === 'Views' && viewPending)} onClick={() => void run(async () => {

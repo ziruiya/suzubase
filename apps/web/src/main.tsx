@@ -15,6 +15,7 @@ import { NotificationCenter, useDesktopNotifications, useUnread } from './notifi
 import { PeoplePage, type PeopleTarget } from './people';
 import { AttachmentThumbs } from './thumbs';
 import { Turnstile, sampleInfo, type SampleInfo } from './turnstile';
+import { PublicFormPage } from './public-forms';
 import { SampleWatermark } from './watermark';
 import { CustomizationRuntime } from './customization-runtime';
 import './style.css';
@@ -797,6 +798,9 @@ function Root() {
   const [security, setSecurity] = useState(false);
   const [directory, setDirectory] = useState(false);
   const [oauthSearch] = useState(() => location.pathname === '/oauth/authorize' ? location.search : '');
+  // J2: the anonymous public form page lives outside the signed-in
+  // shell (and outside the login flow) at /public/forms/:token.
+  const [publicFormToken] = useState(() => /^\/public\/forms\/([^/]+)$/.exec(location.pathname)?.[1]);
   const [portalAdmin, setPortalAdmin] = useState(false);
   const [notifyAdmin, setNotifyAdmin] = useState(false);
   const [globalSearch, setGlobalSearch] = useState<{ q: string; appId?: string }>();
@@ -846,6 +850,7 @@ function Root() {
     // configured post-logout destination via the controlled redirect.
     if (authMethod === 'saml') location.assign('/api/auth/saml/' + tenantId + '/logout');
   }
+  if (publicFormToken) return <PublicFormPage token={decodeURIComponent(publicFormToken)} />;
   if (samlHandoff && !session) {
     return <Suspense fallback={<AppLoading />}>
       <SamlHandoff tenantId={samlHandoff.tenantId} code={samlHandoff.code}
