@@ -1,0 +1,310 @@
+candidate: dcaf6f73f3504c3e792bfe70aa3165d207937d5d | started: 2026-12-13T18:28:50Z | phase: browser-full
+$ node --test --test-concurrency=1 test/browser/*.test.cjs
+✖ B2B-S1-B1 directory drives disable -> pending -> exception handover -> inactive -> reactivate (957.70329ms)
+✖ B2-NBG03 UI: visible verified / unverified badges on fields, shadow records and app rules (377.465857ms)
+✖ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (31207.89358ms)
+✖ B-UI P2-01 settings-tab publish: 409 unacknowledged items are listed one by one, confirmed, then published (407.343983ms)
+✖ XS3-B1 login with a must-change password is routed to the change screen, then into the business surface (376.81371ms)
+✖ XS1-B1 Secure Access tab: register CA and device certificate, see parsed fields, revoke (754.504141ms)
+✖ XS2-B1 BASIC gate tab: issue the access password once, enable, rotate (357.305374ms)
+✖ B2-E browser: Governance tab renders; SIEM tab manages destinations and pull tokens (11230.472649ms)
+✖ B2F browser: diagram, hidden button, required comment, status chips, designer preview (374.986272ms)
+✖ B3A browser: AI tab renders the management plane for admins, nothing for members (11209.074433ms)
+✖ B3B browser: AI tools panel renders all sections and the finder answers (361.454352ms)
+✖ B3C browser: performance tab, display-targets panel and Todo badge render (336.164739ms)
+
+Interrupted while running:
+
+⚠ test/browser/batch4-people.test.cjs (test/browser/batch4-people.test.cjs:1:1)
+✖ test/browser/batch4-people.test.cjs (536.418378ms)
+✖ test/browser/designer-ds1.test.cjs
+✖ test/browser/designer-ds2.test.cjs
+✖ test/browser/designer-ds3.test.cjs
+✖ test/browser/designer-ds4.test.cjs
+✖ test/browser/designer-quickadd.test.cjs
+✖ test/browser/gate1.test.cjs
+✖ test/browser/gate2.test.cjs
+✖ test/browser/j2-public-forms.test.cjs
+✖ test/browser/m01-notifications.test.cjs
+✖ test/browser/m05-canvas-races.test.cjs
+✖ test/browser/management.test.cjs
+✖ test/browser/n4-surfaces.test.cjs
+✖ test/browser/r2-charts.test.cjs
+✖ test/browser/r2-customization.test.cjs
+✖ test/browser/r3-spaces.test.cjs
+✖ test/browser/r4-portals.test.cjs
+✖ test/browser/r5-search.test.cjs
+✖ test/browser/r5b-attachments.test.cjs
+✖ test/browser/r7-w2fgj.test.cjs
+✖ test/browser/r7-w2q11.test.cjs
+✖ test/browser/r7-wave1.test.cjs
+✖ test/browser/track-a-r2.test.cjs
+✖ test/browser/track-b-r2.test.cjs
+✖ test/browser/track-s-autosave.test.cjs
+✖ test/browser/xw5-external-apps.test.cjs
+ℹ tests 38
+ℹ suites 0
+ℹ pass 0
+ℹ fail 12
+ℹ cancelled 26
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 64336.005785
+
+✖ failing tests:
+
+test at test/browser/b2b-seg1-deactivation.test.cjs:14:1
+✖ B2B-S1-B1 directory drives disable -> pending -> exception handover -> inactive -> reactivate (957.70329ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect ECONNREFUSED 127.0.0.1:3151
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 3151
+    }
+  }
+
+test at test/browser/b2fix-nbg03-testrun.test.cjs:27:1
+✖ B2-NBG03 UI: visible verified / unverified badges on fields, shadow records and app rules (377.465857ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect ECONNREFUSED 127.0.0.1:3151
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 3151
+    }
+  }
+
+test at test/browser/b2g-push-ui.test.cjs:34:1
+✖ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (31207.89358ms)
+  locator.waitFor: Timeout 30000ms exceeded.
+  Call log:
+    - waiting for getByRole('button', { name: 'ログアウト' }) to be visible
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-hygm/test/browser/b2g-push-ui.test.cjs:76:55) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByRole('button', { name: 'ログアウト' }) to be visible" ]
+  }
+
+test at test/browser/batch1-publish-guard.test.cjs:12:1
+✖ B-UI P2-01 settings-tab publish: 409 unacknowledged items are listed one by one, confirmed, then published (407.343983ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect ECONNREFUSED 127.0.0.1:3151
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 3151
+    }
+  }
+
+test at test/browser/batch2a-seg1-password-change.test.cjs:14:1
+✖ XS3-B1 login with a must-change password is routed to the change screen, then into the business surface (376.81371ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect ECONNREFUSED 127.0.0.1:3151
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 3151
+    }
+  }
+
+test at test/browser/batch2a-seg3-secure-access.test.cjs:36:1
+✖ XS1-B1 Secure Access tab: register CA and device certificate, see parsed fields, revoke (754.504141ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect ECONNREFUSED 127.0.0.1:3151
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 3151
+    }
+  }
+
+test at test/browser/batch2a-seg4-basic-gate.test.cjs:19:1
+✖ XS2-B1 BASIC gate tab: issue the access password once, enable, rotate (357.305374ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect ECONNREFUSED 127.0.0.1:3151
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 3151
+    }
+  }
+
+test at test/browser/batch2e-siem.test.cjs:13:1
+✖ B2-E browser: Governance tab renders; SIEM tab manages destinations and pull tokens (11230.472649ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for getByRole('button', { name: 'ユーザー・組織', exact: true })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-hygm/test/browser/batch2e-siem.test.cjs:25:29) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByRole('button', { name: 'ユーザー・組織', exact: true })" ]
+  }
+
+test at test/browser/batch2f-workflow-diagram.test.cjs:25:1
+✖ B2F browser: diagram, hidden button, required comment, status chips, designer preview (374.986272ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect ECONNREFUSED 127.0.0.1:3151
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 3151
+    }
+  }
+
+test at test/browser/batch3a-ai.test.cjs:23:1
+✖ B3A browser: AI tab renders the management plane for admins, nothing for members (11209.074433ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for getByRole('button', { name: 'ユーザー・組織', exact: true })
+  
+      at login (/root/dev/suzubase-hygm/test/browser/batch3a-ai.test.cjs:19:27)
+      at async TestContext.<anonymous> (/root/dev/suzubase-hygm/test/browser/batch3a-ai.test.cjs:29:20) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByRole('button', { name: 'ユーザー・組織', exact: true })" ]
+  }
+
+test at test/browser/batch3b-ai.test.cjs:47:1
+✖ B3B browser: AI tools panel renders all sections and the finder answers (361.454352ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect ECONNREFUSED 127.0.0.1:3151
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 3151
+    }
+  }
+
+test at test/browser/batch3c-surfaces.test.cjs:22:1
+✖ B3C browser: performance tab, display-targets panel and Todo badge render (336.164739ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect ECONNREFUSED 127.0.0.1:3151
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 3151
+    }
+  }
+
+test at test/browser/batch4-people.test.cjs:1:1
+✖ test/browser/batch4-people.test.cjs (536.418378ms)
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/designer-ds1.test.cjs:1:1
+✖ test/browser/designer-ds1.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/designer-ds2.test.cjs:1:1
+✖ test/browser/designer-ds2.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/designer-ds3.test.cjs:1:1
+✖ test/browser/designer-ds3.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/designer-ds4.test.cjs:1:1
+✖ test/browser/designer-ds4.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/designer-quickadd.test.cjs:1:1
+✖ test/browser/designer-quickadd.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/gate1.test.cjs:1:1
+✖ test/browser/gate1.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/gate2.test.cjs:1:1
+✖ test/browser/gate2.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/j2-public-forms.test.cjs:1:1
+✖ test/browser/j2-public-forms.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/m01-notifications.test.cjs:1:1
+✖ test/browser/m01-notifications.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/m05-canvas-races.test.cjs:1:1
+✖ test/browser/m05-canvas-races.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/management.test.cjs:1:1
+✖ test/browser/management.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/n4-surfaces.test.cjs:1:1
+✖ test/browser/n4-surfaces.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/r2-charts.test.cjs:1:1
+✖ test/browser/r2-charts.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/r2-customization.test.cjs:1:1
+✖ test/browser/r2-customization.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/r3-spaces.test.cjs:1:1
+✖ test/browser/r3-spaces.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/r4-portals.test.cjs:1:1
+✖ test/browser/r4-portals.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/r5-search.test.cjs:1:1
+✖ test/browser/r5-search.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/r5b-attachments.test.cjs:1:1
+✖ test/browser/r5b-attachments.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/r7-w2fgj.test.cjs:1:1
+✖ test/browser/r7-w2fgj.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/r7-w2q11.test.cjs:1:1
+✖ test/browser/r7-w2q11.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/r7-wave1.test.cjs:1:1
+✖ test/browser/r7-wave1.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/track-a-r2.test.cjs:1:1
+✖ test/browser/track-a-r2.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/track-b-r2.test.cjs:1:1
+✖ test/browser/track-b-r2.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/track-s-autosave.test.cjs:1:1
+✖ test/browser/track-s-autosave.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at test/browser/xw5-external-apps.test.cjs:1:1
+✖ test/browser/xw5-external-apps.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+Terminated

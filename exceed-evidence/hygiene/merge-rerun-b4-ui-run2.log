@@ -1,0 +1,10 @@
+candidate: dcaf6f73f3504c3e792bfe70aa3165d207937d5d | started: 2026-12-13T20:03:37Z | load: 8.22 6.54 6.05 | narrow rerun B4-UI browser (batch4-people.test.cjs) run2
+✔ B4-UI people surface: follow, message, notice round trip, post/comment/like, gate switch (9471.579439ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9994.084364

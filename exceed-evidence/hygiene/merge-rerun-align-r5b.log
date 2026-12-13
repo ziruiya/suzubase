@@ -1,0 +1,37 @@
+candidate: dcaf6f73f3504c3e792bfe70aa3165d207937d5d | rerun: align-r5b (worker up, ATTACHMENT_DIRECTORY unset) | started: 2026-12-13T19:13:53Z
+✔ R5B-01 pdf/docx/xlsx/pptx/txt bodies become searchable with file-name sources (4559.719885ms)
+✔ R5B-02 unsupported and corrupt files fail explicitly and never block other files (3834.932857ms)
+✔ R5B-03 field ACL hides attachment sources, hits and counts (4019.424594ms)
+✖ R5B-04 unlink hides instantly; content replacement swaps the searchable version (3754.097138ms)
+✔ R5B-05 pipeline size cap is explicit and attachments survive an index rebuild (3355.378953ms)
+✔ R5B-06 subtable attachment bodies are searchable through the table field (3186.810404ms)
+✔ R5B-07 claim generations: one winner per version, stale reclaim, late commit discarded (4032.123099ms)
+✔ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (9427.186195ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 7
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 36801.888525
+
+✖ failing tests:
+
+test at packages/db/test/r5b-attachments.test.cjs:285:1
+✖ R5B-04 unlink hides instantly; content replacement swaps the searchable version (3754.097138ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  '0' !== '1'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-hygm/packages/db/test/r5b-attachments.test.cjs:313:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '0',
+    expected: '1',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,10 @@
+candidate: dcaf6f73f3504c3e792bfe70aa3165d207937d5d | started: 2026-12-13T19:46:21Z | load: 3.30 4.87 5.79 | narrow rerun N4 browser (n4-surfaces.test.cjs) run1
+✔ N4 browser: locale time format, search-exclusion toggles, feature gates (12177.673706ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12579.417714
