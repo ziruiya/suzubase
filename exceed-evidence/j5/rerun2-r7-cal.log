@@ -1,0 +1,9 @@
+✔ R7-K calendar truncation: >1000 rows in a month cap at 1000 with truncated=true (66386.451938ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 66691.862596

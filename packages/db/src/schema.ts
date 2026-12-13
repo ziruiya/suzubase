@@ -822,6 +822,8 @@ export type AutomationConditionOperator = 'eq' | 'ne' | 'gt' | 'lt' | 'gte' | 'l
   'not_contains' | 'empty' | 'nonempty' | 'in' | 'contains_any' | 'contains_all' | 'changed_to';
 export type AutomationRuleConfig = {
   schemaVersion: number;
+  /** J5 / U-J-17 stand-in: free-text scenario group label. */
+  group?: string;
   trigger: {
     eventType: 'record.created' | 'record.updated' | 'record.deleted' | 'workflow.transitioned' | 'workflow.rejected' | 'schedule.fixed' | 'schedule.dateRelative';
     fieldId?: string;
@@ -864,6 +866,14 @@ export type AutomationRuleConfig = {
     mappings?: { targetFieldId: string; mode: 'constant' | 'source'; value?: unknown; sourceFieldId?: string }[];
     workflowActionId?: string;
     webhook?: { endpointId: string };
+    /** J5 wave 1: connector action payload (CONNECTOR_* types). */
+    connector?: {
+      connectionId: string;
+      teamId?: string; channelId?: string; calendarId?: string;
+      message?: string; subject?: string; body?: string;
+      start?: string; end?: string; durationMinutes?: number;
+      timeZone?: string; toRecipients?: string[]; errorNotifyEmail?: boolean;
+    };
   }[];
 };
 
@@ -897,6 +907,7 @@ export const automationRuleVersions = pgTable('automation_rule_versions', {
   trigger: jsonb('trigger_json').$type<AutomationRuleConfig['trigger']>().notNull(),
   conditions: jsonb('condition_json').$type<AutomationRuleConfig['conditions']>().notNull(),
   actions: jsonb('actions_json').$type<AutomationRuleConfig['actions']>().notNull(),
+  groupName: text('group_name'),
   status: text().$type<'draft' | 'published' | 'archived'>().notNull().default('draft'),
   createdBy: uuid('created_by').notNull(),
   createdAt: time('created_at').notNull().defaultNow(),
@@ -3652,6 +3663,40 @@ export interface ExternalConflictDetection {
   type: 'etag' | 'version_field';
   externalName?: string;
 }
+
+export const CONNECTOR_SERVICES = ['teams', 'outlook'] as const;
+export type ConnectorService = (typeof CONNECTOR_SERVICES)[number];
+export const CONNECTOR_CONNECTION_STATUSES = ['pending_auth', 'active', 'expired', 'revoked', 'error'] as const;
+export type ConnectorConnectionStatus = (typeof CONNECTOR_CONNECTION_STATUSES)[number];
+
+/** J5 wave 1 (migration 0119): first-class connector connections for the
+ * integration framework (Microsoft Teams / Outlook via Microsoft Graph).
+ * OAuth credential material lives ONLY in credentialEncrypted (gcm1
+ * envelope via the automation webhook secret helpers); API views expose
+ * credentialSet booleans, never the material. pendingAuthEncrypted holds
+ * the short-lived OAuth state + PKCE verifier between authorize-start and
+ * authorize-complete and is cleared on completion. */
+export const connectorConnections = pgTable('connector_connections', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').defaultRandom().notNull(),
+  service: text('service').$type<ConnectorService>().notNull(),
+  name: text('name').notNull(),
+  externalTenantId: text('external_tenant_id'),
+  status: text('status').$type<ConnectorConnectionStatus>().default('pending_auth').notNull(),
+  subject: text('subject'),
+  credentialEncrypted: text('credential_encrypted'),
+  pendingAuthEncrypted: text('pending_auth_encrypted'),
+  lastErrorCategory: text('last_error_category'),
+  lastErrorMessage: text('last_error_message'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.tenantId, table.id] }),
+  index('connector_connections_tenant_idx').on(table.tenantId),
+  check('connector_connections_service_check', sql`${table.service} IN ('teams', 'outlook')`),
+  check('connector_connections_status_check', sql`${table.status} IN ('pending_auth', 'active', 'expired', 'revoked', 'error')`),
+]);
 
 export const externalConnections = pgTable('external_connections', {
   tenantId: tenantId(),

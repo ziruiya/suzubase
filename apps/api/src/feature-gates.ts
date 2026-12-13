@@ -58,6 +58,11 @@ export const FEATURE_GATE_REGISTRY: readonly FeatureGateDefinition[] = [
   // deferred: every J2 surface answers as nonexistent until a tenant
   // administrator explicitly enables the gate.
   { id: 'j2-public-forms', factoryState: 'deferred' },
+  // J5 wave 1: the integration-connector framework (Teams + Outlook).
+  // Factory state deferred: real Microsoft 365 live verification is a
+  // later gate (2026-12-13 ledger ruling), so every connector surface
+  // answers as nonexistent until a tenant administrator enables it.
+  { id: 'j5-connectors', factoryState: 'deferred' },
 ];
 
 export function featureGateDefinition(featureId: string): FeatureGateDefinition | undefined {

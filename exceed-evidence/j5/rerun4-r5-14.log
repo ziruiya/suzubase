@@ -1,0 +1,15 @@
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (18260.953778ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 18735.754635
+
+✖ failing tests:
+
+test at packages/db/test/r5-search.test.cjs:614:1
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (18260.953778ms)
+  [TimeoutError: The operation was aborted due to timeout]

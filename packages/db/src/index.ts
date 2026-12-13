@@ -33,7 +33,7 @@ export {
   tenantAiSettings, aiProviderKeys, aiFeatureSettings, aiUsageEvents, aiUsageDaily, aiProposals, aiReviewRuns, aiAnalysisRuns, aiThreadSummaries, AI_FEATURE_IDS, type AiFeatureId, type AiProposalItem, type AiReviewItem, type AiReviewStats, type AiAnalysisAction,
   tenantFeatureStates, FEATURE_GATE_STATES, type FeatureGateState,
   peoplePosts, peoplePostMentions, peopleComments, peopleCommentMentions, peopleLikes, peopleFollows, peopleFiles, peopleConversations, peopleMessages, peopleMessageAttachments, peopleMessageHides,
-  externalConnections, externalApps, externalAppFields, EXTERNAL_CONNECTION_KINDS, EXTERNAL_FIELD_TYPES, type ExternalConnectionKind, type ExternalFieldType, type ExternalRestConfig, type ExternalDbConfig, type ExternalEntityConfig, type ExternalEntityRest, type ExternalEntityDb, type ExternalConflictDetection,
+  connectorConnections, CONNECTOR_SERVICES, CONNECTOR_CONNECTION_STATUSES, type ConnectorService, type ConnectorConnectionStatus, externalConnections, externalApps, externalAppFields, EXTERNAL_CONNECTION_KINDS, EXTERNAL_FIELD_TYPES, type ExternalConnectionKind, type ExternalFieldType, type ExternalRestConfig, type ExternalDbConfig, type ExternalEntityConfig, type ExternalEntityRest, type ExternalEntityDb, type ExternalConflictDetection,
 } from './schema';
 
 export interface TenantContext {

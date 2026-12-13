@@ -4,7 +4,7 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   and, apps, automationAuditEvents, automationCadencePlans, automationCadenceSlots, automationDateBackfills, automationGrants, automationRuleVersions, automationRunActions, automationRuns,
-  automationRules, automationProblemChains, automationSchedules, automationWebhookAttempts, automationWebhookDeliveries, automationWebhookEndpoints, eq, groupMembers, inArray, isNull, notifications, outbox, recordEvents, records, sql, tenantMembers, TenantContext, TenantTransaction, withTenantTransaction, workflowAssignments,
+  automationRules, automationProblemChains, automationSchedules, automationWebhookAttempts, automationWebhookDeliveries, automationWebhookEndpoints, connectorConnections, eq, groupMembers, inArray, isNull, notifications, outbox, recordEvents, records, sql, tenantMembers, TenantContext, TenantTransaction, withTenantTransaction, workflowAssignments,
   type AutomationRuleConfig,
 } from '@suzubase/db';
 import {
@@ -29,6 +29,9 @@ import {
   webhookUrlHash, WEBHOOK_MAX_ATTEMPTS, WEBHOOK_MAX_REQUEST_BYTES, WEBHOOK_TIMEOUT_MS, WEBHOOK_CLAIM_LEASE_MS,
   type WebhookPolicy, type WebhookResolver, type WebhookTransport,
 } from './automation-webhook';
+import {
+  applyConnectorFailureSideEffects, executeConnectorAction, type ConnectorDeps,
+} from './connectors';
 
 export interface AutomationWebhookDeps {
   resolver?: WebhookResolver;
@@ -127,6 +130,9 @@ const conditionGroup = z.strictObject({
 });
 const config = z.strictObject({
   schemaVersion: z.literal(1),
+  // J5 / U-J-17 stand-in: scenarios carry a free-text group label in place
+  // of a kintone-style project master (two-layer model, brief section 3.1).
+  group: z.string().trim().max(60).optional(),
   trigger: z.strictObject({
     eventType: z.enum(eventTypes),
     fieldId: identifier.optional(),
@@ -144,7 +150,8 @@ const config = z.strictObject({
   }),
   actions: z.array(z.strictObject({
     actionId: identifier,
-    type: z.enum(['NOTIFY', 'UPDATE_FIELDS', 'CREATE_RECORD', 'ADVANCE_WORKFLOW', 'WEBHOOK']),
+    type: z.enum(['NOTIFY', 'UPDATE_FIELDS', 'CREATE_RECORD', 'ADVANCE_WORKFLOW', 'WEBHOOK',
+      'CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL']),
     targetAppId: identifier.optional(),
     targetFieldIds: z.array(identifier).max(100).optional(),
     notify: z.strictObject({
@@ -170,6 +177,21 @@ const config = z.strictObject({
     workflowActionId: identifier.optional(),
     webhook: z.strictObject({
       endpointId: identifier,
+    }).optional(),
+    connector: z.strictObject({
+      connectionId: identifier,
+      teamId: z.string().trim().min(1).max(200).optional(),
+      channelId: z.string().trim().min(1).max(200).optional(),
+      calendarId: z.string().trim().min(1).max(200).optional(),
+      message: z.string().max(4000).optional(),
+      subject: z.string().max(500).optional(),
+      body: z.string().max(8000).optional(),
+      start: z.string().max(64).optional(),
+      end: z.string().max(64).optional(),
+      durationMinutes: z.number().int().min(1).max(1440).optional(),
+      timeZone: z.string().max(64).optional(),
+      toRecipients: z.array(z.string().trim().min(3).max(320)).max(50).optional(),
+      errorNotifyEmail: z.boolean().optional(),
     }).optional(),
   })).max(50).refine((actions) => new Set(actions.map(({ actionId }) => actionId)).size === actions.length),
 }).superRefine((value, ctx) => {
@@ -294,6 +316,23 @@ const config = z.strictObject({
     if (action.type !== 'WEBHOOK' && action.webhook) {
       ctx.addIssue({ code: 'custom', message: 'Only WEBHOOK actions take a webhook configuration' });
     }
+    if (action.type.startsWith('CONNECTOR_')) {
+      const connector = action.connector;
+      if (!connector) {
+        ctx.addIssue({ code: 'custom', message: 'Connector actions require a connector configuration' });
+      } else if (action.type === 'CONNECTOR_TEAMS_POST' &&
+        !(connector.teamId && connector.channelId && connector.message)) {
+        ctx.addIssue({ code: 'custom', message: 'Teams post actions require a team, a channel and a message' });
+      } else if (action.type === 'CONNECTOR_OUTLOOK_EVENT' && !(connector.subject && connector.start)) {
+        ctx.addIssue({ code: 'custom', message: 'Outlook event actions require a subject and a start' });
+      } else if (action.type === 'CONNECTOR_OUTLOOK_MAIL' &&
+        !(connector.toRecipients?.length && connector.subject)) {
+        ctx.addIssue({ code: 'custom', message: 'Outlook mail actions require recipients and a subject' });
+      }
+    }
+    if (!action.type.startsWith('CONNECTOR_') && action.connector) {
+      ctx.addIssue({ code: 'custom', message: 'Only connector actions take a connector configuration' });
+    }
   }
 });
 const createRuleInput = z.strictObject({ name: z.string().trim().min(1).max(120), config });
@@ -304,7 +343,8 @@ const grantInput = z.strictObject({
   readableFieldIds: z.array(identifier).max(500),
   targetAppIds: z.array(identifier).max(50),
   writableFieldIds: z.array(identifier).max(500),
-  allowedOperations: z.array(z.enum(['NOTIFY', 'UPDATE_FIELDS', 'CREATE_RECORD', 'ADVANCE_WORKFLOW', 'WEBHOOK'])).max(10),
+  allowedOperations: z.array(z.enum(['NOTIFY', 'UPDATE_FIELDS', 'CREATE_RECORD', 'ADVANCE_WORKFLOW', 'WEBHOOK',
+    'CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL'])).max(10),
 });
 const versionInput = z.strictObject({ version: z.number().int().positive() });
 const enableInput = z.strictObject({ enabled: z.boolean() });
@@ -473,6 +513,9 @@ function fieldsFor(configValue: AutomationRuleConfig) {
     for (const text of [action.notify?.title, action.notify?.body]) {
       for (const match of text?.matchAll(/\{\{([A-Za-z0-9_-]+)\}\}/g) ?? []) ids.add(match[1].toLowerCase());
     }
+    for (const text of [action.connector?.message, action.connector?.subject, action.connector?.body]) {
+      for (const match of text?.matchAll(/\{\{([A-Za-z0-9_-]+)\}\}/g) ?? []) ids.add(match[1].toLowerCase());
+    }
     for (const update of action.updates ?? []) if (update.sourceFieldId) ids.add(update.sourceFieldId);
     for (const mapping of action.mappings ?? []) if (mapping.sourceFieldId) ids.add(mapping.sourceFieldId);
   }
@@ -570,6 +613,11 @@ export class AutomationService {
   // constructor parameter, so Nest DI wiring is unchanged.
   webhookDeps: AutomationWebhookDeps = {};
 
+  // J5 wave 1: connector dependencies (Graph/Entra transport) are
+  // injectable for tests, mirroring webhookDeps; production uses the
+  // defaults from connectors.ts.
+  connectorDeps: ConnectorDeps = {};
+
   list(context: TenantContext, appId: string) {
     return withTenantTransaction(context, async (tx) => {
       await this.schema.managedApp(tx, context, appId);
@@ -592,6 +640,7 @@ export class AutomationService {
         tenantId: context.tenantId, appId, ruleId: rule.id, version: 1, schemaVersion: 1,
         sourceSchemaVersion: app.publishedSchemaVersion,
         trigger: input.config.trigger, conditions: input.config.conditions, actions: input.config.actions,
+        groupName: input.config.group ?? null,
         createdBy: context.userId,
       }).returning();
       await tx.insert(automationAuditEvents).values({
@@ -620,6 +669,7 @@ export class AutomationService {
         tenantId: context.tenantId, appId, ruleId, version: versionNumber, schemaVersion: input.config.schemaVersion,
         sourceSchemaVersion: app.publishedSchemaVersion,
         trigger: input.config.trigger, conditions: input.config.conditions, actions: input.config.actions,
+        groupName: input.config.group ?? null,
         createdBy: context.userId,
       }).returning();
       await tx.update(automationRules).set({ updatedAt: sql`clock_timestamp()` }).where(and(
@@ -961,6 +1011,28 @@ export class AutomationService {
               fields: Object.keys(record.data).filter((id) => (grant?.readableFieldIds ?? []).includes(id)) },
             note: 'Dry run never calls the endpoint. A real run enqueues a durable delivery; ' +
               'the webhook worker performs the HTTP call asynchronously.' });
+        } else if (action.type.startsWith('CONNECTOR_')) {
+          // J5: connector dry-run preview renders the templates under the
+          // same masking rules as execution and reports the connection
+          // state; it never calls the provider.
+          const connector = action.connector;
+          const [connection] = connector?.connectionId ? await tx.select({
+            id: connectorConnections.id, service: connectorConnections.service,
+            status: connectorConnections.status, name: connectorConnections.name,
+          }).from(connectorConnections).where(and(
+            eq(connectorConnections.tenantId, context.tenantId),
+            eq(connectorConnections.id, connector.connectionId))) : [];
+          actionPlans.push({ actionId: action.actionId, type: action.type,
+            connectionId: connector?.connectionId ?? null,
+            connectionName: connection?.name ?? null,
+            connectionStatus: connection?.status ?? null,
+            ...(action.type === 'CONNECTOR_TEAMS_POST' ? {
+              teamId: connector?.teamId ?? null, channelId: connector?.channelId ?? null,
+              message: renderTemplate(connector?.message ?? '', record.data, readableIds),
+            } : {
+              subject: renderTemplate(connector?.subject ?? '', record.data, readableIds),
+            }),
+            note: 'Dry run never calls the provider. A real run performs the Microsoft Graph call inside the run.' });
         } else {
           actionPlans.push({ actionId: action.actionId, type: action.type,
             note: 'Action type has no dry-run planner.' });
@@ -2451,6 +2523,15 @@ export class AutomationService {
           status: 'FAILED', completedAt: sql`clock_timestamp()`,
           lastError: `${action.actionId}: ${code}: ${error instanceof Error ? error.message : String(error)}`.slice(0, 1000),
         }).where(runScope);
+        if (action.type.startsWith('CONNECTOR_')) {
+          // J5: the per-action savepoint has rolled back by now; land the
+          // failure notification / connection expiry marking in the outer
+          // run transaction so they commit with the FAILED run.
+          await applyConnectorFailureSideEffects(tx, delegated, {
+            appId: args.appId, runId: args.runId, ruleId: args.ruleId, actionId: action.actionId,
+            errorNotifyEmail: action.connector?.errorNotifyEmail, error,
+          });
+        }
         return { status: 'FAILED' as const, failedActionId: action.actionId, errorCode: code };
       }
     }
@@ -2472,8 +2553,37 @@ export class AutomationService {
       case 'CREATE_RECORD': return this.executeCreateRecord(tx, delegated, args);
       case 'ADVANCE_WORKFLOW': return this.executeAdvanceWorkflow(tx, delegated, args);
       case 'WEBHOOK': return this.executeWebhook(tx, delegated, args);
+      case 'CONNECTOR_TEAMS_POST':
+      case 'CONNECTOR_OUTLOOK_EVENT':
+      case 'CONNECTOR_OUTLOOK_MAIL': return this.executeConnector(tx, delegated, args);
       default: throw codedError('ACTION_TYPE_UNSUPPORTED', 'Unsupported action type: ' + args.action.type);
     }
+  }
+
+  /** J5 wave 1: connector actions render their templates with the same
+   * masking rules as NOTIFY (the readable field set of the run), then hand
+   * the rendered payload to the connector executor in connectors.ts. */
+  private async executeConnector(tx: TenantTransaction, delegated: TenantContext, args: {
+    appId: string; ruleId: string; runId: string; idempotencyKey: string;
+    action: AutomationRuleConfig['actions'][number]; record: RecordResponse;
+    eventId: string | null; readableFieldIds: string[];
+  }) {
+    const connector = args.action.connector!;
+    const readable = new Set(args.readableFieldIds);
+    const render = (template: string | undefined) => template === undefined
+      ? undefined : renderTemplate(template, args.record.data, readable);
+    return executeConnectorAction(this.connectorDeps, tx, delegated, {
+      appId: args.appId, runId: args.runId, ruleId: args.ruleId,
+      input: {
+        type: args.action.type as 'CONNECTOR_TEAMS_POST' | 'CONNECTOR_OUTLOOK_EVENT' | 'CONNECTOR_OUTLOOK_MAIL',
+        connectionId: connector.connectionId,
+        teamId: connector.teamId, channelId: connector.channelId, calendarId: connector.calendarId,
+        message: render(connector.message), subject: render(connector.subject), body: render(connector.body),
+        start: connector.start, end: connector.end, durationMinutes: connector.durationMinutes,
+        timeZone: connector.timeZone, toRecipients: connector.toRecipients,
+        errorNotifyEmail: connector.errorNotifyEmail,
+      },
+    });
   }
 
   /**
@@ -3340,6 +3450,12 @@ export class AutomationService {
           if (!byId.has(id)) throw new BadRequestException('Notification template references an unknown field: ' + id);
         }
       }
+      if (action.type.startsWith('CONNECTOR_') && action.connector) {
+        for (const id of [...templateFieldIds(action.connector.message),
+          ...templateFieldIds(action.connector.subject), ...templateFieldIds(action.connector.body)]) {
+          if (!byId.has(id)) throw new BadRequestException('Connector template references an unknown field: ' + id);
+        }
+      }
       if (action.type === 'UPDATE_FIELDS') {
         for (const update of action.updates ?? []) {
           const field = byId.get(update.fieldId);
@@ -3518,6 +3634,34 @@ export class AutomationService {
       const resolved = await resolvePublicIps(endpoint.url, this.webhookResolver());
       if ('error' in resolved) findings.push({ code: resolved.error.code, severity: 'BLOCKING' });
     }
+    // J5 wave 1: connector actions preflight against the connector
+    // connections of the tenant, mirroring the webhook endpoint checks.
+    for (const action of cfg.actions) {
+      if (!action.type.startsWith('CONNECTOR_')) continue;
+      const connectionId = action.connector?.connectionId;
+      if (!connectionId) {
+        findings.push({ code: 'CONNECTOR_NOT_CONFIGURED', severity: 'WARNING' });
+        continue;
+      }
+      const [connection] = await tx.select({
+        id: connectorConnections.id, service: connectorConnections.service,
+        status: connectorConnections.status,
+      }).from(connectorConnections).where(and(
+        eq(connectorConnections.tenantId, context.tenantId),
+        eq(connectorConnections.id, connectionId)));
+      if (!connection) {
+        findings.push({ code: 'CONNECTOR_CONNECTION_NOT_FOUND', severity: 'BLOCKING' });
+        continue;
+      }
+      const expectedService = action.type === 'CONNECTOR_TEAMS_POST' ? 'teams' : 'outlook';
+      if (connection.service !== expectedService) {
+        findings.push({ code: 'CONNECTOR_SERVICE_MISMATCH', severity: 'BLOCKING' });
+        continue;
+      }
+      if (connection.status !== 'active') {
+        findings.push({ code: 'CONNECTOR_CONNECTION_NOT_ACTIVE', severity: 'BLOCKING' });
+      }
+    }
     const [grant] = await tx.select().from(automationGrants).where(and(
       eq(automationGrants.tenantId, context.tenantId), eq(automationGrants.ruleId, version.ruleId),
       eq(automationGrants.ruleVersion, version.version), isNull(automationGrants.revokedAt),
@@ -3546,7 +3690,8 @@ export class AutomationService {
 
   private configOf(version: typeof automationRuleVersions.$inferSelect): AutomationRuleConfig {
     const cfg = { schemaVersion: version.schemaVersion, trigger: version.trigger,
-      conditions: version.conditions, actions: version.actions } as AutomationRuleConfig;
+      conditions: version.conditions, actions: version.actions,
+      ...(version.groupName ? { group: version.groupName } : {}) } as AutomationRuleConfig;
     // P3-B: the fields an action writes are part of its grant surface. When a
     // config omits targetFieldIds, derive them from the action parameters so
     // grant coverage checks can never pass vacuously.

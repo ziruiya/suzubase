@@ -10,6 +10,7 @@ import { AiPanel } from './ai-settings';
 import { FeatureGatesPanel } from './feature-gates';
 import { PublicFormTenantSettings } from './public-forms';
 import { ExternalAppsPanel } from './external-apps';
+import { ConnectorsPanel } from './connectors';
 import { SamlPanel } from './saml';
 import { SecureAccessPanel } from './secure-access';
 import { BasicGatePanel } from './basic-gate';
@@ -219,6 +220,7 @@ const directoryTabs = {
   "Feature gates": 'n4TabFeatureGates',
   "Public forms": 'j2PublicForms',
   "External apps": 'xw5TabExternalApps',
+  "Connectors": 'j5TabConnectors',
   "Performance": 'b3cPerformance',
   "Tenant settings": 'f1TenantSettings',
 } as const;
@@ -497,6 +499,7 @@ export function Directory({ session, back }: { session: Session; back: () => voi
       {tab === 'Feature gates' && <FeatureGatesPanel session={session} />}
       {tab === 'Public forms' && <PublicFormTenantSettings session={session} />}
       {tab === 'External apps' && <ExternalAppsPanel session={session} />}
+      {tab === 'Connectors' && <ConnectorsPanel session={session} />}
       {tab === 'Performance' && <PerformancePanel session={session} />}
       {tab === 'Tenant settings' && <Form onSubmit={(data) => mutate('settings', 'PUT', {
         timeZone: data.get('timeZone'), localDrafts: data.has('localDrafts'), allowAppCreation: data.has('allowAppCreation'),

@@ -1,0 +1,15 @@
+✔ all Drizzle migrations run from an empty PostgreSQL database and can be rerun (14647.389584ms)
+ℹ Run 1 on empty database
+Applying Drizzle migrations to suzubase_empty_e2dcf0550ef9 as suzubase_migration
+Drizzle migrations complete (119 applied in total)
+ℹ Run 2 on migrated database
+Applying Drizzle migrations to suzubase_empty_e2dcf0550ef9 as suzubase_migration
+Drizzle migrations complete (119 applied in total)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14942.866963

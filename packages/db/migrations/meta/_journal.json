@@ -820,6 +820,20 @@
       "when": 1797135359599,
       "tag": "0117_j2_public_forms",
       "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1797174764947,
+      "tag": "0119_j5_connectors",
+      "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1797175057081,
+      "tag": "0120_j5_rule_group",
+      "breakpoints": true
     }
   ]
 }
