@@ -36,10 +36,32 @@ transport error was diagnosable from the client side alone only by
 luck. The snapshot is named with the run's phase
 (e.g. `api-log-fullrun.log`) and is part of the run's evidence set.
 
+## Rule 3 — stackup and env must agree on the database passwords (hygiene merge, 2026-12-14)
+
+The PostgreSQL container's `POSTGRES_PASSWORD` literal inside the
+stackup script and the passwords embedded in the env file's
+database URLs are two copies of the same secret. A stackup that
+finds its container already existing never applies its literal, so
+a disagreement between the two copies stays hidden for as long as
+the container survives — and the first run that creates a FRESH
+container (a merge run on a new port pair, say) adopts the stackup
+literal and every migrate/API connection then fails password
+authentication against the env file's URLs. The hygiene pair
+(sbhyg-stackup.sh vs sbhyg-env.sh) carried exactly this latent
+mismatch; it surfaced only when the hygiene merge run created its
+own container.
+
+Before stackup: verify the stackup script's `POSTGRES_PASSWORD`
+matches the password in the env file's `ADMIN_DATABASE_URL`
+(compare hashes or lengths — never print the secret into a log).
+Fix any mismatch in the stackup script so the env file stays the
+single source of truth.
+
 ## The run, in order
 
 1. Fresh PostgreSQL container (own port, own data directory);
-   create the runtime/admin roles.
+   run the Rule 3 password-consistency check, then create the
+   runtime/admin roles.
 2. Source the env file (Rule 1). Build the workspace
    (`pnpm -r --workspace-concurrency=1 build`) under the host's
    resource limits. Run migrations from empty.
