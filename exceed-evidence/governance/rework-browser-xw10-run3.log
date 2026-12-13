@@ -1,0 +1,12 @@
+rework browser xw10-only run3 | started: 2026-12-13T20:07:35Z
+✔ XW10 browser: governance surfaces follow the role matrix (5708.485392ms)
+✔ XW10 browser: gate deferred shows the not-available note (2615.440454ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8614.8429
+EXIT=0

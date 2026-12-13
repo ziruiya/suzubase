@@ -45,7 +45,7 @@ test('XW10 browser: governance surfaces follow the role matrix', async () => {
   await enableGovernance(adminToken, adminToken, reviewer, approver);
   const app = await createApp(adminToken, 'gov-ui');
 
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined });
   try {
     // Tenant administrator: the console shows the settings form.
     const adminPage = await browser.newPage();
@@ -54,7 +54,7 @@ test('XW10 browser: governance surfaces follow the role matrix', async () => {
     await adminPage.getByRole('button', { name: 'カスタマイズ管理', exact: true }).click();
     await adminPage.getByLabel('カスタマイズ管理を有効化').waitFor();
     await adminPage.getByRole('button', { name: '保存', exact: true }).first().waitFor();
-    await adminPage.getByLabel('審査プール').waitFor();
+    await adminPage.getByLabel('審査者プール').waitFor();
 
     // Application administrator: the governance panel renders inside
     // the application settings customization tab.
@@ -106,7 +106,7 @@ test('XW10 browser: governance surfaces follow the role matrix', async () => {
 
 test('XW10 browser: gate deferred shows the not-available note', async () => {
   const admin = await provision({ isAdmin: true });
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined });
   try {
     const page = await browser.newPage();
     await signIn(page, admin);

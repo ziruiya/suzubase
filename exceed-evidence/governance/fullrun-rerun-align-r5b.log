@@ -1,75 +1,17 @@
-candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | rerun: align-r5b (worker up, ATTACHMENT_DIRECTORY unset) | started: 2026-12-13T17:10:10Z
-✔ R5B-01 pdf/docx/xlsx/pptx/txt bodies become searchable with file-name sources (7134.587363ms)
-✔ R5B-02 unsupported and corrupt files fail explicitly and never block other files (4671.237992ms)
-✔ R5B-03 field ACL hides attachment sources, hits and counts (4799.89038ms)
-✖ R5B-04 unlink hides instantly; content replacement swaps the searchable version (5599.813685ms)
-✔ R5B-05 pipeline size cap is explicit and attachments survive an index rebuild (5735.966133ms)
-✔ R5B-06 subtable attachment bodies are searchable through the table field (4519.932078ms)
-✖ R5B-07 claim generations: one winner per version, stale reclaim, late commit discarded (5233.322707ms)
-✖ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (9571.472835ms)
+candidate: 7503cd6623d9d56948ce384498d1a56216593687 | rerun: align-r5b (worker up, ATTACHMENT_DIRECTORY unset) | started: 2026-12-13T19:40:48Z
+✔ R5B-01 pdf/docx/xlsx/pptx/txt bodies become searchable with file-name sources (5655.757192ms)
+✔ R5B-02 unsupported and corrupt files fail explicitly and never block other files (3683.577964ms)
+✔ R5B-03 field ACL hides attachment sources, hits and counts (3606.627467ms)
+✔ R5B-04 unlink hides instantly; content replacement swaps the searchable version (4461.401691ms)
+✔ R5B-05 pipeline size cap is explicit and attachments survive an index rebuild (3537.679787ms)
+✔ R5B-06 subtable attachment bodies are searchable through the table field (2980.894484ms)
+✔ R5B-07 claim generations: one winner per version, stale reclaim, late commit discarded (3929.661093ms)
+✔ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (6943.18651ms)
 ℹ tests 8
 ℹ suites 0
-ℹ pass 5
-ℹ fail 3
+ℹ pass 8
+ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 48052.212575
-
-✖ failing tests:
-
-test at packages/db/test/r5b-attachments.test.cjs:274:1
-✖ R5B-04 unlink hides instantly; content replacement swaps the searchable version (5599.813685ms)
-  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
-  
-  '0' !== '1'
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/r5b-attachments.test.cjs:302:10)
-      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-      at async Test.run (node:internal/test_runner/test:1439:7)
-      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
-    generatedMessage: true,
-    code: 'ERR_ASSERTION',
-    actual: '0',
-    expected: '1',
-    operator: 'strictEqual',
-    diff: 'simple'
-  }
-
-test at packages/db/test/r5b-attachments.test.cjs:397:1
-✖ R5B-07 claim generations: one winner per version, stale reclaim, late commit discarded (5233.322707ms)
-  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
-  
-  0 !== 6
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/r5b-attachments.test.cjs:416:10)
-      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-      at async Test.run (node:internal/test_runner/test:1439:7)
-      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
-    generatedMessage: true,
-    code: 'ERR_ASSERTION',
-    actual: 0,
-    expected: 6,
-    operator: 'strictEqual',
-    diff: 'simple'
-  }
-
-test at packages/db/test/r5b-attachments.test.cjs:460:1
-✖ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (9571.472835ms)
-  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
-  + actual - expected
-  
-  + 'storage_read_failed'
-  - 'parse_timeout'
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/r5b-attachments.test.cjs:513:10)
-      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-      at async Test.run (node:internal/test_runner/test:1439:7)
-      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
-    generatedMessage: true,
-    code: 'ERR_ASSERTION',
-    actual: 'storage_read_failed',
-    expected: 'parse_timeout',
-    operator: 'strictEqual',
-    diff: 'simple'
-  }
+ℹ duration_ms 35377.447447

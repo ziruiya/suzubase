@@ -66,3 +66,110 @@
 ## 过程注记
 
 - 前任执行者 00:35 提交 459839d 后随即启动了自己的 fullrun（run A，STAMP 15:35:26Z）并在运行中离线；收尾人接手时未见其进程，另启 fullrun（run B，STAMP 15:37:25Z），两轮在同一栈/同一证据路径上重叠，互污日志与失败集（run A 的 db 日志被 run B 覆写丢失，run A 的 browser/audit 结果由收尾人覆写前读回留记）。本包定案数字全部来自事后独占逐件复跑，不采信两轮 fullrun 的原始失败集。详见 EFFICIENCY-LOG。
+
+## 返工节（2026-12-14，返工执行者补记；主审复核对象）
+
+返工提交（exceed/governance 分支，基准 78c9da6 之上）：
+- `cf04c84` 修复批：GOV-D1/D2/D3/D4。
+- `da587f0` GOV-D5（返工中新发现，见下）。
+- `7503cd6` 测试＋定向证据。
+- 终验证据提交（本节所在提交）：fullrun/复跑日志、互核表与本节。
+
+### 缺陷逐项处置
+
+- **GOV-D1 已修**：22 条治理路由全数登记 OpenAPI 契约（openapi.ts 新增
+  gov* reply 形状＋契约条目；body 复用服务层 zod 输入，经
+  customization-governance.ts 新导出 customizationGovernanceHttp）。
+  实证：栈上 `GET /docs-json` 返回 200；连带 6 测所在文件与 J3 三文件
+  合跑 68/68 PASS（rework-d1-j3-run.log，含 GF-11、B8-NB-G02、P4-fix C2、
+  B2-D W8-07、B2B-S2-05、XS3-07 与 gate1-openapi 全文件）。
+- **GOV-D2 已修**：migration.test.cjs 全表清单补 10 张治理表（字母序
+  归位）；迁移测在定向跑与 db 全量两轮均 PASS；迁移计数仍 120。
+- **GOV-D3 已修＋同型自查**：McpModule 补注册
+  CustomizationGovernanceService。实启验证：以 gov 栈 env 实启
+  dist/mcp.js（PORT=3141），/health 返回
+  {"status":"ok","database":"connected"}，启动日志含
+  「SuzuBase MCP gateway listening on 3141」；验证后按确切 PID＋cwd
+  验属单杀。同型自查清单见 REWORK-D3-SAME-TYPE-CHECK.md：本批新增必填
+  构造参数的全部构造点（AppModule／McpModule／worker〔非消费者〕／
+  测试进程内构造〔零命中〕）逐一核毕。J3 seg1/2/3 复跑全过（同上
+  68/68 合跑内）。
+- **GOV-D4 已修**：docs 按简报 §4＋代码实况整篇重写（10 态与日名、
+  T1–T14 原表、九元组按 decisions 表实际 binding 列、§5 小规模模式
+  关系纠正、申请类型/构成项分层、拦截面四处、审计动作 14 个全名逐字
+  登记）。逐项互核表见 REWORK-D4-CROSSCHECK.md（19 项全对齐；其中
+  审计动作名录经 grep 与代码常量 diff 14/14 一致）。
+- **GOV-D5（返工中新发现，透明登记，请主审单独裁量）**：Web 治理面板
+  （apps/web/src/customization-governance.tsx）系按一套从未存在的想象
+  API 写成——app 面板基路径错误（/customization-governance，应为
+  /customization/governance）致永不渲染；租户面板 settings 保存形状
+  （mode:'advisory' 等）、模板作成/版本追加 body、豁免按 id 查找等与
+  真实契约全错位；状态机含虚构态 SUBMITTED/RETURNED、缺
+  CHANGES_REQUESTED/APPROVAL_INVALIDATED，动作集含无对应端点的
+  accept/resubmit；templates 抓取失败会整面置不可用（治理未启用时
+  管理员无法从 UI 启用）。原 13 定向测与收尾 browser 集均未覆盖此面
+  （browser 套件无治理面板用例），故收尾未检出。返工按真实契约对齐
+  重写面板＋i18n 状态键/模式键（与简报名对齐），独立成 da587f0 提交
+  以便主审单独裁量；不修则关闭标准 13 的 browser 正例无从成立。
+
+### 部分达标补全
+
+- **条 11（审计 13 动作）已补**：新测「audit coverage」单租户顺序实
+  触发全部 13 个登记动作，逐个从 /tenant/audit-events 读回并断言
+  action/actorId/targetId/createdAt（rework-targeted-*.log）。
+  deployment_failed 以存储层模拟批准后配置变更触发（改已发布版本
+  notification_rules——config_digest 覆盖而 base 基线不覆盖的层），
+  断言 detail.stage='revalidation' 且单据转 APPROVAL_INVALIDATED，
+  用例内注释明示模拟性质。
+- **条 13（权限矩阵）已补**：API 层新测逐格断言（一般成员 13 动词
+  全 403、跨租户 404 不披露、非申请人系动作 403〔含同应用另一管理员〕、
+  池外 review/approval 403、自审自批 403、治理管理面对非管理员 403、
+  正例读面 200）；browser 新文件 test/browser/xw10-governance.test.cjs
+  两测（管理员见租户设置面＋应用治理面板、一般成员无任何可操作治理
+  面、门 deferred 时见不可用提示）——首跑因 launch 未传
+  PLAYWRIGHT_CHROMIUM_EXECUTABLE 与标签文字两处测试侧错误失败，修正
+  后单跑 2/2 PASS（rework-browser-xw10-run3.log）。
+- **条 6（隔离等价性）已补可行部分＋边界注记**：新测实证——直行面
+  拒绝的禁止内容（eval JS、@import CSS）无法成为候选；直行面放行的
+  语法损坏候选在治理隔离测试中被判 FAILED（detail 含 syntax error）
+  且单据停留 REVIEW_PASSED；合格候选 PASSED 且回执七项 attestation
+  全真、attestedBy=申请人。做不到的部分已明文注记于 docs §8：生产
+  零写入/无生产密钥/零外发属执行环境拓扑属性，回执不单独证明生产
+  未被触碰，活体生产隔离演示不在本批可及范围。
+
+### 返工终验数字
+
+- **定向**：治理文件 16/16 PASS（原 13＋新 3；rework-targeted-
+  governance-migration.log 与 rework-targeted-rerun1.log）；迁移测 PASS。
+- **db 全量**（fullrun 本轮，候选 7503cd6）：929 测／913 过／16 败，
+  对账——基线 5（P3-C、P3-D、R6C-C1、C3、SG-A-19）＋对齐 5（W3-04、
+  P4-T5、R5B-04、R5B-08、SG-B-21）＋R6B-18（超时类，既有口径单列）
+  ＋桩环境 5 件（J2 submissions、sample-guest 4 件）：后者根因为 gov
+  栈 env 把 API 的 TURNSTILE_SITEVERIFY_URL 指向 18778（他线宽松桩，
+  恒 success），而两文件按 CI 配方自带 18777 判别桩且要求 API 指向
+  18777；按配方重启 API 复跑两文件 14/14 PASS
+  （rework-stub-recipe-rerun2.log）。**留档建议**：/root/dev/gov-env.sh
+  的 18778 指针与 CI 配方（18777）不一致，属栈脚本漂移，请主线决定
+  是否修脚本（不在本返工改动范围）。
+- **对齐 5 件**：P4-T5 2/2、R5B 8/8、SG-B-21 24/24 于 fullrun 对齐段
+  PASS；W3-04 在对齐段与返工首次复跑均败于同一断言（closed hour
+  0!==10，122 秒量级耗时）——彼时 DB 为 929 测后的累积状态（outbox
+  等存量数千行），worker 滚动未在测试轮询窗内到达；以 stackup 新空
+  库＋对齐配方复跑 5/5 PASS（rework-rerun-align-w3-04-freshdb.log），
+  定性为累积状态＋负载环境性，与卫生批对 W3-04 的既有 flake 口径
+  一致，证据三轮俱在请主审核。
+- **browser 全量**（返工轮）：62 测／57 过／5 败＝许可集 {DS-1、
+  Gate 1、B2G-W6}＋XW10 两测（测试侧错误，修正后单跑 2/2 PASS 见上）
+  → 定案失败集＝许可集（rework-browser-full.log）。
+- **audit-integrity 本体**：返工轮实跑全 PASS、EXIT=0，但因 W3-04
+  freshdb 复跑先行，DB 人口为零，证据等级弱（rework-audit-
+  integrity.log）；合成处置依据＝收尾人 populated 轮 failures: 0
+  （fullrun-audit-integrity.log，候选 459839d）＋返工改动未触及被审
+  面（history/revision/outbox 代码零改动）＋本体实跑 PASS。
+- **迁移计数**：120（stackup 两轮读回一致）。
+- **过程注记**：本轮 fullrun 外壳在 browserup 起栈后、browser 套件
+  启动前无日志死亡（API/vite/桩均已起、归属验明为本栈）；browser
+  全量与后续段由返工执行者直接在该栈上补跑（rework-browser-full.log
+  等），不影响数字口径。正式实例 /opt/suzubase 全程未碰；收尾时栈
+  已拆净（API/worker/vite/桩按确切 PID＋cwd 验属单杀、gov-pg 容器
+  删除、3140/5213/18784/16481 端口读回全空）。

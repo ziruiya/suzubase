@@ -154,11 +154,19 @@ policy_changed 审计承接，在途单已落决定不受指派变更影响）�
 删除（数据库不可变触发器强制）。
 
 治理审计动作登记（简报 §3.9，写入既有 tenant_audit_events）13 个：
-`customization_governance.request_created`／`request_submitted`／
-`request_withdrawn`／`review_decided`／`approval_decided`／
-`approval_invalidated`／`test_receipt_issued`／`deployment_executed`／
-`deployment_failed`／`policy_changed`／`template_created`／
-`template_version_created`／`template_retired`。另有自有动作 1 个：
+`customization_governance.request_created`、
+`customization_governance.request_submitted`、
+`customization_governance.request_withdrawn`、
+`customization_governance.review_decided`、
+`customization_governance.approval_decided`、
+`customization_governance.approval_invalidated`、
+`customization_governance.test_receipt_issued`、
+`customization_governance.deployment_executed`、
+`customization_governance.deployment_failed`、
+`customization_governance.policy_changed`、
+`customization_governance.template_created`、
+`customization_governance.template_version_created`、
+`customization_governance.template_retired`。另有自有动作 1 个：
 `customization_governance.baseline_changed`（T14 基线回退专用名，不折入
 其他动作）。分离规则违反的尝试以对应决定动作名＋`detail.result =
 'denied'` 记录；mandatory 直行拦截的拒绝以直行动作本名＋denied 记录
