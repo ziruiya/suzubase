@@ -173,7 +173,12 @@ export function variantDisallowedKeys(
     .map((field) => field.fieldId);
 }
 
-/** beginDraft hook: copy a version's variants forward, ids preserved. */
+/** beginDraft hook: copy a version's variants forward, ids preserved.
+ * created_at is carried over too: resolution order is (priority,
+ * created_at, id), and the default now() is the copying transaction's
+ * timestamp -- a copied row would tie with variants created inside the
+ * same beginDraft transaction and the tie would fall to the id lottery,
+ * reshuffling same-priority variants on every publish cycle. */
 export async function copyVariantRows(
   tx: TenantTransaction, tenantId: string, appId: string, fromVersion: number, toVersion: number, actorId: string,
 ): Promise<void> {
@@ -182,7 +187,7 @@ export async function copyVariantRows(
     await tx.insert(appFormVariants).values({
       tenantId, appId, appVersion: toVersion, id: row.id, name: row.name, color: row.color,
       layout: row.layout, subjects: row.subjects, priority: row.priority, enabled: row.enabled,
-      createdBy: row.createdBy, updatedBy: actorId,
+      createdBy: row.createdBy, updatedBy: actorId, createdAt: row.createdAt,
     });
   }
 }
