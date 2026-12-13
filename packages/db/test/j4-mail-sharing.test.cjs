@@ -652,3 +652,96 @@ test('J4 maintenance: storage cap stops pulling + notifies admins (C2)', async (
     method: 'PUT', token: w.adminToken, body: { storageCap: 100000 },
   });
 });
+
+test('J4 extras: bulk, confirmer notice, audit trail (C7/C12/C14)', async () => {
+  const w = await buildWorld();
+  const application = w.application;
+  const { threads } = await expectRequest(200,
+    `/mail/applications/${application.id}/threads?folderId=${w.inboxFolder.id}`, { token: w.adminToken });
+  const other = threads.find((thread) => thread.id !== w.helloThread.id);
+  assert.ok(other);
+  const bulked = await expectRequest(201, `/mail/applications/${application.id}/threads/bulk`, {
+    method: 'POST', token: w.adminToken, body: { threadIds: [other.id], status: 'waiting' },
+  });
+  assert.equal(bulked.threads[0].status, 'waiting');
+  // Confirmer assignment notifies the confirmer.
+  await expectRequest(200, `/mail/applications/${application.id}/threads/${other.id}`, {
+    method: 'PATCH', token: w.adminToken, body: { confirmerUserId: w.outsider.userId },
+  });
+  const notices = await sql(
+    "SELECT event_type FROM notifications WHERE tenant_id = $1 AND user_id = $2 AND source_type = 'MAIL'",
+    [w.admin.tenantId, w.outsider.userId]);
+  assert.ok(notices.some((row) => row.event_type === 'MAIL_CONFIRMATION'), 'confirmation notification exists');
+  // Audit trail carries mail actions of each kind written so far.
+  const audits = await sql(
+    "SELECT DISTINCT action FROM tenant_audit_events WHERE tenant_id = $1 AND action LIKE 'mail.%'",
+    [w.admin.tenantId]);
+  const actions = new Set(audits.map((row) => row.action));
+  for (const expected of ['mail.application.created', 'mail.account.created',
+    'mail.thread.bulk_updated', 'mail.thread.updated']) {
+    assert.ok(actions.has(expected), `audit action present: ${expected}`);
+  }
+});
+
+test('J4 extras: third consecutive pull failure notifies admins (C2)', async () => {
+  const w = await buildWorld();
+  const failApplication = await makeApplication(w, '連続失敗用');
+  const badAccount = await makeAccount(w, failApplication.id, { imapPassword: 'wrong-password' });
+  await sql('UPDATE mail_accounts SET fail_streak = 2 WHERE id = $1', [badAccount.id]);
+  await runWorkerUntil(async () => {
+    const [row] = await sql('SELECT fail_streak FROM mail_accounts WHERE id = $1', [badAccount.id]);
+    return row && row.fail_streak >= 3;
+  }, 'third failure');
+  const notices = await sql(
+    "SELECT id FROM notifications WHERE tenant_id = $1 AND user_id = $2 AND event_type = 'MAIL_PULL_FAILED'",
+    [w.admin.tenantId, w.admin.userId]);
+  assert.ok(notices.length >= 1, 'admin notified at the third failure');
+});
+
+test('J4 extras: auto transfer at pull time + trash purge (C9/C13)', async () => {
+  const w = await buildWorld();
+  const app = await createApp(w.adminToken, 'autoinbox');
+  const subject = await addField(w.adminToken, app.id, 'subject', 'text');
+  await publish(w.adminToken, app.id);
+  const application = await makeApplication(w, '自動転記用');
+  await expectRequest(201, `/mail/applications/${application.id}/transfer-configs`, {
+    method: 'POST', token: w.adminToken,
+    body: {
+      targets: [{ appId: app.id, fieldMapping: [{ source: 'subject', targetFieldId: subject.fieldId }] }],
+      conditions: { groups: [{ match: 'all', clauses: [{ field: 'subject', op: 'contains', value: 'Urgent' }] }] },
+      enabled: true,
+    },
+  });
+  const account = await makeAccount(w, application.id);
+  assert.ok(account.id);
+  const [configRow] = await sql(
+    "SELECT id FROM mail_transfer_configs WHERE tenant_id = $1 AND application_id = $2",
+    [w.admin.tenantId, application.id]);
+  await runWorkerUntil(async () => {
+    const rows = await sql(
+      "SELECT status FROM mail_transfer_logs WHERE tenant_id = $1 AND kind = 'auto' AND config_id = $2",
+      [w.admin.tenantId, configRow.id]);
+    return rows.some((row) => row.status === 'succeeded');
+  }, 'auto transfer success');
+  const logs = await sql(
+    "SELECT status, error FROM mail_transfer_logs WHERE tenant_id = $1 AND kind = 'auto' AND config_id = $2",
+    [w.admin.tenantId, configRow.id]);
+  assert.ok(logs.some((row) => row.status === 'succeeded'),
+    `auto transfer succeeded (logs: ${JSON.stringify(logs)})`);
+  // Trash purge: age a trashed thread past the retention and let the
+  // worker maintenance remove it entirely.
+  const folders = await foldersOf(w, application.id);
+  const inbox = folders.find((folder) => folder.systemKey === 'inbox');
+  const { threads } = await expectRequest(200,
+    `/mail/applications/${application.id}/threads?folderId=${inbox.id}`, { token: w.adminToken });
+  assert.ok(threads.length >= 1);
+  const victim = threads[0];
+  await expectRequest(201, `/mail/applications/${application.id}/threads/trash`, {
+    method: 'POST', token: w.adminToken, body: { threadIds: [victim.id] },
+  });
+  await sql("UPDATE mail_threads SET updated_at = now() - interval '40 days' WHERE id = $1", [victim.id]);
+  await runWorkerUntil(async () => {
+    const res = await request(`/mail/applications/${application.id}/threads/${victim.id}`, { token: w.adminToken });
+    return res.status === 404;
+  }, 'trash purge');
+});

@@ -70,7 +70,10 @@ test('J4 browser: mail surface opens, thread processes, compose is offered', { t
         '[{"address":"support@example.test"}]', 'ブラウザ件名', 'ブラウザ本文です', now())`,
       [admin.tenantId, thread.id, account.id]);
 
+    // Sessions do not survive a reload in this app: log in again,
+    // and the shell now offers the mail surface.
     await page.reload();
+    await loginUi(page, admin);
     await page.getByRole('button', { name: 'メール共有' }).click();
     await page.getByText('ブラウザ件名').first().waitFor();
     await page.getByRole('button', { name: /ブラウザ件名/ }).first().click();
