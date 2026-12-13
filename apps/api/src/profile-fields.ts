@@ -418,7 +418,35 @@ export class ProfileFieldService {
   }
 }
 
-export const profileFieldHttp = { createFieldInput, updateFieldInput, reorderInput, archiveInput, valueInput };
+const fieldReply = z.object({
+  id: identifier, code: z.string(), name: z.string(), type: fieldType, visibility,
+  userEditable: z.boolean(), workflowAssignee: z.boolean(), displayOrder: z.int(),
+  archived: z.boolean(), archivedAt: z.string().nullable(),
+  createdAt: z.string(), updatedAt: z.string(),
+});
+const fieldListReply = z.object({ fields: z.array(fieldReply) });
+const referencesReply = z.object({
+  field: fieldReply,
+  references: z.object({
+    valueCount: z.int(), holderUserIds: z.array(identifier), workflowAssignee: z.boolean(),
+  }),
+});
+const valueReply = z.object({
+  fieldId: identifier, code: z.string(), name: z.string(), type: fieldType, visibility,
+  userEditable: z.boolean(),
+  value: z.union([z.string(), z.object({
+    userId: identifier, code: z.string().nullable(), name: z.string().nullable(),
+  }), z.null()]),
+});
+const profileReply = z.object({ userId: identifier, fields: z.array(valueReply) });
+const assigneeReply = z.object({
+  fieldId: identifier, subjectUserId: identifier, assigneeUserId: identifier.nullable(),
+});
+
+export const profileFieldHttp = {
+  createFieldInput, updateFieldInput, reorderInput, archiveInput, valueInput,
+  fieldReply, fieldListReply, referencesReply, valueReply, profileReply, assigneeReply,
+};
 
 
 @ApiTags('tenant-profile-fields')
