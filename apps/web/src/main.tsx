@@ -13,6 +13,7 @@ import { displayValue, normalizeInForm, RecordEditor, RecordValues, RuntimeField
 import { useSelectorOptions } from './selector-options';
 import { NotificationCenter, useDesktopNotifications, useUnread } from './notification-center';
 import { PeoplePage, type PeopleTarget } from './people';
+import { MailPage, RecordMailPanel, type MailTarget } from './mail';
 import { AttachmentThumbs } from './thumbs';
 import { Turnstile, sampleInfo, type SampleInfo } from './turnstile';
 import { PublicFormPage } from './public-forms';
@@ -220,7 +221,7 @@ export function formatAggregate(value: string | null): string {
   return formatDecimal(value);
 }
 
-function Records({ appId, initialRecord, initialSettingsTab, session, narrow, leave, refreshUnread, prefill, navigate, onFullTextSearch }: { appId: string; initialRecord?: string; initialSettingsTab?: 'Notifications' | 'Automation' | 'Form'; refreshUnread: () => void; session: Session; narrow: boolean; leave: () => void; prefill?: RecordData; navigate?: (appId: string, prefill?: RecordData) => void; onFullTextSearch?: () => void }) {
+function Records({ appId, initialRecord, initialSettingsTab, session, narrow, leave, refreshUnread, prefill, navigate, onFullTextSearch, onOpenMail }: { appId: string; initialRecord?: string; initialSettingsTab?: 'Notifications' | 'Automation' | 'Form'; refreshUnread: () => void; session: Session; narrow: boolean; leave: () => void; prefill?: RecordData; navigate?: (appId: string, prefill?: RecordData) => void; onFullTextSearch?: () => void; onOpenMail?: (target: MailTarget) => void }) {
   const { language, t } = useLanguage();
   const [rawApp, setApp] = useState<App>();
   const app = useMemo(() => rawApp && { ...rawApp, fields: rawApp.fields.map((field) => localizedField(field, language)) }, [rawApp, language]);
@@ -551,6 +552,8 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
         onRefresh={!app.archivedAt && app.can.edit && form.can.edit ? (record) => void open(record.id) : undefined} />
       {app.commentsEnabled && <Comments key={form.record.id} appId={app.id} recordId={form.record.id} session={session}
         archived={!!app.archivedAt} refresh={() => void open(form.record.id)} />}
+      <RecordMailPanel session={session} appId={app.id} recordId={form.record.id}
+        onOpenMail={onOpenMail} />
       <div className="inline">
         <button onClick={() => loadHistory()}>{t('f1ShowHistory')}</button>
         {app.can.export && <button onClick={() => void download(root + '/' + form.record.id + '/history/export', token, 'history.json')
@@ -807,6 +810,9 @@ function Root() {
   const [peopleOpen, setPeopleOpen] = useState(false);
   const [peopleTarget, setPeopleTarget] = useState<PeopleTarget>();
   const [peopleUsable, setPeopleUsable] = useState(false);
+  const [mailOpen, setMailOpen] = useState(false);
+  const [mailTarget, setMailTarget] = useState<MailTarget>();
+  const [mailUsable, setMailUsable] = useState(false);
   const [conditionSearch, setConditionSearch] = useState(false);
   const [importsOpen, setImportsOpen] = useState(false);
   const [notice, setNotice] = useState(() => samlFailed ? t('w3SsoFailed') : '');
@@ -832,8 +838,11 @@ function Root() {
         const usable = result.features.some((feature) => feature.id === 'xc-people-messages' && feature.usable);
         setPeopleUsable(usable);
         if (!usable) setPeopleOpen(false);
+        const mail = result.features.some((feature) => feature.id === 'j4-mail-sharing' && feature.usable);
+        setMailUsable(mail);
+        if (!mail) setMailOpen(false);
       })
-      .catch(() => setPeopleUsable(false));
+      .catch(() => { setPeopleUsable(false); setMailUsable(false); });
   }, [session]);
   const unread = useUnread(session?.token);
   useDesktopNotifications(session?.token, openNotificationCenter);
@@ -889,8 +898,12 @@ function Root() {
       <button type="button" onClick={() => { setConditionSearch(true); setGlobalSearch(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>{t('f1ConditionSearch')}</button>
       <div className="inline account">{(!current || notificationOpen || security || directory || portalAdmin || notifyAdmin || globalSearch || conditionSearch || oauthSearch) && <LanguageSwitcher />}<span>{session.profile.displayName ?? session.profile.email}</span>
         {peopleUsable && <button type="button" aria-expanded={peopleOpen}
-          onClick={() => { setPeopleOpen(!peopleOpen); setPeopleTarget(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>
+          onClick={() => { setPeopleOpen(!peopleOpen); setPeopleTarget(undefined); setMailOpen(false); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>
           {t('xcPeople')}
+        </button>}
+        {mailUsable && <button type="button" aria-expanded={mailOpen}
+          onClick={() => { setMailOpen(!mailOpen); setMailTarget(undefined); setPeopleOpen(false); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>
+          {t('j4Mail')}
         </button>}
         <button type="button" aria-label={t('f1UnreadNotifications', { count: unread.count })} aria-expanded={notificationOpen}
           onClick={() => { setNotificationOpen(!notificationOpen); setPeopleOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>
@@ -916,8 +929,13 @@ function Root() {
       : notifyAdmin ? <NotificationAdmin session={session} back={() => setNotifyAdmin(false)}
         onJump={(appId, tab) => { setNotifyAdmin(false); setCurrent({ appId, settingsTab: tab }); }} />
       : portalAdmin ? <PortalManager session={session} back={() => setPortalAdmin(false)} />
+        : mailOpen ? <MailPage session={session} initialTarget={mailTarget} back={() => setMailOpen(false)} />
         : peopleOpen ? <PeoplePage session={session} initialTarget={peopleTarget} back={() => setPeopleOpen(false)} />
-        : notificationOpen ? <NotificationCenter session={session} onRead={unread.reload} onOpenPeople={(target) => {
+        : notificationOpen ? <NotificationCenter session={session} onRead={unread.reload} onOpenMail={(target) => {
+        setMailTarget(target);
+        setMailOpen(true);
+        setNotificationOpen(false);
+      }} onOpenPeople={(target) => {
         setPeopleTarget(target);
         setPeopleOpen(true);
         setNotificationOpen(false);
@@ -932,6 +950,7 @@ function Root() {
           openApp={(appId) => { setSpaceId(undefined); setCurrent({ appId }); }} />
         : current ? <Records key={current.appId + (current.recordId ?? '') + (current.settingsTab ?? '')} appId={current.appId} initialRecord={current.recordId} initialSettingsTab={current.settingsTab} refreshUnread={unread.reload} session={session} narrow={narrow} leave={() => setCurrent(undefined)}
           prefill={current.prefill} navigate={(appId, prefill) => setCurrent({ appId, prefill })}
+          onOpenMail={(target) => { setMailTarget(target); setMailOpen(true); setCurrent(undefined); }}
           onFullTextSearch={() => setGlobalSearch({ q: '', appId: current.appId })} />
         : <div className="stack">
             <PortalHome session={session} navigate={(appId, recordId, settingsTab) => setCurrent({ appId, recordId, settingsTab })}
