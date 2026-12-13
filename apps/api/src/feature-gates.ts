@@ -58,6 +58,12 @@ export const FEATURE_GATE_REGISTRY: readonly FeatureGateDefinition[] = [
   // deferred: every J2 surface answers as nonexistent until a tenant
   // administrator explicitly enables the gate.
   { id: 'j2-public-forms', factoryState: 'deferred' },
+  // X-W10 governance chain (customization change governance):
+  // factory state deferred -- every governance surface answers as
+  // nonexistent until a tenant administrator explicitly enables the
+  // gate, and even then the tenant governance switch must also be
+  // on (brief 9-16, two-condition rule).
+  { id: 'xw10-customization-governance', factoryState: 'deferred' },
 ];
 
 export function featureGateDefinition(featureId: string): FeatureGateDefinition | undefined {

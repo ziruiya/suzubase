@@ -8,6 +8,7 @@ import { PerformancePanel } from './performance-panel';
 import { SiemPanel } from './siem-settings';
 import { AiPanel } from './ai-settings';
 import { FeatureGatesPanel } from './feature-gates';
+import { CustomizationGovernanceTenantPanel } from './customization-governance';
 import { PublicFormTenantSettings } from './public-forms';
 import { ExternalAppsPanel } from './external-apps';
 import { SamlPanel } from './saml';
@@ -217,6 +218,7 @@ const directoryTabs = {
   "SIEM": 'b2eSiem',
   "AI": 'b3aTitle',
   "Feature gates": 'n4TabFeatureGates',
+  "Customization governance": 'govTab',
   "Public forms": 'j2PublicForms',
   "External apps": 'xw5TabExternalApps',
   "Performance": 'b3cPerformance',
@@ -495,6 +497,7 @@ export function Directory({ session, back }: { session: Session; back: () => voi
       {tab === 'SIEM' && <SiemPanel session={session} />}
       {tab === 'AI' && <AiPanel session={session} />}
       {tab === 'Feature gates' && <FeatureGatesPanel session={session} />}
+      {tab === 'Customization governance' && <CustomizationGovernanceTenantPanel session={session} />}
       {tab === 'Public forms' && <PublicFormTenantSettings session={session} />}
       {tab === 'External apps' && <ExternalAppsPanel session={session} />}
       {tab === 'Performance' && <PerformancePanel session={session} />}

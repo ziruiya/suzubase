@@ -32,6 +32,11 @@ export {
   searchTokens, pushSubscriptions, pushDeliveries, type PushDeliveryStatus,
   tenantAiSettings, aiProviderKeys, aiFeatureSettings, aiUsageEvents, aiUsageDaily, aiProposals, aiReviewRuns, aiAnalysisRuns, aiThreadSummaries, AI_FEATURE_IDS, type AiFeatureId, type AiProposalItem, type AiReviewItem, type AiReviewStats, type AiAnalysisAction,
   tenantFeatureStates, FEATURE_GATE_STATES, type FeatureGateState,
+  tenantCustomizationGovernanceSettings, customizationGovernanceAppExemptions, customizationChangeRequests,
+  customizationRequestItems, customizationDecisions, customizationTestReceipts, customizationDeployments,
+  customizationTemplates, customizationTemplateVersions, customizationCapabilityManifests,
+  CUSTOMIZATION_REQUEST_STATUSES, CUSTOMIZATION_REQUEST_TYPES,
+  type CapabilityManifest, type IsolationAttestation, type CustomizationRequestStatus, type CustomizationRequestType,
   peoplePosts, peoplePostMentions, peopleComments, peopleCommentMentions, peopleLikes, peopleFollows, peopleFiles, peopleConversations, peopleMessages, peopleMessageAttachments, peopleMessageHides,
   externalConnections, externalApps, externalAppFields, EXTERNAL_CONNECTION_KINDS, EXTERNAL_FIELD_TYPES, type ExternalConnectionKind, type ExternalFieldType, type ExternalRestConfig, type ExternalDbConfig, type ExternalEntityConfig, type ExternalEntityRest, type ExternalEntityDb, type ExternalConflictDetection,
 } from './schema';

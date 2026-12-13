@@ -2334,6 +2334,222 @@ export const appCustomizationResourceVersions = pgTable('app_customization_resou
   }),
 ]);
 
+
+// X-W10 governance chain (migrations 0124-0126): customization change
+// governance -- tenant settings (+ reviewer/approver pools), per-app
+// exemptions, change requests with ordered candidate items, immutable
+// decisions / test receipts / deployments, template library and
+// capability manifests. State names are this product own definitions
+// (docs/customization-governance.md).
+export interface CapabilityManifest {
+  record_read: { granted: boolean; note: string };
+  record_write: { granted: boolean; note: string };
+  network_egress: { granted: boolean; note: string; domains: string[] };
+  external_notify: { granted: boolean; note: string };
+  dom_custom: { granted: boolean; note: string };
+}
+
+export interface IsolationAttestation {
+  noProductionRecords: boolean;
+  noProductionSecrets: boolean;
+  notificationsBlocked: boolean;
+  webhooksBlockedOrTestTargets: boolean;
+  permissionsIsolatedOnly: boolean;
+  contentMatchesCandidate: boolean;
+  deploymentIsSeparateAction: boolean;
+  attestedBy: string;
+}
+
+export const tenantCustomizationGovernanceSettings = pgTable('tenant_customization_governance_settings', {
+  tenantId: tenantId(),
+  governanceEnabled: boolean('governance_enabled').notNull().default(false),
+  mode: text().$type<'STANDARD' | 'SMALL_TENANT'>().notNull().default('STANDARD'),
+  mandatory: boolean().notNull().default(false),
+  reviewerPool: jsonb('reviewer_pool').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  approverPool: jsonb('approver_pool').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  updatedBy: uuid('updated_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId] }),
+  check('tenant_customization_governance_settings_mode_check', sql`${t.mode} IN ('STANDARD','SMALL_TENANT')`),
+  foreignKey({ columns: [t.tenantId, t.updatedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+export const customizationGovernanceAppExemptions = pgTable('customization_governance_app_exemptions', {
+  tenantId: tenantId(),
+  appId: uuid('app_id').notNull(),
+  reason: text().notNull(),
+  exemptedBy: uuid('exempted_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  revokedBy: uuid('revoked_by'),
+  revokedAt: time('revoked_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.appId] }),
+  foreignKey({ columns: [t.tenantId, t.appId], foreignColumns: [apps.tenantId, apps.id] }),
+  foreignKey({ columns: [t.tenantId, t.exemptedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+export const CUSTOMIZATION_REQUEST_STATUSES = [
+  'DRAFT', 'IN_REVIEW', 'CHANGES_REQUESTED', 'REJECTED', 'REVIEW_PASSED',
+  'TEST_PASSED', 'APPROVED', 'DEPLOYED', 'WITHDRAWN', 'APPROVAL_INVALIDATED',
+] as const;
+export type CustomizationRequestStatus = typeof CUSTOMIZATION_REQUEST_STATUSES[number];
+export const CUSTOMIZATION_REQUEST_TYPES = ['JS_CSS', 'CUSTOM_VIEW', 'CAPABILITY', 'BUNDLED'] as const;
+export type CustomizationRequestType = typeof CUSTOMIZATION_REQUEST_TYPES[number];
+
+export const customizationChangeRequests = pgTable('customization_change_requests', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  appId: uuid('app_id').notNull(),
+  requestType: text('request_type').$type<CustomizationRequestType>().notNull(),
+  title: text().notNull(),
+  purpose: text().notNull(),
+  applicantId: uuid('applicant_id').notNull(),
+  status: text().$type<CustomizationRequestStatus>().notNull().default('DRAFT'),
+  templateVersionId: uuid('template_version_id'),
+  baseAppVersion: bigint('base_app_version', { mode: 'bigint' }).notNull(),
+  currentDecisionRound: integer('current_decision_round').notNull().default(1),
+  attentionReason: text('attention_reason'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+  submittedAt: time('submitted_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  check('customization_change_requests_type_check', sql`${t.requestType} IN ('JS_CSS','CUSTOM_VIEW','CAPABILITY','BUNDLED')`),
+  check('customization_change_requests_status_check', sql`${t.status} IN ('DRAFT','IN_REVIEW','CHANGES_REQUESTED','REJECTED','REVIEW_PASSED','TEST_PASSED','APPROVED','DEPLOYED','WITHDRAWN','APPROVAL_INVALIDATED')`),
+  foreignKey({ columns: [t.tenantId, t.appId], foreignColumns: [apps.tenantId, apps.id] }),
+  foreignKey({ columns: [t.tenantId, t.applicantId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+export const customizationRequestItems = pgTable('customization_request_items', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  requestId: uuid('request_id').notNull(),
+  position: integer().notNull(),
+  itemKind: text('item_kind').$type<'CUSTOMIZATION_VERSION' | 'CUSTOM_VIEW_CANDIDATE' | 'CAPABILITY_MANIFEST'>().notNull(),
+  customizationVersionId: uuid('customization_version_id'),
+  customizationVersionNo: integer('customization_version_no'),
+  viewCandidateRef: jsonb('view_candidate_ref').$type<Record<string, unknown>>(),
+  capabilityManifestId: uuid('capability_manifest_id'),
+  artifactDigest: text('artifact_digest').notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique().on(t.tenantId, t.requestId, t.position),
+  check('customization_request_items_kind_check', sql`${t.itemKind} IN ('CUSTOMIZATION_VERSION','CUSTOM_VIEW_CANDIDATE','CAPABILITY_MANIFEST')`),
+  foreignKey({ columns: [t.tenantId, t.requestId], foreignColumns: [customizationChangeRequests.tenantId, customizationChangeRequests.id] }),
+]);
+
+export const customizationDecisions = pgTable('customization_decisions', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  requestId: uuid('request_id').notNull(),
+  round: integer().notNull(),
+  kind: text().$type<'REVIEW' | 'APPROVAL'>().notNull(),
+  decision: text().$type<'PASS' | 'APPROVE' | 'REQUEST_CHANGES' | 'REJECT'>().notNull(),
+  deciderId: uuid('decider_id').notNull(),
+  comment: text(),
+  candidateSetDigest: text('candidate_set_digest').notNull(),
+  baseAppVersion: bigint('base_app_version', { mode: 'bigint' }).notNull(),
+  bindingCustomizationVersionRef: text('binding_customization_version_ref'),
+  bindingArtifactDigest: text('binding_artifact_digest'),
+  bindingCapabilityManifestDigest: text('binding_capability_manifest_digest'),
+  bindingReviewDecisionId: uuid('binding_review_decision_id'),
+  bindingTestReceiptId: uuid('binding_test_receipt_id'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique().on(t.tenantId, t.requestId, t.round, t.kind),
+  foreignKey({ columns: [t.tenantId, t.requestId], foreignColumns: [customizationChangeRequests.tenantId, customizationChangeRequests.id] }),
+  foreignKey({ columns: [t.tenantId, t.deciderId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+export const customizationTestReceipts = pgTable('customization_test_receipts', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  requestId: uuid('request_id').notNull(),
+  round: integer().notNull(),
+  candidateSetDigest: text('candidate_set_digest').notNull(),
+  configDigest: text('config_digest').notNull(),
+  environmentKind: text('environment_kind').$type<'ISOLATED_TEST'>().notNull().default('ISOLATED_TEST'),
+  isolationAttestation: jsonb('isolation_attestation').$type<IsolationAttestation>().notNull(),
+  result: text().$type<'PASSED' | 'FAILED'>().notNull(),
+  executedBy: uuid('executed_by').notNull(),
+  detail: text(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.requestId], foreignColumns: [customizationChangeRequests.tenantId, customizationChangeRequests.id] }),
+  foreignKey({ columns: [t.tenantId, t.executedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+export const customizationDeployments = pgTable('customization_deployments', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  requestId: uuid('request_id').notNull(),
+  approvalDecisionId: uuid('approval_decision_id').notNull(),
+  bindingSnapshot: jsonb('binding_snapshot').$type<Record<string, unknown>>().notNull(),
+  revalidationResult: jsonb('revalidation_result').$type<Record<string, unknown>>().notNull(),
+  deployedBy: uuid('deployed_by').notNull(),
+  outcome: text().$type<'SUCCEEDED' | 'FAILED'>().notNull(),
+  failureReason: text('failure_reason'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.requestId], foreignColumns: [customizationChangeRequests.tenantId, customizationChangeRequests.id] }),
+  foreignKey({ columns: [t.tenantId, t.approvalDecisionId], foreignColumns: [customizationDecisions.tenantId, customizationDecisions.id] }),
+  foreignKey({ columns: [t.tenantId, t.deployedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+export const customizationTemplates = pgTable('customization_templates', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  name: text().notNull(),
+  purpose: text().notNull(),
+  scopeNote: text('scope_note').notNull(),
+  maintainedBy: uuid('maintained_by').notNull(),
+  status: text().$type<'ACTIVE' | 'RETIRED'>().notNull().default('ACTIVE'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.maintainedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+export const customizationTemplateVersions = pgTable('customization_template_versions', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  templateId: uuid('template_id').notNull(),
+  version: integer().notNull(),
+  contentDigest: text('content_digest').notNull(),
+  capabilityManifest: jsonb('capability_manifest').$type<CapabilityManifest>().notNull(),
+  itemsSnapshot: jsonb('items_snapshot').$type<Record<string, unknown>[]>().notNull(),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique().on(t.tenantId, t.templateId, t.version),
+  foreignKey({ columns: [t.tenantId, t.templateId], foreignColumns: [customizationTemplates.tenantId, customizationTemplates.id] }),
+  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
+export const customizationCapabilityManifests = pgTable('customization_capability_manifests', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  requestId: uuid('request_id'),
+  manifest: jsonb().$type<CapabilityManifest>().notNull(),
+  manifestDigest: text('manifest_digest').notNull(),
+  declaredBy: uuid('declared_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({
+    columns: [t.tenantId, t.requestId],
+    foreignColumns: [customizationChangeRequests.tenantId, customizationChangeRequests.id],
+  }),
+  foreignKey({ columns: [t.tenantId, t.declaredBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+]);
+
 // R6B: app-level webhook configuration (T8) over the automation engine.
 export const appWebhookConfigs = pgTable('app_webhook_configs', {
   tenantId: tenantId(),
