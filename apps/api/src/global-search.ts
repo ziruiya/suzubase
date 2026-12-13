@@ -224,7 +224,7 @@ export class GlobalSearchService {
             AND record_comments.deleted_at IS NULL
           LEFT JOIN files af ON d.source_kind = 'attachment'
             AND af.tenant_id = d.tenant_id AND af.app_id = d.app_id
-            AND af.id = split_part(d.doc_key, ':', 2)::uuid
+            AND af.id = CASE WHEN d.source_kind = 'attachment' THEN split_part(d.doc_key, ':', 2)::uuid END
             AND af.state = 'ATTACHED' AND af.sha256 IS NOT NULL
           LEFT JOIN file_extractions ae ON ae.tenant_id = d.tenant_id AND ae.file_id = af.id
             AND ae.status = 'done' AND ae.sha256 = af.sha256
@@ -362,7 +362,7 @@ export class GlobalSearchService {
         AND record_comments.deleted_at IS NULL
       LEFT JOIN files af ON d.source_kind = 'attachment'
         AND af.tenant_id = d.tenant_id AND af.app_id = d.app_id
-        AND af.id = split_part(d.doc_key, ':', 2)::uuid
+        AND af.id = CASE WHEN d.source_kind = 'attachment' THEN split_part(d.doc_key, ':', 2)::uuid END
         AND af.state = 'ATTACHED' AND af.sha256 IS NOT NULL
       LEFT JOIN file_extractions ae ON ae.tenant_id = d.tenant_id AND ae.file_id = af.id
         AND ae.status = 'done' AND ae.sha256 = af.sha256
