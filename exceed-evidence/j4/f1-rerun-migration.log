@@ -1,0 +1,17 @@
+F1 rerun migration.test.cjs with sbj4c2-env | started: 2026-12-13T21:57:30Z | load: 6.18 5.31 3.89 3/3073 907389
+✔ all Drizzle migrations run from an empty PostgreSQL database and can be rerun (5271.436953ms)
+ℹ Run 1 on empty database
+Applying Drizzle migrations to suzubase_empty_51f04e877c4a as suzubase_migration
+Drizzle migrations complete (120 applied in total)
+ℹ Run 2 on migrated database
+Applying Drizzle migrations to suzubase_empty_51f04e877c4a as suzubase_migration
+Drizzle migrations complete (120 applied in total)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5365.217144
+EXIT=0
