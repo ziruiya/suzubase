@@ -74,6 +74,30 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+  mcp:
+    <<: *workspace
+    # J3: MCP gateway (third entry point, apps/api/dist/mcp.js).
+    # Streamable HTTP on /mcp; credentials are OAuth access tokens
+    # (primary) and sb1_ application tokens (secondary axis). The
+    # surface exists only for tenants that enable the j3-mcp
+    # FeatureGate (factory state: deferred). See docs/mcp.md.
+    command: node apps/api/dist/mcp.js
+    environment:
+      DATABASE_URL: postgres://suzubase_runtime:suzubase-runtime-local@postgres:5432/suzubase
+      ATTACHMENT_DIRECTORY: /workspace/attachments
+      SUZUBASE_MCP_RATE_LIMIT_PER_MINUTE: ${SUZUBASE_MCP_RATE_LIMIT_PER_MINUTE:-300}
+    volumes:
+      - attachment-data:/workspace/attachments
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${MCP_PORT:-3001}:3001"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
   web:
     <<: *workspace
     command: pnpm --filter @suzubase/web exec vite preview --host 0.0.0.0 --port 5173
