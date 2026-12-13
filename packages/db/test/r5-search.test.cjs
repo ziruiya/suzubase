@@ -617,15 +617,23 @@ test('R5-14 P1-02 (final gate): building is observable mid-build; a failed build
   const name = await addSearchField(ctx.adminToken, app.id, 'name', 'name');
   await publish(ctx.adminToken, app.id);
   // Bulk-load 1200 authoritative rows directly so the build takes a few
-  // seconds (a rebuild projects from the records table, no outbox events
-  // needed) while staying inside the test client's 10s request timeout.
+  // seconds (a rebuild projects from the records table) while staying
+  // inside the test client's 10s request timeout. The rows still get
+  // their 'created' history events (record_events, not outbox) so the
+  // seeded population stays history-consistent for the audit tool --
+  // the P3-C backfill fixture convention (B2B-P3-4 root cause).
   const bulk = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
   await bulk.connect();
   try {
     await bulk.query(
-      `INSERT INTO records (tenant_id, app_id, record_no, data, schema_version, created_by, updated_by)
-       SELECT $1, $2, g, jsonb_build_object($3::text, '観測キーワード ' || g), 1, $4, $4
-       FROM generate_series(1, 1200) AS g`,
+      `WITH inserted AS (
+         INSERT INTO records (tenant_id, app_id, record_no, data, schema_version, created_by, updated_by)
+         SELECT $1, $2, g, jsonb_build_object($3::text, '観測キーワード ' || g), 1, $4, $4
+         FROM generate_series(1, 1200) AS g
+         RETURNING id, data
+       )
+       INSERT INTO record_events (tenant_id, app_id, event_id, record_id, record_revision, schema_version, actor_id, source, kind, changes, snapshot_data)
+       SELECT $1, $2, gen_random_uuid(), id, 1, 1, $4, 'api', 'created', '[]'::jsonb, data FROM inserted`,
       [ctx.admin.tenantId, app.id, name.fieldId, ctx.admin.userId]);
   } finally {
     await bulk.end();

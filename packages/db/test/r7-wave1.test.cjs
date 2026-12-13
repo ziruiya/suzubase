@@ -234,10 +234,19 @@ test('W1-07 traversal over 10001 matches stops at the 10000 print cap', async ()
   try {
     const { rows: [appRow] } = await db.query(
       'SELECT published_schema_version FROM apps WHERE tenant_id=$1 AND id=$2', [owner.tenantId, app.id]);
+    // History-consistent seeding (the P3-C backfill fixture convention):
+    // bulk rows bypass the API, so their 'created' history events are
+    // inserted with them -- the audit tool samples formal-population
+    // records against their events (B2B-P3-4 root cause, 2026-12-13).
     await db.query(
-      `INSERT INTO records (tenant_id, app_id, id, record_no, data, schema_version, revision, status, created_by, updated_by)
-       SELECT $1, $2, gen_random_uuid(), n, jsonb_build_object($3::text, 'SeedPrint'), $4, 1, 'active', $5, $5
-       FROM generate_series(1, 10001) AS n`,
+      `WITH inserted AS (
+         INSERT INTO records (tenant_id, app_id, id, record_no, data, schema_version, revision, status, created_by, updated_by)
+         SELECT $1, $2, gen_random_uuid(), n, jsonb_build_object($3::text, 'SeedPrint'), $4, 1, 'active', $5, $5
+         FROM generate_series(1, 10001) AS n
+         RETURNING id, data
+       )
+       INSERT INTO record_events (tenant_id, app_id, event_id, record_id, record_revision, schema_version, actor_id, source, kind, changes, snapshot_data)
+       SELECT $1, $2, gen_random_uuid(), id, 1, $4, $5, 'api', 'created', '[]'::jsonb, data FROM inserted`,
       [owner.tenantId, app.id, tag.fieldId, appRow.published_schema_version, owner.userId]);
     await db.query(
       `INSERT INTO record_search_values (tenant_id, app_id, record_id, field_id, kind, value)
