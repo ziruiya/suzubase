@@ -105,3 +105,17 @@ export class LocalStorageAdapter implements StorageAdapter {
 export function peopleAttachmentKey(tenantId: string, userId: string, fileId: string) {
   return [tenantId, userId, fileId, 3].join('/').toLowerCase();
 }
+
+/**
+ * Mail-domain storage keys (J4): attachment bytes ride segment 4 scoped
+ * by the mail application id; the raw MIME of a message rides segment 5
+ * under the message id. Segments 1 (app), 2 (space) and 3 (people) are
+ * taken, so the mail namespaces can never collide with them.
+ */
+export function mailAttachmentKey(tenantId: string, applicationId: string, fileId: string) {
+  return [tenantId, applicationId, fileId, 4].join('/').toLowerCase();
+}
+
+export function mailRawKey(tenantId: string, applicationId: string, messageId: string) {
+  return [tenantId, applicationId, messageId, 5].join('/').toLowerCase();
+}

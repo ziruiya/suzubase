@@ -267,7 +267,7 @@ export class RecordService {
   async persistCreate(
     tx: TenantTransaction, context: TenantContext, appId: string, input: RecordData,
     { app, access, fields }: Awaited<ReturnType<AppSchemaService['writable']>>,
-    source: 'api' | 'import', key?: string, causation?: EventCausation, categoryIds?: string[],
+    source: 'api' | 'import' | 'mail', key?: string, causation?: EventCausation, categoryIds?: string[],
     prevalidatedFileIds?: ReadonlySet<string>,
   ) {
     const schemaVersion = app.publishedSchemaVersion;

@@ -45,6 +45,7 @@ import { searchTokenHttp } from './search-tokens';
 import { pushHttp } from './push';
 import { peopleHttp } from './people';
 import { publicFormsHttp } from './public-forms';
+import { mailSharingHttp } from './mail-sharing';
 import { aggregateQueryInput, chartInput } from './chart-input';
 
 const id = identifier;
@@ -1539,6 +1540,94 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     post: { binaryBody: true, query: publicFormsHttp.uploadQuery, reply: publicFormsHttp.uploadReply, status: 201, description: 'J2: stage one attachment for a public form (Turnstile header x-turnstile-token required, fail-closed). The file stays in quarantine until a reviewer imports the submission.' } },
   '/public/forms/{token}/submissions': {
     post: { body: publicFormsHttp.submissionBody, reply: publicFormsHttp.submitReply, status: 201, description: 'J2: submit to a public form (Turnstile header x-turnstile-token required, fail-closed). The submission lands in the quarantine inbox as pending; it never becomes a record directly.' } },
+  '/mail/settings': {
+    get: { reply: mailSharingHttp.settingsView, description: 'J4: tenant mail settings (notification switch, trash retention, storage cap, address book designation). Tenant administrators only, behind the j4-mail-sharing gate.' },
+    put: { body: mailSharingHttp.settingsInput, reply: mailSharingHttp.settingsView, description: 'J4: update the tenant mail settings; audited as mail.settings.updated.' } },
+  '/mail/address-book': {
+    get: { query: mailSharingHttp.addressBookQuery, reply: mailSharingHttp.addressBookList, description: 'J4: search the designated address book application (name + email fields) for compose completion.' } },
+  '/mail/applications': {
+    get: { reply: mailSharingHttp.applicationList, description: 'J4: mail applications the caller can view (level bitmask view=1).' },
+    post: { body: mailSharingHttp.applicationInput, reply: mailSharingHttp.applicationView, status: 201, description: 'J4: create a mail application with its four system folders. Tenant administrators only.' } },
+  '/mail/applications/{applicationId}': {
+    put: { body: mailSharingHttp.applicationInput, reply: mailSharingHttp.applicationView, description: 'J4: update a mail application (edit level).' },
+    delete: { reply: mailSharingHttp.okView, description: 'J4: delete a mail application with all accounts, threads, messages and stored bytes (delete level).' } },
+  '/mail/applications/{applicationId}/accounts': {
+    get: { reply: mailSharingHttp.accountList, description: 'J4: mail accounts of one application. Passwords are never returned, only configured flags.' },
+    post: { body: mailSharingHttp.accountInput, reply: mailSharingHttp.accountView, status: 201, description: 'J4: register an existing mailbox (IMAP + SMTP). The password is stored only as gcm1 ciphertext (edit level).' } },
+  '/mail/applications/{applicationId}/accounts/{accountId}': {
+    put: { body: mailSharingHttp.accountInput, reply: mailSharingHttp.accountView, description: 'J4: update a mail account; password fields are write-only and optional (edit level).' },
+    delete: { reply: mailSharingHttp.okView, description: 'J4: delete a mail account with its pulled messages (delete level).' } },
+  '/mail/applications/{applicationId}/accounts/{accountId}/test': {
+    post: { reply: mailSharingHttp.testView, description: 'J4: connection test -- IMAP login and SMTP verify against the account servers.' } },
+  '/mail/applications/{applicationId}/folders': {
+    get: { reply: mailSharingHttp.folderList, description: 'J4: folders of one mail application with thread counts.' },
+    post: { body: mailSharingHttp.folderInput, reply: mailSharingHttp.folderView, status: 201, description: 'J4: create a custom folder (edit level).' } },
+  '/mail/applications/{applicationId}/folders/{folderId}': {
+    put: { body: mailSharingHttp.folderInput, reply: mailSharingHttp.folderView, description: 'J4: rename a folder (edit level).' },
+    delete: { reply: mailSharingHttp.okView, description: 'J4: delete a custom folder; its threads move to the inbox (delete level). System folders cannot be deleted.' } },
+  '/mail/applications/{applicationId}/item-defs': {
+    get: { reply: mailSharingHttp.itemDefList, description: 'J4: mail item definitions (text / choice / member) of one application.' },
+    post: { body: mailSharingHttp.itemDefInput, reply: mailSharingHttp.itemDefView, status: 201, description: 'J4: create a mail item definition (edit level).' } },
+  '/mail/applications/{applicationId}/item-defs/{itemDefId}': {
+    put: { body: mailSharingHttp.itemDefInput, reply: mailSharingHttp.itemDefView, description: 'J4: update a mail item definition (edit level).' },
+    delete: { reply: mailSharingHttp.okView, description: 'J4: delete a mail item definition (delete level).' } },
+  '/mail/applications/{applicationId}/sort-rules': {
+    get: { reply: mailSharingHttp.sortRuleList, description: 'J4: automatic sort rules of one application.' },
+    post: { body: mailSharingHttp.sortRuleInput, reply: mailSharingHttp.sortRuleView, status: 201, description: 'J4: create a sort rule (from/to/subject/body conditions; folder/status/assignee/item actions) (edit level).' } },
+  '/mail/applications/{applicationId}/sort-rules/{ruleId}': {
+    put: { body: mailSharingHttp.sortRuleInput, reply: mailSharingHttp.sortRuleView, description: 'J4: update a sort rule (edit level).' },
+    delete: { reply: mailSharingHttp.okView, description: 'J4: delete a sort rule (delete level).' } },
+  '/mail/applications/{applicationId}/grants': {
+    get: { reply: mailSharingHttp.grantList, description: 'J4: per-application level grants (user/group bitmask). Tenant administrators only.' },
+    post: { body: mailSharingHttp.grantInput, reply: mailSharingHttp.grantView, status: 201, description: 'J4: upsert a level grant (view=1/edit=2/delete=4/send=8). Tenant administrators only.' } },
+  '/mail/applications/{applicationId}/grants/{grantId}': {
+    delete: { reply: mailSharingHttp.okView, description: 'J4: delete a level grant. Tenant administrators only.' } },
+  '/mail/applications/{applicationId}/signatures/{accountId}': {
+    get: { reply: mailSharingHttp.signatureView, description: 'J4: the caller signature for one account.' },
+    put: { body: mailSharingHttp.signatureInput, reply: mailSharingHttp.signatureView, description: 'J4: save the caller signature for one account.' } },
+  '/mail/applications/{applicationId}/threads': {
+    get: { query: mailSharingHttp.threadListQuery, reply: mailSharingHttp.threadList, description: 'J4: thread list of one mail application (folder/account/status/search filters, cursor paging).' } },
+  '/mail/applications/{applicationId}/threads/{threadId}': {
+    get: { reply: mailSharingHttp.threadDetailView, description: 'J4: one thread with all of its messages and attachment metadata.' },
+    patch: { body: mailSharingHttp.threadPatchInput, reply: mailSharingHttp.threadView, description: 'J4: update thread processing fields (status/assignee/confirmer/urgency/warning/memo/folder/item values) (edit level). Assignment changes notify the member.' } },
+  '/mail/applications/{applicationId}/threads/bulk': {
+    post: { body: mailSharingHttp.bulkInput, reply: mailSharingHttp.threadList, description: 'J4: bulk-update threads (status/assignee/folder) (edit level).' } },
+  '/mail/applications/{applicationId}/threads/trash': {
+    post: { body: mailSharingHttp.bulkInput, reply: mailSharingHttp.okView, description: 'J4: move threads to the trash folder (delete level). Purged by the worker after the retention.' } },
+  '/mail/applications/{applicationId}/threads/restore': {
+    post: { body: mailSharingHttp.bulkInput, reply: mailSharingHttp.okView, description: 'J4: restore threads from trash to the inbox (edit level).' } },
+  '/mail/applications/{applicationId}/drafts': {
+    post: { body: mailSharingHttp.composeInput, reply: mailSharingHttp.messageView, status: 201, description: 'J4: save a draft message (send level).' } },
+  '/mail/applications/{applicationId}/drafts/{messageId}': {
+    put: { body: mailSharingHttp.composeInput, reply: mailSharingHttp.messageView, description: 'J4: replace a draft message (send level).' },
+    delete: { reply: mailSharingHttp.okView, description: 'J4: delete a draft message and its attachment bytes (delete level).' } },
+  '/mail/applications/{applicationId}/drafts/{messageId}/attachments': {
+    post: { binaryBody: true, query: z.strictObject({ name: z.string(), type: z.string() }), reply: mailSharingHttp.messageFileView, status: 201, description: 'J4: stage one attachment onto a draft message (raw binary body) (send level).' } },
+  '/mail/applications/{applicationId}/messages/send': {
+    post: { body: mailSharingHttp.composeInput, reply: mailSharingHttp.messageView, status: 201, description: 'J4: send a message through the account own SMTP server (never the platform relay); failures land in mail_send_failures with the account id (send level).' } },
+  '/mail/applications/{applicationId}/messages/{messageId}/reply': {
+    post: { body: mailSharingHttp.composeInput, reply: mailSharingHttp.messageView, status: 201, description: 'J4: reply to (or forward / resend) a message in its thread through the account SMTP server (send level).' } },
+  '/mail/applications/{applicationId}/files/{fileId}': {
+    get: { download: ['application/octet-stream'], description: 'J4: download one mail attachment (view level).' },
+    delete: { reply: mailSharingHttp.okView, description: 'J4: delete one mail attachment (bytes removed, row tombstoned) when the application allows it (delete level).' } },
+  '/mail/applications/{applicationId}/export.csv': {
+    get: { query: mailSharingHttp.threadListQuery, download: ['text/csv'], description: 'J4: CSV export of the thread processing list (max 10000 rows) (view level).' } },
+  '/mail/applications/{applicationId}/pull-logs': {
+    get: { query: mailSharingHttp.pullLogQuery, reply: mailSharingHttp.pullLogList, description: 'J4: pull log of one application (oversize skips, errors, info).' } },
+  '/mail/applications/{applicationId}/transfer-configs': {
+    get: { reply: mailSharingHttp.transferConfigList, description: 'J4: transfer configurations of one mail application (up to two targets each).' },
+    post: { body: mailSharingHttp.transferConfigInput, reply: mailSharingHttp.transferConfigView, status: 201, description: 'J4: create a transfer configuration; automatic conditions reuse the sort-rule condition shape in up to two groups (edit level).' } },
+  '/mail/applications/{applicationId}/transfer-configs/{configId}': {
+    put: { body: mailSharingHttp.transferConfigInput, reply: mailSharingHttp.transferConfigView, description: 'J4: update a transfer configuration (edit level).' },
+    delete: { reply: mailSharingHttp.okView, description: 'J4: delete a transfer configuration (delete level).' } },
+  '/mail/applications/{applicationId}/transfers': {
+    post: { body: mailSharingHttp.manualTransferInput, reply: mailSharingHttp.transferResult, status: 201, description: 'J4: manually transfer one message into up to two target applications (records created with source mail); per-target results are logged (edit level).' } },
+  '/mail/applications/{applicationId}/transfer-logs': {
+    get: { query: z.strictObject({ messageId: identifier.optional() }), reply: mailSharingHttp.transferLogList, description: 'J4: transfer execution log (succeeded/failed) of one mail application.' } },
+  '/mail/transfer-logs/{logId}/retry': {
+    post: { reply: mailSharingHttp.transferResult, status: 201, description: 'J4: retry a failed transfer from its frozen request snapshot (edit level on the mail application).' } },
+  '/records/{recordId}/mail': {
+    get: { query: mailSharingHttp.recordMailQuery, reply: mailSharingHttp.recordMailList, description: 'J4: mails transferred into one record (record detail panel); entries the caller cannot view in the mail application are hidden.' } },
 };
 
 function schema(value: z.ZodType, io: 'input' | 'output' = 'output'): SchemaObject {

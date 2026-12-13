@@ -15,7 +15,7 @@ function templateFieldIds(text: string | undefined) {
 }
 
 type Event = {
-  source: 'api' | 'import';
+  source: 'api' | 'import' | 'mail';
   trigger: 'created' | 'updated' | 'workflow-action' | 'comment-created';
   schemaVersion: number;
   workflowActionId?: string;

@@ -16,7 +16,7 @@ export async function writeRecordEvent(
   record: RecordResponse,
   kind: 'created' | 'updated' | 'lookup-refetched' | 'deleted' | 'restored' | 'schema-migrated' | 'workflow-action' | 'workflow-reassigned' | 'WORKFLOW_REPAIR' | 'workflow-pool' | 'comment-created' | 'comment-deleted',
   changes: FieldChange[],
-  source: 'api' | 'import' | 'migration' = 'api',
+  source: 'api' | 'import' | 'migration' | 'mail' = 'api',
   object?: { type: 'comment'; id: string },
   causation?: EventCausation,
   restoredFromRevision?: number,

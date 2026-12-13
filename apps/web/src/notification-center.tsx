@@ -7,7 +7,7 @@ type Notice = {
   appName: string;
   title: string;
   body: string;
-  sourceType: 'RECORD' | 'SYSTEM' | 'SPACE' | 'PEOPLE';
+  sourceType: 'RECORD' | 'SYSTEM' | 'SPACE' | 'PEOPLE' | 'MAIL';
   payload?: { kind?: string; postId?: string; conversationId?: string; actorUserId?: string; authorUserId?: string };
   ruleKey: string;
   createdAt: string;
@@ -30,7 +30,7 @@ const FIXED_NOTICE_BODIES: Record<string, MessageKey> = {
 };
 
 export function localizeNoticeText(
-  notice: { sourceType?: 'RECORD' | 'SYSTEM' | 'SPACE' | 'PEOPLE' | null; ruleKey?: string | null; appName?: string | null; title: string; body: string },
+  notice: { sourceType?: 'RECORD' | 'SYSTEM' | 'SPACE' | 'PEOPLE' | 'MAIL' | null; ruleKey?: string | null; appName?: string | null; title: string; body: string },
   t: Translate,
 ): { title: string; body: string } {
   if (notice.sourceType !== 'SYSTEM') {

@@ -1387,7 +1387,7 @@ export const portalAuditEvents = pgTable('portal_audit_events', {
 export const notifications = pgTable('notifications', {
   tenantId: tenantId(),
   id: uuid().notNull().defaultRandom(),
-  sourceType: text('source_type').$type<'RECORD' | 'SYSTEM' | 'SPACE' | 'PEOPLE'>().notNull().default('RECORD'),
+  sourceType: text('source_type').$type<'RECORD' | 'SYSTEM' | 'SPACE' | 'PEOPLE' | 'MAIL'>().notNull().default('RECORD'),
   appId: uuid('app_id'),
   recordId: uuid('record_id'),
   eventId: uuid('event_id'),
@@ -2628,6 +2628,8 @@ export const mailSendFailures = pgTable('mail_send_failures', {
   tenantId: tenantId(),
   id: uuid().notNull().defaultRandom(),
   notificationId: uuid('notification_id'),
+  // J4 (migration 0119): failures of mail-account sends name the account.
+  accountId: uuid('account_id'),
   recipient: text().notNull(),
   attemptedAt: time('attempted_at').notNull().defaultNow(),
   server: text().notNull(),
@@ -3954,4 +3956,312 @@ export const publicFormFileBindings = pgTable('public_form_file_bindings', {
   foreignKey({ columns: [t.tenantId, t.appId, t.fileId], foreignColumns: [files.tenantId, files.appId, files.id] }).onDelete('cascade'),
   foreignKey({ columns: [t.tenantId, t.formId], foreignColumns: [publicForms.tenantId, publicForms.id] }).onDelete('cascade'),
   foreignKey({ columns: [t.tenantId, t.submissionId], foreignColumns: [publicFormSubmissions.tenantId, publicFormSubmissions.id] }).onDelete('cascade'),
+]);
+
+// ---------------------------------------------------------------------------
+// J4 (X-O1 mail sharing, brief J4-CONSTRUCTION-BRIEF-20261213, migrations
+// 0118-0120): the shared-inbox surface over mailboxes the tenant already
+// owns elsewhere. Mail is pulled read-only over IMAP into mail_messages
+// (grouped into mail_threads), processed cooperatively (status /
+// assignee / confirmer / memo / urgency / warning / item values /
+// folders / sort rules), answered through each account's own SMTP
+// settings, and transferred into records (source 'mail'). Mailbox
+// hosting itself is NOT here: mailboxes, Webmail and mailbox rental are
+// SuzuMail's domain -- zero sync, zero interface (docs/mail-sharing.md).
+//
+// Attachment bytes ride the shared attachment storage (mailAttachmentKey,
+// version segment 4) and the raw MIME rides segment 5; mail_message_files
+// is the mail domain's own file record (the space_files precedent: the
+// app-domain files table is keyed by (tenant, app, id) and cannot hold
+// mail-domain objects, whose owner is a mail application).
+// ---------------------------------------------------------------------------
+
+export type MailAddress = { address: string; name?: string };
+export type MailItemValue = string | string[] | null;
+export type MailSortClause = { field: 'from' | 'to' | 'subject' | 'body'; op: 'contains' | 'equals'; value: string };
+export type MailSortConditions = { match: 'all' | 'any'; clauses: MailSortClause[] };
+export type MailSortActions = {
+  folderId?: string; status?: string; assigneeUserId?: string;
+  itemValues?: Record<string, MailItemValue>;
+};
+export type MailTransferFieldMapping = {
+  source: 'receivedAt' | 'subject' | 'from' | 'to' | 'cc' | 'body' | 'attachments' | 'mailUrl';
+  targetFieldId: string;
+}[];
+export type MailTransferTarget = { appId: string; fieldMapping: MailTransferFieldMapping };
+
+export const mailApplications = pgTable('mail_applications', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  name: text().notNull(),
+  description: text().notNull().default(''),
+  sort: integer().notNull().default(0),
+  customStatuses: jsonb('custom_statuses').$type<string[]>().notNull().default([]),
+  htmlAllowed: boolean('html_allowed').notNull().default(true),
+  attachmentsAllowed: boolean('attachments_allowed').notNull().default(true),
+  keepAttachments: boolean('keep_attachments').notNull().default(true),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+]);
+
+export const mailAccounts = pgTable('mail_accounts', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  applicationId: uuid('application_id').notNull(),
+  address: text().notNull(),
+  displayName: text('display_name').notNull().default(''),
+  imapHost: text('imap_host').notNull(),
+  imapPort: integer('imap_port').notNull(),
+  imapEncryption: text('imap_encryption').$type<'ssl' | 'starttls' | 'plain'>().notNull().default('ssl'),
+  imapAuthUser: text('imap_auth_user').notNull(),
+  smtpHost: text('smtp_host').notNull(),
+  smtpPort: integer('smtp_port').notNull(),
+  smtpEncryption: text('smtp_encryption').$type<'ssl' | 'starttls' | 'plain'>().notNull().default('starttls'),
+  smtpAuthUser: text('smtp_auth_user').notNull(),
+  // gcm1 ciphertext only (the platform credential channel shared with
+  // webhook secrets and tenant_mail_configs). The SMTP password falls
+  // back to the IMAP password while smtpCredentialCipher is null (the
+  // "same password" single-field shape of the brief).
+  imapCredentialCipher: text('imap_credential_cipher').notNull(),
+  smtpCredentialCipher: text('smtp_credential_cipher'),
+  lastUid: bigint('last_uid', { mode: 'bigint' }).notNull().default(0n),
+  uidValidity: text('uid_validity'),
+  lastPullAt: time('last_pull_at'),
+  lastPullStatus: text('last_pull_status').$type<'ok' | 'auth' | 'connection' | 'tls' | 'other'>(),
+  failStreak: integer('fail_streak').notNull().default(0),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.applicationId], foreignColumns: [mailApplications.tenantId, mailApplications.id] }).onDelete('cascade'),
+  index('mail_accounts_application_idx').on(t.tenantId, t.applicationId),
+]);
+
+export const mailFolders = pgTable('mail_folders', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  applicationId: uuid('application_id').notNull(),
+  kind: text().$type<'system' | 'custom'>().notNull(),
+  systemKey: text('system_key').$type<'inbox' | 'sent' | 'drafts' | 'trash'>(),
+  name: text().notNull(),
+  sort: integer().notNull().default(0),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.applicationId], foreignColumns: [mailApplications.tenantId, mailApplications.id] }).onDelete('cascade'),
+  unique('mail_folders_system_unique').on(t.tenantId, t.applicationId, t.systemKey),
+  index('mail_folders_application_idx').on(t.tenantId, t.applicationId, t.sort),
+]);
+
+export const mailThreads = pgTable('mail_threads', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  applicationId: uuid('application_id').notNull(),
+  accountId: uuid('account_id').notNull(),
+  folderId: uuid('folder_id').notNull(),
+  subject: text().notNull().default(''),
+  subjectNormalized: text('subject_normalized').notNull().default(''),
+  status: text().notNull().default('unprocessed'),
+  assigneeUserId: uuid('assignee_user_id'),
+  confirmerUserId: uuid('confirmer_user_id'),
+  urgency: integer().notNull().default(2),
+  warningAt: time('warning_at'),
+  memo: text().notNull().default(''),
+  itemValues: jsonb('item_values').$type<Record<string, MailItemValue>>().notNull().default({}),
+  firstAt: time('first_at').notNull().defaultNow(),
+  lastAt: time('last_at').notNull().defaultNow(),
+  messageCount: integer('message_count').notNull().default(0),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.applicationId], foreignColumns: [mailApplications.tenantId, mailApplications.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.accountId], foreignColumns: [mailAccounts.tenantId, mailAccounts.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.folderId], foreignColumns: [mailFolders.tenantId, mailFolders.id] }),
+  check('mail_threads_urgency_check', sql`${t.urgency} IN (1, 2, 3)`),
+  index('mail_threads_list_idx').on(t.tenantId, t.applicationId, t.folderId, t.lastAt.desc(), t.id.desc()),
+  index('mail_threads_status_idx').on(t.tenantId, t.applicationId, t.status),
+]);
+
+export const mailMessages = pgTable('mail_messages', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  threadId: uuid('thread_id').notNull(),
+  accountId: uuid('account_id').notNull(),
+  direction: text().$type<'in' | 'out' | 'draft'>().notNull(),
+  uid: bigint('uid', { mode: 'bigint' }),
+  messageId: text('message_id'),
+  inReplyTo: text('in_reply_to'),
+  references: text('references'),
+  fromAddr: jsonb('from_addr').$type<MailAddress>().notNull(),
+  toAddrs: jsonb('to_addrs').$type<MailAddress[]>().notNull().default([]),
+  ccAddrs: jsonb('cc_addrs').$type<MailAddress[]>().notNull().default([]),
+  subject: text().notNull().default(''),
+  bodyText: text('body_text').notNull().default(''),
+  bodyHtml: text('body_html'),
+  rawRef: text('raw_ref'),
+  sentAt: time('sent_at'),
+  receivedAt: time('received_at'),
+  createdBy: uuid('created_by'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.threadId], foreignColumns: [mailThreads.tenantId, mailThreads.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.accountId], foreignColumns: [mailAccounts.tenantId, mailAccounts.id] }).onDelete('cascade'),
+  uniqueIndex('mail_messages_account_uid_unique').on(t.tenantId, t.accountId, t.uid)
+    .where(sql`${t.uid} IS NOT NULL`),
+  index('mail_messages_thread_idx').on(t.tenantId, t.threadId, t.createdAt),
+  index('mail_messages_message_id_idx').on(t.tenantId, t.messageId),
+]);
+
+export const mailMessageFiles = pgTable('mail_message_files', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  messageId: uuid('message_id').notNull(),
+  name: text().notNull(),
+  contentType: text('content_type').notNull(),
+  bytes: integer().notNull(),
+  sha256: text(),
+  state: text().$type<'READY' | 'DELETED'>().notNull().default('READY'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  deletedAt: time('deleted_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.messageId], foreignColumns: [mailMessages.tenantId, mailMessages.id] }).onDelete('cascade'),
+  index('mail_message_files_message_idx').on(t.tenantId, t.messageId),
+]);
+
+export const mailItemDefs = pgTable('mail_item_defs', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  applicationId: uuid('application_id').notNull(),
+  name: text().notNull(),
+  type: text().$type<'text' | 'choice' | 'member'>().notNull(),
+  options: jsonb().$type<string[]>().notNull().default([]),
+  sort: integer().notNull().default(0),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.applicationId], foreignColumns: [mailApplications.tenantId, mailApplications.id] }).onDelete('cascade'),
+  index('mail_item_defs_application_idx').on(t.tenantId, t.applicationId, t.sort),
+]);
+
+export const mailSortRules = pgTable('mail_sort_rules', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  applicationId: uuid('application_id').notNull(),
+  conditions: jsonb().$type<MailSortConditions>().notNull(),
+  actions: jsonb().$type<MailSortActions>().notNull(),
+  enabled: boolean().notNull().default(true),
+  sort: integer().notNull().default(0),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.applicationId], foreignColumns: [mailApplications.tenantId, mailApplications.id] }).onDelete('cascade'),
+  index('mail_sort_rules_application_idx').on(t.tenantId, t.applicationId, t.sort),
+]);
+
+export const mailSignatures = pgTable('mail_signatures', {
+  tenantId: tenantId(),
+  userId: uuid('user_id').notNull(),
+  accountId: uuid('account_id').notNull(),
+  body: text().notNull().default(''),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.userId, t.accountId] }),
+  foreignKey({ columns: [t.tenantId, t.accountId], foreignColumns: [mailAccounts.tenantId, mailAccounts.id] }).onDelete('cascade'),
+]);
+
+export const mailSettings = pgTable('mail_settings', {
+  tenantId: tenantId(),
+  mailNotificationEnabled: boolean('mail_notification_enabled').notNull().default(true),
+  trashRetentionDays: integer('trash_retention_days').notNull().default(30),
+  storageCap: integer('storage_cap').notNull().default(100000),
+  addressBookAppId: uuid('address_book_app_id'),
+  addressBookNameFieldId: text('address_book_name_field_id'),
+  addressBookEmailFieldId: text('address_book_email_field_id'),
+  updatedBy: uuid('updated_by'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId] }),
+  check('mail_settings_trash_retention_check', sql`${t.trashRetentionDays} >= 0`),
+  check('mail_settings_storage_cap_check', sql`${t.storageCap} > 0`),
+]);
+
+export const mailApplicationGrants = pgTable('mail_application_grants', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  applicationId: uuid('application_id').notNull(),
+  subjectType: text('subject_type').$type<'user' | 'group'>().notNull(),
+  subjectId: uuid('subject_id').notNull(),
+  level: integer().notNull().default(0),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.applicationId], foreignColumns: [mailApplications.tenantId, mailApplications.id] }).onDelete('cascade'),
+  unique('mail_application_grants_subject_unique').on(t.tenantId, t.applicationId, t.subjectType, t.subjectId),
+  check('mail_application_grants_level_check', sql`${t.level} >= 0 AND ${t.level} <= 15`),
+]);
+
+export const mailPullLogs = pgTable('mail_pull_logs', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  accountId: uuid('account_id').notNull(),
+  kind: text().$type<'oversize' | 'error' | 'info'>().notNull(),
+  uid: bigint('uid', { mode: 'bigint' }),
+  size: bigint('size', { mode: 'bigint' }),
+  reason: text().notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.accountId], foreignColumns: [mailAccounts.tenantId, mailAccounts.id] }).onDelete('cascade'),
+  index('mail_pull_logs_account_idx').on(t.tenantId, t.accountId, t.createdAt.desc()),
+]);
+
+export const mailTransferConfigs = pgTable('mail_transfer_configs', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  applicationId: uuid('application_id').notNull(),
+  targets: jsonb().$type<MailTransferTarget[]>().notNull(),
+  conditions: jsonb().$type<{ groups: MailSortConditions[] } | null>(),
+  ownerUserId: uuid('owner_user_id').notNull(),
+  enabled: boolean().notNull().default(true),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.applicationId], foreignColumns: [mailApplications.tenantId, mailApplications.id] }).onDelete('cascade'),
+  index('mail_transfer_configs_application_idx').on(t.tenantId, t.applicationId),
+]);
+
+export const mailTransferLogs = pgTable('mail_transfer_logs', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  configId: uuid('config_id'),
+  messageId: uuid('message_id').notNull(),
+  targetAppId: uuid('target_app_id').notNull(),
+  recordId: uuid('record_id'),
+  status: text().$type<'succeeded' | 'failed'>().notNull(),
+  error: text(),
+  kind: text().$type<'manual' | 'auto'>().notNull().default('manual'),
+  request: jsonb().$type<{ fieldMapping: MailTransferFieldMapping } | null>(),
+  actorUserId: uuid('actor_user_id').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.configId], foreignColumns: [mailTransferConfigs.tenantId, mailTransferConfigs.id] }).onDelete('set null'),
+  foreignKey({ columns: [t.tenantId, t.messageId], foreignColumns: [mailMessages.tenantId, mailMessages.id] }).onDelete('cascade'),
+  index('mail_transfer_logs_message_idx').on(t.tenantId, t.messageId, t.createdAt.desc()),
+  index('mail_transfer_logs_config_idx').on(t.tenantId, t.configId, t.createdAt.desc()),
 ]);
