@@ -1,0 +1,29 @@
+candidate: 6cc5c78764c48691dee37253db9e5fa628008a15 | narrow rerun: r5-search | started: 2026-12-13T16:29:26Z
+✔ R5-01 field and comment hits, filters, app scoping and both sort orders (6006.656125ms)
+✔ R5-02 hard gates 1-2: invisible-field hits never surface; mixed hits show visible snippets only (4667.114718ms)
+✔ R5-03 hard gates 3-4: private space boundary applies at query time across moves, without rebuild (4075.399917ms)
+✔ R5-04 hard gate 5: ACL revocation after indexing removes results without any index change (3974.879539ms)
+✔ R5-05 hard gate 6: deleted records and comments vanish immediately (authoritative state), before index sync (4014.98886ms)
+✔ R5-06 hard gate 7: fifty unauthorized candidates ahead do not starve visible results or the exact count (13361.0034ms)
+✔ R5-07 hard gates 8-9: rebuild never resurrects deletes, catches up new writes; tenants are isolated (8839.657056ms)
+✔ R5-08 extension: field deletion defeats stale index entries at query time; status exposes M-05 metrics (5362.784361ms)
+✔ R5-09 P0-01: a late-committing outbox event is never skipped (incremental, initial build, rebuild) (11598.025798ms)
+✔ R5-10 P1-01: exact count on every cursor page including past-the-end; keyset walk visits each record once (23899.529502ms)
+✔ R5-11 P1-02: one search reads one snapshot -- a mid-search revocation cannot mix authorization views (4390.032023ms)
+✔ R5-12 cursor binding (M-02): foreign or garbage cursors are rejected; a scope change invalidates paging (14101.246909ms)
+✔ R5-13 P1-01 (final gate): concurrent rebuild requests -- exactly one 200, one 409, audit belongs to the winner (5837.032099ms)
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (15587.099265ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 13
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 126026.833429
+
+✖ failing tests:
+
+test at packages/db/test/r5-search.test.cjs:614:1
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (15587.099265ms)
+  [TimeoutError: The operation was aborted due to timeout]

@@ -1,0 +1,38 @@
+candidate: 6cc5c78764c48691dee37253db9e5fa628008a15 | narrow rerun: j1-form-variants | started: 2026-12-13T16:28:06Z
+✔ J1 gate: deferred hides the definition API and leaves runtime untouched (C7) (5364.929569ms)
+✔ J1 definitions: save-time validation refuses unknown fields and missing required fields (C2, C3) (5416.284337ms)
+✖ J1 lifecycle: draft variants are inert until publish; resolution, priority and fallback (C1, C4, C10) (5733.942362ms)
+✔ J1 group subjects resolve through membership (C4) (4820.338756ms)
+✔ J1 enforcement: writes outside the resolved variant are refused, stored values preserved (C5) (6005.28719ms)
+✔ J1 gate round-trip: deferred hides variants without deleting them (C7) (4355.652267ms)
+✔ J1 regression: an app without variants keeps the exact standard payload (C8) (3533.657362ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 6
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 35452.037171
+
+✖ failing tests:
+
+test at packages/db/test/j1-form-variants.test.cjs:134:1
+✖ J1 lifecycle: draft variants are inert until publish; resolution, priority and fallback (C1, C4, C10) (5733.942362ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + '45144d4f-fc8b-46a3-831a-b27130f8971b'
+  - 'd3f5ba35-828f-4e6e-b43f-00ef65a4dabf'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/packages/db/test/j1-form-variants.test.cjs:179:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '45144d4f-fc8b-46a3-831a-b27130f8971b',
+    expected: 'd3f5ba35-828f-4e6e-b43f-00ef65a4dabf',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

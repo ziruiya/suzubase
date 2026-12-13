@@ -1,0 +1,17 @@
+candidate: 6cc5c78764c48691dee37253db9e5fa628008a15 | rerun: r5b (fresh stack, API+worker+test all ATTACHMENT_DIRECTORY unset, worker up) | started: 2026-12-13T16:15:10Z
+✔ R5B-01 pdf/docx/xlsx/pptx/txt bodies become searchable with file-name sources (10018.106509ms)
+✔ R5B-02 unsupported and corrupt files fail explicitly and never block other files (6847.596499ms)
+✔ R5B-03 field ACL hides attachment sources, hits and counts (7026.529281ms)
+✔ R5B-04 unlink hides instantly; content replacement swaps the searchable version (7453.951059ms)
+✔ R5B-05 pipeline size cap is explicit and attachments survive an index rebuild (6387.05868ms)
+✔ R5B-06 subtable attachment bodies are searchable through the table field (5057.821143ms)
+✔ R5B-07 claim generations: one winner per version, stale reclaim, late commit discarded (9168.062552ms)
+✔ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (16318.613661ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 70497.98841

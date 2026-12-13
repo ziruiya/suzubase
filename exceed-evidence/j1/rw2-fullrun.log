@@ -1,0 +1,27 @@
+J1RW2 START candidate=6cc5c78764c48691dee37253db9e5fa628008a15 at 2026-12-13T16:24:47Z
+118
+API health: {"status":"ok","database":"connected"}
+STACK-UP DONE (no worker, no stub)
+narrow j1-form-variants exit: 1
+narrow j1-form-variants-2 exit: 1
+narrow hygiene-rollup exit: 1
+narrow session-secret exit: 0
+narrow r5-search exit: 1
+narrow r6b exit: 1
+narrow r7-calendar exit: 0
+narrow j2-public-forms exit: 1
+narrow sample-guest exit: 1
+=== waiting for 18777 to free (max ~120 min) ===
+18777 free after 44 min
+=== browserup ===
+web: 200
+BROWSER-UP DONE
+browser exit: 1
+=== teardown (exact PID + cwd) ===
+port 3020 pid 3178037 (cwd=/root/dev/suzubase-xm1s) stopped
+port 5192 pid 3353227 (cwd=/root/dev/suzubase-xm1s/apps/web) stopped
+port 18777 pid 3353185 (cwd=/root/dev/suzubase-xm1s) stopped
+sbb4-pg removed
+SBB4 PORTS FREE (18777 may remain foreign-held)
+/opt/suzubase present, untouched
+J1RW2 DONE

@@ -1,0 +1,13 @@
+J1RW3 START candidate=6cc5c78764c48691dee37253db9e5fa628008a15 at 2026-12-13T18:14:24Z
+118
+API health: {"status":"ok","database":"connected"}
+STACK-UP DONE (no worker, no stub)
+web probe: 200
+DS4 file: test/browser/designer-ds4.test.cjs
+narrow browser exit: 0
+port 3020 pid 3554614 stopped
+port 5192 pid 3554749 stopped
+port 18777 pid 3554704 stopped
+sbb4-pg removed
+ALL SBB4 PORTS FREE
+J1RW3 DONE

@@ -54,3 +54,19 @@
 ## §5 证据索引（exceed-evidence/j1/）
 
 seg1-targeted5.log（定向终版）、seg3-browser8.log（browser 定向终版）、db-full.log、browser-full.log、audit-integrity.log、diag-*.log / align2-*.log（隔离与复证）、fullrun2.log（终验 runner 全程）、EFFICIENCY-LOG.md、CHECKPOINT-20261213-1930.md / -2015.md。
+
+## §6 返工追记（2026-12-14，窄幅返工：automation 写路径回归）
+
+- **Rebase**：候选 7b4948c → **669d23f**，叠到现行 main **4a09963**，零冲突（两侧改动面无文件重叠）；证据提交随行 931f6f7。迁移仍 118 条、0118 序号无冲突未 renumber（两次 stackup 读回均为 118）。
+- **构造点定位（§3 未定项的答案）**：生产接线无缺——Nest DI（main.ts / mcp.ts 的 providers 含 FeatureGateService）与 worker.ts:219 的手工构造均已由 J1 正确补线。缺参实例是 **db 测试在进程内自建的 automation 引擎**：9 个文件共 10 处 `buildEngine` 仍用 J1 之前的 5 参构造 `new RecordService(schema, authorization, new RecordQueryService(schema, authorization), new FileService(...), planner)`，第 6 参 external 与第 7 参 featureGates 均为 undefined；同处 `new AppSchemaService(authorization)` 亦缺其 gates 参。resolveFormVariant 在 persistCreate/persistUpdate 入口无条件先调 gates.isUsable → 任一 automation 记录写入即 TypeError。tsc 未拦住的原因：测试为 .cjs 直引 dist JS、无类型检查。
+- **修法（提交 6cc5c78，产品代码零改动）**：10 处构造统一补到 worker.ts 生产接线同口径——`new AppSchemaService(authorization, new FeatureGateService())`、共享 `new ExternalDataService(schema, authorization)`、RecordQueryService 补第 3 参、RecordService 补第 6/7 参。涉及文件：p3-b-actions、p3-closure、p3-c-date-relative、p3-d-wave3、r3-spaces（×2）、p3-d-automation-m1、p3-c-schedules、p3-d-webhooks、p3-c-scale-smoke（后四者为同型潜伏点，本轮未炸但同批补齐，即 §EFFICIENCY-LOG 教训 3 的正面执行）。Gate 语义在 automation 路径真实生效：引擎持有真实 FeatureGateService，变体解析实走 isUsable，不是可选链糊弄。**§1 C5 对 automation 的保留声明自此解除**（但见下新发现）。
+- **重验数字（候选 6cc5c78，证据 rw-*.log）**：
+  - 簇内 5 文件定向：48 测 46 过。真簇 10 件全过（P3-B A-1/A-3/C3×2、P3 closure C4、P3-D wave3 S-c/S-d/V-05/3c、R3-8）。
+  - **归因订正（对 §2/§3）**：原计入「同根因簇 12」的另 2 件——P3-C B1 与 P3-D wave3 item 4——实为基线项 P3-C / P3-D 被重复计数：其失败签名在原轮 diag 中即为 adoption 终局 LATE（非 FAILED/TypeError），且在 main 自身历轮全量失败清单中按同一测试名在册（B2B sbb34、ATF 合流、J2 合流日志可查）。机理：adoption 迟到判定以 run.started_at（DB 墙钟）对 fixture due_at（2026-12-10），真实日期越过宽限即恒 LATE——既有基线、与 J1 无关。真簇为 10 件、已全修。
+  - 对齐 3 项定性：**非同根因**。P4-T5/R5B/SG-B-21 的 diag 签名分别为包文件定位、附件索引、暂存绑定清理，属 ATTACHMENT_DIRECTORY 对齐条件族。正规配方复证（全新栈、API+worker+测试全程 unset ATTACHMENT_DIRECTORY、worker 在跑）：W3-04 5/5、P4-T5 2/2、R5B 8/8、SG-B-21 24/24 **全 PASS**（rw-align-*.log）。
+  - db 全量：908 测 890 过 18 败。已记账 12＝基线 5{P3-C、P3-D、R6C-C1、R6C-C3、SG-A-19}＋对齐 5{W3-04、P4-T5、R5B-04、R5B-08、SG-B-21}＋文件级中止 2{j2-public-forms、sample-guest，EADDRINUSE 18777——x-s7 线桩占用，隔离 PASS 已见原轮 diag}。集合外 6 件逐件裁定：SESSION_SECRET 窄幅单跑 PASS（spawnSync ETIMEDOUT，负载 flake）；R7-K 窄幅单跑 PASS（flake）；R5-14、R6B-18 两轮均为 TimeoutError（13.9s/15.6s、61.8s/66.6s，五线并行饱和下的超时类，窄幅亦超时、无 PASS 实证，签名与负载一致）；HYG-B2D-1 为 JST 00:00–02:00 时窗敏感（statistics-rollup 日步进把租户本地日界前的桶直接折入 daily，源码头注释＋执行时戳双证；与候选无关的既有问题）；J1 lifecycle 见下新发现。
+  - browser 全量：首轮无效（browserup 因 18777 被 x-s7 线桩占用中止、60/61 为基建失败，整轮作废）；有效重跑 61 测 56 过 5 败＝{DS-1、Gate 1、B2G-W6}＋A-M02、DS-4(ja)；后两件窄幅单跑 8/8 PASS（rw3-narrow-browser.log），属负载 flake。许可集内收口。
+  - **audit-integrity 本体：PASS**（9/9 检查全过、sample 25、seed 0.20261123、0 problem records，rw-audit-integrity.log）——§2 记的 B2B-P3-4 人口失败已随 rebase 带入的夹具修复消失，符合预期。
+  - 拆栈：三轮 runner 均按确切 PID＋cwd 拆净、端口全空、/opt/suzubase 未碰；browserup 的 do_wait 挂起复现 1 次（25 分钟，按原轮成法杀其 bash 本体、vite/桩无恙续跑）。
+- **新发现（请主审裁，超出本返工范围未修）——J1 变体同顺位裁决不确定性**：j1-form-variants lifecycle 测试在同 priority 并列断言（test 第 179 行）间歇失败（本轮 3/3 败、原轮全过）。DB 实证：publish 后新草稿物化时，旧变体被复制重插，与新变体的创建落在同一事务——复制行与新行 created_at 完全相同（事务 now()），解析排序（priority→createdAt→id）遂落入 UUID 序抽签。原候选过审系抽签运气。此为 J1 产品侧缺陷：草稿复制未保留原始作成顺。建议修法（未实施）：复制时保留原 created_at，或为变体排序加单调序号。候选代码该处与原候选逐字一致，非 rebase/返工引入。
+- 效率注记：本轮墙钟主要耗在五线并行饱和下的全量时长（db 全量约 100 分钟）与 18777 桩串行等待（44 分钟）；定向与裁定环节本身无返工。
