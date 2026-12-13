@@ -1,0 +1,10 @@
+candidate: 2c8f2fa80f23aaf7d43c19c526ce90102255fe54 | xs7-tail browser-xw5 | started: 2026-12-13T18:13:30Z
+✔ X-W5 browser: external apps tab end-to-end (7595.103266ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8538.323423

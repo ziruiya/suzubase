@@ -1,0 +1,11 @@
+candidate: 2c8f2fa80f23aaf7d43c19c526ce90102255fe54 | started: 2026-12-13T17:22:11Z | phase: reverify gate1-openapi.test.cjs
+✔ GF-11 Gate 1 OpenAPI documents live request, query, and response contracts (543.15601ms)
+ℹ 574 live operations with response schemas
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 719.752638

@@ -1,0 +1,115 @@
+candidate: 2c8f2fa80f23aaf7d43c19c526ce90102255fe54 | xs7-final default-r6b | started: 2026-12-13T17:58:04Z
+✖ R6B-1 K6 countersign: frozen set, votes accumulate, single transition at unanimity (2735.91315ms)
+✖ R6B-2 K6 concurrency + rejection closes the instance at once (2225.943187ms)
+✖ R6B-3 K6 administration: reassign pending executors + act on behalf (2329.557351ms)
+✖ R6B-4 T6 tokens: workflow:execute gate, countersign forbidden, comment read, attribution (2695.197573ms)
+✖ R6B-5 K10 batch: per-item truth, already-done, countersign pending, failures (2472.146504ms)
+✔ R6B-6 M6 app groups: CRUD, assignment, and no implicit ACL (7091.004996ms)
+✔ R6B-7 M7 permission overview: effective vs configured, by user and organization (5414.986572ms)
+✔ R6B-8 T5 login history + audit trail + CSV export + T6 revoke-all (6125.19029ms)
+✔ R6B-9 F4 bulk delete: opt-in gate, frozen set, honest partial failure, idempotency (6252.062673ms)
+✔ R6B-10 T8 app webhook config materializes managed automation rules (6180.766304ms)
+✔ R6B-11 F4 lease: a held lease rejects a second executor; an expired lease is taken over (5791.388362ms)
+✔ R6B-12 F4 retry semantics: empty failure set is a no-op; progress never resets (5213.908821ms)
+✖ R6B-13 F4 concurrency: two executors race; the task completes exactly once (32649.480439ms)
+✔ R6B-14 T8 phase-A failure: old live set untouched, config unchanged, no enabled orphans (8711.573683ms)
+✔ R6B-15 T8 retire pending: archive failures stay visible and are retried on the next save (6823.18946ms)
+✔ R6B-16 T8 concurrent saves: exactly one live rule set survives (6871.904657ms)
+✔ R6B-17 T8 workflow republish rematerializes workflow-event rules (12258.870757ms)
+✖ R6B-18 F4 lease loss mid-run: the displaced executor stops mutating at once (P1-01-R1) (112359.365455ms)
+✔ R6B-19 T8 switch lease: a save in progress blocks concurrent saves deterministically (P1-03-R1) (12433.39566ms)
+✔ R6B-20 T8 persistence failure mid-switch rolls the live set back (P1-03-R1) (11143.310779ms)
+✔ R6B-21 F4 check-and-delete are atomic: a takeover cannot seize the lease mid-delete (P1-01-R2) (10014.065578ms)
+✔ R6B-22 T8 switch lease loss mid-save: the displaced save cannot touch the new live set (P1-03-R2) (9921.07392ms)
+✔ R6B-23 T8 check-and-mutate are atomic: ownership cannot change hands mid-enable (P1-03-R3) (11069.590999ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 16
+ℹ fail 7
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 289026.593664
+
+✖ failing tests:
+
+test at packages/db/test/r6b.test.cjs:76:1
+✖ R6B-1 K6 countersign: frozen set, votes accumulate, single transition at unanimity (2735.91315ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect ECONNREFUSED 127.0.0.1:3130
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 3130
+    }
+  }
+
+test at packages/db/test/r6b.test.cjs:125:1
+✖ R6B-2 K6 concurrency + rejection closes the instance at once (2225.943187ms)
+  AssertionError [ERR_ASSERTION]: {"error":"Service Unavailable","message":"Service Unavailable","statusCode":503}
+  
+  503 !== 200
+  
+      at expectRequest (/root/dev/suzubase-xs7/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async login (/root/dev/suzubase-xs7/packages/db/test/support.cjs:73:18)
+      at async fixture (/root/dev/suzubase-xs7/packages/db/test/r6b.test.cjs:35:22)
+      at async TestContext.<anonymous> (/root/dev/suzubase-xs7/packages/db/test/r6b.test.cjs:126:13)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 503,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/r6b.test.cjs:150:1
+✖ R6B-3 K6 administration: reassign pending executors + act on behalf (2329.557351ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect ECONNREFUSED 127.0.0.1:3130
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 3130
+    }
+  }
+
+test at packages/db/test/r6b.test.cjs:183:1
+✖ R6B-4 T6 tokens: workflow:execute gate, countersign forbidden, comment read, attribution (2695.197573ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect ECONNREFUSED 127.0.0.1:3130
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 3130
+    }
+  }
+
+test at packages/db/test/r6b.test.cjs:224:1
+✖ R6B-5 K10 batch: per-item truth, already-done, countersign pending, failures (2472.146504ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect ECONNREFUSED 127.0.0.1:3130
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 3130
+    }
+  }
+
+test at packages/db/test/r6b.test.cjs:505:1
+✖ R6B-13 F4 concurrency: two executors race; the task completes exactly once (32649.480439ms)
+  [TimeoutError: The operation was aborted due to timeout]
+
+test at packages/db/test/r6b.test.cjs:664:1
+✖ R6B-18 F4 lease loss mid-run: the displaced executor stops mutating at once (P1-01-R1) (112359.365455ms)
+  [TimeoutError: The operation was aborted due to timeout]

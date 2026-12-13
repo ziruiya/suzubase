@@ -1,0 +1,87 @@
+candidate: 2c8f2fa80f23aaf7d43c19c526ce90102255fe54 | started: 2026-12-13T17:23:35Z | phase: reverify xw5-external-apps.test.cjs
+✔ X-W5 gate: the surface is hidden while the feature gate is deferred (2766.481723ms)
+✔ X-W5 admin ACL: connection administration is tenant-admin only (1232.556446ms)
+✖ X-W5 REST: connection, definition, verification, credential secrecy (98.93175ms)
+✖ X-W5 REST: write-through CRUD lands on the external side only (14.1217ms)
+✖ X-W5 REST failures: F1 unreachable, F2 uncertain, F7 gone, F8 conflict, F5 validation (1.931921ms)
+✔ X-W5 DB: U-11 private-network gate, DDL warning, write-through CRUD (1594.292854ms)
+✔ X-W5 views (XW5-P2-1): views are read-only by object type, declared or not (2334.783609ms)
+✖ X-W5: disabling a connection blocks its apps; internal routes refuse external apps (5.467392ms)
+✖ X-W5 U-12: lookup to an external app resolves live and copies nothing (0.990035ms)
+✖ X-W5 invariant: no external content in records, references or the search index (69.855313ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 4
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9141.559595
+
+✖ failing tests:
+
+test at packages/db/test/xw5-external-apps.test.cjs:149:1
+✖ X-W5 REST: connection, definition, verification, credential secrecy (98.93175ms)
+  AssertionError [ERR_ASSERTION]: {"message":"External base URL must use HTTPS","error":"Bad Request","statusCode":400,"code":"bad_request"}
+  
+  400 !== 201
+  
+      at expectRequest (/root/dev/suzubase-xs7/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (/root/dev/suzubase-xs7/packages/db/test/xw5-external-apps.test.cjs:159:20)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 400,
+    expected: 201,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/xw5-external-apps.test.cjs:211:1
+✖ X-W5 REST: write-through CRUD lands on the external side only (14.1217ms)
+  TypeError [Error]: Cannot read properties of undefined (reading 'fields')
+      at fieldsByCode (/root/dev/suzubase-xs7/packages/db/test/xw5-external-apps.test.cjs:129:33)
+      at TestContext.<anonymous> (/root/dev/suzubase-xs7/packages/db/test/xw5-external-apps.test.cjs:212:18)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+
+test at packages/db/test/xw5-external-apps.test.cjs:254:1
+✖ X-W5 REST failures: F1 unreachable, F2 uncertain, F7 gone, F8 conflict, F5 validation (1.931921ms)
+  TypeError [Error]: Cannot read properties of undefined (reading 'fields')
+      at fieldsByCode (/root/dev/suzubase-xs7/packages/db/test/xw5-external-apps.test.cjs:129:33)
+      at TestContext.<anonymous> (/root/dev/suzubase-xs7/packages/db/test/xw5-external-apps.test.cjs:255:18)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+
+test at packages/db/test/xw5-external-apps.test.cjs:569:1
+✖ X-W5: disabling a connection blocks its apps; internal routes refuse external apps (5.467392ms)
+  TypeError [Error]: Cannot read properties of undefined (reading 'id')
+      at TestContext.<anonymous> (/root/dev/suzubase-xs7/packages/db/test/xw5-external-apps.test.cjs:570:75)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+
+test at packages/db/test/xw5-external-apps.test.cjs:586:1
+✖ X-W5 U-12: lookup to an external app resolves live and copies nothing (0.990035ms)
+  TypeError [Error]: Cannot read properties of undefined (reading 'fields')
+      at fieldsByCode (/root/dev/suzubase-xs7/packages/db/test/xw5-external-apps.test.cjs:129:33)
+      at TestContext.<anonymous> (/root/dev/suzubase-xs7/packages/db/test/xw5-external-apps.test.cjs:587:21)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)
+
+test at packages/db/test/xw5-external-apps.test.cjs:634:1
+✖ X-W5 invariant: no external content in records, references or the search index (69.855313ms)
+  TypeError [Error]: Cannot read properties of undefined (reading 'appId')
+      at TestContext.<anonymous> (/root/dev/suzubase-xs7/packages/db/test/xw5-external-apps.test.cjs:637:27)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)

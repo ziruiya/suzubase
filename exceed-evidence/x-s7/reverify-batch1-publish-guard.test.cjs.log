@@ -1,0 +1,17 @@
+candidate: 2c8f2fa80f23aaf7d43c19c526ce90102255fe54 | started: 2026-12-13T17:23:13Z | phase: reverify batch1-publish-guard.test.cjs
+✔ B1-P2-01 guard omitted + low-risk unknowns + no ack -> 409 listing every unacknowledged item; nothing published (2500.128389ms)
+✔ B2-P2-01 partial ack -> 409 naming exactly the remaining items, with and without guard (2065.695476ms)
+✔ B3-P2-01 full ack with the guard omitted -> published (extra ids ignored) (2676.549869ms)
+✔ B4-P2-01 full ack with the full guard -> published (2247.473555ms)
+✔ B5-NB-G02 stale: a supplied stale digest is refused even with a full ack, and stale wins over the ack gate (2516.560074ms)
+✔ B6-NB-G02 degraded semantics: omitted guard does not detect the stale draft; only the supplied field is checked (4028.753006ms)
+✔ B7-NB-G02 blocking unknowns stay unconditional: guard omitted + every id acknowledged -> 409 blockingUnknowns (1699.435425ms)
+✔ B8-NB-G02 the API document states the ruling verbatim and keeps the guard optional (205.765066ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 18182.980921

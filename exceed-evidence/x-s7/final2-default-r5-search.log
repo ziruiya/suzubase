@@ -1,0 +1,51 @@
+candidate: 2c8f2fa80f23aaf7d43c19c526ce90102255fe54 | xs7-final2 default-r5-search | started: 2026-12-13T17:58:37Z
+✖ R5-01 field and comment hits, filters, app scoping and both sort orders (5427.906532ms)
+✔ R5-02 hard gates 1-2: invisible-field hits never surface; mixed hits show visible snippets only (4243.843631ms)
+✔ R5-03 hard gates 3-4: private space boundary applies at query time across moves, without rebuild (4533.695713ms)
+✔ R5-04 hard gate 5: ACL revocation after indexing removes results without any index change (3996.389949ms)
+✔ R5-05 hard gate 6: deleted records and comments vanish immediately (authoritative state), before index sync (4206.482589ms)
+✔ R5-06 hard gate 7: fifty unauthorized candidates ahead do not starve visible results or the exact count (13765.681449ms)
+✔ R5-07 hard gates 8-9: rebuild never resurrects deletes, catches up new writes; tenants are isolated (6836.308522ms)
+✔ R5-08 extension: field deletion defeats stale index entries at query time; status exposes M-05 metrics (4788.495403ms)
+✔ R5-09 P0-01: a late-committing outbox event is never skipped (incremental, initial build, rebuild) (14719.513157ms)
+✔ R5-10 P1-01: exact count on every cursor page including past-the-end; keyset walk visits each record once (22866.620884ms)
+✔ R5-11 P1-02: one search reads one snapshot -- a mid-search revocation cannot mix authorization views (5743.257825ms)
+✔ R5-12 cursor binding (M-02): foreign or garbage cursors are rejected; a scope change invalidates paging (19048.363073ms)
+✔ R5-13 P1-01 (final gate): concurrent rebuild requests -- exactly one 200, one 409, audit belongs to the winner (9481.822289ms)
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (15712.600384ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 12
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 135594.830052
+
+✖ failing tests:
+
+test at packages/db/test/r5-search.test.cjs:61:1
+✖ R5-01 field and comment hits, filters, app scoping and both sort orders (5427.906532ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + []
+  - [
+  -   'd527b1b5-5943-4ef9-8230-93960d581d93'
+  - ]
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xs7/packages/db/test/r5-search.test.cjs:111:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [],
+    expected: [ 'd527b1b5-5943-4ef9-8230-93960d581d93' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/r5-search.test.cjs:614:1
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (15712.600384ms)
+  [TimeoutError: The operation was aborted due to timeout]

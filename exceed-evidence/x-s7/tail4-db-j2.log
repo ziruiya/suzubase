@@ -1,0 +1,17 @@
+candidate: 2c8f2fa80f23aaf7d43c19c526ce90102255fe54 | xs7-tail4 db-j2 | started: 2026-12-13T18:21:51Z
+✔ J2 layers: gate, tenant switch, allowed apps, definition refusals (2906.617546ms)
+✔ J2 public surface: definition minimal set, token regeneration, not-accepting (2702.573481ms)
+✔ J2 submissions: turnstile fail-closed, strict subset, verbatim pending row (3207.731657ms)
+✔ J2 limits: submission cap, acceptance window, per-form rate limit (3136.314199ms)
+✔ J2 attachments: staged upload, provenance, approve attaches to the record (2981.487167ms)
+✔ J2 drift + discard: approve 422 keeps pending; discard purges payload (2555.245121ms)
+✔ J2 retention: pending expires at 180d, metadata deleted at 90d, staged files purged (3453.947056ms)
+✔ J2 inbox pagination: after cursor walks older pages, unknown cursor 404 (2496.949259ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 23550.169872

@@ -1,0 +1,11 @@
+candidate: 2c8f2fa80f23aaf7d43c19c526ce90102255fe54 | xs7-align p4-t5 (aligned env: default attachments root, worker up) | started: 2026-12-13T17:39:38Z
+✔ P4-T5: a package file replaced after validation cannot execute (sha256 binding) (3947.834623ms)
+✔ P4-T5: the unmodified validated package still executes and activates (control) (3719.054704ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7869.662156

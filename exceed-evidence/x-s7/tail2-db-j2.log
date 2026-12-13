@@ -1,0 +1,39 @@
+candidate: 2c8f2fa80f23aaf7d43c19c526ce90102255fe54 | xs7-tail2 db-j2 | started: 2026-12-13T18:17:37Z
+✔ J2 layers: gate, tenant switch, allowed apps, definition refusals (3239.721624ms)
+✖ J2 public surface: definition minimal set, token regeneration, not-accepting (3185.562805ms)
+✔ J2 submissions: turnstile fail-closed, strict subset, verbatim pending row (3645.639636ms)
+✔ J2 limits: submission cap, acceptance window, per-form rate limit (4658.925164ms)
+✔ J2 attachments: staged upload, provenance, approve attaches to the record (5302.678198ms)
+✔ J2 drift + discard: approve 422 keeps pending; discard purges payload (4703.1232ms)
+✔ J2 retention: pending expires at 180d, metadata deleted at 90d, staged files purged (7269.552561ms)
+✔ J2 inbox pagination: after cursor walks older pages, unknown cursor 404 (5173.952931ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 7
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 37311.453191
+
+✖ failing tests:
+
+test at packages/db/test/j2-public-forms.test.cjs:196:1
+✖ J2 public surface: definition minimal set, token regeneration, not-accepting (3185.562805ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'sample-test-sitekey'
+  - 'test-site-key'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xs7/packages/db/test/j2-public-forms.test.cjs:225:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'sample-test-sitekey',
+    expected: 'test-site-key',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
