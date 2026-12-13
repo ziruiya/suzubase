@@ -1,37 +1,17 @@
-candidate: e14c2075179085954d87e38586042055dde98fd8 | reverify r5b-attachments on merged tree (fresh stackup DB, aligned env: default attachments root, worker up) | started: 2026-12-13T01:51:21Z
-✔ R5B-01 pdf/docx/xlsx/pptx/txt bodies become searchable with file-name sources (2908.937835ms)
-✔ R5B-02 unsupported and corrupt files fail explicitly and never block other files (2155.837694ms)
-✔ R5B-03 field ACL hides attachment sources, hits and counts (2138.660407ms)
-✔ R5B-04 unlink hides instantly; content replacement swaps the searchable version (2739.549143ms)
-✔ R5B-05 pipeline size cap is explicit and attachments survive an index rebuild (2184.890732ms)
-✔ R5B-06 subtable attachment bodies are searchable through the table field (1772.191837ms)
-✖ R5B-07 claim generations: one winner per version, stale reclaim, late commit discarded (1990.625189ms)
-✔ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (4394.189712ms)
+candidate: 948b028efbc9fe6b2fb26e78fe13b7b6a39e8600 | merge-reverify r5b-attachments on merged tree (fresh stackup DB, aligned env: default attachments root, worker up) | started: 2026-12-13T03:09:01Z
+✔ R5B-01 pdf/docx/xlsx/pptx/txt bodies become searchable with file-name sources (3026.021062ms)
+✔ R5B-02 unsupported and corrupt files fail explicitly and never block other files (2094.726617ms)
+✔ R5B-03 field ACL hides attachment sources, hits and counts (1886.606957ms)
+✔ R5B-04 unlink hides instantly; content replacement swaps the searchable version (2262.020559ms)
+✔ R5B-05 pipeline size cap is explicit and attachments survive an index rebuild (2492.770235ms)
+✔ R5B-06 subtable attachment bodies are searchable through the table field (1782.523439ms)
+✔ R5B-07 claim generations: one winner per version, stale reclaim, late commit discarded (2182.710098ms)
+✔ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (4367.660827ms)
 ℹ tests 8
 ℹ suites 0
-ℹ pass 7
-ℹ fail 1
+ℹ pass 8
+ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 20538.440422
-
-✖ failing tests:
-
-test at packages/db/test/r5b-attachments.test.cjs:397:1
-✖ R5B-07 claim generations: one winner per version, stale reclaim, late commit discarded (1990.625189ms)
-  AssertionError [ERR_ASSERTION]: {"a":{"processed":2,"done":2,"failed":0,"unsupported":0},"b":{"processed":2,"done":2,"failed":0,"unsupported":0}}
-  
-  4 !== 6
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/packages/db/test/r5b-attachments.test.cjs:415:10)
-      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-      at async Test.run (node:internal/test_runner/test:1439:7)
-      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
-    generatedMessage: false,
-    code: 'ERR_ASSERTION',
-    actual: 4,
-    expected: 6,
-    operator: 'strictEqual',
-    diff: 'simple'
-  }
+ℹ duration_ms 20323.075651

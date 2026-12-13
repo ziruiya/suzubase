@@ -1,9 +1,9 @@
-candidate: e14c2075179085954d87e38586042055dde98fd8 | reverify batch3c-performance on merged tree (fresh stackup DB, aligned env: default attachments root, worker up) | started: 2026-12-13T01:52:29Z
-✔ B3C W3-01 performance surface: admin only, honest empty shape for a fresh tenant (1153.939784ms)
-✔ B3C W3-02 metering: durations flush with the counters and agree exactly (X-W8 cross-check) (3139.251959ms)
-✔ B3C W3-03 performance surface: seeded aggregates, distribution and hints (534.205349ms)
-✔ B3C W3-04 rollup: watermark build is exactly-once and reads never double-count (51079.112261ms)
-✔ B3C W3-05 platform host endpoint: fail-closed 404 while no ops token is configured (647.472996ms)
+candidate: 948b028efbc9fe6b2fb26e78fe13b7b6a39e8600 | merge-reverify batch3c-performance on merged tree (fresh stackup DB, aligned env: default attachments root, worker up) | started: 2026-12-13T03:09:21Z
+✔ B3C W3-01 performance surface: admin only, honest empty shape for a fresh tenant (1167.204361ms)
+✔ B3C W3-02 metering: durations flush with the counters and agree exactly (X-W8 cross-check) (4760.138969ms)
+✔ B3C W3-03 performance surface: seeded aggregates, distribution and hints (725.157248ms)
+✔ B3C W3-04 rollup: watermark build is exactly-once and reads never double-count (31182.473914ms)
+✔ B3C W3-05 platform host endpoint: fail-closed 404 while no ops token is configured (1034.379233ms)
 ℹ tests 5
 ℹ suites 0
 ℹ pass 5
@@ -11,4 +11,4 @@ candidate: e14c2075179085954d87e38586042055dde98fd8 | reverify batch3c-performan
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 56625.547268
+ℹ duration_ms 38954.978636

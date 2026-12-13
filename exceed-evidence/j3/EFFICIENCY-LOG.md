@@ -60,3 +60,34 @@
   written by referencing existing fileIds).
 - Test stacks (sbj3 3030/3031/15461, sbb4 full-run stack) torn down;
   0 listeners remain; the production instance was never started.
+
+## Merge reconciliation (2026-12-13, merged main 948b028)
+- Precondition note: the shared xm1s tree was occupied by the
+  exceed/searchfix branch work (uncommitted changes plus its full db
+  run) when this merge task started, despite the brief expecting a
+  separate copy. Nothing of searchfix was touched; the merge waited
+  until that work committed (541f874 + 860068b) and its test
+  processes exited, then re-verified ground truth before switching
+  branches (origin/main e13daa6, exceed/j3 tip 18b5f34, tree clean).
+- Merge: main --no-ff exceed/j3, zero conflicts, merge commit
+  948b028. Migration journal still 116 entries (J3 adds none);
+  stackup migrate-from-empty also counted 116 applied.
+- Phase A (fresh stackup, normal env): J3 targeted suites 28/28
+  pass (merge-j3-targeted.log); migration single-file pass, 116
+  unchanged (merge-migration.log); db full 901 tests / 891 pass /
+  fail 10 = baseline 5 {P3-C, P3-D, R6C-C1, R6C-C3, SG-A-19} +
+  aligned 5 {W3-04, P4-T5, R5B-04, R5B-08, SG-B-21}, nothing
+  outside the allowed set (merge-db-full.log).
+- Phase B (fresh stackup, aligned env: default attachments root,
+  worker up): single-file reverifies on the merged tree all pass --
+  r5b-attachments (R5B-04/R5B-08), batch3c-performance (W3-04),
+  p4-t5 (P4-T5), r7-guests (SG-B-21), each fail 0
+  (merge-reverify-*.log, headers carry candidate 948b028).
+- Phase C (fresh stackup + browserup): browser full 59 tests /
+  56 pass / fail 3 = {DS-1, Gate 1, B2G-W6}, exactly the allowed
+  set (merge-browser-full.log).
+- Verdict merge conditions met in full; no excess failure in any
+  set, so no reopen. Teardown: API/worker/vite/stub stopped by
+  exact PID with cwd verification (no pattern kills), sbb4-pg
+  container removed, ports 3020/5192/18777/15451 all read back
+  free. Production instance /opt/suzubase never touched.

@@ -1,0 +1,16 @@
+candidate: 948b028efbc9fe6b2fb26e78fe13b7b6a39e8600 | started: 2026-12-13T02:38:21Z | phase: migration single (merge tree)
+✔ all Drizzle migrations run from an empty PostgreSQL database and can be rerun (4710.063147ms)
+ℹ Run 1 on empty database
+Applying Drizzle migrations to suzubase_empty_453bfec48f58 as suzubase_migration
+Drizzle migrations complete (116 applied in total)
+ℹ Run 2 on migrated database
+Applying Drizzle migrations to suzubase_empty_453bfec48f58 as suzubase_migration
+Drizzle migrations complete (116 applied in total)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4773.902789

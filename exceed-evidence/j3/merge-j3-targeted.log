@@ -1,0 +1,45 @@
+candidate: 948b028efbc9fe6b2fb26e78fe13b7b6a39e8600 | started: 2026-12-13T02:37:50Z | phase: j3-targeted (merge tree)
+▶ J3 seg1 MCP gateway: protocol, read tools, credential matrix, gate
+  ✔ refuses unauthenticated and wrong-family credentials at the HTTP layer (23.23199ms)
+  ✔ FeatureGate: factory deferred hides the surface (404), available opens it (74.449183ms)
+  ✔ initialize negotiates and tools/list carries the read tools with official annotations (27.392991ms)
+  ✔ read tools agree with their REST equivalents (544.327049ms)
+  ✔ get-apps is grant-filtered for OAuth and refused for sb1_ (57.036533ms)
+  ✔ search works via sbg1_ and via in-grant OAuth appId, and only there (159.055686ms)
+  ✔ grading negatives: family, binding, action and scope are enforced at call time (117.796435ms)
+  ✔ FeatureGate preview: tenant administrators only (86.426896ms)
+  ✔ download-file returns the attachment content as an embedded resource (334.720308ms)
+  ✔ every call lands in the tenant audit trail, denials included (32.618364ms)
+✔ J3 seg1 MCP gateway: protocol, read tools, credential matrix, gate (6088.728835ms)
+▶ J3 seg1 MCP gateway: per-credential rate limit
+  ✔ the fourth call inside a minute is refused and audited as denied (214.863969ms)
+✔ J3 seg1 MCP gateway: per-credential rate limit (1812.396904ms)
+▶ J3 seg2 MCP record write tools
+  ✔ tools/list now carries all 29 tools (76.115237ms)
+  ✔ add-records creates through the service layer on both credential axes (270.696687ms)
+  ✔ add-records is refused without the create grade on either axis (68.258141ms)
+  ✔ update-records applies with revision and rejects a stale revision with per-item detail (182.681985ms)
+  ✔ add-record-comment lands through the comment service and is graded (88.219891ms)
+  ✔ update-statuses runs the workflow action and refuses a repeat (199.416556ms)
+  ✔ delete-records soft-deletes with revision and the record leaves the list (130.029624ms)
+  ✔ write calls are audited with ok and denied outcomes (16.660546ms)
+✔ J3 seg2 MCP record write tools (4248.822533ms)
+▶ J3 seg3 MCP schema and space write tools
+  ✔ add-form-fields writes the DRAFT only; the published surface is unchanged until deploy (177.915884ms)
+  ✔ schema writes refuse OAuth (no schema:write) and sb1_ without manage (71.256075ms)
+  ✔ update-form-fields patches the draft field (59.259674ms)
+  ✔ update-form-layout replaces the draft layout and patch-form-layout edits it row-wise (258.17408ms)
+  ✔ deploy-app publishes the draft through the service publish gate (110.430412ms)
+  ✔ delete-form-fields removes a draft field (77.103942ms)
+  ✔ update-general-settings patches settings on the token axis only (78.518266ms)
+  ✔ add-app creates a tenant application for OAuth but never for sb1_ (50.052518ms)
+  ✔ space tools: create from template, patch, delete (118.853326ms)
+✔ J3 seg3 MCP schema and space write tools (3668.097783ms)
+ℹ tests 28
+ℹ suites 4
+ℹ pass 28
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 31046.135578
