@@ -51,7 +51,7 @@ test('all Drizzle migrations run from an empty PostgreSQL database and can be re
       'migration_audit_log', 'migration_tokens', 'notifications', 'oauth_authorization_codes', 'oauth_clients', 'oauth_consent_transactions', 'oauth_grants',
       'oauth_tokens', 'organization_reservations', 'organizations', 'outbox', 'password_history',
       'people_comment_mentions', 'people_comments', 'people_conversations', 'people_files', 'people_follows', 'people_likes', 'people_message_attachments', 'people_message_hides', 'people_messages', 'people_post_mentions', 'people_posts', 'permission_audit', 'portal_audit_events',
-      'portal_display_targets', 'portal_versions', 'portals', 'push_deliveries', 'push_subscriptions', 'record_categories', 'record_comments', 'record_create_keys', 'record_events', 'record_references',
+      'portal_display_targets', 'portal_versions', 'portals', 'public_form_file_bindings', 'public_form_submissions', 'public_form_tenant_settings', 'public_forms', 'push_deliveries', 'push_subscriptions', 'record_categories', 'record_comments', 'record_create_keys', 'record_events', 'record_references',
       'record_search_values', 'record_table_rows', 'record_unique_values', 'record_workflow_state', 'records', 'runtime_indexes', 'saml_authn_requests',
       'saml_identity_links', 'saml_login_handoffs', 'sample_site', 'scim_connectors', 'scim_tokens', 'scim_users', 'search_documents', 'search_index_outbox',
       'search_index_state', 'search_reprojection_tasks', 'search_tokens', 'siem_deliveries', 'siem_destination_state', 'siem_destinations', 'siem_pull_tokens', 'space_audit_events', 'space_covers', 'space_file_cleanup_tasks', 'space_files',

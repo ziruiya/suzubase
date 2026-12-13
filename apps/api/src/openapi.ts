@@ -44,6 +44,7 @@ import { searchHttp } from './global-search';
 import { searchTokenHttp } from './search-tokens';
 import { pushHttp } from './push';
 import { peopleHttp } from './people';
+import { publicFormsHttp } from './public-forms';
 import { aggregateQueryInput, chartInput } from './chart-input';
 
 const id = identifier;
@@ -1510,6 +1511,34 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     description: 'Activates the restored application. Requires the verification and difference report to exist and every pending item to be resolved; audit-logged.' } },
   ['/imports/{jobId}/cancel']: { post: { reply: migrationJob, conflict: errorSchema,
     description: 'Cancels the job and purges every staged object to zero.' } },
+  '/tenant/public-forms/settings': {
+    get: { reply: publicFormsHttp.settingsReply, description: 'J2: tenant public-form settings (layers 1+2) plus the tenant application list. Tenant administrators only, behind the j2-public-forms gate.' },
+    put: { body: publicFormsHttp.settingsInput, reply: publicFormsHttp.settingsReply, description: 'J2: update the tenant public-form switch and the allowed application list; audited as public_form.settings.updated.' } },
+  '/apps/{appId}/public-forms': {
+    get: { reply: publicFormsHttp.formListReply, description: 'J2: public form definitions of one application (application managers).' },
+    post: { body: publicFormsHttp.formInput, reply: publicFormsHttp.formReply, status: 201, description: 'J2: create a public form definition; the app must be on the tenant allowed list and the layout may only contain publishable input fields.' } },
+  '/apps/{appId}/public-forms/{id}': {
+    get: { reply: publicFormsHttp.formReply, description: 'J2: one public form definition.' },
+    put: { body: publicFormsHttp.formInput, reply: publicFormsHttp.formReply, description: 'J2: replace a public form definition (the public token is unchanged).' },
+    delete: { reply: z.object({ id: z.string(), deleted: z.boolean() }), description: 'J2: soft-delete a public form definition; its public path answers 404 from then on.' } },
+  '/apps/{appId}/public-forms/{id}/regenerate-token': {
+    post: { reply: publicFormsHttp.tokenReply, description: 'J2: regenerate the public token; the old token stops resolving immediately.' } },
+  '/apps/{appId}/public-form-submissions': {
+    get: { query: publicFormsHttp.submissionListQuery, reply: publicFormsHttp.submissionListReply, description: 'J2: the quarantine inbox of one application. Requires the app create grant; members without it are refused 403.' } },
+  '/apps/{appId}/public-form-submissions/{id}': {
+    get: { reply: publicFormsHttp.submissionReply, description: 'J2: one quarantined submission with its staged attachment list.' } },
+  '/apps/{appId}/public-form-submissions/{id}/files/{fileId}': {
+    get: { download: ['application/octet-stream'], description: 'J2: download one staged attachment of a quarantined submission (reviewers with the create grant only).' } },
+  '/apps/{appId}/public-form-submissions/{id}/approve': {
+    post: { reply: z.object({ id: z.string(), status: z.string(), recordId: z.string() }), description: 'J2: import a pending submission as a record (source import, created by the reviewer). Schema drift answers 422 and the submission stays pending.' } },
+  '/apps/{appId}/public-form-submissions/{id}/discard': {
+    post: { body: publicFormsHttp.discardInput, reply: z.object({ id: z.string(), status: z.string() }), description: 'J2: discard a pending submission; its payload and staged files are purged, only the metadata row and the audit entry remain.' } },
+  '/public/forms/{token}': {
+    get: { reply: publicFormsHttp.definitionReply, description: 'J2: the anonymous public form definition (minimal field set only). Unknown tokens and closed gate layers answer 404; a form that is not accepting answers a generalized 403.' } },
+  '/public/forms/{token}/files': {
+    post: { binaryBody: true, query: publicFormsHttp.uploadQuery, reply: publicFormsHttp.uploadReply, status: 201, description: 'J2: stage one attachment for a public form (Turnstile header x-turnstile-token required, fail-closed). The file stays in quarantine until a reviewer imports the submission.' } },
+  '/public/forms/{token}/submissions': {
+    post: { body: publicFormsHttp.submissionBody, reply: publicFormsHttp.submitReply, status: 201, description: 'J2: submit to a public form (Turnstile header x-turnstile-token required, fail-closed). The submission lands in the quarantine inbox as pending; it never becomes a record directly.' } },
 };
 
 function schema(value: z.ZodType, io: 'input' | 'output' = 'output'): SchemaObject {

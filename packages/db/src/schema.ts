@@ -3871,3 +3871,87 @@ export const peopleMessageHides = pgTable('people_message_hides', {
   foreignKey({ columns: [t.tenantId, t.conversationId], foreignColumns: [peopleConversations.tenantId, peopleConversations.id] }).onDelete('cascade'),
   foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }).onDelete('cascade'),
 ]);
+
+// J2 external public forms (migration 0117; ledger rulings U-J-05 +
+// U-J2-01..07). Tenant settings carry layers 1/2 (tenant switch +
+// allowed apps); public_forms is layer 3; submissions are the
+// quarantine inbox (never records until a reviewer imports them);
+// file bindings stage anonymous uploads exactly like guest file
+// bindings, but keyed to a form and consumed by a submission.
+export const publicFormTenantSettings = pgTable('public_form_tenant_settings', {
+  tenantId: tenantId(),
+  enabled: boolean('enabled').notNull().default(false),
+  allowedAppIds: jsonb('allowed_app_ids').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  updatedBy: uuid('updated_by'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId] }),
+]);
+
+export const publicForms = pgTable('public_forms', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  appId: uuid('app_id').notNull(),
+  name: text().notNull(),
+  title: text().notNull().default(''),
+  description: text().notNull().default(''),
+  completionMessage: text('completion_message').notNull().default(''),
+  layout: jsonb().$type<FormLayout>().notNull().default(sql`'[]'::jsonb`),
+  publicToken: text('public_token').notNull(),
+  enabled: boolean().notNull().default(false),
+  startsAt: time('starts_at'),
+  endsAt: time('ends_at'),
+  maxSubmissions: integer('max_submissions'),
+  createdBy: uuid('created_by'),
+  updatedBy: uuid('updated_by'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+  deletedAt: time('deleted_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.appId], foreignColumns: [apps.tenantId, apps.id] }).onDelete('cascade'),
+  unique('public_forms_token_unique').on(t.publicToken),
+  check('public_forms_max_submissions_check', sql`${t.maxSubmissions} IS NULL OR ${t.maxSubmissions} >= 0`),
+  check('public_forms_window_check', sql`${t.startsAt} IS NULL OR ${t.endsAt} IS NULL OR ${t.startsAt} < ${t.endsAt}`),
+]);
+
+export const publicFormSubmissions = pgTable('public_form_submissions', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  formId: uuid('form_id').notNull(),
+  appId: uuid('app_id').notNull(),
+  status: text().$type<'pending' | 'imported' | 'discarded' | 'expired'>().notNull().default('pending'),
+  data: jsonb().$type<RecordData>().notNull(),
+  submitterIp: text('submitter_ip'),
+  submitterUserAgent: text('submitter_user_agent'),
+  submittedAt: time('submitted_at').notNull().defaultNow(),
+  reviewedBy: uuid('reviewed_by'),
+  reviewedAt: time('reviewed_at'),
+  discardReason: text('discard_reason'),
+  importedRecordId: uuid('imported_record_id'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.formId], foreignColumns: [publicForms.tenantId, publicForms.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.appId], foreignColumns: [apps.tenantId, apps.id] }).onDelete('cascade'),
+  index('public_form_submissions_inbox_idx').on(t.tenantId, t.appId, t.status, t.submittedAt.desc(), t.id.desc()),
+  index('public_form_submissions_form_idx').on(t.tenantId, t.formId, t.status),
+  check('public_form_submissions_status_check', sql`${t.status} IN ('pending','imported','discarded','expired')`),
+]);
+
+export const publicFormFileBindings = pgTable('public_form_file_bindings', {
+  tenantId: tenantId(),
+  fileId: uuid('file_id').notNull(),
+  appId: uuid('app_id').notNull(),
+  formId: uuid('form_id').notNull(),
+  submissionId: uuid('submission_id'),
+  expiresAt: time('expires_at').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.fileId] }),
+  foreignKey({ columns: [t.tenantId, t.appId, t.fileId], foreignColumns: [files.tenantId, files.appId, files.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.formId], foreignColumns: [publicForms.tenantId, publicForms.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.submissionId], foreignColumns: [publicFormSubmissions.tenantId, publicFormSubmissions.id] }).onDelete('cascade'),
+]);

@@ -4,6 +4,7 @@ import { runIndexJob } from './runtime-index-worker';
 import { ExternalDataService } from './external-apps';
 import { deliverNotificationEmail, deliverNotifications, resolveTenantSender, smtpSender } from './notification-worker';
 import { cleanupFiles, cleanupSpaceFiles, processSpaceFileCleanup } from './file-maintenance';
+import { processPublicFormRetention } from './public-forms';
 import { ExportService } from './export';
 import { ImportExecutionService, ImportFinalizer, ImportOrchestrator, ImportService } from './import';
 import { AppSchemaService } from './app-schema';
@@ -346,6 +347,19 @@ async function main() {
         } catch (error) {
           console.error('Attachment maintenance failed', { tenantId: context.tenantId, error });
               noteFailure(context.tenantId, 'attachment-maintenance', error);
+          if (once) process.exitCode = 1;
+        }
+        try {
+          // J2 (U-J2-05): quarantine retention -- pending expiry at
+          // 180 days, discarded/expired metadata deletion at 90 days,
+          // unconsumed staged-file purge.
+          const j2 = await processPublicFormRetention(context.tenantId);
+          if (j2.expired || j2.deletedRows || j2.purgedFiles) {
+            console.info('Public form retention', { tenantId: context.tenantId, ...j2 });
+          }
+        } catch (error) {
+          console.error('Public form retention failed', { tenantId: context.tenantId, error });
+              noteFailure(context.tenantId, 'public-form-retention', error);
           if (once) process.exitCode = 1;
         }
         try {

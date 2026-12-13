@@ -18,6 +18,7 @@ export {
   workflowDefinitions, workflowStates, workflowActions, recordWorkflowState, workflowAssignments, workflowEvents, workflowComments,
   workflowCountersignInstances, workflowCountersignDecisions, appGroups, appFavorites, testrunSessions, testrunRecords, testrunActions, bulkDeleteTasks, appPurgeTasks, appPurgeTaskFiles, type AppPurgeTaskStatus, type AppPurgeTaskStep, loginEvents, tenantAuditEvents, appCustomizationResources, appCustomizationResourceVersions, appWebhookConfigs, workerHealth,
   groupMembers, guestFileBindings, guestInvitations, guestMemberships, loginCredentials, memberGroups, organizations, sampleSite, tenantIpPolicies, tenantIpRules, tenantMembers, tenants, users, memberTransferExceptions, type MemberStatus,
+  publicFormTenantSettings, publicForms, publicFormSubmissions, publicFormFileBindings,
   tenantSamlConfigs, tenantSamlIdpCertificates, samlAuthnRequests, samlLoginHandoffs, samlIdentityLinks,
   tenantSecureAccessConfigs, tenantClientCaAnchors, userDeviceCertificates, tenantBasicGates,
   directoryTokens, directoryCsvJobs, directoryScopes, type DirectoryScope, type DirectoryCsvTarget,
@@ -110,6 +111,24 @@ export interface SampleSiteConfiguration {
 export async function getSampleSite(): Promise<SampleSiteConfiguration | undefined> {
   const result = await pool.query<SampleSiteConfiguration>(
     'SELECT tenant_id AS "tenantId", guest_user_id AS "guestUserId", site_key AS "siteKey" FROM authentication.sample_site()',
+  );
+  return result.rows[0];
+}
+
+export interface PublicFormResolution {
+  tenantId: string;
+  formId: string;
+}
+
+// J2 (migration 0117): locate the tenant + form behind a public form
+// token. Runs on the global pool through the SECURITY DEFINER resolver
+// because the public path has no tenant context yet; it exposes only
+// the two ids -- every subsequent read happens inside a tenant
+// transaction under RLS.
+export async function resolvePublicForm(token: string): Promise<PublicFormResolution | undefined> {
+  const result = await pool.query<PublicFormResolution>(
+    'SELECT tenant_id AS "tenantId", form_id AS "formId" FROM authentication.resolve_public_form($1)',
+    [token],
   );
   return result.rows[0];
 }

@@ -54,6 +54,10 @@ export const FEATURE_GATE_REGISTRY: readonly FeatureGateDefinition[] = [
   // ruling): the gateway route answers as nonexistent until a tenant
   // administrator explicitly enables it.
   { id: 'j3-mcp', factoryState: 'deferred' },
+  // J2: external public forms (brief 3.1 layer 0). Factory state
+  // deferred: every J2 surface answers as nonexistent until a tenant
+  // administrator explicitly enables the gate.
+  { id: 'j2-public-forms', factoryState: 'deferred' },
 ];
 
 export function featureGateDefinition(featureId: string): FeatureGateDefinition | undefined {
