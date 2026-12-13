@@ -1,0 +1,21 @@
+candidate: e13daa6d15b26fec15cce7b9384f819ae3d85217 + fix | started: 2026-12-13T02:05:10Z | phase: targeted-search-suites
+===== searchfix-search-cast-guard =====
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0
+===== b2g-seg2-search-token =====
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0
+===== gate1-search =====
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0
+===== gate1-search-isolation =====
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0
+===== r5-search =====
+ℹ tests 14
+ℹ pass 14
+ℹ fail 0
