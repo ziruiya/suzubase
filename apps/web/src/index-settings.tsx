@@ -1,7 +1,7 @@
 import { useLanguage } from './i18n';
 import { boundedSortTypes, fieldContract, indexPurposes, type IndexPurpose } from '@suzubase/shared-types';
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, appPath, json, message, type App, type Session } from './api';
+import { formatMemberTimestamp, api, appPath, json, message, type App, type Session } from './api';
 
 type Job = {
   id: string; name: string; fieldName: string; reason: string; purpose: IndexPurpose;
@@ -70,7 +70,7 @@ export function IndexSettings({ app, session }: { app: App; session: Session }) 
       <h4>{job.fieldName} · {job.purpose}</h4>
       <p role="status">{job.retiredAt ? t('f1IndexRetired') : job.retireRequested ? t('f1IndexRetireQueued') : job.state}</p>
       <dl><dt>{t('f1Reason')}</dt><dd>{job.reason}</dd><dt>{t('f1LastUsed')}</dt>
-        <dd>{job.lastUsedAt ? new Date(job.lastUsedAt).toLocaleString() : t('f1IndexUnused')}</dd></dl>
+        <dd>{job.lastUsedAt ? formatMemberTimestamp(job.lastUsedAt, session.profile) : t('f1IndexUnused')}</dd></dl>
       {job.retireReason && <p>{job.retireReason}</p>}
       {job.failureReason && <p className="error">{job.failureReason}</p>}
       {job.problems.length > 0 && <ul>{job.problems.map(({ recordNo, value, reason }) =>

@@ -34,7 +34,8 @@ import { formulaTableIds, calculateFields } from './formula';
 import { applyFieldDefaults, codePointLength, compareDecimals, normalizeDecimal, normalizeValue } from './field-values';
 import { identifier, parseInput } from './validation';
 import { SamplePolicy, clientIp, isFreeTextFieldType, isSampleGuest } from './sample';
-import { ExternalDataService } from './external-apps';
+import { ExternalDataService, externalFailureToHttp } from './external-apps';
+import { ExternalCallFailure } from './external-transport';
 
 const dataInput = z.record(identifier, z.string());
 const createInput = z.strictObject({ data: dataInput, categoryIds: categoryIdsInput.optional() });
@@ -852,8 +853,20 @@ export class RecordService {
       }));
   }
 
+  /** XW5-P3-2: an external lookup source failing in any §4.3 category
+   * (unreachable, timeout, auth, ...) must surface WITH its category,
+   * not as an unmapped 500. The preview paths convert an escaping
+   * ExternalCallFailure through the shared mapping; every other error
+   * passes through untouched. */
+  private async mapExternalFailure<T>(run: Promise<T>): Promise<T> {
+    try { return await run; } catch (error) {
+      if (error instanceof ExternalCallFailure) throw externalFailureToHttp(error);
+      throw error;
+    }
+  }
+
   async previewLookup(context: TenantContext, appId: string, fieldId: string, rawKey: string, recordId?: string) {
-    return withTenantTransaction(context, async (tx) => {
+    return this.mapExternalFailure(withTenantTransaction(context, async (tx) => {
       const { app, access } = await this.appSchema.writable(tx, context, appId, recordId ? 'edit' : 'create');
       const record = recordId ? await this.findRecord(tx, context, appId, recordId, 'edit') : undefined;
       const definitions = await this.appSchema.getFields(tx, context, appId, record?.schemaVersion ?? app.publishedSchemaVersion);
@@ -863,7 +876,7 @@ export class RecordService {
       const source = key && await this.query.lookupSource(tx, context, field.lookup, { key });
       if (!source) throw new BadRequestException('No visible record matches this lookup key');
       return { changes: this.lookupChanges(definitions, access, field, record?.data ?? {}, source.data) };
-    });
+    }));
   }
 
   async relatedRecords(context: TenantContext, appId: string, recordId: string, fieldId: string, after?: string) {
@@ -930,13 +943,13 @@ export class RecordService {
   }
 
   async previewRefresh(context: TenantContext, appId: string, recordId: string, fieldId: string) {
-    return withTenantTransaction(context, async (tx) => {
+    return this.mapExternalFailure(withTenantTransaction(context, async (tx) => {
       const { access } = await this.appSchema.writable(tx, context, appId, 'edit');
       const record = await this.findRecord(tx, context, appId, recordId, 'edit', false, true);
       const definitions = await this.appSchema.getFields(tx, context, appId, record.schemaVersion);
       const { changes, confirmation } = await this.refreshValues(tx, context, record, definitions, access, fieldId);
       return { changes, confirmation, revision: record.revision };
-    });
+    }));
   }
 
   private async reconcileFiles(tx: TenantTransaction, context: TenantContext, record: RecordResponse,

@@ -4,7 +4,7 @@ import {
   type ChartDefinition, type ChartStyle, type ChartType, type ViewCondition,
 } from '@suzubase/shared-types';
 import { useEffect, useState } from 'react';
-import { api, appPath, json, message, type App, type Field } from './api';
+import { memberHourCycle, api, appPath, json, message, type App, type Field } from './api';
 import { Conditions } from './conditions';
 import { displayValue } from './forms';
 import { formatDecimal } from './decimal-format';
@@ -527,7 +527,7 @@ export function ChartsPanel({ app, token, viewId, timeZone, directory, close, ti
         timeZone={timeZone} directory={directory} />}
     {snapshots.length > 0 && <div className="stack"><h3>{t('f1cScheduledSnapshots')}</h3>
       <ul className="plain">{snapshots.map((snapshot) => <li key={snapshot.id} className="inline">
-        <span>{snapshot.slotKey} · {new Date(snapshot.takenAt).toLocaleString()} · {snapshot.status}</span>
+        <span>{snapshot.slotKey} · {new Date(snapshot.takenAt).toLocaleString(undefined, { timeZone, hourCycle: memberHourCycle(timeFormat) })} · {snapshot.status}</span>
         {snapshot.status === 'ok' && <button type="button" onClick={() => {
           const payload = snapshot.payload as AggregateResult | CrosstabBundle;
           setSnapshotView('rows' in payload

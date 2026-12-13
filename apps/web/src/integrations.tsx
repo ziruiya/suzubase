@@ -1,6 +1,6 @@
 import { useLanguage, type MessageKey } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, appPath, json, message, type App, type Session } from './api';
+import { formatMemberTimestamp, api, appPath, json, message, type App, type Session } from './api';
 
 // Q6: the app's "Customization & integrations" surface. It groups the
 // existing token / automation / notification surfaces and hosts the two
@@ -141,7 +141,7 @@ function BulkDeletePanel({ app, session }: { app: App; session: Session }) {
         <button>{t('f1CreateBulkTask')}</button>
       </form>
       <ul className="plain stack">{tasks.map((task) => <li key={task.id} className="stack">
-        <span>{new Date(task.createdAt).toLocaleString()} · {task.conditionSummary} · {task.done}/{task.total} · <strong>{bulkStatusKeys[task.status] ? t(bulkStatusKeys[task.status]) : task.status}</strong></span>
+        <span>{formatMemberTimestamp(task.createdAt, session.profile)} · {task.conditionSummary} · {task.done}/{task.total} · <strong>{bulkStatusKeys[task.status] ? t(bulkStatusKeys[task.status]) : task.status}</strong></span>
         {task.failed.length > 0 && <details><summary>{t('f1FailuresCount', { count: task.failed.length })}</summary>
           <ul>{task.failed.map((failure) => <li key={failure.recordId}>{failure.recordId} — {failure.error}</li>)}</ul></details>}
         <span className="inline">

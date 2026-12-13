@@ -79,6 +79,20 @@ export interface App extends AppSummary, ViewConfiguration {
 /** N4 N1-16: the Intl hourCycle for a member's effective time format. */
 export const memberHourCycle = (timeFormat?: '12h' | '24h'): 'h12' | 'h23' => (timeFormat === '12h' ? 'h12' : 'h23');
 
+/** N4-P3-2: the one member-locale timestamp rendering for display
+ * surfaces -- the member's profile time zone plus the hour cycle of
+ * their effective 12h/24h preference. Surfaces that formatted with a
+ * bare toLocaleString() (browser zone, browser hour cycle) or with
+ * the time zone alone were swept onto this helper in the 2026-12-14
+ * hygiene batch; new display code must use it rather than formatting
+ * ad hoc. Machine-facing formatting (API-internal h23 renderings,
+ * date-only values) is out of scope by design. */
+export function formatMemberTimestamp(value: string | number | Date, profile: Profile): string {
+  return new Date(value).toLocaleString(undefined, {
+    timeZone: profile.timeZone, hourCycle: memberHourCycle(profile.timeFormat),
+  });
+}
+
 export class ApiError extends Error {
   constructor(readonly status: number, readonly body: Record<string, unknown>) {
     super([403, 404].includes(status) ? translate('f1ApiNoAccess') : typeof body.message === 'string' ? body.message : translate('f1ApiInvalidInput'));

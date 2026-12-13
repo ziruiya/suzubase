@@ -1,6 +1,6 @@
 import { useLanguage, type Translate } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, appPath, download, json, message, response, type AppSummary, type Session } from './api';
+import { formatMemberTimestamp, api, appPath, download, json, message, response, type AppSummary, type Session } from './api';
 import { PostBody, type TopicEmbed } from './portal';
 import { ThreadSummaryBox } from './ai-tools';
 import { RichTextEditor, RichTextValue } from './rich-text';
@@ -652,7 +652,7 @@ export function SpacePage({ session, spaceId, back, openApp }: {
         {topic && <>
           <ul className="plain stack">{posts.map((post) => <li className="panel stack" key={post.id}>
             <PostBody session={session} spaceId={spaceId} post={post} openApp={openApp} />
-            <small className="muted">{post.authorName ?? post.authorEmail} · {new Date(post.createdAt).toLocaleString(language === 'zh' ? 'zh-CN' : 'ja-JP', { timeZone: profile.timeZone })}</small>
+            <small className="muted">{post.authorName ?? post.authorEmail} · {formatMemberTimestamp(post.createdAt, profile)}</small>
             {post.attachments?.length > 0 && <ul className="plain inline">{post.attachments.map((file) => <li key={file.fileId}>
               <button type="button" onClick={() => void download(
                 '/spaces/' + spaceId + '/topics/' + topic.id + '/posts/' + post.id + '/files/' + file.fileId,

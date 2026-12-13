@@ -24,13 +24,24 @@ async function seed() {
   await db.connect();
   try {
     await db.query('BEGIN');
+    // B2B-P3-4 alignment (hygiene batch 2026-12-14): the bare INSERT
+    // used to seed records with NO history events, which made the
+    // fixture itself audit-invalid (audit-integrity check 1 counts
+    // every event-less non-migration record) and unlike any record
+    // the product creates. Seed each record's 'created' event in the
+    // same statement, the shape the R5-09 fixture fix established.
     await db.query(`
-      INSERT INTO records (tenant_id, app_id, record_no, data, schema_version, created_by, updated_by)
-      SELECT $1::uuid, $2::uuid, n, jsonb_build_object(
-        $3::text, '090' || lpad(n::text, 8, '0'),
-        $4::text, CASE WHEN n % 5 = 0 THEN 'hidden' ELSE 'allowed' END
-      ), $5::int, $6::uuid, $6::uuid
-      FROM generate_series(1, 100000) AS source(n)
+      WITH inserted AS (
+        INSERT INTO records (tenant_id, app_id, record_no, data, schema_version, created_by, updated_by)
+        SELECT $1::uuid, $2::uuid, n, jsonb_build_object(
+          $3::text, '090' || lpad(n::text, 8, '0'),
+          $4::text, CASE WHEN n % 5 = 0 THEN 'hidden' ELSE 'allowed' END
+        ), $5::int, $6::uuid, $6::uuid
+        FROM generate_series(1, 100000) AS source(n)
+        RETURNING id, data
+      )
+      INSERT INTO record_events (tenant_id, app_id, event_id, record_id, record_revision, schema_version, actor_id, source, kind, changes, snapshot_data)
+      SELECT $1::uuid, $2::uuid, gen_random_uuid(), id, 1, $5::int, $6::uuid, 'api', 'created', '[]'::jsonb, data FROM inserted
     `, [owner.tenantId, app.id, phone.fieldId, marker.fieldId, version, owner.userId]);
     await db.query(`
       INSERT INTO record_search_values (tenant_id, app_id, record_id, field_id, kind, value)

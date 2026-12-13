@@ -1,6 +1,6 @@
 import { useLanguage } from './i18n';
 import { useEffect, useState } from 'react';
-import { api, json, message, type Session } from './api';
+import { formatMemberTimestamp, api, json, message, type Profile, type Session } from './api';
 
 // Batch2-A X-S2: BASIC perimeter gate -- tenant administration tab
 // (Directory). A shared access password in front of the human ingress; it
@@ -13,7 +13,7 @@ type View = {
 };
 type Member = { id: string; label: string };
 
-const when = (value: string | null) => value ? new Date(value).toLocaleString() : '-';
+const when = (profile: Profile, value: string | null) => value ? formatMemberTimestamp(value, profile) : '-';
 
 export function BasicGatePanel({ session, members }: { session: Session; members: Member[] }) {
   const { t } = useLanguage();
@@ -46,7 +46,7 @@ export function BasicGatePanel({ session, members }: { session: Session; members
     <section className="panel stack" aria-label={t('xs2State')}>
       <h3>{t('xs2State')}</h3>
       <p role="status" data-basic-gate={view.enabled ? 'on' : 'off'}>{view.enabled ? t('xs2On') : t('xs2Off')}</p>
-      <p>{view.configured ? t('xs2SecretSince', { time: when(view.secretCreatedAt), by }) : t('xs2NoSecret')}</p>
+      <p>{view.configured ? t('xs2SecretSince', { time: when(session.profile, view.secretCreatedAt), by }) : t('xs2NoSecret')}</p>
       <p className="muted">{view.trustedCidrs.length ? t('xs2Exempt', { cidrs: view.trustedCidrs.join(', ') }) : t('xs2NoExempt')}</p>
       <p className="muted">{t('xs2Limit', { limit: view.failureLimitPerMinute })}</p>
       <div className="inline">

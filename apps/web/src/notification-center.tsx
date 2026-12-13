@@ -386,7 +386,13 @@ export function PushPreferences({ token }: { token: string }) {
       if (permission !== 'granted') { setState('denied'); return; }
       const key = await api<{ configured: boolean; publicKey: string | null }>('/notifications/push/public-key', token);
       if (!key.configured || !key.publicKey) { setState('unconfigured'); return; }
-      const registration = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.register('/sw.js');
+      // W6R-P3-1: register() resolves with a registration whose worker
+      // may not be active yet; on a slow network pushManager.subscribe()
+      // then fails with "no active Service Worker" and the first enable
+      // attempt always needed a retry. serviceWorker.ready resolves
+      // only once the registration is active.
+      const registration = await navigator.serviceWorker.ready;
       const subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(key.publicKey),
       });

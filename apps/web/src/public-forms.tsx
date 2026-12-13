@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, appPath, download, json, message, type App, type Field, type Session } from './api';
+import { formatMemberTimestamp, api, appPath, download, json, message, type App, type Field, type Session } from './api';
 import { useLanguage } from './i18n';
 import { Turnstile } from './turnstile';
 
@@ -242,7 +242,7 @@ export function PublicFormsSettings({ app, session }: { app: App; session: Sessi
           <button onClick={() => void run(async () => {
             setDetail(await api<SubmissionDetail>(inboxBase + '/' + submission.id, token));
           })}>{submission.formName || submission.id}</button>
-          <span className="muted">{new Date(submission.submittedAt).toLocaleString()} · {submission.status}</span>
+          <span className="muted">{formatMemberTimestamp(submission.submittedAt, session.profile)} · {submission.status}</span>
         </div>
         {submission.preview.map((item) => <p key={item.fieldId} className="muted">{item.name}: {item.value}</p>)}
       </article>)}

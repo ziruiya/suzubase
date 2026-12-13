@@ -97,6 +97,35 @@ async function publish(token, appId) {
 // process then hangs on the child handle (and the child leaks as an
 // orphan when the runner is killed). Await the exit, escalating to
 // SIGKILL after the grace period, so teardown is deterministic.
+/**
+ * The shared readiness/wait convention (hygiene batch 2026-12-14;
+ * B4R-P3-1 / XW5R-P3-1 / R5-09 family). Suites whose assertions depend
+ * on asynchronous convergence (search indexing, statistics rollups,
+ * worker cycles) poll through this helper instead of asserting on the
+ * first read after a trigger: `check` runs until it returns a truthy
+ * value (which waitFor returns) or the deadline passes, when waitFor
+ * throws naming WHAT never converged -- the failure mode this family
+ * kept producing was a bare count mismatch far from the cause, or
+ * worse, a vacuous pass against a view that had not caught up.
+ * Assertions made after a waitFor keep their full strength; the wait
+ * absorbs scheduling latency only.
+ */
+async function waitFor(description, check, { timeoutMs = 60_000, intervalMs = 250 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError;
+  for (;;) {
+    try {
+      const value = await check();
+      if (value) return value;
+    } catch (error) { lastError = error; }
+    if (Date.now() >= deadline) {
+      throw new Error(`waitFor timed out after ${timeoutMs}ms: ${description}`
+        + (lastError ? ` (last error: ${lastError.message})` : ''));
+    }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+}
+
 async function stopChildProcess(child, graceMs = 5000) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise((resolvePromise) => child.once('exit', resolvePromise));
@@ -111,4 +140,4 @@ async function stopChildProcess(child, graceMs = 5000) {
   }
 }
 
-module.exports = { addField, configureRuntime, createApp, expectRequest, login, provision, publish, request, stopChildProcess };
+module.exports = { addField, configureRuntime, createApp, expectRequest, login, provision, publish, request, stopChildProcess, waitFor };

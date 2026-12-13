@@ -1,0 +1,129 @@
+candidate: 4a099630d1aae59d988f11177dbeb1930a0756ed (working tree, pre-commit) | started: 2026-12-13T15:51:57Z | phase: targeted (hygiene batch files)
+✔ AI-TRS-A1 defaultAiTransport parses a >2KB provider response completely (144.377167ms)
+✔ AI-TRS-A2 defaultAiTransport parses a >1MB provider response completely (51.787201ms)
+✔ AI-TRS-B pinned transport: AI cap retains big bodies, explicit cap fails loudly, default keeps summary retention (3576.929389ms)
+✔ B2G-S3 web push: fan-out from both insert paths, encrypted delivery, cleanup, retry, unsubscribe (3504.281219ms)
+✖ B2G-P3-3 remainder: a persistently failing endpoint exhausts its attempts into .failed and is never retried (1741.506943ms)
+✔ B2G-P3-4: re-subscribing an endpoint under another member transfers it, drops queued deliveries, and audits the transfer (2290.966455ms)
+✔ B3B-01 C7: incremental proposal — server adds unchanged items, collisions rejected, landing touches the draft only (3218.071062ms)
+✔ B3B-02 X-AI5: rule conclusions authoritative, false assertions dropped and counted, confirm needs a real rule ref (2508.437919ms)
+✔ B3B-03 X-AI1: verified citations only, out-of-set markers stripped, no-evidence path never calls the model (4540.761856ms)
+✔ B3B-04 X-AI2: server-side aggregates, sample gate, draft conversion never enables a rule (3065.125362ms)
+✔ B3B-05 X-AI3: full-thread summary, anchors validated, stale is reported not overwritten, summaries stay out of global search (2956.826247ms)
+✔ B3B-06 X-AI4: clarification refusal creates nothing; valid proposal lands per-item subsets as workflow draft only (3546.397306ms)
+✔ B3B-07 N1-12: finder ranks inside the viewable candidate set only (K-4 separation from X-AI1) (3095.997084ms)
+✖ HYG-B2D-1 counters rollup: repeated runs never double-count (move semantics) (300663.619926ms)
+✔ HYG-B2D-2 counters rollup: the daily step splits at the tenant time zone day boundary (1531.154657ms)
+✔ HYG-B3C-1 duration rollup: a minute row flushed after its hour closed is folded in by the rescan, exactly once (1511.91211ms)
+node:internal/test_runner/harness:117
+      throw err;
+      ^
+
+Error: listen EADDRINUSE: address already in use 127.0.0.1:18777
+    at Server.setupListenHandle [as _listen2] (node:net:2390:16)
+    at listenInCluster (node:net:2504:12)
+    at node:net:2733:7
+    at process.processTicksAndRejections (node:internal/process/task_queues:90:21)
+Emitted 'error' event on Server instance at:
+    at emitErrorNT (node:net:2483:8)
+    at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {
+  code: 'EADDRINUSE',
+  errno: -98,
+  syscall: 'listen',
+  address: '127.0.0.1',
+  port: 18777
+}
+
+Node.js v24.24.0
+✖ packages/db/test/j2-public-forms.test.cjs (388.914688ms)
+▶ J3-P3-3 MCP gateway: issuer invalidation negatives
+  ✖ both issuer credentials work while the member is active (control)
+  ✖ disabling the issuer invalidates both the sb1_ token and the OAuth token
+  ✖ an sb1_ token issued by a guest is refused, and a guest cannot mint one over REST
+✖ J3-P3-3 MCP gateway: issuer invalidation negatives (7757.298986ms)
+✔ SEARCHFIX-1 token and session global search survive comment docs beside an attachment field (two apps) (4861.223476ms)
+✔ X-W5 gate: the surface is hidden while the feature gate is deferred (3380.190457ms)
+✔ X-W5 admin ACL: connection administration is tenant-admin only (1589.217735ms)
+✔ X-W5 REST: connection, definition, verification, credential secrecy (624.866716ms)
+✔ X-W5 REST: write-through CRUD lands on the external side only (412.546545ms)
+✔ X-W5 REST failures: F1 unreachable, F2 uncertain, F7 gone, F8 conflict, F5 validation (10804.085261ms)
+✔ X-W5 DB: U-11 private-network gate, DDL warning, write-through CRUD (2018.411065ms)
+✔ X-W5 views (XW5-P2-1): views are read-only by object type, declared or not (2526.161101ms)
+✔ X-W5: disabling a connection blocks its apps; internal routes refuse external apps (185.91385ms)
+✔ X-W5 U-12: lookup to an external app resolves live and copies nothing (998.260725ms)
+✔ X-W5 invariant: no external content in records, references or the search index (41.968903ms)
+ℹ tests 31
+ℹ suites 1
+ℹ pass 25
+ℹ fail 3
+ℹ cancelled 3
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 382473.327554
+
+✖ failing tests:
+
+test at packages/db/test/b2g-seg3-web-push.test.cjs:280:1
+✖ B2G-P3-3 remainder: a persistently failing endpoint exhausts its attempts into .failed and is never retried (1741.506943ms)
+  AssertionError [ERR_ASSERTION]: exactly MAX_ATTEMPTS attempts before the terminal state
+  
+  6 !== 5
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-hyg/packages/db/test/b2g-seg3-web-push.test.cjs:319:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 6,
+    expected: 5,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/hygiene-rollup.test.cjs:65:1
+✖ HYG-B2D-1 counters rollup: repeated runs never double-count (move semantics) (300663.619926ms)
+  Error: waitFor timed out after 300000ms: HYG-B2D-1 counters converge
+      at waitFor (/root/dev/suzubase-hyg/packages/db/test/support.cjs:122:13)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (/root/dev/suzubase-hyg/packages/db/test/hygiene-rollup.test.cjs:79:21)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3)
+
+test at packages/db/test/j2-public-forms.test.cjs:1:1
+✖ packages/db/test/j2-public-forms.test.cjs (388.914688ms)
+  'test failed'
+
+test at packages/db/test/j3-mcp-negatives.test.cjs:148:3
+✖ both issuer credentials work while the member is active (control)
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-negatives.test.cjs:153:3
+✖ disabling the issuer invalidates both the sb1_ token and the OAuth token
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-negatives.test.cjs:163:3
+✖ an sb1_ token issued by a guest is refused, and a guest cannot mint one over REST
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-negatives.test.cjs:93:1
+✖ J3-P3-3 MCP gateway: issuer invalidation negatives (7757.298986ms)
+  AssertionError [ERR_ASSERTION]: {"message":"Requested application is not available to you","error":"Bad Request","statusCode":400}
+  
+  400 !== 200
+  
+      at expectRequest (/root/dev/suzubase-hyg/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async fullFlow (/root/dev/suzubase-hyg/packages/db/test/j3-mcp-negatives.test.cjs:77:19)
+      at async SuiteContext.<anonymous> (/root/dev/suzubase-hyg/packages/db/test/j3-mcp-negatives.test.cjs:143:19)
+      at async TestHook.run (node:internal/test_runner/test:1439:7)
+      at async Suite.runHook (node:internal/test_runner/test:1319:9)
+      at async Suite.run (node:internal/test_runner/test:1929:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 400,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

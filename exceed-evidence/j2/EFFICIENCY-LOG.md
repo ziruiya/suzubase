@@ -46,7 +46,13 @@ pagination delta). Base: main @ f657b7c. Branch not merged, not pushed.
    partial edits resulted (asserts failed before any write).
 
 ## Verification summary
-- Full run on 2030013: db 781 pass; failures = baseline 5
+- Full run on 2030013: db 892 pass / 903 tests / 11 fail
+  [corrected 2026-12-14, hygiene batch J2-P3-2: this bullet
+  originally read "db 781 pass", a figure with no source in this
+  batch's evidence; the batch's own db-full.log reports tests 903,
+  pass 892, fail 11 (db-full.log lines 9080-9083), and the failure
+  enumeration in this bullet accounts for exactly those 11];
+  failures = baseline 5
   {P3-C, P3-D, R6C-C1, R6C-C3, SG-A-19} + alignment 5
   {W3-04, P4-T5, R5B-04, R5B-08, SG-B-21} + the tainted j2 file
   (item 1 above). Zero out-of-set failures.

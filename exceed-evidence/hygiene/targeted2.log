@@ -1,0 +1,134 @@
+candidate: 4a099630d1aae59d988f11177dbeb1930a0756ed (working tree, pre-commit) | started: 2026-12-13T16:01:38Z | phase: targeted-2 (fixes rerun + remaining changed files; j2 via isolated copy on stub port 18782 because 18777 is held by another line)
+✔ B2G-S3 web push: fan-out from both insert paths, encrypted delivery, cleanup, retry, unsubscribe (4161.148401ms)
+✔ B2G-P3-3 remainder: a persistently failing endpoint exhausts its attempts into the terminal dead state and is never retried (1848.449837ms)
+✔ B2G-P3-4: re-subscribing an endpoint under another member transfers it, drops queued deliveries, and audits the transfer (2639.569778ms)
+✔ HYG-B2D-1 counters rollup: repeated runs never double-count (move semantics) (2916.241957ms)
+✔ HYG-B2D-2 counters rollup: the daily step splits at the tenant time zone day boundary (1508.612326ms)
+✔ HYG-B3C-1 duration rollup: a minute row flushed after its hour closed is folded in by the rescan, exactly once (1812.137781ms)
+✔ J2 layers: gate, tenant switch, allowed apps, definition refusals (4994.626663ms)
+✖ J2 public surface: definition minimal set, token regeneration, not-accepting (4180.753797ms)
+✔ J2 submissions: turnstile fail-closed, strict subset, verbatim pending row (4559.145609ms)
+✔ J2 limits: submission cap, acceptance window, per-form rate limit (5291.755858ms)
+✔ J2 attachments: staged upload, provenance, approve attaches to the record (5540.061746ms)
+✔ J2 drift + discard: approve 422 keeps pending; discard purges payload (5276.659573ms)
+✔ J2 retention: pending expires at 180d, metadata deleted at 90d, staged files purged (6341.868001ms)
+✔ J2 inbox pagination: after cursor walks older pages, unknown cursor 404 (4325.961653ms)
+✔ J2-P3-3 gate states: preview keeps the public surface closed, deferred retraction closes a live form (4287.332751ms)
+▶ J3-P3-3 MCP gateway: issuer invalidation negatives
+  ✔ both issuer credentials work while the member is active (control) (262.145961ms)
+  ✖ disabling the issuer invalidates both the sb1_ token and the OAuth token (55.664822ms)
+  ✖ an sb1_ token issued by a guest is refused, and a guest cannot mint one over REST (1407.737387ms)
+✖ J3-P3-3 MCP gateway: issuer invalidation negatives (6969.935512ms)
+✔ R5-01 field and comment hits, filters, app scoping and both sort orders (5442.73579ms)
+✔ R5-02 hard gates 1-2: invisible-field hits never surface; mixed hits show visible snippets only (5393.970699ms)
+✔ R5-03 hard gates 3-4: private space boundary applies at query time across moves, without rebuild (4177.671044ms)
+✔ R5-04 hard gate 5: ACL revocation after indexing removes results without any index change (4119.084474ms)
+✔ R5-05 hard gate 6: deleted records and comments vanish immediately (authoritative state), before index sync (3977.815319ms)
+✔ R5-06 hard gate 7: fifty unauthorized candidates ahead do not starve visible results or the exact count (10393.103104ms)
+✔ R5-07 hard gates 8-9: rebuild never resurrects deletes, catches up new writes; tenants are isolated (4708.468971ms)
+✔ R5-08 extension: field deletion defeats stale index entries at query time; status exposes M-05 metrics (3661.595796ms)
+✔ R5-09 P0-01: a late-committing outbox event is never skipped (incremental, initial build, rebuild) (8450.237534ms)
+✔ R5-10 P1-01: exact count on every cursor page including past-the-end; keyset walk visits each record once (15928.733107ms)
+✔ R5-11 P1-02: one search reads one snapshot -- a mid-search revocation cannot mix authorization views (3777.180993ms)
+✔ R5-12 cursor binding (M-02): foreign or garbage cursors are rejected; a scope change invalidates paging (11733.993707ms)
+✔ R5-13 P1-01 (final gate): concurrent rebuild requests -- exactly one 200, one 409, audit belongs to the winner (5426.412695ms)
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (16101.427505ms)
+✔ R5B-01 pdf/docx/xlsx/pptx/txt bodies become searchable with file-name sources (9851.453646ms)
+✔ R5B-02 unsupported and corrupt files fail explicitly and never block other files (8653.37557ms)
+✔ R5B-03 field ACL hides attachment sources, hits and counts (7755.176591ms)
+✔ R5B-04 unlink hides instantly; content replacement swaps the searchable version (6244.652651ms)
+✔ R5B-05 pipeline size cap is explicit and attachments survive an index rebuild (6519.244218ms)
+✔ R5B-06 subtable attachment bodies are searchable through the table field (5123.671116ms)
+✔ R5B-07 claim generations: one winner per version, stale reclaim, late commit discarded (7060.6139ms)
+✔ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (17266.919058ms)
+✔ SEARCHFIX-1 token and session global search survive comment docs beside an attachment field (two apps) (5169.504653ms)
+✔ X-W5 gate: the surface is hidden while the feature gate is deferred (3703.038646ms)
+✔ X-W5 admin ACL: connection administration is tenant-admin only (1421.516282ms)
+✔ X-W5 REST: connection, definition, verification, credential secrecy (566.775098ms)
+✔ X-W5 REST: write-through CRUD lands on the external side only (493.138043ms)
+✔ X-W5 REST failures: F1 unreachable, F2 uncertain, F7 gone, F8 conflict, F5 validation (11191.799908ms)
+✔ X-W5 DB: U-11 private-network gate, DDL warning, write-through CRUD (2175.036107ms)
+✔ X-W5 views (XW5-P2-1): views are read-only by object type, declared or not (3521.97555ms)
+✔ X-W5: disabling a connection blocks its apps; internal routes refuse external apps (199.198437ms)
+✔ X-W5 U-12: lookup to an external app resolves live and copies nothing (1200.20978ms)
+✔ X-W5 invariant: no external content in records, references or the search index (64.082744ms)
+ℹ tests 51
+ℹ suites 1
+ℹ pass 47
+ℹ fail 4
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 279115.505839
+
+✖ failing tests:
+
+test at packages/db/test/j2-isolated-copy.test.cjs:196:1
+✖ J2 public surface: definition minimal set, token regeneration, not-accepting (4180.753797ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + null
+  - 'test-site-key'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-hyg/packages/db/test/j2-isolated-copy.test.cjs:225:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'test-site-key',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/j3-mcp-negatives.test.cjs:158:3
+✖ disabling the issuer invalidates both the sb1_ token and the OAuth token (55.664822ms)
+  error: new row for relation "tenant_members" violates check constraint "tenant_members_status_access_check"
+      at /root/dev/suzubase-hyg/node_modules/.pnpm/pg@8.23.1/node_modules/pg/lib/client.js:694:17
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async adminQuery (/root/dev/suzubase-hyg/packages/db/test/j3-mcp-negatives.test.cjs:48:17)
+      at async TestContext.<anonymous> (/root/dev/suzubase-hyg/packages/db/test/j3-mcp-negatives.test.cjs:159:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    length: 438,
+    severity: 'ERROR',
+    code: '23514',
+    detail: 'Failing row contains (0d764f94-ca5d-4382-965c-873957dc339d, bd95d836-67ff-4f68-8a23-88e92b42a6c8, f, f, 2026-12-13 16:02:47.370719+00, 0, null, f, f, t, all, text, member, f, f, active, null, f, null, null, null).',
+    hint: undefined,
+    position: undefined,
+    internalPosition: undefined,
+    internalQuery: undefined,
+    where: undefined,
+    schema: 'public',
+    table: 'tenant_members',
+    column: undefined,
+    dataType: undefined,
+    constraint: 'tenant_members_status_access_check',
+    file: 'execMain.c',
+    line: '2125',
+    routine: 'ExecConstraints'
+  }
+
+test at packages/db/test/j3-mcp-negatives.test.cjs:168:3
+✖ an sb1_ token issued by a guest is refused, and a guest cannot mint one over REST (1407.737387ms)
+  AssertionError [ERR_ASSERTION]: guest mint attempt must not succeed: {"message":"无权限","error":"Forbidden","statusCode":403,"code":"forbidden"}
+  
+  403 !== 404
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-hyg/packages/db/test/j3-mcp-negatives.test.cjs:190:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 403,
+    expected: 404,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/r5-search.test.cjs:625:1
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (16101.427505ms)
+  [TimeoutError: The operation was aborted due to timeout]

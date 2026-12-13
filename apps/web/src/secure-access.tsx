@@ -1,6 +1,6 @@
 import { useLanguage } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, json, message, type Session } from './api';
+import { formatMemberTimestamp, api, json, message, type Profile, type Session } from './api';
 
 // Batch2-A X-S1: Secure Access (client certificates) -- tenant
 // administration tab (Directory). Admission policy, tenant CA trust
@@ -22,7 +22,7 @@ type Certificate = {
 };
 type Member = { id: string; label: string; isAdmin: boolean; disabledAt: string | null };
 
-const when = (value: string | null) => value ? new Date(value).toLocaleString() : '-';
+const when = (profile: Profile, value: string | null) => value ? formatMemberTimestamp(value, profile) : '-';
 
 export function SecureAccessPanel({ session, members }: { session: Session; members: Member[] }) {
   const { t } = useLanguage();
@@ -97,8 +97,8 @@ export function SecureAccessPanel({ session, members }: { session: Session; memb
       <ul className="stack">{view.anchors.map((anchor) => <li key={anchor.id} data-anchor={anchor.id}>
         <strong>{anchor.label}</strong> <span className="muted">{anchor.subject}</span><br />
         <code>{anchor.fingerprintSha256}</code><br />
-        <span>{t('xs1Validity', { from: when(anchor.notBefore), to: when(anchor.notAfter) })}</span>{' '}
-        <span role="status">{anchor.status === 'revoked' ? t('xs1Revoked', { time: when(anchor.revokedAt) })
+        <span>{t('xs1Validity', { from: when(session.profile, anchor.notBefore), to: when(session.profile, anchor.notAfter) })}</span>{' '}
+        <span role="status">{anchor.status === 'revoked' ? t('xs1Revoked', { time: when(session.profile, anchor.revokedAt) })
           : anchor.usable ? t('xs1AnchorActive') : t('xs1StatusExpired')}</span>{' '}
         {anchor.status === 'active' && <button type="button" onClick={() => {
           if (window.confirm(t('xs1RevokeAnchorConfirm'))) {
@@ -122,8 +122,8 @@ export function SecureAccessPanel({ session, members }: { session: Session; memb
         <td>{label(certificate.userId)}</td>
         <td>{certificate.deviceLabel}</td>
         <td><code title={certificate.fingerprintSha256}>{certificate.serialNumber}</code></td>
-        <td>{when(certificate.expiresAt)}</td>
-        <td>{when(certificate.lastUsedAt)}</td>
+        <td>{when(session.profile, certificate.expiresAt)}</td>
+        <td>{when(session.profile, certificate.lastUsedAt)}</td>
         <td>{statusText(certificate)}</td>
         <td>{!certificate.revokedAt && <button type="button" onClick={() => {
           if (window.confirm(t('xs1RevokeConfirm'))) {

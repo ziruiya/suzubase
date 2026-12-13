@@ -1,6 +1,6 @@
 import { useLanguage, type MessageKey } from './i18n';
 import { useEffect, useState } from 'react';
-import { api, json, message, type Session } from './api';
+import { formatMemberTimestamp, api, json, message, type Session } from './api';
 
 // B2-D X-W2: application governance administration (Directory tab).
 // Shows the latest analysis run, per-application fact metrics and
@@ -108,7 +108,7 @@ export function GovernancePanel({ session }: { session: Session }) {
       <legend>{t('b2dGovOverview')}</legend>
       {runView
         ? <p>{t('b2dGovLatestRun')}: {runView.status}
-          {runView.finishedAt ? ` · ${new Date(runView.finishedAt).toLocaleString()}` : ''}
+          {runView.finishedAt ? ` · ${formatMemberTimestamp(runView.finishedAt, session.profile)}` : ''}
           {runView.coverage ? ` · ${runView.coverage.appsAnalyzed}/${runView.coverage.appsTotal}` : ''}</p>
         : <p>{t('b2dGovNoRun')}</p>}
       <p>{t('b2dGovActiveViolations')}: {overview?.activeViolations ?? 0}
@@ -140,7 +140,7 @@ export function GovernancePanel({ session }: { session: Session }) {
             {DIMENSIONS.map((dimension) => <th key={dimension}>{t(DIM_LABELS[dimension])}</th>)}
             <th>{t('b2dGovRecords')}</th></tr></thead>
           <tbody>{detail.trend.map((point) => <tr key={point.runId}>
-            <td>{new Date(point.analyzedAt).toLocaleString()}</td>
+            <td>{formatMemberTimestamp(point.analyzedAt, session.profile)}</td>
             {DIMENSIONS.map((dimension) => <td key={dimension}>{point.scores?.[dimension] ?? '-'}</td>)}
             <td>{point.recordCount ?? '-'}</td>
           </tr>)}</tbody>
@@ -156,8 +156,8 @@ export function GovernancePanel({ session }: { session: Session }) {
         </tr></thead>
         <tbody>{violations.map((violation) => <tr key={violation.id}>
           <td>{violation.ruleCode}</td><td>{violation.severity}</td><td>{violation.status}</td>
-          <td>{new Date(violation.firstSeenAt).toLocaleString()}</td>
-          <td>{new Date(violation.lastSeenAt).toLocaleString()}</td>
+          <td>{formatMemberTimestamp(violation.firstSeenAt, session.profile)}</td>
+          <td>{formatMemberTimestamp(violation.lastSeenAt, session.profile)}</td>
           <td>{violation.status === 'open' && <button type="button" onClick={() => void run(() =>
             api('/api/v1/governance/violations/' + violation.id + '/acknowledge', token, json('POST', {})))}>
             {t('b2dGovAcknowledge')}</button>}</td>

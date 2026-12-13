@@ -37,6 +37,15 @@ overrides:
   across record views, lists, charts, comments, notifications, print,
   and the performance panel; timestamps stored or exchanged in
   machine form are unaffected.
+- N4-P3-2 (2026-12-14 hygiene batch): the remaining display surfaces
+  were swept onto the same rendering (`formatMemberTimestamp` in
+  apps/web/src/api.ts) -- the workflow runtime timeline, the
+  administration / operations panels (SIEM, governance, tenant admin,
+  secure access, SAML, basic gate, index settings, password policy,
+  import/export, integrations, settings version history, portal
+  version history, people, public-form submissions, space posts, and
+  chart snapshot lists). Date-only renderings and machine-facing
+  server-side formats are unchanged by design.
 - CSV export with `dateFormat=local` renders in the **member's
   effective** locale: the member's display-time-zone override when set
   (otherwise the tenant time zone) and the member's time format.

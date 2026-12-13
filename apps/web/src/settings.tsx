@@ -13,7 +13,7 @@ import { IndexSettings } from './index-settings';
 import { CsvExport } from './csv-export';
 import { ExportPanel } from './import-export';
 import { CategorySettings } from './category-settings';
-import { api, ApiError, appPath, download, json, message, type App, type AppSummary, type Field, type Session } from './api';
+import { formatMemberTimestamp, api, ApiError, appPath, download, json, message, type App, type AppSummary, type Field, type Session } from './api';
 import { ActionsSettings } from './actions-settings';
 import { IntegrationsPanel } from './integrations';
 import { PublicFormsSettings } from './public-forms';
@@ -290,7 +290,7 @@ function CustomizationSettings({ app, session }: { app: App; session: Session })
       </div>
       {versions[item.id] && <ol aria-label={t('f1ItemVersions', { name: item.name })} className="plain">
         {versions[item.id].map((version) => <li className="inline spread" key={version.version}>
-          <span>v{version.version} · {version.kind} · {new Date(version.createdAt).toLocaleString()}</span>
+          <span>v{version.version} · {version.kind} · {formatMemberTimestamp(version.createdAt, session.profile)}</span>
           <button type="button" disabled={busy || version.version === item.version}
             onClick={() => void rollback(item.id, version.version)}>{t('f1RestoreVersion')}{version.version}</button>
         </li>)}

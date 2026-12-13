@@ -91,13 +91,19 @@ export function ExternalAppsPanel({ session }: { session: Session }) {
   async function createConnection(data: FormData) {
     setError(''); setNotice('');
     try {
+      // XW5-P3-3: optional per-connection timeout (§3.1); an empty
+      // field keeps the factory default of 10,000 ms.
+      const timeoutRaw = String(data.get('timeoutMs') ?? '').trim();
+      const timeoutMs = timeoutRaw ? Number(timeoutRaw) : undefined;
       const config = kind === 'rest'
         ? {
+            ...(timeoutMs !== undefined && { timeoutMs }),
             baseUrl: String(data.get('baseUrl') ?? ''),
             authType: String(data.get('authType') ?? 'none'),
             ...(String(data.get('authHeaderName') ?? '') && { authHeaderName: String(data.get('authHeaderName')) }),
           }
         : {
+            ...(timeoutMs !== undefined && { timeoutMs }),
             engine: String(data.get('engine') ?? 'postgresql'),
             host: String(data.get('host') ?? ''),
             port: Number(data.get('port') ?? 5432),
@@ -247,6 +253,7 @@ export function ExternalAppsPanel({ session }: { session: Session }) {
         <label>{t('xw5TlsMode')} <select name="tlsMode"><option value="require">require</option><option value="disable">disable</option></select></label>
         <label><input type="checkbox" checked={privateNetwork} onChange={(event) => setPrivateNetwork(event.target.checked)} /> {t('xw5PrivateNetwork')}</label>
       </>}
+      <label>{t('xw5TimeoutMs')} <input name="timeoutMs" type="number" min={1000} max={60000} step={1000} placeholder="10000" /></label>
       <p className="muted">{language === 'zh' ? CAVEAT_W2.zh : CAVEAT_W2.ja}</p>
       <label>{t('xw5Credential')} <input name="credential" type="password" autoComplete="new-password" /></label>
       <button>{t('xw5CreateConnection')}</button>

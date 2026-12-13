@@ -1,6 +1,6 @@
 import { useLanguage } from './i18n';
 import { useEffect, useState } from 'react';
-import { api, appPath, download, json, message, response, type App, type Session } from './api';
+import { formatMemberTimestamp, api, appPath, download, json, message, response, type App, type Profile, type Session } from './api';
 
 // Gate 3 import wizard (G3-08) + migration-package export panel and the
 // pending API-token re-issuance list (decision 6). The wizard administers
@@ -149,7 +149,8 @@ export function ImportWizard({ session }: { session: Session }) {
     {detail && <JobPanel key={detail.id + detail.status + detail.stage} job={detail} apps={apps}
       directory={directory} busy={busy} run={run} open={open} token={token}
       migrationToken={migrationToken} setMigrationToken={setMigrationToken}
-      issuedToken={issuedToken} setIssuedToken={setIssuedToken} channel={channel} audit={audit} />}
+      issuedToken={issuedToken} setIssuedToken={setIssuedToken} channel={channel} audit={audit}
+      profile={session.profile} />}
   </div>;
 }
 
@@ -173,8 +174,9 @@ function MappingRows({ title, suggestions, current, members, onChange }: {
 }
 
 function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken, setMigrationToken,
-  issuedToken, setIssuedToken, channel, audit }: {
+  issuedToken, setIssuedToken, channel, audit, profile }: {
   job: JobDetail; apps: AppSummary[]; directory?: Directory; busy: boolean;
+  profile: Profile;
   run: (operation: () => Promise<unknown>) => Promise<void>;
   open: (id: string) => Promise<void>; token: string;
   migrationToken: string; setMigrationToken: (value: string) => void;
@@ -245,7 +247,7 @@ function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken
             onChange={(event) => setMigrationToken(event.target.value)} placeholder="sbm1_…" />
         </div>
         {issuedToken && <p role="status">{t('f1TokenOnce')} <code>{issuedToken.token}</code>
-          {t('f1ExpiresAt', { date: new Date(issuedToken.expiresAt).toLocaleString() })}</p>}
+          {t('f1ExpiresAt', { date: formatMemberTimestamp(issuedToken.expiresAt, profile) })}</p>}
         <div className="inline">
           <button type="button" disabled={busy || !migrationToken}
             onClick={() => void run(() => channel(job.id, '/run'))}>{t('f1RunRestoreNow')}</button>
@@ -332,7 +334,7 @@ function JobPanel({ job, apps, directory, busy, run, open, token, migrationToken
     </div>
     {!!audit.length && <details><summary>{t('f1MigrationAuditTrail')}</summary>
       <ul>{audit.map((entry) => <li key={entry.id}>{entry.action} · {entry.objectType} ·{' '}
-        {new Date(entry.createdAt).toLocaleString()}</li>)}</ul></details>}
+        {formatMemberTimestamp(entry.createdAt, profile)}</li>)}</ul></details>}
   </div>;
 }
 
@@ -450,7 +452,7 @@ export function ExportPanel({ app, session }: { app: App; session: Session }) {
         api(base + '/exports', token, json('POST')))}>{t('f1CreateExportJob')}</button>
     </div>
     {jobs.map((job) => <div key={job.id} className="panel inline spread">
-      <span>{new Date(job.createdAt).toLocaleString()} · {job.status} / {job.stage}
+      <span>{formatMemberTimestamp(job.createdAt, session.profile)} · {job.status} / {job.stage}
         {job.packageBytes ? t('f1BytesCount', { count: job.packageBytes }) : ''}{job.error ? ' · ' + job.error : ''}</span>
       <span className="inline">
         {(job.status === 'queued') && <button type="button" disabled={busy} onClick={() => void run(() =>
@@ -466,7 +468,7 @@ export function ExportPanel({ app, session }: { app: App; session: Session }) {
       {issued && <p role="status">{t('f1NewTokenOnce')} <code>{issued}</code></p>}
       {reissues.map((entry) => <div key={entry.jobId + entry.name} className="panel inline spread">
         <span>{entry.name}{t('f1ScopeValue', { scope: entry.scope })}
-          {entry.reissuedAt ? t('f1ReissuedAt', { date: new Date(entry.reissuedAt).toLocaleString() }) : t('f1PendingStatus')}</span>
+          {entry.reissuedAt ? t('f1ReissuedAt', { date: formatMemberTimestamp(entry.reissuedAt, session.profile) }) : t('f1PendingStatus')}</span>
         {!entry.reissuedAt && <button type="button" disabled={busy} onClick={() => void run(async () => {
           const created = await api<{ token: string }>(base + '/tokens', token, json('POST', {
             label: entry.name,

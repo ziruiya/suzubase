@@ -1,6 +1,6 @@
 import { useLanguage } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, ApiError, json, message, type Session } from './api';
+import { formatMemberTimestamp, api, ApiError, json, message, type Session } from './api';
 import { TenantBrand, tenantIdFromToken } from './branding';
 
 // Batch2-A X-S3: tenant password policy panel (Directory tab) and the
@@ -117,7 +117,7 @@ export function PasswordPolicyPanel({ session }: { session: Session }) {
       <RoleEditor name="member" title={t('xs3MemberPolicy')} value={member} onChange={(next) => edit('member', next)} />
       <RoleEditor name="admin" title={t('xs3AdminPolicy')} value={admin} onChange={(next) => edit('admin', next)} />
     </div>
-    {saved?.expiryGraceUntil && <p className="muted">{t('xs3GraceUntil', { time: new Date(saved.expiryGraceUntil).toLocaleString() })}</p>}
+    {saved?.expiryGraceUntil && <p className="muted">{t('xs3GraceUntil', { time: formatMemberTimestamp(saved.expiryGraceUntil, session.profile) })}</p>}
     {shortening && <div className="panel stack">
       <p>{t('xs3ShorteningNotice')}</p>
       <button type="button" onClick={() => void runPreview()}>{t('xs3Preview')}</button>

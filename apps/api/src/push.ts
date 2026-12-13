@@ -3,10 +3,11 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, asc, eq, pushSubscriptions, withTenantTransaction, type TenantContext,
+  and, asc, eq, inArray, pushDeliveries, pushSubscriptions, withTenantTransaction, type TenantContext,
 } from '@suzubase/db';
 import { z } from 'zod';
 import { AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
+import { writeTenantAudit } from './tenant-audit';
 import { parseInput } from './validation';
 import { webPushPublicKey } from './web-push';
 
@@ -85,6 +86,30 @@ export class PushController {
     const input = parseInput(subscribeInput, body);
     validateSubscription(input);
     return withTenantTransaction(context, async (tx) => {
+      // B2G-P3-4 (evaluated in the 2026-12-14 hygiene batch): the
+      // endpoint IS the subscription identity -- one browser endpoint
+      // serves one member at a time, so a second member subscribing
+      // the same browser legitimately TRANSFERS the binding (the old
+      // unconditional userId overwrite was right about the binding,
+      // silent about the consequences). Two consequences are now
+      // handled: the previous member's still-queued deliveries for
+      // this device are dropped -- they were addressed to that member
+      // and must never surface under the new owner -- and the transfer
+      // is recorded in the tenant audit trail with both member ids.
+      const [previous] = await tx.select({ id: pushSubscriptions.id, userId: pushSubscriptions.userId })
+        .from(pushSubscriptions)
+        .where(and(eq(pushSubscriptions.tenantId, context.tenantId), eq(pushSubscriptions.endpoint, input.endpoint)))
+        .limit(1);
+      if (previous && previous.userId !== context.userId) {
+        const dropped = await tx.delete(pushDeliveries).where(and(
+          eq(pushDeliveries.tenantId, context.tenantId),
+          eq(pushDeliveries.subscriptionId, previous.id),
+          inArray(pushDeliveries.status, ['pending', 'sending']),
+        )).returning({ id: pushDeliveries.id });
+        await writeTenantAudit(tx, context, 'push.subscription.transferred', 'push_subscription', previous.id, {
+          fromUserId: previous.userId, droppedDeliveries: dropped.length,
+        });
+      }
       const [row] = await tx.insert(pushSubscriptions).values({
         tenantId: context.tenantId, userId: context.userId, endpoint: input.endpoint,
         p256dh: input.keys.p256dh, auth: input.keys.auth, userAgent: input.userAgent ?? null,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, download, json, type Session } from './api';
+import { formatMemberTimestamp, api, download, json, type Session } from './api';
 import { useLanguage } from './i18n';
 
 // Batch 4 X-C1/X-C2: the People surface. One screen with the member
@@ -216,7 +216,7 @@ function PostCard({ session, post, members, reload }: {
 
   return <li className="panel stack">
     <div className="inline"><strong>{post.authorName}</strong>
-      <small>{new Date(post.createdAt).toLocaleString()}</small>
+      <small>{formatMemberTimestamp(post.createdAt, session.profile)}</small>
       {post.authorId === selfId && <button type="button" onClick={() => void (async () => {
         await api('/people/posts/' + post.id, token, json('DELETE'));
         reload();
@@ -315,7 +315,7 @@ function Thread({ session, peerId, close }: {
     <ul className="plain stack">
       {chronological.map((entry) => <li key={entry.id} className="panel stack">
         <small>{entry.senderId === session.profile.userId ? t('xcSelf') : (thread.peer.displayName ?? thread.peer.email)}
-          {' · '}{new Date(entry.createdAt).toLocaleString()}</small>
+          {' · '}{formatMemberTimestamp(entry.createdAt, session.profile)}</small>
         <p className="comment-body">{entry.body}</p>
         {entry.attachments.map((attachment) => <small key={attachment.fileId}>
           <button type="button" onClick={() => void download(

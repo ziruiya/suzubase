@@ -8,6 +8,18 @@
 //   2. migrated-record provenance: for sampled package-import events, the
 //      four provenance elements (import_job_id, source_actor_id,
 //      source_timestamp, actual operator via migration_audit_log) are present;
+//      plus two census extensions (hygiene batch, 2026-12-14):
+//      B2BP34-P3-2 -- the record-level check also requires
+//      source_record_no (the executor writes it from the package record,
+//      whose recordNo is a required field, so no legitimate NULL exists);
+//      B2BP34-P3-1 -- migration-sourced records that DO carry history
+//      events (the package-import population) must satisfy the same
+//      history invariants as check 1 (event revisions never exceed the
+//      record revision; every event carries actor + source + time).
+//      Check 1 excludes the whole migration population because the
+//      kintone-API channel restores zero-event records by design; that
+//      exemption covers the zero-event subset only, and this extension
+//      closes the blind spot for the event-carrying subset.;
 //   3. outbox reconciliation: import jobs produced zero outbox events for
 //      their target apps during staging, and daily outbox rows have matching
 //      notification deliveries (no duplicates, no loss) for processed rows.
@@ -189,10 +201,29 @@ try {
   // check 1 excludes. This is the positive check behind that exclusion.
   const importedRecords = (await client.query(
     `SELECT count(*)::int AS n,
-            count(*) FILTER (WHERE source_actor_id IS NULL OR source_timestamp IS NULL)::int AS missing
+            count(*) FILTER (WHERE source_actor_id IS NULL OR source_timestamp IS NULL)::int AS missing,
+            count(*) FILTER (WHERE source_record_no IS NULL)::int AS missing_record_no
      FROM records WHERE import_job_id IS NOT NULL ${scope.length ? 'AND ' + scope.join(' AND ') : ''}`, params)).rows[0];
-  record('migrated record provenance (record level)', importedRecords.missing === 0,
-    `${importedRecords.n} migration-sourced records, ${importedRecords.missing} missing record-level provenance elements`);
+  record('migrated record provenance (record level)', importedRecords.missing === 0 && importedRecords.missing_record_no === 0,
+    `${importedRecords.n} migration-sourced records, ${importedRecords.missing} missing record-level provenance elements, ` +
+    `${importedRecords.missing_record_no} missing source_record_no (B2BP34-P3-2)`);
+  // B2BP34-P3-1: migration-sourced records WITH history events (census).
+  // The scope fragments name bare columns; prefix them for the records
+  // alias used by the join.
+  const rScope = scope.map((fragment) => 'r.' + fragment);
+  const migratedEventRecords = (await client.query(
+    `SELECT r.id, r.revision,
+            max(e.record_revision)::int AS max_event_revision,
+            bool_or(e.actor_id IS NULL OR e.source IS NULL OR e.occurred_at IS NULL) AS missing_meta
+     FROM records r
+     JOIN record_events e ON e.tenant_id = r.tenant_id AND e.app_id = r.app_id AND e.record_id = r.id
+     WHERE r.import_job_id IS NOT NULL ${rScope.length ? 'AND ' + rScope.join(' AND ') : ''}
+     GROUP BY r.id, r.revision`, params)).rows;
+  const eventExceeds = migratedEventRecords.filter((row) => row.max_event_revision > Number(row.revision)).length;
+  const eventMissingMeta = migratedEventRecords.filter((row) => row.missing_meta).length;
+  record('migrated records with events: history invariants', eventExceeds === 0 && eventMissingMeta === 0,
+    `${migratedEventRecords.length} migration-sourced records carry events, ${eventExceeds} with event revision above the record revision, ` +
+    `${eventMissingMeta} with events missing actor/source/time (B2BP34-P3-1)`);
   if (migrated.length) {
     const jobIds = [...new Set(migrated.map((event) => event.import_job_id))];
     const audits = (await client.query(

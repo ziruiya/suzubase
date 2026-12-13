@@ -9,6 +9,14 @@
 // an uploaded file on a sibling record, plus a second application in
 // the tenant. Both the session path and the sbg1_ search-token path
 // must return 200 with identical result sets.
+//
+// SF-P3-1 (hygiene batch 2026-12-14): a note on this test's pinning
+// power -- it is plan-dependent. The unfixed code fails only when
+// the planner evaluates the cast on non-attachment documents; under
+// a benign plan the unfixed code passes this test too. The mutation
+// evidence (the unfixed code failing under the forced plan) is
+// preserved in exceed-evidence/searchfix/mutation-unfixed.log; a
+// green run here alone is not proof the guard is load-bearing.
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { configureRuntime, createApp, addField, publish, expectRequest, login, provision, request } = require("./support.cjs");
