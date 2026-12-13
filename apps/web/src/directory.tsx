@@ -9,6 +9,7 @@ import { SiemPanel } from './siem-settings';
 import { AiPanel } from './ai-settings';
 import { FeatureGatesPanel } from './feature-gates';
 import { PublicFormTenantSettings } from './public-forms';
+import { ProfileFieldsPanel } from './profile-fields';
 import { ExternalAppsPanel } from './external-apps';
 import { SamlPanel } from './saml';
 import { SecureAccessPanel } from './secure-access';
@@ -218,6 +219,7 @@ const directoryTabs = {
   "AI": 'b3aTitle',
   "Feature gates": 'n4TabFeatureGates',
   "Public forms": 'j2PublicForms',
+  "Profile fields": 'xs7Tab',
   "External apps": 'xw5TabExternalApps',
   "Performance": 'b3cPerformance',
   "Tenant settings": 'f1TenantSettings',
@@ -496,6 +498,7 @@ export function Directory({ session, back }: { session: Session; back: () => voi
       {tab === 'AI' && <AiPanel session={session} />}
       {tab === 'Feature gates' && <FeatureGatesPanel session={session} />}
       {tab === 'Public forms' && <PublicFormTenantSettings session={session} />}
+      {tab === 'Profile fields' && <ProfileFieldsPanel session={session} />}
       {tab === 'External apps' && <ExternalAppsPanel session={session} />}
       {tab === 'Performance' && <PerformancePanel session={session} />}
       {tab === 'Tenant settings' && <Form onSubmit={(data) => mutate('settings', 'PUT', {
