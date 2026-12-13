@@ -1,0 +1,17 @@
+candidate: 3d33f753a3f9e41a20a996d233d12308c3ebbc43 | started: 2026-12-13T04:00:44Z | phase: merge-reverify r5b-attachments on merged tree (fresh stackup DB, aligned env: default attachments root, worker up)
+✔ R5B-01 pdf/docx/xlsx/pptx/txt bodies become searchable with file-name sources (3298.615204ms)
+✔ R5B-02 unsupported and corrupt files fail explicitly and never block other files (2097.812209ms)
+✔ R5B-03 field ACL hides attachment sources, hits and counts (2038.786153ms)
+✔ R5B-04 unlink hides instantly; content replacement swaps the searchable version (2106.483482ms)
+✔ R5B-05 pipeline size cap is explicit and attachments survive an index rebuild (2057.363955ms)
+✔ R5B-06 subtable attachment bodies are searchable through the table field (1810.931631ms)
+✔ R5B-07 claim generations: one winner per version, stale reclaim, late commit discarded (2028.841352ms)
+✔ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (3956.299853ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 19638.79917
