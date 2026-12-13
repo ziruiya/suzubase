@@ -1,0 +1,16 @@
+candidate: ed5c4a865161a1c00df913c311e29a2309bb9c71 | started: 2026-12-13T21:40:43Z | phase: targeted-j1
+✔ J1 gate: deferred hides the definition API and leaves runtime untouched (C7) (1937.349827ms)
+✔ J1 definitions: save-time validation refuses unknown fields and missing required fields (C2, C3) (1949.531331ms)
+✔ J1 lifecycle: draft variants are inert until publish; resolution, priority and fallback (C1, C4, C10) (2544.630263ms)
+✔ J1 group subjects resolve through membership (C4) (1974.264811ms)
+✔ J1 enforcement: writes outside the resolved variant are refused, stored values preserved (C5) (2160.787506ms)
+✔ J1 gate round-trip: deferred hides variants without deleting them (C7) (2008.838084ms)
+✔ J1 regression: an app without variants keeps the exact standard payload (C8) (1870.084868ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14513.372164
