@@ -64,6 +64,27 @@
 // guarantee of the stratified check 1 is scoped strictly to
 // (formal population x fixed-seed n=20 sample); it is not a census of
 // the formal population and says nothing about the staged population.
+// Amendment (B2B-P3-4 root cause, 2026-12-13): the P4-T3b sentence
+// above ("every historical check-1 failure was traced to sampled
+// staged-population records; no formal-population record has ever
+// been observed failing check 1") was falsified by a full-population
+// census: after stratification, check 1 kept failing on FORMAL records
+// -- overwhelmingly test-fixture rows bulk-inserted by raw SQL without
+// history events (r5-search 1,200 / r7-wave1 10,001; those fixtures
+// have since been made history-consistent), plus migration-provenance
+// records restored with zero events by design. The frozen sentence is
+// kept above for the record; it no longer describes the failure mode.
+// The population definition is therefore amended: check 1 samples the
+// formal EVERYDAY population -- staged records (above) and
+// migration-provenance records (import_job_id IS NOT NULL) are both
+// excluded and counted; the latter are covered by check 2's
+// record-level provenance verification. Problem records are now
+// counted once per record and tagged by reason (zero-event /
+// event-revision-exceeds / missing-meta). The check-1 loop's former
+// distinct-count branch was dead code (unreachable with a non-empty
+// event list) and its "gaps are counted" comment described an
+// assertion the code never made; both are removed, no behaviour
+// change.
 // Exit code is non-zero when any check fails. Output is JSON.
 import { createRequire } from 'node:module';
 
@@ -110,31 +131,44 @@ try {
       AND j.status <> 'activated')`;
   const stagedExcluded = (await client.query(
     `SELECT count(*)::int AS n FROM records ${where} ${where ? 'AND' : 'WHERE'} ${stagedScope}`, params)).rows[0].n;
+  // B2B-P3-4 (2026-12-13): migration-provenance records (import_job_id
+  // IS NOT NULL) are excluded from check 1 as well, and counted. A
+  // migration channel whose source has no exportable history (the
+  // kintone API channel) restores such records with zero events BY
+  // DESIGN -- history is never forged -- and their provenance contract
+  // lives on the record row, verified by check 2's record-level
+  // provenance check below.
+  const migrationExcluded = (await client.query(
+    `SELECT count(*)::int AS n FROM records ${where} ${where ? 'AND' : 'WHERE'} NOT ${stagedScope} AND records.import_job_id IS NOT NULL`, params)).rows[0].n;
   const records = (await client.query(
-    `SELECT tenant_id, app_id, id, revision FROM records ${where} ${where ? 'AND' : 'WHERE'} NOT ${stagedScope} ORDER BY random() LIMIT ${sampleSize}`, params)).rows;
-  let historyProblems = 0;
+    `SELECT tenant_id, app_id, id, revision FROM records ${where} ${where ? 'AND' : 'WHERE'} NOT ${stagedScope} AND records.import_job_id IS NULL ORDER BY random() LIMIT ${sampleSize}`, params)).rows;
+  // Problem records are counted once per record, tagged by reason, so a
+  // report can never again be summarised as an unexplained count.
+  let zeroEventRecords = 0;
+  let revisionExceedsRecords = 0;
+  let missingMetaRecords = 0;
+  const problemRecordIds = [];
   for (const row of records) {
     const events = (await client.query(
       `SELECT record_revision, actor_id, source, occurred_at FROM record_events
        WHERE tenant_id = $1 AND app_id = $2 AND record_id = $3 ORDER BY record_revision`,
       [row.tenant_id, row.app_id, row.id])).rows;
-    if (!events.length) { historyProblems++; continue; }
+    if (!events.length) { zeroEventRecords++; problemRecordIds.push(row.id); continue; }
     const revisions = events.map((event) => Number(event.record_revision));
     const maxRevision = Math.max(...revisions);
-    if (maxRevision > Number(row.revision)) historyProblems++;
-    if (events.some((event) => !event.actor_id || !event.source || !event.occurred_at)) historyProblems++;
-    // Every revision that produced a field change must appear at least once
-    // between 1 and the record revision (workflow/comment events share the
-    // same table, distinguished by kind, so gaps must be explainable by
-    // non-field events -- counted here, not silently ignored).
-    const distinct = new Set(revisions);
-    if (distinct.size < 1) historyProblems++;
+    let problem = false;
+    if (maxRevision > Number(row.revision)) { revisionExceedsRecords++; problem = true; }
+    if (events.some((event) => !event.actor_id || !event.source || !event.occurred_at)) { missingMetaRecords++; problem = true; }
+    if (problem) problemRecordIds.push(row.id);
   }
+  const historyProblems = problemRecordIds.length;
   record('history-vs-revision sample', historyProblems === 0,
-    `${records.length} formal-population records sampled (seed ${SAMPLE_SEED}), ${historyProblems} problem records; ` +
-    `${stagedExcluded} staged-population records excluded from check 1 by stratification ` +
-    '(历次失败全因命中 staged、从未观测正式人口失败; zero-false-positive scope: formal population x fixed-seed sample only)',
-    { population: 'formal', stagedExcluded, sampledRecordIds: records.map(({ id }) => id) });
+    `${records.length} formal-population records sampled (seed ${SAMPLE_SEED}), ${historyProblems} problem records ` +
+    `(zero-event ${zeroEventRecords}, event-revision-exceeds ${revisionExceedsRecords}, missing-meta ${missingMetaRecords}); ` +
+    `${stagedExcluded} staged-population records excluded from check 1 by stratification; ` +
+    `${migrationExcluded} migration-provenance records excluded from check 1 (record-level provenance verified by check 2); ` +
+    'check-1 scope: formal everyday population x fixed-seed sample only',
+    { population: 'formal', stagedExcluded, migrationExcluded, problemRecordIds, sampledRecordIds: records.map(({ id }) => id) });
 
   // 2. Migrated provenance: four elements on package-import events
   // (import_job_id IS NOT NULL selects the import population; see header).
@@ -148,6 +182,17 @@ try {
   }
   record('migrated provenance four elements', provenanceProblems === 0,
     `${migrated.length} migration events sampled, ${provenanceProblems} missing elements`);
+  // Record-level provenance for migration-sourced records (B2B-P3-4):
+  // every record a migration channel restored carries its provenance on
+  // the record row (import_job_id, source_actor_id, source_timestamp)
+  // -- including records restored with zero history events, which
+  // check 1 excludes. This is the positive check behind that exclusion.
+  const importedRecords = (await client.query(
+    `SELECT count(*)::int AS n,
+            count(*) FILTER (WHERE source_actor_id IS NULL OR source_timestamp IS NULL)::int AS missing
+     FROM records WHERE import_job_id IS NOT NULL ${scope.length ? 'AND ' + scope.join(' AND ') : ''}`, params)).rows[0];
+  record('migrated record provenance (record level)', importedRecords.missing === 0,
+    `${importedRecords.n} migration-sourced records, ${importedRecords.missing} missing record-level provenance elements`);
   if (migrated.length) {
     const jobIds = [...new Set(migrated.map((event) => event.import_job_id))];
     const audits = (await client.query(
