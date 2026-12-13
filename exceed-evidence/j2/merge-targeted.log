@@ -1,0 +1,47 @@
+candidate: ca31a02b377e72c15a07e484a283d3565dc601de | started: 2026-12-13T07:21:48Z | phase: targeted (j2 db + migration, standard sbb4 env)
+✔ J2 layers: gate, tenant switch, allowed apps, definition refusals (2319.201466ms)
+✖ J2 public surface: definition minimal set, token regeneration, not-accepting (2502.169037ms)
+✔ J2 submissions: turnstile fail-closed, strict subset, verbatim pending row (2394.265302ms)
+✔ J2 limits: submission cap, acceptance window, per-form rate limit (2432.455727ms)
+✔ J2 attachments: staged upload, provenance, approve attaches to the record (2597.338409ms)
+✔ J2 drift + discard: approve 422 keeps pending; discard purges payload (2950.436412ms)
+✔ J2 retention: pending expires at 180d, metadata deleted at 90d, staged files purged (2664.816791ms)
+✔ J2 inbox pagination: after cursor walks older pages, unknown cursor 404 (1912.029736ms)
+✔ all Drizzle migrations run from an empty PostgreSQL database and can be rerun (3693.787283ms)
+ℹ Run 1 on empty database
+Applying Drizzle migrations to suzubase_empty_9de5dbc17199 as suzubase_migration
+Drizzle migrations complete (117 applied in total)
+ℹ Run 2 on migrated database
+Applying Drizzle migrations to suzubase_empty_9de5dbc17199 as suzubase_migration
+Drizzle migrations complete (117 applied in total)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 23650.717567
+
+✖ failing tests:
+
+test at packages/db/test/j2-public-forms.test.cjs:196:1
+✖ J2 public surface: definition minimal set, token regeneration, not-accepting (2502.169037ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + null
+  - 'test-site-key'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/packages/db/test/j2-public-forms.test.cjs:225:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'test-site-key',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+targeted exit: 1

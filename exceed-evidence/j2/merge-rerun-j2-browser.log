@@ -1,0 +1,11 @@
+candidate: ca31a02b377e72c15a07e484a283d3565dc601de | started: 2026-12-13T07:40:29Z | phase: merge-rerun j2 browser (corrected env, as above)
+✔ J2 browser: anonymous submit lands in the inbox; reviewer imports it (4025.467509ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4358.833448
+rerun browser exit: 0

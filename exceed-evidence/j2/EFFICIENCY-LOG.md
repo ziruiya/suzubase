@@ -63,3 +63,50 @@ pagination delta). Base: main @ f657b7c. Branch not merged, not pushed.
 - Teardown: worker + aligned API killed by exact PID + cwd; ports
   3020/5192/18777 verified free; production instance /opt/suzubase
   untouched and still stopped.
+
+## Merge round (main: f657b7c + exceed/j2, merge commit ca31a02)
+- Pre-checks: origin/main = f657b7c7ada8..., exceed/j2 tip =
+  1b6bff107696... (verdict commit on branch), working tree clean.
+  Merge --no-ff: zero conflicts. Migration journal = 117 entries
+  (last 0117_j2_public_forms); 117 SQL files.
+- Merge verification round 1 (script /root/dev/j2merge-verify.sh,
+  HEAD ca31a02): db full 910 tests, 899 pass, 11 fail = baseline 5
+  {P3-C, P3-D, R6C-C1, R6C-C3, SG-A-19} + alignment 5 {W3-04, P4-T5,
+  R5B-04, R5B-08, SG-B-21} + ONE OUT-OF-SET failure: "J2 public
+  surface" (merge-db-full.log, merge-targeted.log: 8/9). Browser full
+  60 tests, 56 pass, 4 fail = {DS-1, Gate 1, B2G-W6} + ONE
+  OUT-OF-SET failure: "J2 browser: anonymous submit lands in the
+  inbox" (merge-browser-full.log). Per the verdict wording this is
+  an automatic reopen trigger; the executor did NOT self-discharge
+  and push is WITHHELD pending main-line adjudication.
+- Root cause (executor script defect, not product code): the merge
+  script exported TURNSTILE_SITE_KEY only AFTER sbb4-stackup.sh had
+  already launched the API, and sbb4-env.sh does not define it, so
+  the API ran with no Turnstile site key. Direct evidence: db
+  assertion at j2-public-forms.test.cjs:225, actual null vs expected
+  test-site-key (the API serves the site key from its own env);
+  browser submit never reached the Thanks! state (30s timeout at
+  j2-public-forms.test.cjs:92). The candidate-round recipe
+  (sbb4-fullrun-j2.sh) exports TURNSTILE_SITE_KEY BEFORE stackup.
+- Corrected targeted rerun (evidence only; script
+  /root/dev/j2merge-rerun.sh, same merged tree ca31a02, env order
+  fixed to mirror sbb4-fullrun-j2.sh): j2 db file + migration 9/9
+  PASS (merge-rerun-j2-db.log); j2 browser 1/1 PASS
+  (merge-rerun-j2-browser.log).
+- Alignment five on the merged tree (Phase C of round 1, fresh
+  stackup DB, API without ATTACHMENT_DIRECTORY override, worker up):
+  r5b-attachments 8/8, p4-t5-package-binding 2/2, r7-guests 24/24,
+  batch3c-performance 5/5, all PASS (merge-reverify-*.log). Prior
+  same-recipe re-proofs also on record: searchfix merge round
+  (exceed-evidence/searchfix/merge-reverify-r5b-attachments.log) and
+  J3 merge round (exceed-evidence/j3/merge-reverify-*.log).
+- Teardown (both rounds): API/worker/web/stub stopped by exact PID +
+  cwd verification only (no pkill/killall/pattern kills); Turnstile
+  stub removed with its stack; ports 3020/15451/5192/18777 verified
+  empty; sbb4-pg container stopped and removed. Foreign processes
+  untouched (staffagency API on :3101 and its containers verified
+  read-only only). Production instance /opt/suzubase untouched and
+  still stopped. Nothing deployed.
+- Status at log time: merge commit ca31a02 and this evidence are
+  committed on local main only; NOT pushed. Awaiting main-line
+  adjudication on the round-1 out-of-set failures.
