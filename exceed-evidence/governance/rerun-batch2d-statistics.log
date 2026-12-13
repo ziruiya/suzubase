@@ -1,0 +1,39 @@
+candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | started: 2026-12-13T18:13:15Z | phase: rerun-batch2d-statistics
+✔ B2-D W8-01a app statistics: a tenant with no metering history reports unknown coverage (1245.319478ms)
+✔ B2-D W8-01 app statistics: shape, string counts, values (1419.644605ms)
+✔ B2-D W8-02 app statistics: CHANGED status, paging contract and validation (1277.563867ms)
+✔ B2-D W8-03 app statistics: only applications the caller manages are visible (3185.110922ms)
+✔ B2-D W8-04 metering: session and token requests attribute to the application; coverage turns partial (15277.118578ms)
+✔ B2-D W8-05 metering: pre-seeded coverage reports ok and exact daily counts (1311.32481ms)
+✔ B2-D W8-06 space statistics: visibility, member expansion, admin counts (2366.100733ms)
+✖ B2-D W8-07 statistics endpoints are registered in the OpenAPI document (1743.785676ms)
+✔ B2-D W8-08 statistics endpoints require a session (API tokens are refused) (1067.092152ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 29036.303122
+
+✖ failing tests:
+
+test at packages/db/test/batch2d-statistics.test.cjs:194:1
+✖ B2-D W8-07 statistics endpoints are registered in the OpenAPI document (1743.785676ms)
+  AssertionError [ERR_ASSERTION]: {"statusCode":500,"code":"internal_error","message":"Internal server error"}
+  
+  500 !== 200
+  
+      at expectRequest (/root/dev/suzubase-gov/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/batch2d-statistics.test.cjs:197:15)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 500,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

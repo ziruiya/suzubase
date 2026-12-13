@@ -1,0 +1,872 @@
+candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | started: 2026-12-13T18:22:29Z | phase: rerun-r6c-hardening
+✔ R6C-A1 elevation carries provenance + ~24h expiry and grants access (1661.829304ms)
+Search index {
+  tenantId: 'f2943134-d884-4f46-81d3-41bdd5a8285e',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c9cff1a3-a3d4-495c-b6c6-6f07d1deeead',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'f5b765a6-1bac-4f25-b042-5da9a00bc39a',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e01d9f0c-e7c0-4137-8812-de6c24c8fa8b',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '39b2c71e-313a-4b73-8698-e3b941b7bf12',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '2d4e93a5-2ad5-4077-a469-5c81e267fa83',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c2771623-812d-459f-97e3-14c7f2d951fa',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ae212a79-72c0-45c8-860d-4ceb8a8fc10f',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '614a0618-8030-4d8e-bf41-b76b9d605aaa',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '802cc516-3c0c-41d8-9da4-963a11a1714c',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '17080c1e-fd6b-4a33-93f7-2cbba829cf18',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9e1b6144-3ed4-45fd-85b6-038ee574c130',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '0b5a6880-a35d-4f0b-9e1a-e251faf4b21b',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'bdbf1270-63af-40f5-bfa1-da534bcdeb0a',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '4a468d29-a614-4ddb-b073-73a962dfd9ff',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'cf117c2d-72d0-4f9e-9996-95aa77a38152',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '299c0752-7af5-418b-9240-01513d65eac5',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b8822a7f-641e-4be0-8a40-7d13ce4e079c',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '603887a2-1e89-4672-a637-603df4f16f5b',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'd5ce96b8-203c-472e-bfac-465fa4718a83',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '6e9b1335-9782-4c4c-b871-b3cd2f6d397d',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a5a10d29-1ce8-4af2-842d-da05823259fb',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'da0e769f-ea51-47b5-9623-117d1c465373',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c1966276-9531-4b83-8eb5-a7b0dd8d255f',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'd1970c74-e8a5-45fc-a53b-f440985c77dc',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '39e65d52-cc14-4988-b34a-f3cd5994e9c0',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '5e039173-e6cc-4649-b709-d9f636201c41',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '5db040d1-e626-4164-8b4a-3d6664818ab6',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '82267442-104e-4356-a375-57f2fa4552ac',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '0b8a00fb-3b99-45b0-9332-4a4ed14aee05',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '24d7ad11-e823-4b27-80ce-e39ad1520001',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a6bc4d4d-bb84-4042-bfa0-c109a79af430',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8b1b9860-f415-4187-a9a3-6aeeb6728ac6',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'fc86fefe-f4e1-4943-8be0-f3300cf98fb2',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c53ac7a4-f19c-43a1-bcb8-616777c3abfe',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '1f8882b7-bbbd-4b9a-81fe-f96c8ad5c151',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '432986a3-a8b6-4a48-bf85-721b87e4ab87',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'd425bb33-cb0d-450e-8a06-54e4d5a3193f',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '5d3dcdda-5152-4328-b856-6cf702041c49',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'df1486de-2ed2-4f0f-854a-9794c8b002c0',
+  built: 1,
+  applied: 7,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '969d639b-8b2c-4000-9287-9fedc76b6c4c',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'dc0e48c2-11da-4968-b1b8-1565613320f8',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '4d4846cc-27c2-40ca-91a9-b4145bd6fca5',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c80f433f-6bbc-413c-a3e3-65017d0732ec',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '628113cb-86af-417b-a2c3-67cd93f79718',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '2b846d05-019b-4a44-b845-7c4c7ccd8ffd',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '15e4c0a1-d394-4f04-b4fe-fc3937492496',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '51f9f59b-7d0f-4e00-9e98-2d05582bd351',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ac654651-e737-4e58-8045-e488a6ff9a71',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '392a5ca6-2728-4100-9714-4a324eae1db5',
+  built: 1,
+  applied: 25,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7c968232-8c17-4d20-8330-f495a2c245c4',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '2008a7a8-35fa-4639-b691-f37a2c8ce3a5',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8757243e-40f2-4607-a89a-177a40738019',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'dc43f436-c5d2-4a0a-97a9-12f65053d56c',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '1384e723-9af1-48f0-aa2a-3a0f69aa3308',
+  built: 0,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '3e14f66d-327b-421b-98bd-379223b1e832',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'fedad167-352b-475d-aaef-cd6701c98a08',
+  built: 0,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '206ff8ca-e176-4e34-a358-3e1b9651e01d',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '5c23034e-e37d-4922-b1a4-ebe2429c07c5',
+  built: 0,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '208980f1-945f-4b3b-9874-dd5db56e7b6c',
+  built: 2,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '5be98274-3c9a-4996-8bd3-04e9758fa164',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '22d3a7e1-7a9a-4522-8bd1-34318bb2e585',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e0c3dda8-ce86-4d38-b2cd-f9e3b44defc3',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '70af32bf-fac7-47ff-b32d-f6cb19ccaf7c',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ecee8273-cbeb-435e-bccf-52be6766dc0e',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'dec5ffbe-a979-4e17-ad59-b54df42435ea',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'd8572223-7f07-49fe-8e72-10e69205af98',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'd06f3a0c-0b84-4fb5-a65d-7e3133fea585',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '5287f4fd-5ebb-4415-8ec0-90cb2627cc32',
+  built: 1,
+  applied: 7,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '91ea8681-8bbe-4af0-bbb5-cfb62b937480',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '48893569-6788-494b-972c-772d28db965d',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e3aa4420-70cf-4067-9ccd-93e4f5979e67',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7c7a78cd-7b7d-4ae9-945e-b11983f4ffd4',
+  built: 1,
+  applied: 241,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'd8f2285a-0fe5-4f76-9063-d81ee5923179',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'cd52f5c4-b7e0-412d-a6e8-6d6acdf53be4',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '080dbce0-bd1d-4fa0-b561-7e573069d0d4',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '11255197-c68b-428a-9c88-3928de86276c',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ef0b2c7c-813e-47f7-b067-ab42fe512c57',
+  built: 1,
+  applied: 601,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '3f2f0910-3581-446e-8c86-b2f3ed4320a4',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c964cef8-e736-4be8-8534-eec77a6d53a6',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'f8b7ab2f-45a2-475b-8049-8dedc9b63ea8',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '19844f79-2e68-490a-beb8-5520394b3a6a',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '60447391-2692-4b6b-a681-5616b539f127',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '165853be-493c-4884-a0ba-89fa31cf0c5b',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a60178d2-c496-4bf4-9307-b330217b0d12',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Automation outbox {
+  tenantId: '4a468d29-a614-4ddb-b073-73a962dfd9ff',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'cf117c2d-72d0-4f9e-9996-95aa77a38152',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '299c0752-7af5-418b-9240-01513d65eac5',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'b8822a7f-641e-4be0-8a40-7d13ce4e079c',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '603887a2-1e89-4672-a637-603df4f16f5b',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'd248221b-e7a2-49a0-bdae-bde0365e82af',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '5d3dcdda-5152-4328-b856-6cf702041c49',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'df1486de-2ed2-4f0f-854a-9794c8b002c0',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'dc0e48c2-11da-4968-b1b8-1565613320f8',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '392a5ca6-2728-4100-9714-4a324eae1db5',
+  events: 24,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'efaa76f1-0073-4bfe-8370-88999fc0fbda',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'b60c1392-0723-4bbb-8f93-cb39943dcfc6',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '01e505f5-74ed-436e-8d5c-28280bc7e475',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'c0035742-2102-456d-bf1f-e084bd6cc3cf',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '5ed6158b-d00c-4a28-85eb-92f18938e28d',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '4e274a2e-ba29-478c-b1d2-869d6a4c9577',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '87c604ba-6a69-4d36-a43d-27d498e362e6',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '095243c7-e112-4625-a8e1-31659b91bebd',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'edefd1a2-0476-4d6e-9797-683d685db7fe',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '14b78d21-f515-4393-bbfa-4aa051d0b242',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '8c202bed-8110-4550-b089-0b5b00a88f9d',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'cdb78365-bcfd-4f0f-8efc-75aef253a893',
+  events: 6,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '96bcd6a6-5365-4d5a-bf65-dfa02de030c3',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '65f80b58-d103-434c-9f70-274aa45ad644',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '1384e723-9af1-48f0-aa2a-3a0f69aa3308',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '879696fa-6fe0-432c-86d2-ca555eafe624',
+  events: 5,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'e2eefe5c-c7f1-4ea6-98f8-78b0605f06f4',
+  events: 60,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'e161b70a-430f-4924-9fc0-aae569a3b1ad',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'fedad167-352b-475d-aaef-cd6701c98a08',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '29563663-bcf3-4197-b22a-1e5731c3e4b5',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'b88e7dd2-f1dd-4a9e-943d-66330a212f3b',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '524dcef9-bf1d-43de-90de-98c9221539cb',
+  events: 100,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '5c23034e-e37d-4922-b1a4-ebe2429c07c5',
+  events: 55,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '208980f1-945f-4b3b-9874-dd5db56e7b6c',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '5be98274-3c9a-4996-8bd3-04e9758fa164',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '22d3a7e1-7a9a-4522-8bd1-34318bb2e585',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'e0c3dda8-ce86-4d38-b2cd-f9e3b44defc3',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '70af32bf-fac7-47ff-b32d-f6cb19ccaf7c',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'ecee8273-cbeb-435e-bccf-52be6766dc0e',
+  events: 7,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '5287f4fd-5ebb-4415-8ec0-90cb2627cc32',
+  events: 6,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '48893569-6788-494b-972c-772d28db965d',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'e3aa4420-70cf-4067-9ccd-93e4f5979e67',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '7c7a78cd-7b7d-4ae9-945e-b11983f4ffd4',
+  events: 100,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'ef0b2c7c-813e-47f7-b067-ab42fe512c57',
+  events: 100,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'f8b7ab2f-45a2-475b-8049-8dedc9b63ea8',
+  events: 2,
+  createdRuns: 0
+}
+Elevation sweep { tenantId: 'a60178d2-c496-4bf4-9307-b330217b0d12', expired: 1 }
+✔ R6C-A2 expired elevation stops matching at once; the worker sweep removes it and audits the expiry (20572.210229ms)
+✔ R6C-A3 revoke removes only elevation rows, never a regular membership (1461.361265ms)
+✔ R6C-A5 re-elevation after expiry renews the unswept row atomically (GPT R6C P1-01) (1396.732029ms)
+Search index {
+  tenantId: '2f6216b2-e592-4866-a434-42476c6d0a8a',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8359abdc-1a93-4d44-926d-ef1c34d4d3e8',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'f2c36d43-2313-4e87-88a5-5429e0f1be8d',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Automation outbox {
+  tenantId: '524dcef9-bf1d-43de-90de-98c9221539cb',
+  events: 20,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '7c7a78cd-7b7d-4ae9-945e-b11983f4ffd4',
+  events: 100,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'ef0b2c7c-813e-47f7-b067-ab42fe512c57',
+  events: 100,
+  createdRuns: 0
+}
+✔ R6C-A6 elevation converted to a formal membership clears provenance + expiry and survives the sweep (GPT R6C P1-01) (12336.518194ms)
+✔ R6C-A4 organization recursion cap is 32 hops on both engines: 32 edges visible, 33 edges cut (5643.75806ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 43184.821122

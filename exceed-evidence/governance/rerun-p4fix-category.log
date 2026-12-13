@@ -1,0 +1,31 @@
+candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | started: 2026-12-13T18:13:13Z | phase: rerun-p4fix-category
+✔ P4-fix C2: categoryIds four-case response contract (1839.087556ms)
+✖ P4-fix C2: OpenAPI documents categoryIds as optional with the semantic lock (437.384701ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2422.482915
+
+✖ failing tests:
+
+test at packages/db/test/p4-fix-category-contract.test.cjs:87:1
+✖ P4-fix C2: OpenAPI documents categoryIds as optional with the semantic lock (437.384701ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  500 !== 200
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/p4-fix-category-contract.test.cjs:89:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 500,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

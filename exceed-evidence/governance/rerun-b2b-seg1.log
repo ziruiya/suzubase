@@ -1,0 +1,18 @@
+candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | started: 2026-12-13T18:12:13Z | phase: rerun-b2b-seg1
+✔ B2B-S1-01 deactivation revokes session, personal API token and OAuth at once (U-15 gap closed) (3015.799448ms)
+ℹ {"disabled":true,"status":"inactive","revoked":{"sessionVersion":1,"apiTokens":1,"oauthGrants":1,"oauthTokens":2,"oauthCodes":0,"directoryTokens":0,"scimTokens":0,"localLoginInvitations":0,"clientCertificates":0},"transfer":{"transferred":0,"queued":0}}
+✔ B2B-S1-02 no preset transferee: access revoked first, items queued, admins notified, no default recipient (3211.595625ms)
+ℹ {"disabled":true,"status":"deactivation_pending_transfer","revoked":{"sessionVersion":1,"apiTokens":0,"oauthGrants":0,"oauthTokens":0,"oauthCodes":0,"directoryTokens":0,"scimTokens":0,"localLoginInvitations":0,"clientCertificates":0},"transfer":{"transferred":0,"queued":1}}
+✔ B2B-S1-03 preset transferee receives the items automatically and the member becomes inactive (2222.245192ms)
+✔ B2B-S1-04 an unavailable preset transferee is never replaced by an administrator (2180.262925ms)
+✔ B2B-S1-05 an item handed over through the ordinary workflow path settles the state machine (1870.638018ms)
+✔ B2B-S1-06 reactivate restores access for new sign-ins only; revoked credentials stay revoked (3944.977111ms)
+✔ B2B-S1-07 the database keeps status and the access marker consistent (1896.391506ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 18481.825404

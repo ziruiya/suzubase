@@ -1,0 +1,28 @@
+candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | rerun: align-p4-t5 (worker up, ATTACHMENT_DIRECTORY unset) | started: 2026-12-13T17:09:59Z
+✖ P4-T5: a package file replaced after validation cannot execute (sha256 binding) (6653.751051ms)
+✔ P4-T5: the unmodified validated package still executes and activates (control) (4641.618787ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 11489.233571
+
+✖ failing tests:
+
+test at packages/db/test/p4-t5-package-binding.test.cjs:83:1
+✖ P4-T5: a package file replaced after validation cannot execute (sha256 binding) (6653.751051ms)
+  AssertionError [ERR_ASSERTION]: stored package file must be locatable for the swap
+      at TestContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/p4-t5-package-binding.test.cjs:96:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
