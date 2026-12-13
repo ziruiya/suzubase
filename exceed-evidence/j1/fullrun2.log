@@ -1,0 +1,26 @@
+=== waiting for stack idle (candidate 7b4948c8b56b12ba2d7197c88b96deeaea39dd17) ===
+stack idle after 77 min
+=== stackup ===
+118
+API health: {"status":"ok","database":"connected"}
+STACK-UP DONE (no worker, no stub)
+db exit: 1
+=== alignment reproof (worker up) ===
+align-w3-04 exit: 1
+align-p4-t5 exit: 1
+align-r5b exit: 1
+align-sg-b-21 exit: 1
+worker stopped
+=== browserup ===
+web: 200
+BROWSER-UP DONE
+browser exit: 1
+audit exit: 1
+=== teardown (exact PID + cwd) ===
+port 3020 pid 2038330 (cwd=/root/dev/suzubase-xm1s) stopped
+port 5192 pid 2122301 (cwd=/root/dev/suzubase-xm1s/apps/web) stopped
+port 18777 pid 2122274 (cwd=/root/dev/suzubase-xm1s) stopped
+sbb4-pg removed
+ALL SBB4 PORTS FREE
+/opt/suzubase present, untouched
+J1 FULLRUN DONE

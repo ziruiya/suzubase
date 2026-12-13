@@ -1,0 +1,45 @@
+candidate: 7b4948c8b56b12ba2d7197c88b96deeaea39dd17 | isolated rerun: p3-c-date-relative | started: 2026-12-13T14:34:31Z
+✔ P3-C date-relative: config validation rejects illegal source, offset, local time and timezone shapes (602.762681ms)
+✔ P3-C date-relative: preflight blocks a date-relative rule whose source field is not a date (634.421966ms)
+✔ P3-C date-relative: S-02 form -- wish_date minus 3 days at 09:00 tenant time generates the exact due_at and executes once (1123.600246ms)
+✔ P3-C date-relative: V-02 -- moving the date 12/10 to 12/20 kills the old due_at and reschedules (847.196191ms)
+✔ P3-C date-relative: V-03 -- soft-deleting the record invalidates the plan and nothing is sent (720.723565ms)
+✔ P3-C date-relative: 24h boundary -- 23:59 late executes as LATE, 24:01 is MISSED with zero execution (773.519954ms)
+✔ P3-C date-relative: backfill over 2000 stock records in injected small batches, checkpoint resume, no duplicates (14721.841825ms)
+✔ P3-C date-relative: disable, grant revoke and version supersede each invalidate plans and block execution (2229.699448ms)
+✔ P3-C date-relative: concurrent workers claim a due plan exactly once; a dead worker lease recovers without duplicates (791.667032ms)
+✔ P3-C date-relative: mass MISSED produces one aggregated SYSTEM alert, throttled per day (928.691789ms)
+✔ P3-C date-relative: createdAt source plans from the record creation date in the tenant timezone (632.802533ms)
+✔ P3-C date-relative: B1 regression -- a terminal plan reopened by a date change executes a NEW run and notifies again (795.805419ms)
+✖ P3-C date-relative: B1 regression -- replay with the SAME source date adopts the existing run (crash recovery, no duplicate execution or notification) (812.881479ms)
+✔ P3-C date-relative: C1 grace boundary -- due consumed 14 minutes late is SUCCEEDED, 16 minutes late is LATE (injected grace) (851.262902ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 13
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 26558.642113
+
+✖ failing tests:
+
+test at packages/db/test/p3-c-date-relative.test.cjs:797:1
+✖ P3-C date-relative: B1 regression -- replay with the SAME source date adopts the existing run (crash recovery, no duplicate execution or notification) (812.881479ms)
+  AssertionError [ERR_ASSERTION]: adoption finalizes the plan from the old run outcome
+  + actual - expected
+  
+  + 'LATE'
+  - 'SUCCEEDED'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/packages/db/test/p3-c-date-relative.test.cjs:852:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'LATE',
+    expected: 'SUCCEEDED',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

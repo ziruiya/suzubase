@@ -1,0 +1,93 @@
+✖ P3-B A-1 notify + A-2 field updates execute; V-10 dedup; no-progress writes nothing (1665.059756ms)
+✖ P3-B A-3 cross-app create is idempotent across retries; failed actions do not replay succeeded ones (802.92704ms)
+✔ P3-B A-4 workflow: automation opt-in enforced, attribution recorded, state-mismatch retry recovers (1143.643769ms)
+✖ P3-B C3 genuine ping-pong chain terminates as BLOCKED_CYCLE with full causation quintuples (862.535589ms)
+✖ P3-B C3 cross-application chain carries the causation quintuple across apps (1100.604826ms)
+✔ P3-B T-4 manual runs, C4 query APIs and the 90-day retention policy (976.409245ms)
+✔ P3-B permission gates: unauthorized operations never write; revoked grants block retry and manual runs (1013.727584ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 3
+ℹ fail 4
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7641.897396
+
+✖ failing tests:
+
+test at packages/db/test/p3-b-actions.test.cjs:50:1
+✖ P3-B A-1 notify + A-2 field updates execute; V-10 dedup; no-progress writes nothing (1665.059756ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'FAILED'
+  - 'SUCCEEDED'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/packages/db/test/p3-b-actions.test.cjs:106:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'FAILED',
+    expected: 'SUCCEEDED',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/p3-b-actions.test.cjs:138:1
+✖ P3-B A-3 cross-app create is idempotent across retries; failed actions do not replay succeeded ones (802.92704ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'FAILED'
+  - 'SUCCEEDED'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/packages/db/test/p3-b-actions.test.cjs:180:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'FAILED',
+    expected: 'SUCCEEDED',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/p3-b-actions.test.cjs:301:1
+✖ P3-B C3 genuine ping-pong chain terminates as BLOCKED_CYCLE with full causation quintuples (862.535589ms)
+  AssertionError [ERR_ASSERTION]: exactly two executions happen before the runtime cycle guard stops the chain
+  
+  0 !== 2
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/packages/db/test/p3-b-actions.test.cjs:348:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/p3-b-actions.test.cjs:374:1
+✖ P3-B C3 cross-application chain carries the causation quintuple across apps (1100.604826ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/packages/db/test/p3-b-actions.test.cjs:415:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

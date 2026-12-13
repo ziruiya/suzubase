@@ -1,0 +1,50 @@
+candidate: 7b4948c8b56b12ba2d7197c88b96deeaea39dd17 | isolated rerun: r3-spaces | started: 2026-12-13T14:34:58Z
+✔ R3-1 NULL-space apps keep legacy ACL behavior exactly (2195.528373ms)
+✔ R3-2 members-only boundary denies every entry point for non-members (2305.240858ms)
+✔ R3-3 API tokens follow the issuing user space boundary (2058.316427ms)
+✔ R3-4 organization and group subjects, descendant toggle (2188.09868ms)
+✔ R3-5 tenant admin elevation is explicit, notified and revocable (2126.198934ms)
+✔ R3-6 deletion lifecycle: hide, restore, purge blocked by apps, disposal move (2289.00761ms)
+✔ R3-7 move precheck, optimistic lock, idempotent replay, audit (2365.145087ms)
+✖ R3-8 automation authorization latch and resume on re-grant (3201.314986ms)
+✔ R3-9 topics, reactions, notify and cover (2285.128819ms)
+✔ R3-10 public space entry and membership rules (2541.591203ms)
+✔ R3-12 move gate: app manage alone cannot move across a space boundary (GPT P0-01) (2217.608754ms)
+✔ R3-13 automation notifications honor the recipient boundary (GPT P0-02) (2885.565744ms)
+✔ R3-14 authorization latch is consistent across cadence and date-relative triggers (GPT P1-01) (2328.589927ms)
+✔ R3-15 stored notification bodies re-check template fields at read time (GPT P0-02-R1) (2884.592486ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 13
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33959.159729
+
+✖ failing tests:
+
+test at packages/db/test/r3-spaces.test.cjs:280:1
+✖ R3-8 automation authorization latch and resume on re-grant (3201.314986ms)
+  AssertionError [ERR_ASSERTION]: execution resumed after reauthorization
+  + actual - expected
+  
+    [
+      'SKIPPED_UNAUTHORIZED',
+  +   'FAILED'
+  -   'SUCCEEDED'
+    ]
+  
+      at /root/dev/suzubase-xm1s/packages/db/test/r3-spaces.test.cjs:381:12
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async withSql (/root/dev/suzubase-xm1s/packages/db/test/r3-spaces.test.cjs:12:16)
+      at async TestContext.<anonymous> (/root/dev/suzubase-xm1s/packages/db/test/r3-spaces.test.cjs:378:3)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'SKIPPED_UNAUTHORIZED', 'FAILED' ],
+    expected: [ 'SKIPPED_UNAUTHORIZED', 'SUCCEEDED' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

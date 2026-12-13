@@ -1,0 +1,23 @@
+=== stackup (diag) ===
+API health: {"status":"ok","database":"connected"}
+STACK-UP DONE (no worker, no stub)
+p3-b-actions exit: 1
+p3-closure exit: 1
+p3-d-wave3 exit: 1
+p3-c-date-relative exit: 1
+r3-spaces exit: 1
+j2-public-forms exit: 0
+sample-guest exit: 0
+=== fresh stackup for alignment reproof ===
+API health: {"status":"ok","database":"connected"}
+STACK-UP DONE (no worker, no stub)
+align2-w3-04 exit: 0
+align2-p4-t5 exit: 1
+align2-r5b exit: 1
+align2-sg-b-21 exit: 1
+worker stopped
+=== teardown (exact PID + cwd) ===
+port 3020 pid 2525595 stopped
+sbb4-pg removed
+ALL SBB4 PORTS FREE
+J1 DIAG DONE

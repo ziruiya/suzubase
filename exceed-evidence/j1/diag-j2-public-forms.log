@@ -1,0 +1,17 @@
+candidate: 7b4948c8b56b12ba2d7197c88b96deeaea39dd17 | isolated rerun: j2-public-forms | started: 2026-12-13T14:35:32Z
+✔ J2 layers: gate, tenant switch, allowed apps, definition refusals (2013.847095ms)
+✔ J2 public surface: definition minimal set, token regeneration, not-accepting (1666.965011ms)
+✔ J2 submissions: turnstile fail-closed, strict subset, verbatim pending row (1681.269646ms)
+✔ J2 limits: submission cap, acceptance window, per-form rate limit (1893.136496ms)
+✔ J2 attachments: staged upload, provenance, approve attaches to the record (2033.451767ms)
+✔ J2 drift + discard: approve 422 keeps pending; discard purges payload (1934.163245ms)
+✔ J2 retention: pending expires at 180d, metadata deleted at 90d, staged files purged (2947.794469ms)
+✔ J2 inbox pagination: after cursor walks older pages, unknown cursor 404 (1700.188845ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15983.259534
