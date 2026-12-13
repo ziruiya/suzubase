@@ -1,7 +1,7 @@
 import { useLanguage } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import type { RecordResponse } from '@suzubase/shared-types';
-import { api, appPath, json, message, type AppSummary, type Session } from './api';
+import { formatMemberTimestamp, api, appPath, json, message, type AppSummary, type Session } from './api';
 import type { SelectorOptions } from './selector-options';
 import { WorkflowDiagram } from './workflow-diagram';
 
@@ -186,7 +186,7 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
     {history && <ol className="history" aria-label={t('f1WorkflowHistory')}>{history.map((event) => <li key={event.eventId}>
       <strong>{event.kind === 'WORKFLOW_REPAIR' ? t('f1cHistoryRepair') : event.action ??
         (event.kind === 'workflow-reassigned' ? t('f1cHistoryReassign') : event.kind === 'workflow-pool' ? t('f1cHistoryPool') : t('f1cHistoryStart'))}</strong> · {event.actor}
-      <time>{new Date(event.occurredAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</time>
+      <time>{formatMemberTimestamp(event.occurredAt, session.profile)}</time>
       <div>{event.from ? event.from + ' → ' : ''}{event.to}</div>
       {event.reason && <p>{event.reason}</p>}
       {event.comment && <p className="workflow-comment">{event.comment.redacted ? t('f1cCommentRedacted') : event.comment.body}</p>}
@@ -195,7 +195,7 @@ export function WorkflowDetail({ record, session, refresh }: { record: RecordRes
       <h3>{t('f1cApprovalComments')}</h3>
       <ol className="history" aria-label={t('f1cApprovalComments')}>{comments.map((comment) => <li key={comment.id}>
         <strong>{comment.actionName ?? t('f1cApprovalComment')}</strong> · {comment.author}
-        <time>{new Date(comment.createdAt).toLocaleString(undefined, { timeZone: session.profile.timeZone })}</time>
+        <time>{formatMemberTimestamp(comment.createdAt, session.profile)}</time>
         {comment.correctionOf && <div className="muted">{t('f1cCorrectionOf')}</div>}
         <p className="workflow-comment">{comment.redacted ? t('f1cCommentRedacted') : comment.body}</p>
         {comment.correctionReason && <p className="muted">{t('f1cCorrectionReason')}：{comment.correctionReason}</p>}

@@ -1,0 +1,31 @@
+pristine main 4a09963 vs hyg stack | started: 2026-12-13T18:08:56Z
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (13786.207523ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13941.265178
+
+✖ failing tests:
+
+test at packages/db/test/r5-search.test.cjs:614:1
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (13786.207523ms)
+  [TimeoutError: The operation was aborted due to timeout]
+✖ R6B-18 F4 lease loss mid-run: the displaced executor stops mutating at once (P1-01-R1) (51926.770184ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 52376.542892
+
+✖ failing tests:
+
+test at packages/db/test/r6b.test.cjs:664:1
+✖ R6B-18 F4 lease loss mid-run: the displaced executor stops mutating at once (P1-01-R1) (51926.770184ms)
+  [TimeoutError: The operation was aborted due to timeout]

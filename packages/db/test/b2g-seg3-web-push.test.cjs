@@ -276,3 +276,129 @@ test('B2G-S3 web push: fan-out from both insert paths, encrypted delivery, clean
     'SELECT count(*)::int AS n FROM push_deliveries WHERE tenant_id = $1', [owner.tenantId]));
   assert.equal(afterCount.rows[0].n, before.rows[0].n + 1);
 });
+
+test('B2G-P3-3 remainder: a persistently failing endpoint exhausts its attempts into the terminal dead state and is never retried', async () => {
+  const owner = await provision({ isAdmin: true });
+  const token = await login(owner);
+  const context = { tenantId: owner.tenantId, userId: owner.userId };
+  const server = generateVapidKeys();
+  const vapidKeys = vapidKeysFromEnv({
+    SUZUBASE_WEB_PUSH_VAPID_PUBLIC_KEY: server.publicKey,
+    SUZUBASE_WEB_PUSH_VAPID_PRIVATE_KEY: server.privateKey,
+    SUZUBASE_WEB_PUSH_SUBJECT: 'mailto:push-probe@example.test',
+  });
+  assert.ok(vapidKeys);
+  const ua = browserKeys();
+  const endpoint = 'https://push.example.test/sub/b2g-fail';
+  await expectRequest(201, '/notifications/push/subscriptions', {
+    method: 'POST', token,
+    body: { endpoint, keys: { p256dh: ua.publicKey.toString('base64url'), auth: ua.auth.toString('base64url') } },
+  });
+  const systemSecret = process.env.SUZUBASE_SYSTEM_NOTIFICATION_SECRET;
+  assert.ok(systemSecret);
+  await expectRequest(201, '/notifications/system/deliver', {
+    method: 'POST', headers: { 'x-suzubase-system-secret': systemSecret },
+    body: {
+      tenantId: owner.tenantId, sourceEventId: randomUUID(), dedupKey: 'b2g-fail:' + randomUUID(),
+      eventType: 'BACKUP_FAILED', occurredAt: new Date().toISOString(), targetRole: 'TENANT_ADMIN',
+      payload: { operation: 'create', status: 'failed' },
+    },
+  });
+  let calls = 0;
+  const deps = {
+    vapidKeys, now: () => new Date(), random: () => 0,
+    transport: async () => { calls += 1; return { status: 500, retryAfterMs: null }; },
+  };
+  await processPush(context, deps);
+  for (let i = 0; i < 6; i += 1) {
+    await db((client) => client.query(
+      "UPDATE push_deliveries SET next_attempt_at = now() - interval '1 minute' WHERE tenant_id = $1 AND status = 'pending'",
+      [owner.tenantId]));
+    await processPush(context, deps);
+  }
+  // The terminal state of the retry ladder is 'dead' (the status
+  // vocabulary has no 'failed'; the B2G review's ".failed path" is
+  // this state). WEBHOOK_MAX_ATTEMPTS is 6: the first attempt plus
+  // at most 5 retries.
+  assert.equal(calls, 6, 'exactly WEBHOOK_MAX_ATTEMPTS attempts before the terminal state');
+  await db(async (client) => {
+    const { rows } = await client.query(
+      'SELECT status, attempts, last_error FROM push_deliveries WHERE tenant_id = $1', [owner.tenantId]);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].status, 'dead');
+    assert.equal(rows[0].attempts, 6);
+    assert.match(rows[0].last_error, /500/);
+  });
+  const settled = await processPush(context, deps);
+  assert.equal(calls, 6, 'a dead delivery is never attempted again');
+  assert.equal(settled.attempted, 0);
+});
+
+test('B2G-P3-4: re-subscribing an endpoint under another member transfers it, drops queued deliveries, and audits the transfer', async () => {
+  const owner = await provision({ isAdmin: true });
+  const member = await provision({ tenantId: owner.tenantId });
+  const ownerToken = await login(owner);
+  const memberToken = await login(member);
+  const context = { tenantId: owner.tenantId, userId: owner.userId };
+  const server = generateVapidKeys();
+  const vapidKeys = vapidKeysFromEnv({
+    SUZUBASE_WEB_PUSH_VAPID_PUBLIC_KEY: server.publicKey,
+    SUZUBASE_WEB_PUSH_VAPID_PRIVATE_KEY: server.privateKey,
+    SUZUBASE_WEB_PUSH_SUBJECT: 'mailto:push-probe@example.test',
+  });
+  assert.ok(vapidKeys);
+  const ua = browserKeys();
+  const endpoint = 'https://push.example.test/sub/b2g-transfer';
+  const body = {
+    endpoint, userAgent: 'b2g-transfer',
+    keys: { p256dh: ua.publicKey.toString('base64url'), auth: ua.auth.toString('base64url') },
+  };
+  const first = await expectRequest(201, '/notifications/push/subscriptions', {
+    method: 'POST', token: ownerToken, body,
+  });
+  // Queue a delivery for the owner: the push service answers 500, so
+  // the delivery stays pending (still queued for retry).
+  const systemSecret = process.env.SUZUBASE_SYSTEM_NOTIFICATION_SECRET;
+  assert.ok(systemSecret);
+  await expectRequest(201, '/notifications/system/deliver', {
+    method: 'POST', headers: { 'x-suzubase-system-secret': systemSecret },
+    body: {
+      tenantId: owner.tenantId, sourceEventId: randomUUID(), dedupKey: 'b2g-transfer:' + randomUUID(),
+      eventType: 'BACKUP_FAILED', occurredAt: new Date().toISOString(), targetRole: 'TENANT_ADMIN',
+      payload: { operation: 'create', status: 'failed' },
+    },
+  });
+  const deps = {
+    vapidKeys, now: () => new Date(), random: () => 0,
+    transport: async () => ({ status: 500, retryAfterMs: null }),
+  };
+  await processPush(context, deps);
+  await db(async (client) => {
+    const { rows } = await client.query(
+      "SELECT count(*)::int AS n FROM push_deliveries WHERE tenant_id = $1 AND subscription_id = $2 AND status = 'pending'",
+      [owner.tenantId, first.subscription.id]);
+    assert.equal(rows[0].n, 1, 'premise: one queued delivery for the owner');
+  });
+
+  // The member subscribes the SAME browser endpoint.
+  const second = await expectRequest(201, '/notifications/push/subscriptions', {
+    method: 'POST', token: memberToken, body,
+  });
+  assert.equal(second.subscription.id, first.subscription.id, 'the endpoint is the identity: same subscription row');
+  await db(async (client) => {
+    const sub = await client.query(
+      'SELECT user_id FROM push_subscriptions WHERE tenant_id = $1 AND id = $2',
+      [owner.tenantId, first.subscription.id]);
+    assert.equal(sub.rows[0].user_id, member.userId, 'the binding moved to the member');
+    const queued = await client.query(
+      'SELECT count(*)::int AS n FROM push_deliveries WHERE tenant_id = $1 AND subscription_id = $2',
+      [owner.tenantId, first.subscription.id]);
+    assert.equal(queued.rows[0].n, 0, "the previous owner's queued deliveries were dropped, not inherited");
+    const audit = await client.query(
+      "SELECT detail FROM tenant_audit_events WHERE tenant_id = $1 AND action = 'push.subscription.transferred'",
+      [owner.tenantId]);
+    assert.equal(audit.rows.length, 1, 'the transfer is in the tenant audit trail');
+    assert.equal(audit.rows[0].detail.fromUserId, owner.userId);
+    assert.equal(audit.rows[0].detail.droppedDeliveries, 1);
+  });
+});

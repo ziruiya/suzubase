@@ -2,7 +2,7 @@ import { DesignerEntry } from './designer-entry';
 import { useLanguage, type MessageKey } from './i18n';
 import type { AggregateResult, ChartDefinition } from '@suzubase/shared-types';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { api, appPath, json, memberHourCycle, message, type AppSummary, type Field, type Session } from './api';
+import { formatMemberTimestamp, api, appPath, json, memberHourCycle, message, type AppSummary, type Field, type Session } from './api';
 import { ChartRenderer, type CrosstabBundle } from './charts';
 import { displayValue } from './forms';
 import { localizeNoticeText } from './notification-center';
@@ -998,7 +998,7 @@ function PortalEditor({ session, portal, onPublished }: {
     <fieldset className="stack panel"><legend>{t('f1VersionHistory')}</legend>
       {versions.length ? <ul className="plain stack">{versions.map((row) => <li key={row.version} className="inline spread">
         <span>v{row.version} · {t(portalVersionStatus[row.status] ?? 'f1Unknown')}{row.sourceVersion ? t('f1CopiedFromVersion', { version: row.sourceVersion }) : ''}
-          <small className="muted"> · {new Date(row.createdAt).toLocaleString()}</small></span>
+          <small className="muted"> · {formatMemberTimestamp(row.createdAt, session.profile)}</small></span>
         {row.status === 'SUPERSEDED' && <button type="button" onClick={() => void rollback(row.version)}>
           {t('f1RollbackVersion')}</button>}
       </li>)}</ul> : <p className="muted">{t('f1NoVersions')}</p>}

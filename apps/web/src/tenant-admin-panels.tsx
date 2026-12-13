@@ -1,6 +1,6 @@
 import { oauthScopeLabels, useLanguage } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, ApiError, download, json, message, type Session } from './api';
+import { formatMemberTimestamp, api, ApiError, download, json, message, type Session } from './api';
 
 // R6B tenant-level panels for the Directory screen: app groups (M6), API
 // token overview (T6), login history + audit log (T5), permission
@@ -96,7 +96,7 @@ export function TokensPanel({ session }: PanelProps) {
       }}>{t('f1RevokeAllTokens')}</button></div>
     <ul className="plain stack">{data?.tokens.map((row) => <li key={row.id}>
       <strong>{row.label || t('f1NoLabel')}</strong> · {row.appName} · {t('f1IssuedBy', { name: row.issuerName })} · {row.actions.join(', ')}
-      <span className="muted"> · {new Date(row.createdAt).toLocaleString()}{row.revokedAt ? t('f1RevokedAt', { date: new Date(row.revokedAt).toLocaleString() }) : t('f1TokenActive')}</span>
+      <span className="muted"> · {formatMemberTimestamp(row.createdAt, session.profile)}{row.revokedAt ? t('f1RevokedAt', { date: formatMemberTimestamp(row.revokedAt, session.profile) }) : t('f1TokenActive')}</span>
     </li>)}</ul>
   </div>;
 }
@@ -122,7 +122,7 @@ export function LoginHistoryPanel({ session }: PanelProps) {
     </select></label>
     {error && <p role="alert">{error}</p>}
     <ul className="plain stack">{data?.items.map((row) => <li key={row.id}>
-      {new Date(row.createdAt).toLocaleString()} · {row.userName ?? row.loginName} · {t(row.success ? 'f1Success' : 'f1Failure')}
+      {formatMemberTimestamp(row.createdAt, session.profile)} · {row.userName ?? row.loginName} · {t(row.success ? 'f1Success' : 'f1Failure')}
       <span className="muted"> · {row.ip ?? ''}</span>
     </li>)}</ul>
     {after && <button onClick={() => setAfter(undefined)}>{t('f1FirstPage')}</button>}
@@ -157,7 +157,7 @@ export function AuditLogPanel({ session }: PanelProps) {
     </div>
     {error && <p role="alert">{error}</p>}
     <ul className="plain stack">{data?.items.map((row) => <li key={row.id}>
-      {new Date(row.createdAt).toLocaleString()} · {row.actorName ?? row.actorId} · <code>{row.action}</code>
+      {formatMemberTimestamp(row.createdAt, session.profile)} · {row.actorName ?? row.actorId} · <code>{row.action}</code>
       {row.targetType && <span className="muted"> · {row.targetType} {row.targetId}</span>}
     </li>)}</ul>
     {after && <button onClick={() => setAfter(undefined)}>{t('f1FirstPage')}</button>}
@@ -449,7 +449,7 @@ export function UsagePanel({ session }: PanelProps) {
     <h3>{t('f1Usage')}</h3>
     {error && <p role="alert">{error}</p>}
     {data && <>
-      <p><small>{t('f1AsOf', { date: new Date(data.generatedAt).toLocaleString(undefined, { timeZone: session.profile.timeZone }) })}</small></p>
+      <p><small>{t('f1AsOf', { date: formatMemberTimestamp(data.generatedAt, session.profile) })}</small></p>
       <ul className="plain stack">
         <li>{t('viewRecords')} <strong>{data.records.total}</strong></li>
         <li>{t('f1RetainedStorage')} <strong>{mb(data.storageBytes.total)}</strong>

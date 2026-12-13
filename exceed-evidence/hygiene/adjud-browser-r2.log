@@ -1,0 +1,35 @@
+candidate: 67bddba06404378796cf917fc7f43214fb4b8a55 | adjudication reruns (same stack, browser env) | started: 2026-12-13T17:59:03Z
+✖ R2 customization: bridge, cache, session isolation, scope and emergency behavior (47192.898523ms)
+✔ A-M01: a failed save is NOT cleared by a later successful save; publish is blocked until retry lands it (15852.696657ms)
+✔ A-M02: typing registers dirty immediately — instant field switch still saves; invalid name never shows saved and blocks publish (14232.439033ms)
+✔ A-M03: conflict overwrite is conditional — a third window write survives; load-latest resyncs and old tasks are not resent (34798.888354ms)
+✔ A-M04: canvas inline rename then property-panel required toggle must not resurrect the old name (18790.46879ms)
+✔ A-M05: sharing publish shows everyone as the audience, resets the share toggle, and a real member can open the app (25825.298023ms)
+✔ A-M02 race: publish clicked during an in-flight save cannot slip through with the older value while newer input is unconfirmed (37244.953343ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 6
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 196625.290562
+
+✖ failing tests:
+
+test at test/browser/r2-customization.test.cjs:38:1
+✖ R2 customization: bridge, cache, session isolation, scope and emergency behavior (47192.898523ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'v2'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-hyg/test/browser/r2-customization.test.cjs:373:12)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'v2',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

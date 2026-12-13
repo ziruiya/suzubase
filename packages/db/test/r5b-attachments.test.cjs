@@ -7,7 +7,7 @@ const { Client } = require('pg');
 const { LocalStorageAdapter } = require('../../../apps/api/dist/storage.js');
 const { AttachmentExtractionService } = require('../../../apps/api/dist/attachment-extraction.js');
 const { strToU8, unzipSync, zipSync } = require('../../../apps/api/node_modules/fflate');
-const { expectRequest, login, provision, publish, request } = require('./support.cjs');
+const { expectRequest, login, provision, publish, request, waitFor } = require('./support.cjs');
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -250,6 +250,17 @@ test('R5B-03 field ACL hides attachment sources, hits and counts', async () => {
   });
   await publish(ctx.adminAuth, app.id);
   await sync(ctx.adminAuth);
+
+  // Readiness convention (hygiene batch 2026-12-14, R5-09 family):
+  // sync() returning does not prove the attachment text is searchable
+  // yet on a loaded stack. Poll the ADMIN view -- which must converge
+  // to the attachment hit -- BEFORE asserting the member's empty view,
+  // so the '0' below can never pass vacuously against an index that
+  // simply has not caught up.
+  await waitFor('R5B-03 attachment text searchable for the admin', async () => {
+    const hit = await gsearch(ctx.adminAuth, { q: '添付文書トークン' });
+    return hit.count === '1' ? hit : null;
+  });
 
   // The member cannot see the attachment field: its content must not hit,
   // must not count, and must not appear as a source on other hits.

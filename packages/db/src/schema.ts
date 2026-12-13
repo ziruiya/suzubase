@@ -1486,6 +1486,10 @@ export const files = pgTable('files', {
   tenantId: tenantId(),
   appId: uuid('app_id').notNull(),
   id: uuid().notNull().defaultRandom(),
+  // J2-P3-1: migration 0117 re-pointed this FK at users(tenant_id, id)
+  // (anonymous public-form uploads are owned by the tenant's anonymous
+  // user row, not by a tenant member); the schema declaration now
+  // matches the migrated database again.
   uploadedBy: uuid('uploaded_by').notNull(),
   name: text().notNull(),
   contentType: text('content_type').notNull(),
@@ -1499,7 +1503,7 @@ export const files = pgTable('files', {
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.appId, t.id] }),
   foreignKey({ columns: [t.tenantId, t.appId], foreignColumns: [apps.tenantId, apps.id] }),
-  foreignKey({ columns: [t.tenantId, t.uploadedBy], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  foreignKey({ columns: [t.tenantId, t.uploadedBy], foreignColumns: [users.tenantId, users.id] }),
   check('file_reference_count_nonnegative', sql`${t.referenceCount} >= 0`),
 ]);
 
@@ -3607,6 +3611,10 @@ export const EXTERNAL_FIELD_TYPES = ['text', 'number', 'date', 'datetime', 'bool
 export type ExternalFieldType = (typeof EXTERNAL_FIELD_TYPES)[number];
 
 export interface ExternalRestConfig {
+  // XW5-P3-3: per-connection timeout (spec §3.1: integer 1,000-60,000,
+  // factory default 10,000, applies to reads and writes). Absent means
+  // the factory default; the clients resolve it at construction.
+  timeoutMs?: number;
   baseUrl: string;
   authType: 'none' | 'bearer' | 'api_key_header' | 'basic';
   authHeaderName?: string;
@@ -3616,6 +3624,8 @@ export interface ExternalRestConfig {
 }
 
 export interface ExternalDbConfig {
+  // XW5-P3-3: per-connection timeout, same contract as ExternalRestConfig.
+  timeoutMs?: number;
   engine: 'postgresql' | 'mysql';
   host: string;
   port: number;

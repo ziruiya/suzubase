@@ -601,3 +601,48 @@ test('J2 inbox pagination: after cursor walks older pages, unknown cursor 404', 
   assert.equal(tail.submissions.length, 0);
   await expectRequest(404, `${listPath}&after=${randomUUID()}`, { token: w.reviewerToken });
 });
+
+// J2-P3-3 (hygiene batch 2026-12-14), items 1-2: the gate's three
+// states against a LIVE form. loadPublicForm serves only when the
+// effective gate state is exactly 'available' (N1-17); neither the
+// preview state nor a deferred retraction of a form that was already
+// serving had coverage.
+test('J2-P3-3 gate states: preview keeps the public surface closed, deferred retraction closes a live form', async () => {
+  const w = await buildWorld('j2gate');
+  await openGate(w.adminToken);
+  await enableTenant(w.adminToken, w.app.id);
+  const layout = layoutOf(w.fields.title.fieldId);
+  const form = await makeForm(w.adminToken, w.app.id, layout);
+  assert.equal((await pub(`/public/forms/${form.publicToken}`)).status, 200, 'available: the form serves');
+
+  // Retraction: the gate drops back to deferred and a form that was
+  // live a moment ago stops serving at once.
+  await expectRequest(200, '/tenant/feature-gates/j2-public-forms', {
+    method: 'PUT', token: w.adminToken, body: { state: 'deferred' },
+  });
+  assert.equal((await pub(`/public/forms/${form.publicToken}`)).status, 404, 'deferred: the public surface closes');
+
+  // Preview: tenant administrators keep the management surface, the
+  // public surface stays closed.
+  await expectRequest(200, '/tenant/feature-gates/j2-public-forms', {
+    method: 'PUT', token: w.adminToken, body: { state: 'preview' },
+  });
+  assert.equal((await pub(`/public/forms/${form.publicToken}`)).status, 404, 'preview: the public surface stays closed');
+  await expectRequest(200, '/tenant/public-forms/settings', { token: w.adminToken });
+
+  // Back to available: the same form serves again without any edit.
+  await openGate(w.adminToken);
+  assert.equal((await pub(`/public/forms/${form.publicToken}`)).status, 200, 'available again: the form serves');
+});
+
+// J2-P3-3, item 3 (submission notifications vs member mail
+// preference) -- closed by citation, per the hygiene-batch ruling:
+// a submission notification is inserted by the server as a SYSTEM
+// notification whose mail copy is born 'skipped'
+// (public-forms.ts notifyAppManagers); it never passes the worker's
+// per-member mail-preference gate, so there is no preference
+// behavior on this path to assert. The preference gate itself is
+// covered where it applies: r6a-notifications.test.cjs asserts a
+// member with emailEnabled=false receives no mail for app
+// notifications. A preference assertion here would test a path the
+// code does not have.

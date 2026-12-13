@@ -1,6 +1,6 @@
 import { useLanguage } from './i18n';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, json, message, type Session } from './api';
+import { formatMemberTimestamp, api, json, message, type Profile, type Session } from './api';
 import { TenantBrand } from './branding';
 import { ChangePasswordRequired } from './password-policy';
 
@@ -22,7 +22,7 @@ type SamlView = {
 type Member = { id: string; label: string; isAdmin: boolean; disabledAt: string | null };
 type Link = { userId: string; nameId: string; createdAt: string };
 
-const when = (value: string | null) => value ? new Date(value).toLocaleString() : '-';
+const when = (profile: Profile, value: string | null) => value ? formatMemberTimestamp(value, profile) : '-';
 const blank = (value: FormDataEntryValue | null) => String(value ?? '').trim() || null;
 
 export function SamlPanel({ session, members }: { session: Session; members: Member[] }) {
@@ -110,9 +110,9 @@ export function SamlPanel({ session, members }: { session: Session; members: Mem
           <strong>{slot === 'current' ? t('w3SlotCurrent') : t('w3SlotNext')}</strong>
           {certificate ? <>
             <code>{certificate.fingerprintSha256}</code>
-            <span>{t('w3Validity', { from: when(certificate.notBefore), to: when(certificate.notAfter) })}</span>
-            <span>{t('w3Activated', { time: when(certificate.activatedAt) })}</span>
-            <span role="status">{certificate.revokedAt ? t('w3Revoked', { time: when(certificate.revokedAt) })
+            <span>{t('w3Validity', { from: when(session.profile, certificate.notBefore), to: when(session.profile, certificate.notAfter) })}</span>
+            <span>{t('w3Activated', { time: when(session.profile, certificate.activatedAt) })}</span>
+            <span role="status">{certificate.revokedAt ? t('w3Revoked', { time: when(session.profile, certificate.revokedAt) })
               : certificate.usable ? t('w3Usable') : t('w3NotUsable')}</span>
             {!certificate.revokedAt && <button type="button" onClick={() => {
               if (window.confirm(t('w3RevokeConfirm'))) {

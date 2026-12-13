@@ -1,6 +1,6 @@
 import { useLanguage, type MessageKey } from './i18n';
 import { useEffect, useState } from 'react';
-import { api, json, message, type Session } from './api';
+import { formatMemberTimestamp, api, json, message, type Session } from './api';
 
 // B2-E X-W7: SIEM integration administration (Directory tab).
 // Destination management (Splunk HEC / Microsoft Sentinel Logs
@@ -223,9 +223,9 @@ export function SiemPanel({ session }: { session: Session }) {
         </tr></thead>
         <tbody>{deliveries.map((delivery) => <tr key={delivery.id}>
           <td>{delivery.action}</td>
-          <td>{new Date(delivery.occurredAt).toLocaleString()}</td>
+          <td>{formatMemberTimestamp(delivery.occurredAt, session.profile)}</td>
           <td>{t(STAGE_LABELS[delivery.status as (typeof STAGES)[number]] ?? 'b2eSiemStage_pending')}
-            {delivery.indexedAt ? ` · ${new Date(delivery.indexedAt).toLocaleString()}` : ''}</td>
+            {delivery.indexedAt ? ` · ${formatMemberTimestamp(delivery.indexedAt, session.profile)}` : ''}</td>
           <td>{delivery.attempts}</td>
           <td>{delivery.lastError ?? ''}</td>
           <td>{['dead', 'uncertain', 'permanent_failure'].includes(delivery.status) &&
@@ -244,8 +244,8 @@ export function SiemPanel({ session }: { session: Session }) {
         </tr></thead>
         <tbody>{pullTokens.map((pullToken) => <tr key={pullToken.id}>
           <td>{pullToken.label}</td>
-          <td>{new Date(pullToken.createdAt).toLocaleString()}</td>
-          <td>{pullToken.lastUsedAt ? new Date(pullToken.lastUsedAt).toLocaleString() : '—'}</td>
+          <td>{formatMemberTimestamp(pullToken.createdAt, session.profile)}</td>
+          <td>{pullToken.lastUsedAt ? formatMemberTimestamp(pullToken.lastUsedAt, session.profile) : '—'}</td>
           <td>{pullToken.revokedAt ? t('b2eSiemRevoked') : '✓'}</td>
           <td>{!pullToken.revokedAt && <button type="button" onClick={() => void run(() =>
             api('/api/v1/siem/pull-tokens/' + pullToken.id, token, json('DELETE')))}>

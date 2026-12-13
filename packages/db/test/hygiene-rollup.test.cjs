@@ -17,12 +17,28 @@
 const assert = require('node:assert/strict');
 const { Client } = require('pg');
 const { test } = require('node:test');
-const { configureRuntime, provision } = require('./support.cjs');
+const { configureRuntime, provision, waitFor } = require('./support.cjs');
 const { rollupDurations, rollupStatistics } = require('../../../apps/api/dist/statistics-rollup.js');
 
 configureRuntime();
 
 const NO_APP = '00000000-0000-0000-0000-000000000000';
+
+// XW5R-P3-1 family (hygiene batch 2026-12-14): a rollup pass walks
+// EVERY tenant on the shared database and isolates per-tenant
+// failures, so a fixed number of bare calls is not a readiness
+// contract -- on a loaded database one pass can take minutes and this
+// tenant's step can sit behind other tenants' work (an isolated
+// pre-batch run measured 78s for one pass). Converge by end state
+// through support.cjs waitFor; the assertions after convergence keep
+// their full strength, and one extra pass after convergence proves
+// the exactly-once property this suite exists to pin.
+async function rollupUntil(description, rollup, read) {
+  return waitFor(description, async () => {
+    await rollup(new Date());
+    return read();
+  }, { timeoutMs: 300_000, intervalMs: 500 });
+}
 
 async function db(fn) {
   const client = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
@@ -53,18 +69,32 @@ test('HYG-B2D-1 counters rollup: repeated runs never double-count (move semantic
     await seedCounterMinute(client, owner.tenantId, new Date(hour.getTime() + 10 * 60_000), 7);
     await seedCounterMinute(client, owner.tenantId, new Date(hour.getTime() + 20 * 60_000), 8);
   });
-  await rollupStatistics(new Date());
-  await rollupStatistics(new Date());
-  await rollupStatistics(new Date());
-  const state = await db(async (client) => {
+  // The conserved quantity is the seeded sum across hourly + daily:
+  // the seeded hour is two hours ago, so when this suite runs in the
+  // first hours after the tenant's local midnight that hour already
+  // belongs to a CLOSED local day and the same pass moves it through
+  // hourly into the daily rows. (The pre-hygiene version of this
+  // test asserted the hourly total alone and was silently
+  // time-of-day dependent for the same reason.)
+  const readState = () => db(async (client) => {
     const minute = await client.query(
       'SELECT count(*)::int AS n FROM app_request_counters_minute WHERE tenant_id = $1', [owner.tenantId]);
     const hourly = await client.query(
       'SELECT coalesce(sum(total), 0)::int AS total FROM app_request_counters_hourly WHERE tenant_id = $1', [owner.tenantId]);
-    return { minute: minute.rows[0].n, hourly: hourly.rows[0].total };
+    const daily = await client.query(
+      'SELECT coalesce(sum(total), 0)::int AS total FROM app_request_counters_daily WHERE tenant_id = $1', [owner.tenantId]);
+    return { minute: minute.rows[0].n, total: hourly.rows[0].total + daily.rows[0].total };
   });
-  assert.equal(state.minute, 0, 'minute rows are moved out by the rollup');
-  assert.equal(state.hourly, 15, 'hourly total equals the seeded sum after three runs');
+  const converged = await rollupUntil('HYG-B2D-1 counters converge', rollupStatistics, async () => {
+    const state = await readState();
+    return state.minute === 0 && state.total === 15 ? state : null;
+  });
+  assert.equal(converged.minute, 0, 'minute rows are moved out by the rollup');
+  assert.equal(converged.total, 15, 'the seeded sum is conserved across hourly + daily');
+  await rollupStatistics(new Date());
+  const state = await readState();
+  assert.equal(state.minute, 0, 'minute rows stay moved out after another run');
+  assert.equal(state.total, 15, 'the conserved total is unchanged by another run (never double-counts)');
 });
 
 test('HYG-B2D-2 counters rollup: the daily step splits at the tenant time zone day boundary', async () => {
@@ -87,15 +117,17 @@ test('HYG-B2D-2 counters rollup: the daily step splits at the tenant time zone d
     await seedCounterMinute(client, owner.tenantId, beforeMidnight, 3);
     await seedCounterMinute(client, owner.tenantId, afterMidnight, 4);
   });
-  await rollupStatistics(new Date());
-  await rollupStatistics(new Date());
-  const daily = await db((client) => client.query(
-    'SELECT local_date::text AS local_date, total::int AS total FROM app_request_counters_daily WHERE tenant_id = $1 ORDER BY local_date',
-    [owner.tenantId]));
-  assert.deepEqual(daily.rows, [
+  const expected = [
     { local_date: dLabel, total: 3 },
     { local_date: dNextLabel, total: 4 },
-  ]);
+  ];
+  const daily = await rollupUntil('HYG-B2D-2 daily split converges', rollupStatistics, async () => {
+    const result = await db((client) => client.query(
+      'SELECT local_date::text AS local_date, total::int AS total FROM app_request_counters_daily WHERE tenant_id = $1 ORDER BY local_date',
+      [owner.tenantId]));
+    return JSON.stringify(result.rows) === JSON.stringify(expected) ? result : null;
+  });
+  assert.deepEqual(daily.rows, expected);
 });
 
 test('HYG-B3C-1 duration rollup: a minute row flushed after its hour closed is folded in by the rescan, exactly once', async () => {
@@ -105,20 +137,24 @@ test('HYG-B3C-1 duration rollup: a minute row flushed after its hour closed is f
   // watermark (at most the current hour start).
   const hour = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000 - 3_600_000);
   await db((client) => seedDurationMinute(client, owner.tenantId, new Date(hour.getTime() + 10 * 60_000), 10, 1000, 200));
-  await rollupDurations(new Date());
-  const first = await db((client) => client.query(
-    'SELECT total::int AS total FROM app_request_duration_hourly WHERE tenant_id = $1 AND bucket_start = $2::timestamptz',
+  const readHourly = () => db((client) => client.query(
+    `SELECT total::int AS total, total_ms::int AS total_ms, max_ms, buckets[1]::int AS bucket0
+     FROM app_request_duration_hourly WHERE tenant_id = $1 AND bucket_start = $2::timestamptz`,
     [owner.tenantId, hour.toISOString()]));
+  const first = await rollupUntil('HYG-B3C-1 closed hour converges', rollupDurations, async () => {
+    const result = await readHourly();
+    return result.rows[0]?.total === 10 ? result : null;
+  });
   assert.equal(first.rows[0]?.total, 10, 'the closed hour is aggregated');
   // The late flush (B3C-P3-1): a minute row belonging to the closed
   // hour lands only now, below the watermark.
   await db((client) => seedDurationMinute(client, owner.tenantId, new Date(hour.getTime() + 59 * 60_000), 5, 500, 300));
+  await rollupUntil('HYG-B3C-1 late row converges', rollupDurations, async () => {
+    const result = await readHourly();
+    return result.rows[0]?.total === 15 ? result : null;
+  });
   await rollupDurations(new Date());
-  await rollupDurations(new Date());
-  const hourly = await db((client) => client.query(
-    `SELECT total::int AS total, total_ms::int AS total_ms, max_ms, buckets[1]::int AS bucket0
-     FROM app_request_duration_hourly WHERE tenant_id = $1 AND bucket_start = $2::timestamptz`,
-    [owner.tenantId, hour.toISOString()]));
+  const hourly = await readHourly();
   assert.deepEqual(hourly.rows, [{ total: 15, total_ms: 1500, max_ms: 300, bucket0: 15 }],
     'the late row is folded in exactly once across repeated cycles');
 });

@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { Client } = require('pg');
 const { test } = require('node:test');
-const { expectRequest, login, provision, publish, request } = require('./support.cjs');
+const { expectRequest, login, provision, publish, request, waitFor } = require('./support.cjs');
 
 async function req(status, method, path, options = {}) {
   const result = await request(path, { ...options, method });
@@ -417,7 +417,18 @@ test('R5-09 P0-01: a late-committing outbox event is never skipped (incremental,
     assert.equal((await gsearch(sctx.adminToken, { q: '遅延コミット' + code })).count, '0', phase + ': held event not yet visible');
     await heldTx.query('COMMIT');
     await heldTx.end();
-    await sync(sctx.adminToken);
+    // R5-09 (hygiene batch 2026-12-14): the commit landing and the
+    // sync consuming past it are asynchronous on a loaded stack, so
+    // converge with sync attempts inside the wait (support.cjs
+    // waitFor) instead of asserting on the first read after one sync.
+    // The assertions below then re-read and keep their full strength.
+    await waitFor(phase + ': late + prompt events applied and outbox drained', async () => {
+      await sync(sctx.adminToken);
+      const late = (await gsearch(sctx.adminToken, { q: '遅延コミット' + code })).count;
+      const promptCount = (await gsearch(sctx.adminToken, { q: '即時コミット' + code })).count;
+      const pending = await pendingEvents(sctx.admin.tenantId);
+      return late === '1' && promptCount === '1' && pending === 0 ? true : null;
+    });
     assert.equal((await gsearch(sctx.adminToken, { q: '遅延コミット' + code })).count, '1', phase + ': late event applied after commit');
     assert.equal((await gsearch(sctx.adminToken, { q: '即時コミット' + code })).count, '1', phase + ': prompt event applied after horizon passed');
     assert.equal(await pendingEvents(sctx.admin.tenantId), 0, phase + ': outbox drained');

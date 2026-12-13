@@ -76,6 +76,7 @@ export const XW5_CAVEAT_W3 = {
 
 const headerPair = z.strictObject({ name: z.string().min(1).max(128), value: z.string().max(2048) });
 const restConfigInput = z.strictObject({
+  timeoutMs: z.int().min(1000).max(60000).optional(),
   baseUrl: z.string().min(1).max(2048),
   authType: z.enum(['none', 'bearer', 'api_key_header', 'basic']),
   authHeaderName: z.string().min(1).max(128).optional(),
@@ -84,6 +85,7 @@ const restConfigInput = z.strictObject({
   tlsVerify: z.boolean().default(true),
 });
 const dbConfigInput = z.strictObject({
+  timeoutMs: z.int().min(1000).max(60000).optional(),
   engine: z.enum(['postgresql', 'mysql']),
   host: z.string().min(1).max(512),
   port: z.int().min(1).max(65535),
@@ -346,7 +348,8 @@ export class ExternalDataService {
 
   restClient(binding: ExternalBinding): RestSourceClient {
     if (!binding.restConfig) throw new ExternalCallFailure('definition', 'Connection is not a REST connection');
-    const timeoutMs = 10_000;
+    // XW5-P3-3: the connection's own timeoutMs (§3.1), factory 10,000.
+    const timeoutMs = binding.restConfig.timeoutMs ?? 10_000;
     return new RestSourceClient(binding.restConfig, this.credential(binding),
       binding.entity as ExternalEntityRest, timeoutMs);
   }
@@ -368,7 +371,8 @@ export class ExternalDataService {
     if (cached && cached.fingerprint === fingerprint) return cached.client;
     if (cached) void cached.client.close();
     const client = new DbSourceClient(binding.dbConfig, credential,
-      binding.entity as ExternalEntityDb, binding.allowPrivateNetwork, 10_000);
+      binding.entity as ExternalEntityDb, binding.allowPrivateNetwork,
+      binding.dbConfig.timeoutMs ?? 10_000);
     this.dbClients.set(binding.connectionId, { fingerprint, client });
     return client;
   }
@@ -647,6 +651,24 @@ export class ExternalDataService {
 // Admin + gateway service.
 // ---------------------------------------------------------------------------
 
+/** The §4.3 failure-category -> HTTP mapping shared by every surface
+ * that can surface an ExternalCallFailure. XW5-P3-2: the record
+ * lookup-preview paths (records.ts) used to let the failure escape as
+ * an unmapped 500; they convert through this same helper so the
+ * category contract is identical on every route. */
+export function externalFailureToHttp(error: ExternalCallFailure): HttpException {
+  const status = {
+    unreachable: 502, timeout: 502, uncertain: 502, auth: 502, server: 502,
+    validation: 422, conversion: 422, gone: 404, conflict: 409,
+    disabled: 503, pool_exhausted: 503, unsupported: 400, definition: 400,
+  }[error.category];
+  return new HttpException({
+    category: error.category, message: error.message,
+    ...(error.externalMessage && { externalMessage: error.externalMessage }),
+    ...(error.status && { externalStatus: error.status }),
+  }, status);
+}
+
 @Injectable()
 export class ExternalAppsService {
   constructor(
@@ -669,18 +691,7 @@ export class ExternalAppsService {
   }
 
   private fail(error: unknown): never {
-    if (error instanceof ExternalCallFailure) {
-      const status = {
-        unreachable: 502, timeout: 502, uncertain: 502, auth: 502, server: 502,
-        validation: 422, conversion: 422, gone: 404, conflict: 409,
-        disabled: 503, pool_exhausted: 503, unsupported: 400, definition: 400,
-      }[error.category];
-      throw new HttpException({
-        category: error.category, message: error.message,
-        ...(error.externalMessage && { externalMessage: error.externalMessage }),
-        ...(error.status && { externalStatus: error.status }),
-      }, status);
-    }
+    if (error instanceof ExternalCallFailure) throw externalFailureToHttp(error);
     throw error;
   }
 

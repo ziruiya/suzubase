@@ -34,12 +34,16 @@ export type AiFailureCategory =
 
 export type AiCallResult =
   | { ok: true; text: string; model: string; inputTokens: number | null; outputTokens: number | null }
-  | { ok: false; category: AiFailureCategory; httpStatus: number | null; message: string };
+  | { ok: false; category: AiFailureCategory; httpStatus: number | null; message: string; code?: string };
 
 export type AiTransportResult =
   | { status: number; bodyText: string }
   | { timeout: true }
-  | { error: string };
+  // ATF-P3-2: `code` carries the structured transport error code
+  // (resolver WEBHOOK_* codes, RESPONSE_TOO_LARGE, connection codes)
+  // alongside the human-readable message; it used to be dropped here,
+  // leaving only the message string distinguishable downstream.
+  | { error: string; code?: string };
 
 export type AiTransport = (request: {
   url: URL; headers: Record<string, string>; body: string; timeoutMs: number;
@@ -131,12 +135,15 @@ export const defaultAiTransport: AiTransport = async ({ url, headers, body, time
   }
   const resolved = await resolvePublicIps(url.toString(), defaultWebhookResolver).catch(() => null);
   if (!resolved || 'error' in resolved) {
-    return { error: resolved && 'error' in resolved ? resolved.error.message : 'AI endpoint did not resolve to a public address' };
+    return {
+      error: resolved && 'error' in resolved ? resolved.error.message : 'AI endpoint did not resolve to a public address',
+      ...(resolved && 'error' in resolved ? { code: resolved.error.code } : {}),
+    };
   }
   const result = await defaultWebhookTransport({ url, pinnedIp: resolved.ips[0], headers, body, timeoutMs, maxResponseBytes: AI_MAX_RESPONSE_BYTES });
   if (result.type === 'response') return { status: result.status, bodyText: result.bodyText };
   if (result.type === 'timeout') return { timeout: true };
-  return { error: result.message };
+  return { error: result.message, code: result.code };
 };
 
 function excerpt(bodyText: string): string {
@@ -213,7 +220,11 @@ export async function callAiProvider(input: AiCallInput): Promise<AiCallResult> 
     return { ok: false, category: 'timeout', httpStatus: null, message: `Provider did not answer within ${timeoutMs}ms` };
   }
   if ('error' in result) {
-    return { ok: false, category: 'backend', httpStatus: null, message: `Provider connection failed: ${result.error}` };
+    return {
+      ok: false, category: 'backend', httpStatus: null,
+      message: `Provider connection failed: ${result.error}`,
+      ...(result.code ? { code: result.code } : {}),
+    };
   }
   if (result.status < 200 || result.status >= 300) return classify(result.status, result.bodyText);
   const parsed = parseJson(result.bodyText);
