@@ -583,6 +583,16 @@ test('J4 transfer: manual transfer creates records with source mail; failure + r
   await grant(w, application.id, w.member.userId, 3);
   const app2 = await createApp(w.adminToken, 'retrytarget');
   const subject2 = await addField(w.adminToken, app2.id, 'subject', 'text');
+  await expectRequest(200, `/apps/${app2.id}/draft/acl`, {
+    method: 'PUT', token: w.adminToken,
+    body: {
+      app: [
+        { action: 'view', subject: { kind: 'everyone' } },
+        { action: 'create', subject: { kind: 'everyone' } },
+      ],
+      record: [], field: [],
+    },
+  });
   const mapping2 = [{ source: 'subject', targetFieldId: subject2.fieldId }];
   const failed = await expectRequest(201, `/mail/applications/${application.id}/transfers`, {
     method: 'POST', token: w.memberToken,
