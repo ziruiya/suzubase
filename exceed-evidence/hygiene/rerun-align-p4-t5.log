@@ -1,0 +1,11 @@
+candidate: 67bddba06404378796cf917fc7f43214fb4b8a55 | rerun: align-p4-t5 (worker up, ATTACHMENT_DIRECTORY unset) | started: 2026-12-13T17:26:57Z
+✔ P4-T5: a package file replaced after validation cannot execute (sha256 binding) (10567.518193ms)
+✔ P4-T5: the unmodified validated package still executes and activates (control) (6166.38848ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 17285.270248

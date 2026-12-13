@@ -1,0 +1,99 @@
+candidate: 67bddba06404378796cf917fc7f43214fb4b8a55 | phase: audit-integrity (resumed) | started: 2026-12-13T18:11:44Z
+PASS history-vs-revision sample: 25 formal-population records sampled (seed 0.20261123), 0 problem records (zero-event 0, event-revision-exceeds 0, missing-meta 0); 30 staged-population records excluded from check 1 by stratification; 30 migration-provenance records excluded from check 1 (record-level provenance verified by check 2); check-1 scope: formal everyday population x fixed-seed sample only
+PASS migrated provenance four elements: 25 migration events sampled, 0 missing elements
+PASS migrated record provenance (record level): 30 migration-sourced records, 0 missing record-level provenance elements, 0 missing source_record_no (B2BP34-P3-2)
+PASS migrated records with events: history invariants: 28 migration-sourced records carry events, 0 with event revision above the record revision, 0 with events missing actor/source/time (B2BP34-P3-1)
+PASS migration audit trail exists for sampled jobs: 15/15 sampled import jobs have audit rows
+PASS import outbox reconciliation (zero side effects): 0 outbox rows joined to migration-sourced events
+PASS notification duplicates: 0 duplicated notification keys
+PASS processed outbox sample readable: 3201 processed outbox rows, 2923 with empty delivery lists (rules may legitimately match nobody)
+PASS manual automation notifications reconcile to run actions: 0 event-less automation notifications without a matching run action
+PASS manual automation notification duplicates: 0 duplicated (run, user, rule_key) manual notification keys
+{
+  "sampleSize": 25,
+  "sampleSeed": 0.20261123,
+  "checks": [
+    {
+      "name": "history-vs-revision sample",
+      "ok": true,
+      "detail": "25 formal-population records sampled (seed 0.20261123), 0 problem records (zero-event 0, event-revision-exceeds 0, missing-meta 0); 30 staged-population records excluded from check 1 by stratification; 30 migration-provenance records excluded from check 1 (record-level provenance verified by check 2); check-1 scope: formal everyday population x fixed-seed sample only",
+      "population": "formal",
+      "stagedExcluded": 30,
+      "migrationExcluded": 30,
+      "problemRecordIds": [],
+      "sampledRecordIds": [
+        "baa44067-c3e8-4966-ab91-d78ab5b3e2b8",
+        "d773fd77-60ac-4b8c-98c9-dbb7de6064df",
+        "0483d0c5-cad0-4fdf-9b80-a32d71ae8af6",
+        "fcd834b2-2060-4163-808f-249b194839ad",
+        "a1294d3a-6741-4c64-85bf-fbc9d25eb713",
+        "35662693-31ab-4f79-99c7-482eaf49541f",
+        "a93ee92b-1f85-444d-b0b7-77f5e7229a75",
+        "1d5ed497-9c41-4c41-855c-685bf94b1f41",
+        "bbfa0191-6dd9-45c6-ba45-f7faade10f6d",
+        "517751fb-7143-4621-b28e-6cfaf4a975f4",
+        "ae005d33-a230-4c7e-a83b-3941bc14d96a",
+        "35913b22-2d38-48e7-9057-8582de2e4848",
+        "7ade8b13-c634-40ac-9a46-ac3a28cdf49e",
+        "129b573a-4fe8-4838-8b19-a4c2f7d8267d",
+        "e373a1a2-5487-489a-9796-0103da816004",
+        "801d8001-fa42-49fd-b3dd-1e46170ee80f",
+        "6c92be94-717d-4d95-b4a8-ca551a21ba83",
+        "3520bdaa-65c9-4141-8d7a-9d8e93892304",
+        "8f1c21c2-f550-4429-8bf0-4853fd2dc0fe",
+        "34c5001d-65dc-4d76-a3a2-6e429b948734",
+        "4f72f036-fdab-472a-8796-1350ab79403a",
+        "8b691b24-7e7b-4328-8427-5f28907595cc",
+        "008a462d-0c53-439e-af49-749a280d6e72",
+        "e08d648c-f6df-489c-9992-e065e4d81742",
+        "65da5276-ea34-4b0f-bd02-cfb62e1da1e9"
+      ]
+    },
+    {
+      "name": "migrated provenance four elements",
+      "ok": true,
+      "detail": "25 migration events sampled, 0 missing elements"
+    },
+    {
+      "name": "migrated record provenance (record level)",
+      "ok": true,
+      "detail": "30 migration-sourced records, 0 missing record-level provenance elements, 0 missing source_record_no (B2BP34-P3-2)"
+    },
+    {
+      "name": "migrated records with events: history invariants",
+      "ok": true,
+      "detail": "28 migration-sourced records carry events, 0 with event revision above the record revision, 0 with events missing actor/source/time (B2BP34-P3-1)"
+    },
+    {
+      "name": "migration audit trail exists for sampled jobs",
+      "ok": true,
+      "detail": "15/15 sampled import jobs have audit rows"
+    },
+    {
+      "name": "import outbox reconciliation (zero side effects)",
+      "ok": true,
+      "detail": "0 outbox rows joined to migration-sourced events"
+    },
+    {
+      "name": "notification duplicates",
+      "ok": true,
+      "detail": "0 duplicated notification keys"
+    },
+    {
+      "name": "processed outbox sample readable",
+      "ok": true,
+      "detail": "3201 processed outbox rows, 2923 with empty delivery lists (rules may legitimately match nobody)"
+    },
+    {
+      "name": "manual automation notifications reconcile to run actions",
+      "ok": true,
+      "detail": "0 event-less automation notifications without a matching run action"
+    },
+    {
+      "name": "manual automation notification duplicates",
+      "ok": true,
+      "detail": "0 duplicated (run, user, rule_key) manual notification keys"
+    }
+  ],
+  "failures": 0
+}
