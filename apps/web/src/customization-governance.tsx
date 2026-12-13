@@ -4,47 +4,73 @@ import { useLanguage } from './i18n';
 
 // X-W10 governance chain (カスタマイズ管理, SuzuBase house rules):
 // change requests walk 申请 → 审查 → 测试 → 批准 → 部署 with a
-// nine-element approval binding. Tenant surface: mode, reviewer /
-// approver pools, templates. App surface: request list, creation,
-// detail with stage actions, per-app exemption. Both surfaces render
-// nothing (or the not-available note) while the feature gate
-// xw10-customization-governance is deferred or the tenant switch is
-// off — the direct customization path stays untouched.
+// nine-element approval binding (docs/customization-governance.md).
+// Tenant surface: enable switch, mode, mandatory flag, reviewer /
+// approver pools, templates, exemptions. App surface: request list,
+// creation, detail with stage actions, per-app exemption. Both
+// surfaces render nothing (or the not-available note) while the
+// feature gate xw10-customization-governance is not usable or the
+// tenant switch is off — the direct customization path is untouched.
+// All calls follow the real API contract of
+// apps/api/src/customization-governance.ts (GOV-D5 alignment).
 
-type GovStatus = 'DRAFT' | 'SUBMITTED' | 'IN_REVIEW' | 'REVIEW_PASSED' | 'TEST_PASSED'
-  | 'APPROVED' | 'DEPLOYED' | 'RETURNED' | 'REJECTED' | 'WITHDRAWN';
+type GovStatus = 'DRAFT' | 'IN_REVIEW' | 'CHANGES_REQUESTED' | 'REJECTED' | 'REVIEW_PASSED'
+  | 'TEST_PASSED' | 'APPROVED' | 'DEPLOYED' | 'WITHDRAWN' | 'APPROVAL_INVALIDATED';
 
 interface GovSettings {
-  tenantId: string; governanceEnabled: boolean; mode: 'advisory' | 'mandatory';
-  reviewerPool: string[]; approverPool: string[]; updatedAt: string | null;
+  tenantId: string; governanceEnabled: boolean; mode: 'STANDARD' | 'SMALL_TENANT';
+  mandatory: boolean; reviewerPool: string[]; approverPool: string[];
+  updatedBy: string | null; createdAt: string | null; updatedAt: string | null;
 }
 interface GovItem {
-  id: string; position: number; itemKind: string; resourceId: string | null;
-  resourceVersion: number | null; viewCandidateRef: unknown; artifactDigest: string;
-  requiredCapabilities: { declarations: unknown[] } | null;
+  id: string; position: number; itemKind: string;
+  customizationVersionId: string | null; customizationVersionNo: number | null;
+  viewCandidateRef: unknown; capabilityManifestId: string | null; artifactDigest: string;
 }
-interface GovDecision { id: string; round: number; kind: string; actorUserId: string; reason: string | null; createdAt: string }
+interface GovDecision {
+  id: string; round: number; kind: string; decision: string; deciderId: string;
+  comment: string | null; createdAt: string;
+}
 interface GovReceipt {
   id: string; round: number; result: string; configDigest: string;
-  isolationAttestation: Record<string, boolean> | null; createdAt: string;
+  isolationAttestation: Record<string, unknown> | null; createdAt: string;
 }
+interface GovDeployment { id: string; outcome: string; failureReason: string | null; createdAt: string }
 interface GovRequest {
-  id: string; requestNo: number; applicationId: string; title: string;
-  status: GovStatus; applicantUserId: string; templateId: string | null;
-  templateVersion: number | null; baseAppVersion: string | null;
-  candidateSetDigest: string | null; currentDecisionRound: number;
-  approvalBinding: Record<string, string> | null; attentionReason: string | null;
+  id: string; appId: string; requestType: string; title: string; purpose: string;
+  status: GovStatus; applicantId: string; templateVersionId: string | null;
+  baseAppVersion: string; currentDecisionRound: number;
+  approvalBinding: Record<string, string | null> | null; attentionReason: string | null;
   createdAt: string; updatedAt: string;
-  items: GovItem[]; decisions: GovDecision[]; testReceipts: GovReceipt[];
-  manifest: { manifestDigest: string; declarations: unknown } | null;
+  candidateSetDigest?: string;
+  items?: GovItem[]; decisions?: GovDecision[]; testReceipts?: GovReceipt[];
+  deployments?: GovDeployment[];
+  manifest?: { id: string; manifest: unknown; manifestDigest: string } | null;
 }
+interface GovTemplateVersion { id: string; version: number; contentDigest: string; createdAt: string }
 interface GovTemplate {
-  id: string; name: string; status: string;
-  versions: { version: number; definition: unknown; createdAt: string }[];
+  id: string; name: string; purpose: string; scopeNote: string; status: string;
+  versions: GovTemplateVersion[];
 }
-interface GovExemption { applicationId: string; reason: string | null; grantedBy: string; createdAt: string }
+interface GovExemption {
+  appId: string; reason: string; exemptedBy: string;
+  revokedBy: string | null; revokedAt: string | null; createdAt: string;
+}
 
 const tenantBase = '/tenant/customization-governance';
+
+// The applicant-side isolation attestation for the T7 test run: the
+// six applicant-confirmed items of brief 3.5. The seventh item
+// (content matches candidate) is set by the server after digest
+// verification and is never taken from the caller.
+const ATTESTATION = {
+  noProductionRecords: true,
+  noProductionSecrets: true,
+  notificationsBlocked: true,
+  webhooksBlockedOrTestTargets: true,
+  permissionsIsolatedOnly: true,
+  deploymentIsSeparateAction: true,
+};
 
 export function CustomizationGovernanceTenantPanel({ session }: { session: Session }) {
   const { t } = useLanguage();
@@ -58,8 +84,13 @@ export function CustomizationGovernanceTenantPanel({ session }: { session: Sessi
     try {
       const view = await api<GovSettings>(tenantBase + '/settings', session.token);
       setSettings(view); setUnavailable(false);
+    } catch (cause) { setUnavailable(true); setError(message(cause)); return; }
+    // The template list additionally requires the tenant switch; its
+    // failure must not hide the settings form (the switch is enabled
+    // from that very form).
+    try {
       setTemplates(await api<GovTemplate[]>(tenantBase + '/templates', session.token));
-    } catch (cause) { setUnavailable(true); setError(message(cause)); }
+    } catch { setTemplates([]); }
   }
   useEffect(() => { void refresh(); }, [session.token]);
 
@@ -76,10 +107,11 @@ export function CustomizationGovernanceTenantPanel({ session }: { session: Sessi
       const next = await api<GovSettings>(tenantBase + '/settings', session.token, json('PUT', {
         governanceEnabled: form.has('governanceEnabled'),
         mode: String(form.get('mode')),
+        mandatory: form.has('mandatory'),
         reviewerPool: split(form.get('reviewerPool')),
         approverPool: split(form.get('approverPool')),
       }));
-      setSettings(next); setNotice(t('govSaved'));
+      setSettings(next); setNotice(t('govSaved')); await refresh();
     } catch (cause) { setError(message(cause)); }
   }
 
@@ -88,7 +120,9 @@ export function CustomizationGovernanceTenantPanel({ session }: { session: Sessi
     const form = event.currentTarget; const data = new FormData(form);
     try {
       await api(tenantBase + '/templates', session.token, json('POST', {
-        name: String(data.get('name')), definition: JSON.parse(String(data.get('definition') || '{}')),
+        name: String(data.get('name')),
+        purpose: String(data.get('purpose')),
+        scopeNote: String(data.get('scopeNote')),
       }));
       form.reset(); await refresh(); setNotice(t('govSaved'));
     } catch (cause) { setError(message(cause)); }
@@ -97,8 +131,14 @@ export function CustomizationGovernanceTenantPanel({ session }: { session: Sessi
   async function addTemplateVersion(template: GovTemplate, definitionText: string) {
     setError(''); setNotice('');
     try {
+      const definition = JSON.parse(definitionText || '{}') as {
+        capabilityManifest?: unknown; itemsSnapshot?: unknown;
+      };
       await api(tenantBase + '/templates/' + template.id + '/versions', session.token,
-        json('POST', { definition: JSON.parse(definitionText || '{}') }));
+        json('POST', {
+          capabilityManifest: definition.capabilityManifest,
+          itemsSnapshot: definition.itemsSnapshot,
+        }));
       await refresh(); setNotice(t('govSaved'));
     } catch (cause) { setError(message(cause)); }
   }
@@ -120,10 +160,11 @@ export function CustomizationGovernanceTenantPanel({ session }: { session: Sessi
       <label className="inline"><input type="checkbox" name="governanceEnabled" defaultChecked={settings.governanceEnabled} /> {t('govEnabled')}</label>
       <label>{t('govMode')}
         <select name="mode" defaultValue={settings.mode}>
-          <option value="advisory">{t('govModeAdvisory')}</option>
-          <option value="mandatory">{t('govModeMandatory')}</option>
+          <option value="STANDARD">{t('govModeStandard')}</option>
+          <option value="SMALL_TENANT">{t('govModeSmallTenant')}</option>
         </select>
       </label>
+      <label className="inline"><input type="checkbox" name="mandatory" defaultChecked={settings.mandatory} /> {t('govMandatory')}</label>
       <label>{t('govReviewerPool')}
         <textarea name="reviewerPool" rows={2} defaultValue={settings.reviewerPool.join('\n')} />
       </label>
@@ -136,7 +177,8 @@ export function CustomizationGovernanceTenantPanel({ session }: { session: Sessi
     <h4>{t('govTemplates')}</h4>
     <form className="stack" onSubmit={(event) => void createTemplate(event)}>
       <label>{t('govTemplateName')}<input name="name" required /></label>
-      <label>{t('govTemplateDefinition')}<textarea name="definition" rows={3} defaultValue="{}" /></label>
+      <label>{t('govTemplatePurpose')}<input name="purpose" required /></label>
+      <label>{t('govTemplateScope')}<input name="scopeNote" required /></label>
       <button type="submit">{t('govTemplateCreate')}</button>
     </form>
     <ul className="plain">{templates.map((template) => <TemplateRow key={template.id}
@@ -150,7 +192,7 @@ function TemplateRow({ template, onAddVersion, onRetire }: {
   onRetire: (template: GovTemplate) => Promise<void>;
 }) {
   const { t } = useLanguage();
-  const [definition, setDefinition] = useState('{}');
+  const [definition, setDefinition] = useState('{"capabilityManifest":{},"itemsSnapshot":[]}');
   return <li className="stack">
     <div className="inline spread"><strong>{template.name}</strong>
       <span className="muted">{template.status} · v{template.versions.map((v) => v.version).join(', ') || '—'}</span></div>
@@ -164,33 +206,50 @@ function TemplateRow({ template, onAddVersion, onRetire }: {
 
 export function CustomizationGovernanceAppPanel({ app, session }: { app: { id: string }; session: Session }) {
   const { t } = useLanguage();
-  const base = appPath(app.id) + '/customization-governance';
+  const base = appPath(app.id) + '/customization/governance';
   const [visible, setVisible] = useState<boolean | null>(null);
   const [requests, setRequests] = useState<GovRequest[]>([]);
   const [templates, setTemplates] = useState<GovTemplate[]>([]);
   const [exemption, setExemption] = useState<GovExemption | null>(null);
   const [selected, setSelected] = useState<GovRequest | null>(null);
+  const [comment, setComment] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
   async function refresh() {
+    let rows: GovRequest[];
     try {
-      await api<GovSettings>(tenantBase + '/settings', session.token);
-      setVisible(true);
-      setRequests(await api<GovRequest[]>(base + '/requests', session.token));
+      rows = await api<GovRequest[]>(base + '/requests', session.token);
+    } catch { setVisible(false); return; }
+    setVisible(true);
+    setRequests(rows);
+    // Templates (for the seed select) and exemptions are best-effort:
+    // both need governance-role reads the applicant may not hold.
+    try {
       setTemplates(await api<GovTemplate[]>(tenantBase + '/templates', session.token));
+    } catch { setTemplates([]); }
+    try {
       const exemptions = await api<GovExemption[]>(tenantBase + '/exemptions', session.token);
-      setExemption(exemptions.find((entry) => entry.applicationId === app.id) ?? null);
-    } catch { setVisible(false); }
+      setExemption(exemptions.find((entry) => entry.appId === app.id && !entry.revokedAt) ?? null);
+    } catch { setExemption(null); }
   }
   useEffect(() => { void refresh(); }, [app.id]);
 
   if (visible !== true) return null;
 
-  async function act(path: string, body?: Record<string, unknown>) {
+  async function open(request: GovRequest) {
+    setError('');
+    try {
+      setSelected(await api<GovRequest>(base + '/requests/' + request.id, session.token));
+    } catch (cause) { setError(message(cause)); }
+  }
+
+  async function act(suffix: string, body?: Record<string, unknown>) {
+    if (!selected) return;
     setError(''); setNotice('');
     try {
-      const next = await api<GovRequest>(path, session.token, json('POST', body ?? {}));
+      const next = await api<GovRequest>(base + '/requests/' + selected.id + suffix,
+        session.token, json('POST', body ?? {}));
       setSelected(next);
       setRequests(await api<GovRequest[]>(base + '/requests', session.token));
       setNotice(t('govSaved'));
@@ -200,23 +259,33 @@ export function CustomizationGovernanceAppPanel({ app, session }: { app: { id: s
   async function createRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(''); setNotice('');
     const form = event.currentTarget; const data = new FormData(form);
-    const kind = String(data.get('itemKind'));
-    const item: Record<string, unknown> = { itemKind: kind };
+    const requestType = String(data.get('requestType'));
+    const payloadText = String(data.get('payload') || '').trim();
+    const manifestText = String(data.get('manifest') || '').trim();
     try {
-      if (kind === 'CUSTOMIZATION_VERSION') {
-        item.resourceId = String(data.get('resourceId'));
-        item.resourceVersion = Number(data.get('resourceVersion'));
-      } else if (kind === 'CAPABILITY') {
-        item.requiredCapabilities = { declarations: JSON.parse(String(data.get('payload') || '[]')) };
-      } else {
-        item.viewCandidateRef = JSON.parse(String(data.get('payload') || '{}'));
+      const items: Record<string, unknown>[] = [];
+      const resourceId = String(data.get('resourceId') || '').trim();
+      if (requestType === 'JS_CSS' || (requestType === 'BUNDLED' && resourceId)) {
+        items.push({
+          kind: 'CUSTOMIZATION_VERSION',
+          resourceId,
+          version: Number(data.get('resourceVersion')),
+        });
       }
-      const templateId = String(data.get('templateId') || '');
+      if (requestType === 'CUSTOM_VIEW') {
+        items.push({ kind: 'CUSTOM_VIEW_CANDIDATE', viewCandidate: JSON.parse(payloadText || '{}') });
+      }
+      if (requestType === 'CAPABILITY' || (requestType === 'BUNDLED' && manifestText)) {
+        items.push({ kind: 'CAPABILITY_MANIFEST' });
+      }
+      const templateVersionId = String(data.get('templateVersionId') || '').trim();
       const created = await api<GovRequest>(base + '/requests', session.token, json('POST', {
+        requestType,
         title: String(data.get('title')),
-        templateId: templateId === '' ? undefined : templateId,
-        templateVersion: templateId === '' ? undefined : Number(data.get('templateVersion')),
-        items: [item],
+        purpose: String(data.get('purpose')),
+        templateVersionId: templateVersionId === '' ? undefined : templateVersionId,
+        manifest: manifestText ? JSON.parse(manifestText) as unknown : undefined,
+        items: templateVersionId === '' && items.length > 0 ? items : undefined,
       }));
       form.reset(); setSelected(created); await refresh(); setNotice(t('govSaved'));
     } catch (cause) { setError(message(cause)); }
@@ -230,13 +299,14 @@ export function CustomizationGovernanceAppPanel({ app, session }: { app: { id: s
         setExemption(null);
       } else {
         setExemption(await api<GovExemption>(tenantBase + '/exemptions', session.token,
-          json('POST', { applicationId: app.id, reason: 'UI' })));
+          json('POST', { appId: app.id, reason: 'UI' })));
       }
       setNotice(t('govSaved'));
     } catch (cause) { setError(message(cause)); }
   }
 
   const detail = selected;
+  const decisionComment = comment.trim() === '' ? undefined : comment.trim();
   return <section className="stack">
     <h3>{t('govTitle')}</h3>
     <p className="muted">{t('govAppHelp')}</p>
@@ -249,67 +319,69 @@ export function CustomizationGovernanceAppPanel({ app, session }: { app: { id: s
     </div>
     <form className="stack" onSubmit={(event) => void createRequest(event)}>
       <label>{t('govRequestTitle')}<input name="title" required /></label>
+      <label>{t('govRequestPurpose')}<input name="purpose" required /></label>
       <label>{t('govItemKind')}
-        <select name="itemKind">
-          <option value="CUSTOMIZATION_VERSION">{t('govKindVersion')}</option>
-          <option value="EXECUTABLE_VIEW">{t('govKindExecutableView')}</option>
-          <option value="CAPABILITY">{t('govKindCapability')}</option>
+        <select name="requestType">
+          <option value="JS_CSS">{t('govTypeJsCss')}</option>
+          <option value="CUSTOM_VIEW">{t('govTypeCustomView')}</option>
+          <option value="CAPABILITY">{t('govTypeCapability')}</option>
+          <option value="BUNDLED">{t('govTypeBundled')}</option>
         </select>
       </label>
       <label>{t('govResourceId')}<input name="resourceId" /></label>
       <label>{t('govResourceVersion')}<input name="resourceVersion" type="number" min={1} /></label>
       <label>{t('govPayload')}<textarea name="payload" rows={3} /></label>
+      <label>{t('govManifest')}<textarea name="manifest" rows={3} /></label>
       <label>{t('govTemplate')}
-        <select name="templateId"><option value="">{t('govTemplateNone')}</option>
+        <select name="templateVersionId"><option value="">{t('govTemplateNone')}</option>
           {templates.filter((entry) => entry.status === 'ACTIVE')
-            .map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+            .flatMap((entry) => entry.versions.map((version) => (
+              <option key={version.id} value={version.id}>{entry.name} · v{version.version}</option>
+            )))}
         </select>
       </label>
-      <label>{t('govTemplateVersion')}<input name="templateVersion" type="number" min={1} /></label>
       <button type="submit">{t('govRequestCreate')}</button>
     </form>
     <ul className="plain">{requests.map((request) => <li key={request.id} className="stack">
       <div className="inline spread">
-        <button type="button" onClick={() => setSelected(request)}>#{request.requestNo} {request.title}</button>
+        <button type="button" onClick={() => void open(request)}>{request.title}</button>
         <span className="muted">{t(('govStatus_' + request.status) as never)}</span>
       </div>
       {request.attentionReason && <p className="muted">{request.attentionReason}</p>}
     </li>)}</ul>
     {detail && <div className="stack">
-      <h4>#{detail.requestNo} {detail.title} — {t(('govStatus_' + detail.status) as never)}</h4>
+      <h4>{detail.title} — {t(('govStatus_' + detail.status) as never)}</h4>
       {detail.attentionReason && <p role="alert" className="error">{detail.attentionReason}</p>}
-      <ul className="plain">{detail.items.map((item) => <li key={item.id}>
+      <ul className="plain">{(detail.items ?? []).map((item) => <li key={item.id}>
         <code>{item.itemKind}</code> <span className="muted">{item.artifactDigest.slice(0, 16)}…</span></li>)}</ul>
       {detail.approvalBinding && <p className="muted">{t('govBinding')}: <code>
-        {Object.values(detail.approvalBinding).map((value) => value.slice(0, 12)).join(' · ')}</code></p>}
+        {Object.values(detail.approvalBinding).map((value) => String(value ?? '—').slice(0, 12)).join(' · ')}</code></p>}
+      <label>{t('govComment')}<input value={comment} onChange={(event) => setComment(event.target.value)} /></label>
       <div className="inline">
-        {detail.status === 'DRAFT' && <>
-          <button type="button" onClick={() => void act(base + '/requests/' + detail.id + '/submit')}>{t('govSubmit')}</button>
-          <button type="button" onClick={() => void act(base + '/requests/' + detail.id + '/withdraw')}>{t('govWithdraw')}</button></>}
-        {detail.status === 'SUBMITTED' && <>
-          <button type="button" onClick={() => void act(base + '/requests/' + detail.id + '/accept')}>{t('govAccept')}</button>
-          <button type="button" onClick={() => void act(base + '/requests/' + detail.id + '/withdraw')}>{t('govWithdraw')}</button></>}
+        {(detail.status === 'DRAFT' || detail.status === 'CHANGES_REQUESTED'
+          || detail.status === 'APPROVAL_INVALIDATED') && <>
+          <button type="button" onClick={() => void act('/submit')}>{t('govSubmit')}</button></>}
         {detail.status === 'IN_REVIEW' && <>
-          <button type="button" onClick={() => void act(base + '/requests/' + detail.id + '/review', { outcome: 'PASS' })}>{t('govReviewPass')}</button>
-          <button type="button" onClick={() => void act(base + '/requests/' + detail.id + '/review', { outcome: 'RETURN' })}>{t('govReturn')}</button>
-          <button type="button" onClick={() => void act(base + '/requests/' + detail.id + '/review', { outcome: 'REJECT' })}>{t('govReject')}</button></>}
+          <button type="button" onClick={() => void act('/review', { decision: 'PASS' })}>{t('govReviewPass')}</button>
+          <button type="button" onClick={() => void act('/review', { decision: 'REQUEST_CHANGES', comment: decisionComment })}>{t('govReturn')}</button>
+          <button type="button" onClick={() => void act('/review', { decision: 'REJECT', comment: decisionComment })}>{t('govReject')}</button></>}
         {detail.status === 'REVIEW_PASSED' && <>
-          <button type="button" onClick={() => void act(base + '/requests/' + detail.id + '/test-runs')}>{t('govRunTests')}</button>
-          <button type="button" onClick={() => void act(base + '/requests/' + detail.id + '/withdraw')}>{t('govWithdraw')}</button></>}
+          <button type="button" onClick={() => void act('/test-runs', { attestation: ATTESTATION })}>{t('govRunTests')}</button></>}
         {detail.status === 'TEST_PASSED' && <>
-          <button type="button" onClick={() => void act(base + '/requests/' + detail.id + '/approve', { outcome: 'APPROVE' })}>{t('govApprove')}</button>
-          <button type="button" onClick={() => void act(base + '/requests/' + detail.id + '/approve', { outcome: 'RETURN' })}>{t('govReturn')}</button>
-          <button type="button" onClick={() => void act(base + '/requests/' + detail.id + '/approve', { outcome: 'REJECT' })}>{t('govReject')}</button></>}
+          <button type="button" onClick={() => void act('/approval', { decision: 'APPROVE' })}>{t('govApprove')}</button>
+          <button type="button" onClick={() => void act('/approval', { decision: 'REQUEST_CHANGES', comment: decisionComment })}>{t('govReturn')}</button>
+          <button type="button" onClick={() => void act('/approval', { decision: 'REJECT', comment: decisionComment })}>{t('govReject')}</button></>}
         {detail.status === 'APPROVED' && <button type="button"
-          onClick={() => void act(base + '/requests/' + detail.id + '/deploy')}>{t('govDeploy')}</button>}
-        {detail.status === 'RETURNED' && <>
-          <button type="button" onClick={() => void act(base + '/requests/' + detail.id + '/resubmit')}>{t('govResubmit')}</button>
-          <button type="button" onClick={() => void act(base + '/requests/' + detail.id + '/withdraw')}>{t('govWithdraw')}</button></>}
+          onClick={() => void act('/deploy')}>{t('govDeploy')}</button>}
+        {!['DEPLOYED', 'REJECTED', 'WITHDRAWN'].includes(detail.status) && <>
+          <button type="button" onClick={() => void act('/withdraw')}>{t('govWithdraw')}</button></>}
       </div>
-      <ul className="plain">{detail.decisions.map((decision) => <li key={decision.id} className="muted">
-        {decision.kind} · round {decision.round} · {decision.createdAt}</li>)}
-        {detail.testReceipts.map((receipt) => <li key={receipt.id} className="muted">
-          TEST · round {receipt.round} · {receipt.result} · {receipt.createdAt}</li>)}</ul>
+      <ul className="plain">{(detail.decisions ?? []).map((decision) => <li key={decision.id} className="muted">
+        {decision.kind} · {decision.decision} · round {decision.round} · {decision.createdAt}</li>)}
+        {(detail.testReceipts ?? []).map((receipt) => <li key={receipt.id} className="muted">
+          TEST · round {receipt.round} · {receipt.result} · {receipt.createdAt}</li>)}
+        {(detail.deployments ?? []).map((deployment) => <li key={deployment.id} className="muted">
+          DEPLOY · {deployment.outcome} · {deployment.createdAt}</li>)}</ul>
     </div>}
   </section>;
 }
