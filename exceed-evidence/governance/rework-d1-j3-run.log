@@ -1,0 +1,91 @@
+rework D1-linked + J3 run | started: 2026-12-13T18:55:49Z
+✔ B2B-S2-01 directory token: separate credential, shown once, fixed scopes, closed route mapping (1010.768384ms)
+✔ B2B-S2-02 scope-escalation counter-examples: an application token can never act as a directory token (1014.145782ms)
+✔ B2B-S2-03 high-privilege isolation: no administrator elevation, administrators untouchable by directory tokens (1750.342663ms)
+✔ B2B-S2-04 internal id axis + code locators; dedicated code change with uniqueness, concurrency guard and audit (1946.208805ms)
+✔ B2B-S2-05 DELETE = deactivation (seg1 chain), deactivate / reactivate, OpenAPI states it (3921.662108ms)
+✔ B2B-S2-06 relationships: organization membership, role (group) assignment, service permissions, group members (2738.431508ms)
+✔ B2B-S2-07 CSV atomic default: a hard error in the middle rolls back the whole file and returns row errors (1735.061121ms)
+✔ B2B-S2-08 CSV partial mode is explicit; each row atomic; dependants of a failed row are not written (1067.07567ms)
+✔ B2B-S2-09 CSV preflight preview, duplicate-submission guard, idempotent retry, stale-preview protection (1615.199674ms)
+✔ B2B-S2-10 authentication order (U-06): token > password (not replicated) > session; SessionGuard merge point (3222.264219ms)
+✔ B1-P2-01 guard omitted + low-risk unknowns + no ack -> 409 listing every unacknowledged item; nothing published (1418.960665ms)
+✔ B2-P2-01 partial ack -> 409 naming exactly the remaining items, with and without guard (1264.184901ms)
+✔ B3-P2-01 full ack with the guard omitted -> published (extra ids ignored) (1231.913553ms)
+✔ B4-P2-01 full ack with the full guard -> published (1133.067971ms)
+✔ B5-NB-G02 stale: a supplied stale digest is refused even with a full ack, and stale wins over the ack gate (1114.32231ms)
+✔ B6-NB-G02 degraded semantics: omitted guard does not detect the stale draft; only the supplied field is checked (2526.901739ms)
+✔ B7-NB-G02 blocking unknowns stay unconditional: guard omitted + every id acknowledged -> 409 blockingUnknowns (1028.313919ms)
+✔ B8-NB-G02 the API document states the ruling verbatim and keeps the guard optional (142.846217ms)
+▶ Batch2-A seg1 X-S3 password policy
+  ✔ XS3-01 new-baseline defaults (15 / complexity off / history 5) apply to a new tenant (1752.93501ms)
+  ✔ XS3-02 an administrator policy weaker than the member policy is rejected field by field (961.390406ms)
+  ✔ XS3-03 setting a password rejects length, complexity (when on), login name and history reuse individually (5955.458091ms)
+  ✔ XS3-04 expired password -> restricted session (business refused, auth endpoints allowed) -> change restores a full session (3100.15674ms)
+  ✔ XS3-05 administrator reset marks must-change; login is restricted until the user changes it (4405.533385ms)
+  ✔ XS3-09 (seg1b) administrator-created initial password marks must-change; first login restricted until the user changes it (3213.937536ms)
+  ✔ XS3-06 shortening the validity period: preview counts, preview-gated save, grace window (7831.35997ms)
+  ✔ XS3-07 history keeps exactly N generations (older ones deleted) and has no query surface (8460.242887ms)
+  ✔ XS3-08 legacy /tenant/settings password fields set the member policy and never weaken the admin policy (946.126637ms)
+✔ Batch2-A seg1 X-S3 password policy (36630.132916ms)
+▶ Batch2-A seg1 U-15 disable revocation
+  ✔ U15-01 disable revokes session, API token and OAuth grant; re-enable does not revive them; audit is written (2707.743219ms)
+✔ Batch2-A seg1 U-15 disable revocation (2708.191211ms)
+✔ B2-D W8-01a app statistics: a tenant with no metering history reports unknown coverage (933.420013ms)
+✔ B2-D W8-01 app statistics: shape, string counts, values (1168.423949ms)
+✔ B2-D W8-02 app statistics: CHANGED status, paging contract and validation (1004.512925ms)
+✔ B2-D W8-03 app statistics: only applications the caller manages are visible (2241.204757ms)
+✔ B2-D W8-04 metering: session and token requests attribute to the application; coverage turns partial (6300.316999ms)
+✔ B2-D W8-05 metering: pre-seeded coverage reports ok and exact daily counts (681.853344ms)
+✔ B2-D W8-06 space statistics: visibility, member expansion, admin counts (1334.878965ms)
+✔ B2-D W8-07 statistics endpoints are registered in the OpenAPI document (853.202824ms)
+✔ B2-D W8-08 statistics endpoints require a session (API tokens are refused) (936.313302ms)
+✔ GF-11 Gate 1 OpenAPI documents live request, query, and response contracts (247.119493ms)
+ℹ 586 live operations with response schemas
+▶ J3 seg1 MCP gateway: protocol, read tools, credential matrix, gate
+  ✔ refuses unauthenticated and wrong-family credentials at the HTTP layer (23.051231ms)
+  ✔ FeatureGate: factory deferred hides the surface (404), available opens it (82.819921ms)
+  ✔ initialize negotiates and tools/list carries the read tools with official annotations (32.871002ms)
+  ✔ read tools agree with their REST equivalents (484.874516ms)
+  ✔ get-apps is grant-filtered for OAuth and refused for sb1_ (42.112676ms)
+  ✔ search works via sbg1_ and via in-grant OAuth appId, and only there (151.934417ms)
+  ✔ grading negatives: family, binding, action and scope are enforced at call time (113.157149ms)
+  ✔ FeatureGate preview: tenant administrators only (58.653785ms)
+  ✔ download-file returns the attachment content as an embedded resource (254.824294ms)
+  ✔ every call lands in the tenant audit trail, denials included (29.847458ms)
+✔ J3 seg1 MCP gateway: protocol, read tools, credential matrix, gate (5323.35721ms)
+▶ J3 seg1 MCP gateway: per-credential rate limit
+  ✔ the fourth call inside a minute is refused and audited as denied (162.504887ms)
+✔ J3 seg1 MCP gateway: per-credential rate limit (1216.655065ms)
+▶ J3 seg2 MCP record write tools
+  ✔ tools/list now carries all 29 tools (85.953939ms)
+  ✔ add-records creates through the service layer on both credential axes (340.615711ms)
+  ✔ add-records is refused without the create grade on either axis (90.713458ms)
+  ✔ update-records applies with revision and rejects a stale revision with per-item detail (256.446353ms)
+  ✔ add-record-comment lands through the comment service and is graded (236.282809ms)
+  ✔ update-statuses runs the workflow action and refuses a repeat (335.432035ms)
+  ✔ delete-records soft-deletes with revision and the record leaves the list (153.403967ms)
+  ✔ write calls are audited with ok and denied outcomes (20.706003ms)
+✔ J3 seg2 MCP record write tools (4510.222221ms)
+▶ J3 seg3 MCP schema and space write tools
+  ✔ add-form-fields writes the DRAFT only; the published surface is unchanged until deploy (308.069191ms)
+  ✔ schema writes refuse OAuth (no schema:write) and sb1_ without manage (116.071975ms)
+  ✔ update-form-fields patches the draft field (115.575367ms)
+  ✔ update-form-layout replaces the draft layout and patch-form-layout edits it row-wise (570.604671ms)
+  ✔ deploy-app publishes the draft through the service publish gate (215.04695ms)
+  ✔ delete-form-fields removes a draft field (114.213718ms)
+  ✔ update-general-settings patches settings on the token axis only (108.92831ms)
+  ✔ add-app creates a tenant application for OAuth but never for sb1_ (81.77057ms)
+  ✔ space tools: create from template, patch, delete (158.317716ms)
+✔ J3 seg3 MCP schema and space write tools (4685.546096ms)
+✔ P4-fix C2: categoryIds four-case response contract (1562.436347ms)
+✔ P4-fix C2: OpenAPI documents categoryIds as optional with the semantic lock (173.182964ms)
+ℹ tests 68
+ℹ suites 6
+ℹ pass 68
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 118288.536145
+EXIT=0
