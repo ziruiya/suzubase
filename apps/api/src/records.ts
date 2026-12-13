@@ -14,6 +14,10 @@ import { categorySubtreeIds, FieldChange, FieldDefinition, isRecordInput, lookup
 import { z } from 'zod';
 import { assignAutoNumber, numberScope } from './auto-number';
 import { AppSchemaService } from './app-schema';
+import { FeatureGateService } from './feature-gates';
+import {
+  resolveFormVariant, variantDisallowedKeys, variantFieldIds, type VariantPrincipal,
+} from './form-variants';
 import { AuthorizationService, formulaReferences, RecordAccess } from './authorization';
 import { AllowApiToken, AllowOAuth, AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { NotificationPlanner } from './notification-planner';
@@ -106,6 +110,7 @@ export class RecordService {
     private readonly files: FileService,
     private readonly notifications: NotificationPlanner,
     private readonly external: ExternalDataService,
+    private readonly featureGates: FeatureGateService,
   ) {}
 
   private async normalizeData(
@@ -276,6 +281,7 @@ export class RecordService {
       assertCategoryAssignments(configuration, categoryIds);
     }
     this.assertEditable(access, input, fields);
+    await this.assertVariantWrite(tx, context, appId, schemaVersion, access.principal, fields, input);
     if (source === 'api') await this.assertSampleGuestData(context, fields, input);
     const identity = { tenantId: context.tenantId, appId };
     const counterScope = and(eq(appCounters.tenantId, context.tenantId), eq(appCounters.appId, appId));
@@ -486,6 +492,25 @@ export class RecordService {
   // writes back system-recorded Lookup snapshot values; user writes never set
   // it, so a direct write to a snapshot field stays a 400. Field edit ACL is
   // enforced for every written field either way.
+  /**
+   * J1 write-path enforcement (brief 8 C5): when a form variant
+   * resolves for the caller, payload keys writing fields outside the
+   * variant are refused with the same 403 shape as a field ACL
+   * denial. Inert unless the gate is usable for the caller and a
+   * variant matches, so non-variant traffic is unchanged. History
+   * restores skip it (restoreMeta): a restore is a system operation,
+   * not variant-form input.
+   */
+  private async assertVariantWrite(
+    tx: TenantTransaction, context: TenantContext, appId: string, version: number,
+    principal: VariantPrincipal, fields: FieldDefinition[], data: RecordData,
+  ) {
+    const variant = await resolveFormVariant(tx, this.featureGates, context, appId, version, principal);
+    if (!variant) return null;
+    if (variantDisallowedKeys(variant, fields, data).length) throw new ForbiddenException('无权限');
+    return variant;
+  }
+
   private assertEditable(access: RecordAccess, data: RecordData, definitions: FieldDefinition[], restoring = false) {
     const targets = lookupTargets(definitions);
     for (const id of Object.keys(data)) {
@@ -685,12 +710,16 @@ export class RecordService {
         const type = inputTypes.get(input.fieldId);
         if (!type || type === 'table' || !isRecordInput(type)) throw new BadRequestException([{ field: input.fieldId, message: 'Field is not writable in this record version' }]);
         this.assertEditable(access, { [input.fieldId]: input.value ?? '' }, definitions);
+        await this.assertVariantWrite(tx, context, appId, app.publishedSchemaVersion, access.principal,
+          definitions, { [input.fieldId]: input.value ?? '' });
         await this.assertSampleGuestData(context, definitions, { [input.fieldId]: input.value ?? '' }, current.data);
         candidate = Object.fromEntries(Object.entries(current.data).filter(([id]) => isRecordInput(inputTypes.get(id))));
         if (input.value === null) delete candidate[input.fieldId];
         else candidate[input.fieldId] = input.value;
       } else {
         this.assertEditable(access, input.data, definitions, restoreMeta !== undefined);
+        const variantRow = restoreMeta ? null : await this.assertVariantWrite(tx, context, appId,
+          app.publishedSchemaVersion, access.principal, definitions, input.data);
         const guestTableIds = definitions.filter((field) => field.type === 'table' && Object.hasOwn(input.data, field.fieldId))
           .map(({ fieldId }) => fieldId);
         const guestTables = guestTableIds.length
@@ -699,6 +728,19 @@ export class RecordService {
         const retained = Object.fromEntries(Object.entries(current.data).filter(([id]) =>
           !this.authorization.editable(access, id) && isRecordInput(inputTypes.get(id))));
         candidate = { ...retained, ...input.data };
+        if (variantRow) {
+          // J1 (C5): fields outside the resolved variant are not part
+          // of this form, so a full update through it must preserve
+          // their stored values exactly like fields the caller cannot
+          // edit -- the payload was already refused any outside key.
+          const allowed = variantFieldIds(variantRow.layout);
+          for (const field of definitions) {
+            if (!isRecordInput(field.type) || field.formula || allowed.has(field.fieldId)) continue;
+            if (candidate[field.fieldId] === undefined && current.data[field.fieldId] !== undefined) {
+              candidate[field.fieldId] = current.data[field.fieldId];
+            }
+          }
+        }
       }
       const targets = lookupTargets(definitions);
       // B2-W4: a restore carries the target version's recorded snapshot
@@ -1277,7 +1319,20 @@ export class RecordService {
         ...field, options: published.find(({ fieldId }) => fieldId === field.fieldId)?.options ?? field.options,
       })), access);
       const formLayout = this.appSchema.visibleLayout(await this.appSchema.layout(tx, context, appId, app.publishedSchemaVersion), visible);
-      return { record, fields: visible, formLayout, can: matchingActions[0] };
+      // J1: the variant edit form rides along as an additive key when
+      // a variant resolves for this caller; the detail payload above
+      // stays the standard form, byte-identical when nothing matches.
+      const variant = await resolveFormVariant(tx, this.featureGates, context, appId,
+        app.publishedSchemaVersion, access.principal);
+      const editForm = variant ? (() => {
+        const ids = variantFieldIds(variant.layout);
+        const editFields = visible.filter((field) => ids.has(field.fieldId));
+        return {
+          variantId: variant.id, name: variant.name, color: variant.color, fields: editFields,
+          formLayout: this.appSchema.visibleLayout(variant.layout, editFields),
+        };
+      })() : undefined;
+      return { record, fields: visible, formLayout, can: matchingActions[0], ...(editForm ? { editForm } : {}) };
     });
   }
 

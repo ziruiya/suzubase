@@ -1,0 +1,55 @@
+✔ J1 gate: deferred hides the definition API and leaves runtime untouched (C7) (2762.516132ms)
+✔ J1 definitions: save-time validation refuses unknown fields and missing required fields (C2, C3) (2888.211339ms)
+✔ J1 lifecycle: draft variants are inert until publish; resolution, priority and fallback (C1, C4, C10) (3739.458018ms)
+✖ J1 group subjects resolve through membership (C4) (2934.829412ms)
+✖ J1 enforcement: writes outside the resolved variant are refused, stored values preserved (C5) (2918.681552ms)
+✔ J1 gate round-trip: deferred hides variants without deleting them (C7) (2943.967397ms)
+✔ J1 regression: an app without variants keeps the exact standard payload (C8) (2644.583082ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 5
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 20943.604504
+
+✖ failing tests:
+
+test at packages/db/test/j1-form-variants.test.cjs:214:1
+✖ J1 group subjects resolve through membership (C4) (2934.829412ms)
+  AssertionError [ERR_ASSERTION]: {"message":"Cannot POST /groups","error":"Not Found","statusCode":404,"code":"not_found"}
+  
+  404 !== 201
+  
+      at expectRequest (/root/dev/suzubase-xm1s/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (/root/dev/suzubase-xm1s/packages/db/test/j1-form-variants.test.cjs:217:17)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 404,
+    expected: 201,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/j1-form-variants.test.cjs:234:1
+✖ J1 enforcement: writes outside the resolved variant are refused, stored values preserved (C5) (2918.681552ms)
+  AssertionError [ERR_ASSERTION]: {"message":"无权限","error":"Not Found","statusCode":404,"code":"not_found"}
+  
+  404 !== 200
+  
+      at expectRequest (/root/dev/suzubase-xm1s/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (/root/dev/suzubase-xm1s/packages/db/test/j1-form-variants.test.cjs:254:15)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 404,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

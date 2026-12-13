@@ -1,0 +1,22 @@
+✖ J1 browser: designer variant drives the tablet record form (C6) (23178.228371ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 23992.368355
+
+✖ failing tests:
+
+test at test/browser/j1-form-variants.test.cjs:29:1
+✖ J1 browser: designer variant drives the tablet record form (C6) (23178.228371ms)
+  locator.waitFor: Timeout 15000ms exceeded.
+  Call log:
+    - waiting for locator('.variant-panel').getByText('場面別フォームを保存しました') to be visible
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/j1-form-variants.test.cjs:111:45) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.variant-panel').getByText('場面別フォームを保存しました') to be visible" ]
+  }

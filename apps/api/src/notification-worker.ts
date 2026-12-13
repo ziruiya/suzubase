@@ -4,6 +4,7 @@ import { and, eq, isNull, mailSendFailures, notifications, outbox, recordEvents,
   withTenantTransaction, type TenantContext } from '@suzubase/db';
 import { decryptWebhookSecret } from './automation-webhook';
 import { AppSchemaService } from './app-schema';
+import { FeatureGateService } from './feature-gates';
 import { AuthorizationService } from './authorization';
 import { mergeNotification } from './notification-merge';
 
@@ -225,7 +226,7 @@ export async function resolveTenantSender(
 }
 
 const auth = new AuthorizationService();
-const schema = new AppSchemaService(auth);
+const schema = new AppSchemaService(auth, new FeatureGateService());
 
 function escapeHtml(value: string) {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

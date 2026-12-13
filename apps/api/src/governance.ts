@@ -35,6 +35,7 @@ import {
 } from '@suzubase/db';
 import type { AclConfiguration } from '@suzubase/shared-types';
 import { AppSchemaService } from './app-schema';
+import { FeatureGateService } from './feature-gates';
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { StatisticsService } from './statistics';
@@ -646,7 +647,7 @@ export async function claimGovernanceRun(
 
 export function governanceAnalyzerServices() {
   const authorization = new AuthorizationService();
-  const schemas = new AppSchemaService(authorization);
+  const schemas = new AppSchemaService(authorization, new FeatureGateService());
   const statistics = new StatisticsService(authorization, schemas);
   return { schemas, statistics };
 }

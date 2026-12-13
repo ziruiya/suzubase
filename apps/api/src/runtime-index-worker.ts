@@ -4,13 +4,14 @@ import {
 } from '@suzubase/db';
 import type { FieldDefinition } from '@suzubase/shared-types';
 import { AppSchemaService } from './app-schema';
+import { FeatureGateService } from './feature-gates';
 import { AuthorizationService } from './authorization';
 import { preflightNormalize } from './schema-preflight';
 import { normalizeSearch, searchableKinds } from './search-projection';
 import { indexJobScope, supportsIndex } from './runtime-index-state';
 import { postgresErrorCode } from './validation';
 
-const schema = new AppSchemaService(new AuthorizationService());
+const schema = new AppSchemaService(new AuthorizationService(), new FeatureGateService());
 const maxIndexBytes = 128 * 1024 * 1024;
 const maxIndexRecords = 1_000_000;
 const maxReportRows = 500;

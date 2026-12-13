@@ -45,6 +45,7 @@ import { searchTokenHttp } from './search-tokens';
 import { pushHttp } from './push';
 import { peopleHttp } from './people';
 import { publicFormsHttp } from './public-forms';
+import { formVariantInput, formVariantsHttp } from './form-variants';
 import { aggregateQueryInput, chartInput } from './chart-input';
 
 const id = identifier;
@@ -193,6 +194,8 @@ const publishedApp = appSummary.omit({ deletedAt: true }).extend({
   commentsEnabled: flag, inlineEditEnabled: flag, actions: z.array(recordAction),
   workflowStates: z.array(z.object({ code: text, name: text })),
   fields: z.array(formField), formLayout: appHttp.formLayoutInput, categories: categoryHttp.reply,
+  formVariant: formVariantsHttp.resolvedReply.optional()
+    .describe('J1: present only when a form variant resolves for the caller; the create form uses it instead of fields/formLayout.'),
   can: z.object({ edit: flag, delete: flag, create: flag, manage: flag, export: flag }),
   ...viewConfiguration.shape,
 });
@@ -217,6 +220,8 @@ const record = z.object({
 const revisionConflict = z.looseObject({ code: z.literal('REVISION_CONFLICT'), message: text, current: record });
 const recordForm = z.object({
   record, fields: z.array(formField), formLayout: appHttp.formLayoutInput, can: z.object({ edit: flag, delete: flag }),
+  editForm: formVariantsHttp.editFormReply.optional()
+    .describe('J1: present only when a form variant resolves for the caller; the edit form uses it instead of fields/formLayout. The detail payload stays the standard form.'),
 });
 const listTotals = z.object({ count: text, summaries: z.array(z.object({
   fieldId: id, method: z.enum(['sum', 'average', 'max', 'min', 'count']), value: text.nullable(),
@@ -1096,6 +1101,14 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [applications + '/draft/charts/{chartId}']: {
     put: { body: chartInput, reply: versionedCharts },
     delete: { reply: versionedCharts },
+  },
+  [applications + '/draft/form-variants']: {
+    get: { reply: formVariantsHttp.listReply, description: 'J1: draft form variants of one application (application managers). Answers 404 while the j1-form-variants gate is not usable for the caller.' },
+    post: { body: formVariantInput, reply: formVariantsHttp.saveReply, status: 201, description: 'J1: create a draft form variant, validated against the draft fields: unknown fields and layouts missing a required field are refused with 422.' },
+  },
+  [applications + '/draft/form-variants/{variantId}']: {
+    put: { body: formVariantInput, reply: formVariantsHttp.saveReply, description: 'J1: replace a draft form variant (same validation as create).' },
+    delete: { reply: formVariantsHttp.deleteReply, description: 'J1: delete a draft form variant.' },
   },
   [records + '/recycle']: { get: { query: recordHttp.recycleQuery, reply: page(recycle) } },
   [records + '/batch']: {

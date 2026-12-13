@@ -1,0 +1,36 @@
+✔ J1 gate: deferred hides the definition API and leaves runtime untouched (C7) (2666.772664ms)
+✔ J1 definitions: save-time validation refuses unknown fields and missing required fields (C2, C3) (2194.870112ms)
+✔ J1 lifecycle: draft variants are inert until publish; resolution, priority and fallback (C1, C4, C10) (3059.327295ms)
+✔ J1 group subjects resolve through membership (C4) (2150.968044ms)
+✖ J1 enforcement: writes outside the resolved variant are refused, stored values preserved (C5) (2529.217282ms)
+✔ J1 gate round-trip: deferred hides variants without deleting them (C7) (2492.343207ms)
+✔ J1 regression: an app without variants keeps the exact standard payload (C8) (2223.680226ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 6
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 17411.040348
+
+✖ failing tests:
+
+test at packages/db/test/j1-form-variants.test.cjs:234:1
+✖ J1 enforcement: writes outside the resolved variant are refused, stored values preserved (C5) (2529.217282ms)
+  AssertionError [ERR_ASSERTION]: {"message":[{"field":"data","message":"Invalid input: expected record, received undefined"},{"field":"","message":"Unrecognized keys: \"fieldId\", \"value\""}],"error":"Bad Request","statusCode":400,"code":"bad_request"}
+  
+  400 !== 403
+  
+      at expectRequest (/root/dev/suzubase-xm1s/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (/root/dev/suzubase-xm1s/packages/db/test/j1-form-variants.test.cjs:271:3)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 400,
+    expected: 403,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

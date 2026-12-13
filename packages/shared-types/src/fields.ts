@@ -232,6 +232,33 @@ export type LayoutCell = { fieldId: string; width: (typeof layoutWidths)[number]
 export type FormLayout = { id: string; groupFieldId?: string; cells: LayoutCell[] }[];
 
 /**
+ * J1 form variants (Web-side scene forms): per-version alternate input
+ * forms for one application. A variant layout reuses the FormLayout row
+ * shape; each cell may additionally carry a per-cell interface mode
+ * (large choice controls, a numeric stepper, a signature pad) that only
+ * applies while the variant form is rendered. Subject-based resolution
+ * (see AclSubject in ./acl) is a SuzuBase extension: kintone Touch has
+ * no published per-subject form assignment mechanism.
+ */
+export type FormVariantInterfaceKind = 'large-choice' | 'count' | 'signature';
+export interface FormVariantInterface {
+  kind: FormVariantInterfaceKind;
+  /** Stepper increment for kind 'count'; defaults to 1 when absent. */
+  step?: number;
+}
+export type FormVariantLayoutCell = LayoutCell & { ui?: FormVariantInterface };
+export type FormVariantLayout = { id: string; groupFieldId?: string; cells: FormVariantLayoutCell[] }[];
+export interface FormVariantDefinition {
+  id: string;
+  name: string;
+  color: string | null;
+  layout: FormVariantLayout;
+  subjects: import('./acl').AclSubject[];
+  priority: number;
+  enabled: boolean;
+}
+
+/**
  * P4-T1 categories (kintone カテゴリ mirror): an app-level tree, NOT a field.
  * Nodes carry an immutable internal id and a stable parent id; names may
  * repeat under the same parent (kintone allows same-level duplicates), so

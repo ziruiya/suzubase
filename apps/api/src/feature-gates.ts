@@ -58,6 +58,12 @@ export const FEATURE_GATE_REGISTRY: readonly FeatureGateDefinition[] = [
   // deferred: every J2 surface answers as nonexistent until a tenant
   // administrator explicitly enables the gate.
   { id: 'j2-public-forms', factoryState: 'deferred' },
+  // J1: form variants (Web-side scene forms). Factory state
+  // deferred: variant definitions stay inert and every variant
+  // surface answers as nonexistent until a tenant administrator
+  // explicitly enables the gate; disabling it later falls back to
+  // the standard form without deleting any definition.
+  { id: 'j1-form-variants', factoryState: 'deferred' },
 ];
 
 export function featureGateDefinition(featureId: string): FeatureGateDefinition | undefined {

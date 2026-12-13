@@ -1,4 +1,4 @@
-import { fieldTypes, workflowInstructionsMaxLength, type AclConfiguration, type ApiTokenAction, type AutoNumberConfiguration, type CategoryConfiguration, type FieldChange, type FieldOption, type RecordData, type RecordResponse, type ViewConfiguration, type AppRecordAction, type TextSearchMode, type Formula, type LayoutElement, type FieldDefinition, type FormLayout, type IndexPurpose, type FieldType, type LookupConfiguration, type RelatedConfiguration, type TableConfiguration, type FieldAttributes, type NotificationRule, type NotificationDelivery, type WorkflowCondition, type AssigneeSource, type ViewCondition, type ChartConfiguration } from '@suzubase/shared-types';
+import { fieldTypes, workflowInstructionsMaxLength, type AclConfiguration, type ApiTokenAction, type AutoNumberConfiguration, type CategoryConfiguration, type FieldChange, type FieldOption, type RecordData, type RecordResponse, type ViewConfiguration, type AppRecordAction, type TextSearchMode, type Formula, type LayoutElement, type FieldDefinition, type FormLayout, type IndexPurpose, type FieldType, type LookupConfiguration, type RelatedConfiguration, type TableConfiguration, type FieldAttributes, type AclSubject, type FormVariantLayout, type NotificationRule, type NotificationDelivery, type WorkflowCondition, type AssigneeSource, type ViewCondition, type ChartConfiguration } from '@suzubase/shared-types';
 import { sql } from 'drizzle-orm';
 import {
   bigint, boolean, check, customType, date, foreignKey, index, integer, jsonb, pgEnum, pgSchema, pgTable, primaryKey, uniqueIndex,
@@ -3954,4 +3954,30 @@ export const publicFormFileBindings = pgTable('public_form_file_bindings', {
   foreignKey({ columns: [t.tenantId, t.appId, t.fileId], foreignColumns: [files.tenantId, files.appId, files.id] }).onDelete('cascade'),
   foreignKey({ columns: [t.tenantId, t.formId], foreignColumns: [publicForms.tenantId, publicForms.id] }).onDelete('cascade'),
   foreignKey({ columns: [t.tenantId, t.submissionId], foreignColumns: [publicFormSubmissions.tenantId, publicFormSubmissions.id] }).onDelete('cascade'),
+]);
+
+// J1 form variants (migration 0118): per-version alternate input forms.
+// Kept in lockstep with the migration SQL (J2-P3-1 lesson: schema.ts
+// must declare every migrated table with the same columns).
+export const appFormVariants = pgTable('app_form_variants', {
+  tenantId: tenantId(),
+  appId: uuid('app_id').notNull(),
+  appVersion: integer('app_version').notNull(),
+  id: uuid().notNull().defaultRandom(),
+  name: text().notNull(),
+  color: text(),
+  layout: jsonb().$type<FormVariantLayout>().notNull().default(sql`'[]'::jsonb`),
+  subjects: jsonb().$type<AclSubject[]>().notNull().default(sql`'[]'::jsonb`),
+  priority: integer().notNull().default(100),
+  enabled: boolean().notNull().default(true),
+  createdBy: uuid('created_by'),
+  updatedBy: uuid('updated_by'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.appId, t.appVersion, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.appId, t.appVersion], foreignColumns: [appVersions.tenantId, appVersions.appId, appVersions.version] }).onDelete('cascade'),
+  index('app_form_variants_version_idx').on(t.tenantId, t.appId, t.appVersion, t.enabled, t.priority, t.createdAt, t.id),
+  check('app_form_variants_name_check', sql`${t.name} <> ''`),
+  check('app_form_variants_priority_check', sql`${t.priority} >= 0`),
 ]);

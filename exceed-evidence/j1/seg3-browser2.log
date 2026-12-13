@@ -1,0 +1,23 @@
+✖ J1 browser: designer variant drives the tablet record form (C6) (21485.500705ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 22362.771096
+
+✖ failing tests:
+
+test at test/browser/j1-form-variants.test.cjs:29:1
+✖ J1 browser: designer variant drives the tablet record form (C6) (21485.500705ms)
+  locator.click: Timeout 15000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openApp (/root/dev/suzubase-xm1s/test/browser/j1-form-variants.test.cjs:26:65)
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/j1-form-variants.test.cjs:80:11) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }

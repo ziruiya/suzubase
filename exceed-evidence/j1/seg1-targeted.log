@@ -1,0 +1,65 @@
+candidate: bb1811a115c332c11173f6ccb8cf96c75d5d5fb0 | started: 2026-12-13T08:16:10Z | phase: seg1-targeted-rerun
+✔ GF-11 Gate 1 OpenAPI documents live request, query, and response contracts (829.892299ms)
+ℹ 568 live operations with response schemas
+✔ J1 gate: deferred hides the definition API and leaves runtime untouched (C7) (3658.522084ms)
+✔ J1 definitions: save-time validation refuses unknown fields and missing required fields (C2, C3) (2664.292904ms)
+✔ J1 lifecycle: draft variants are inert until publish; resolution, priority and fallback (C1, C4, C10) (3459.981887ms)
+✖ J1 group subjects resolve through membership (C4) (2376.812603ms)
+✖ J1 enforcement: writes outside the resolved variant are refused, stored values preserved (C5) (2102.56886ms)
+✔ J1 gate round-trip: deferred hides variants without deleting them (C7) (2450.856419ms)
+✔ J1 regression: an app without variants keeps the exact standard payload (C8) (2454.986217ms)
+✔ all Drizzle migrations run from an empty PostgreSQL database and can be rerun (7032.930266ms)
+ℹ Run 1 on empty database
+Applying Drizzle migrations to suzubase_empty_7e3121bb898b as suzubase_migration
+Drizzle migrations complete (118 applied in total)
+ℹ Run 2 on migrated database
+Applying Drizzle migrations to suzubase_empty_7e3121bb898b as suzubase_migration
+Drizzle migrations complete (118 applied in total)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 7
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 19308.821745
+
+✖ failing tests:
+
+test at packages/db/test/j1-form-variants.test.cjs:214:1
+✖ J1 group subjects resolve through membership (C4) (2376.812603ms)
+  AssertionError [ERR_ASSERTION]: {"message":"Cannot PUT /directory/groups/6864da3c-8aeb-4805-a265-448f79db48b4/members/4e86d9de-3747-4aef-b2f7-a3813a6babb9","error":"Not Found","statusCode":404,"code":"not_found"}
+  
+  404 !== 200
+  
+      at expectRequest (/root/dev/suzubase-xm1s/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (/root/dev/suzubase-xm1s/packages/db/test/j1-form-variants.test.cjs:220:3)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 404,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/j1-form-variants.test.cjs:234:1
+✖ J1 enforcement: writes outside the resolved variant are refused, stored values preserved (C5) (2102.56886ms)
+  AssertionError [ERR_ASSERTION]: {"message":"无权限","error":"Not Found","statusCode":404,"code":"not_found"}
+  
+  404 !== 200
+  
+      at expectRequest (/root/dev/suzubase-xm1s/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (/root/dev/suzubase-xm1s/packages/db/test/j1-form-variants.test.cjs:254:15)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 404,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
