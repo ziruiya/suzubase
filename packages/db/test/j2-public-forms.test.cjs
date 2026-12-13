@@ -568,3 +568,36 @@ test('J2 retention: pending expires at 180d, metadata deleted at 90d, staged fil
     "SELECT action FROM tenant_audit_events WHERE tenant_id = $1 AND action = 'public_form.submission.expired'");
   assert.equal(audits.length, 1);
 });
+
+test('J2 inbox pagination: after cursor walks older pages, unknown cursor 404', async () => {
+  const w = await buildWorld('j2paging');
+  await openGate(w.adminToken);
+  await enableTenant(w.adminToken, w.app.id);
+  const layout = layoutOf(w.fields.title.fieldId, w.fields.contact.fieldId);
+  const form = await makeForm(w.adminToken, w.app.id, layout);
+  const ids = [];
+  for (let n = 0; n < 3; n += 1) {
+    const accepted = await pub(`/public/forms/${form.publicToken}/submissions`, {
+      method: 'POST', ip: ipFor(60 + n), turnstile: GOOD,
+      body: { data: {
+        [w.fields.title.fieldId]: `page-item-${n}`,
+        [w.fields.contact.fieldId]: 'guest@example.jp',
+      } },
+    });
+    assert.equal(accepted.status, 201, JSON.stringify(accepted.body));
+    ids.push(accepted.body.id);
+  }
+  const listPath = `/apps/${w.app.id}/public-form-submissions?status=pending`;
+  const first = await expectRequest(200, listPath, { token: w.reviewerToken });
+  assert.equal(first.submissions.length, 3);
+  assert.equal(first.next, null);
+  const newestFirst = first.submissions.map((row) => row.id);
+  assert.deepEqual([...newestFirst].sort(), [...ids].sort());
+  const rest = await expectRequest(200, `${listPath}&after=${newestFirst[0]}`,
+    { token: w.reviewerToken });
+  assert.deepEqual(rest.submissions.map((row) => row.id), newestFirst.slice(1));
+  const tail = await expectRequest(200, `${listPath}&after=${newestFirst[2]}`,
+    { token: w.reviewerToken });
+  assert.equal(tail.submissions.length, 0);
+  await expectRequest(404, `${listPath}&after=${randomUUID()}`, { token: w.reviewerToken });
+});

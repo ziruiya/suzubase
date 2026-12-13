@@ -66,6 +66,7 @@ const formInput = z.strictObject({
 
 const submissionListQuery = z.strictObject({
   status: z.enum(['pending', 'imported', 'discarded', 'expired']).optional(),
+  after: z.string().uuid().optional(),
 });
 
 const discardInput = z.strictObject({
@@ -873,6 +874,14 @@ export class PublicFormsService {
         eq(publicFormSubmissions.appId, appId),
       ];
       if (query.status) conditions.push(eq(publicFormSubmissions.status, query.status));
+      if (query.after) {
+        const [cursor] = await tx.select().from(publicFormSubmissions).where(and(
+          eq(publicFormSubmissions.tenantId, context.tenantId),
+          eq(publicFormSubmissions.appId, appId),
+          eq(publicFormSubmissions.id, query.after)));
+        if (!cursor) throw new NotFoundException('Submission not found.');
+        conditions.push(sql`(${publicFormSubmissions.submittedAt}, ${publicFormSubmissions.id}) < (${cursor.submittedAt}, ${cursor.id})`);
+      }
       const rows = await tx.select().from(publicFormSubmissions).where(and(...conditions))
         .orderBy(sql`${publicFormSubmissions.submittedAt} DESC`, sql`${publicFormSubmissions.id} DESC`)
         .limit(100);
@@ -885,6 +894,7 @@ export class PublicFormsService {
       return {
         submissions: rows.map((row) => this.submissionPreview(app, fields,
           formsById.get(row.formId) ?? ({ name: '', layout: [] } as unknown as PublicFormRow), row)),
+        next: rows.length === 100 ? rows[rows.length - 1]!.id : null,
       };
     });
   }
