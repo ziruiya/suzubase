@@ -1,0 +1,23 @@
+candidate: e14c2075179085954d87e38586042055dde98fd8 | B2G-W6 single rerun | started: 2026-12-13T01:49:13Z
+✖ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (31595.756865ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 32254.135667
+
+✖ failing tests:
+
+test at test/browser/b2g-push-ui.test.cjs:34:1
+✖ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (31595.756865ms)
+  locator.waitFor: Timeout 15000ms exceeded.
+  Call log:
+    - waiting for locator('section[aria-label="通知"]').getByRole('button', { name: 'プッシュ通知を有効にする' }) to be visible
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-xm1s/test/browser/b2g-push-ui.test.cjs:95:20) {
+    name: 'TimeoutError',
+    log: [ `  - waiting for locator('section[aria-label="通知"]').getByRole('button', { name: 'プッシュ通知を有効にする' }) to be visible` ]
+  }
