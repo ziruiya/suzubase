@@ -1,0 +1,11 @@
+                app_id                |    app_name    | zero_event_records 
+--------------------------------------+----------------+--------------------
+ 9a21a515-f9a3-4239-85ca-686ef2d34cca | Orders         |              10001
+ 7b908ceb-80ec-4fa8-9949-9ca1e0dbad1a | App r5-observe |               1200
+(2 rows)
+
+ imported_records | missing_source_actor | missing_source_ts | missing_source_no 
+------------------+----------------------+-------------------+-------------------
+                0 |                    0 |                 0 |                 0
+(1 row)
+

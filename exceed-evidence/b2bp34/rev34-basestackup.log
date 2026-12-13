@@ -1,0 +1,16 @@
+/run/postgresql:5432 - accepting connections
+ ?column? 
+----------
+ roles-ok
+(1 row)
+
+ pg_terminate_backend 
+----------------------
+(0 rows)
+
+fresh database created
+build ok
+migrate ok
+117
+API health: {"status":"ok","database":"connected"}
+STACK-UP DONE (no worker, no stub)

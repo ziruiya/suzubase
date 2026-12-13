@@ -1,0 +1,84 @@
+FAIL history-vs-revision sample: 25 formal-population records sampled (seed 0.20261123), 17 problem records; 30 staged-population records excluded from check 1 by stratification (历次失败全因命中 staged、从未观测正式人口失败; zero-false-positive scope: formal population x fixed-seed sample only)
+PASS migrated provenance four elements: 25 migration events sampled, 0 missing elements
+PASS migration audit trail exists for sampled jobs: 12/12 sampled import jobs have audit rows
+PASS import outbox reconciliation (zero side effects): 0 outbox rows joined to migration-sourced events
+PASS notification duplicates: 0 duplicated notification keys
+PASS processed outbox sample readable: 3368 processed outbox rows, 3105 with empty delivery lists (rules may legitimately match nobody)
+PASS manual automation notifications reconcile to run actions: 0 event-less automation notifications without a matching run action
+PASS manual automation notification duplicates: 0 duplicated (run, user, rule_key) manual notification keys
+{
+  "sampleSize": 25,
+  "sampleSeed": 0.20261123,
+  "checks": [
+    {
+      "name": "history-vs-revision sample",
+      "ok": false,
+      "detail": "25 formal-population records sampled (seed 0.20261123), 17 problem records; 30 staged-population records excluded from check 1 by stratification (历次失败全因命中 staged、从未观测正式人口失败; zero-false-positive scope: formal population x fixed-seed sample only)",
+      "population": "formal",
+      "stagedExcluded": 30,
+      "sampledRecordIds": [
+        "1e034e36-9f6c-47c5-99c0-56b9aceb8aa8",
+        "04509ab0-aa60-49ae-b62b-c2109868c9b0",
+        "c5854b45-53fd-4c10-aa25-cc346308f37c",
+        "1adc54cc-73a1-4049-b8eb-9282fd2aac61",
+        "d035defc-90a2-40b4-bbec-adb8df8733c0",
+        "a9fa0c63-080a-44dd-922d-5717eca9fb60",
+        "3a7a2258-4571-441b-9169-307806bddd39",
+        "9ff7c67f-6c89-4fd7-98ae-e6c07203486d",
+        "41b0dcc7-af09-4944-9b4f-d41ba2ff3d40",
+        "08ba4676-2332-42ca-a6d4-d304ab26ddd3",
+        "20ef56b3-8e4d-495e-8d2f-a6091abe857e",
+        "f0bfd284-f492-4c34-a50d-05c17062984f",
+        "ca5e00fd-53d4-41f9-a0a7-d9106fa32932",
+        "f9120d1c-a2d1-490f-bd0a-5a472569ee68",
+        "a1eee64d-752e-49ae-8091-7d1f7e147a4b",
+        "e81fdc9c-e015-4b9a-9149-ab6211e29bcd",
+        "800d80be-f533-4c0f-9bb1-bda8ac204715",
+        "00eba370-ee55-42a9-b35e-c95737eadd0f",
+        "6d8d35ba-eed5-4139-9788-9db36293a19f",
+        "eca5c795-23bf-4f9e-be6f-587f1aa72c9f",
+        "e87f2d8e-a7f4-413a-a0ff-822309b6b99f",
+        "fb20a364-88c3-4307-bcd3-6a0870b41290",
+        "7a4b45e5-27d4-4c04-8699-3a69e4240a8a",
+        "2e2e0bc1-bd66-479f-958f-f6e855c097c3",
+        "362c5e1a-8557-4470-9491-2a331502da81"
+      ]
+    },
+    {
+      "name": "migrated provenance four elements",
+      "ok": true,
+      "detail": "25 migration events sampled, 0 missing elements"
+    },
+    {
+      "name": "migration audit trail exists for sampled jobs",
+      "ok": true,
+      "detail": "12/12 sampled import jobs have audit rows"
+    },
+    {
+      "name": "import outbox reconciliation (zero side effects)",
+      "ok": true,
+      "detail": "0 outbox rows joined to migration-sourced events"
+    },
+    {
+      "name": "notification duplicates",
+      "ok": true,
+      "detail": "0 duplicated notification keys"
+    },
+    {
+      "name": "processed outbox sample readable",
+      "ok": true,
+      "detail": "3368 processed outbox rows, 3105 with empty delivery lists (rules may legitimately match nobody)"
+    },
+    {
+      "name": "manual automation notifications reconcile to run actions",
+      "ok": true,
+      "detail": "0 event-less automation notifications without a matching run action"
+    },
+    {
+      "name": "manual automation notification duplicates",
+      "ok": true,
+      "detail": "0 duplicated (run, user, rule_key) manual notification keys"
+    }
+  ],
+  "failures": 1
+}

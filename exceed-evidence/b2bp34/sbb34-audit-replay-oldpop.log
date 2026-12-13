@@ -1,0 +1,110 @@
+FAIL history-vs-revision sample: 25 formal-population records sampled (seed 0.20261123), 17 problem records (zero-event 17, event-revision-exceeds 0, missing-meta 0); 30 staged-population records excluded from check 1 by stratification; 29 migration-provenance records excluded from check 1 (record-level provenance verified by check 2); check-1 scope: formal everyday population x fixed-seed sample only
+PASS migrated provenance four elements: 25 migration events sampled, 0 missing elements
+PASS migrated record provenance (record level): 29 migration-sourced records, 0 missing record-level provenance elements
+PASS migration audit trail exists for sampled jobs: 16/16 sampled import jobs have audit rows
+PASS import outbox reconciliation (zero side effects): 0 outbox rows joined to migration-sourced events
+PASS notification duplicates: 0 duplicated notification keys
+PASS processed outbox sample readable: 3657 processed outbox rows, 3394 with empty delivery lists (rules may legitimately match nobody)
+PASS manual automation notifications reconcile to run actions: 0 event-less automation notifications without a matching run action
+PASS manual automation notification duplicates: 0 duplicated (run, user, rule_key) manual notification keys
+{
+  "sampleSize": 25,
+  "sampleSeed": 0.20261123,
+  "checks": [
+    {
+      "name": "history-vs-revision sample",
+      "ok": false,
+      "detail": "25 formal-population records sampled (seed 0.20261123), 17 problem records (zero-event 17, event-revision-exceeds 0, missing-meta 0); 30 staged-population records excluded from check 1 by stratification; 29 migration-provenance records excluded from check 1 (record-level provenance verified by check 2); check-1 scope: formal everyday population x fixed-seed sample only",
+      "population": "formal",
+      "stagedExcluded": 30,
+      "migrationExcluded": 29,
+      "problemRecordIds": [
+        "d51fee1d-fe6b-4127-8a62-d792059ee6d0",
+        "92ca0de4-e830-4fae-950b-2e352da88b66",
+        "c875046b-a0b8-4790-9d90-201a298324d0",
+        "038c9f79-663e-4885-af0b-67bc3160c433",
+        "a10e2056-055e-4ae0-85e9-bcdaefaa21e1",
+        "876d25c3-e3f0-4f17-b92d-53c4723010b4",
+        "92e2930f-30a2-4e16-9389-262c8c7d69a7",
+        "db285703-229f-47a2-8142-a1a1fa216bae",
+        "b9cb7d1d-0ca4-419f-b1d8-0543fea4e6ec",
+        "dd35d34a-bfa7-475f-b0f9-67ef4f97d6bb",
+        "69bfa796-61d0-4afc-86ba-283d99610178",
+        "5673ba36-5c48-4d52-bbfc-faad1532bc81",
+        "8c3010e5-baff-4fe3-88f2-8399dd3b37bd",
+        "fc324b7f-c11a-475d-a78a-c53f1683506b",
+        "4b728871-c789-46cb-b677-a83aace9e7b1",
+        "1e1a7347-1a9a-4570-a4bd-ef49860a7314",
+        "cad370bd-f212-47ac-80f0-e03baf220add"
+      ],
+      "sampledRecordIds": [
+        "d51fee1d-fe6b-4127-8a62-d792059ee6d0",
+        "831541ac-944a-46d7-af63-940d8413ef4d",
+        "92ca0de4-e830-4fae-950b-2e352da88b66",
+        "42c94e7c-55b2-4a23-92ff-dacaf6cbb29b",
+        "c875046b-a0b8-4790-9d90-201a298324d0",
+        "038c9f79-663e-4885-af0b-67bc3160c433",
+        "a10e2056-055e-4ae0-85e9-bcdaefaa21e1",
+        "6466d915-4dec-48af-867a-1fae46216a17",
+        "73f5f972-294b-4553-b385-c4bbebd34384",
+        "876d25c3-e3f0-4f17-b92d-53c4723010b4",
+        "92e2930f-30a2-4e16-9389-262c8c7d69a7",
+        "db285703-229f-47a2-8142-a1a1fa216bae",
+        "b9cb7d1d-0ca4-419f-b1d8-0543fea4e6ec",
+        "dd35d34a-bfa7-475f-b0f9-67ef4f97d6bb",
+        "b05d26cb-2595-4213-a8a6-5d4358f7969f",
+        "9df09317-f91a-4a66-b9f2-b36e8109c39a",
+        "69bfa796-61d0-4afc-86ba-283d99610178",
+        "1700a801-ba2c-47e9-8b18-f624fe96db61",
+        "5673ba36-5c48-4d52-bbfc-faad1532bc81",
+        "8c3010e5-baff-4fe3-88f2-8399dd3b37bd",
+        "fc324b7f-c11a-475d-a78a-c53f1683506b",
+        "4b728871-c789-46cb-b677-a83aace9e7b1",
+        "1e1a7347-1a9a-4570-a4bd-ef49860a7314",
+        "5db5bcde-89db-4900-831f-a9b5b021bf32",
+        "cad370bd-f212-47ac-80f0-e03baf220add"
+      ]
+    },
+    {
+      "name": "migrated provenance four elements",
+      "ok": true,
+      "detail": "25 migration events sampled, 0 missing elements"
+    },
+    {
+      "name": "migrated record provenance (record level)",
+      "ok": true,
+      "detail": "29 migration-sourced records, 0 missing record-level provenance elements"
+    },
+    {
+      "name": "migration audit trail exists for sampled jobs",
+      "ok": true,
+      "detail": "16/16 sampled import jobs have audit rows"
+    },
+    {
+      "name": "import outbox reconciliation (zero side effects)",
+      "ok": true,
+      "detail": "0 outbox rows joined to migration-sourced events"
+    },
+    {
+      "name": "notification duplicates",
+      "ok": true,
+      "detail": "0 duplicated notification keys"
+    },
+    {
+      "name": "processed outbox sample readable",
+      "ok": true,
+      "detail": "3657 processed outbox rows, 3394 with empty delivery lists (rules may legitimately match nobody)"
+    },
+    {
+      "name": "manual automation notifications reconcile to run actions",
+      "ok": true,
+      "detail": "0 event-less automation notifications without a matching run action"
+    },
+    {
+      "name": "manual automation notification duplicates",
+      "ok": true,
+      "detail": "0 duplicated (run, user, rule_key) manual notification keys"
+    }
+  ],
+  "failures": 1
+}

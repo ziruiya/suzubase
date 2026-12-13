@@ -1,0 +1,86 @@
+PASS history-vs-revision sample: 25 formal-population records sampled (seed 0.20261123), 0 problem records (zero-event 0, event-revision-exceeds 0, missing-meta 0); 30 staged-population records excluded from check 1 by stratification; 2 migration-provenance records excluded from check 1 (record-level provenance verified by check 2); check-1 scope: formal everyday population x fixed-seed sample only
+PASS migrated provenance four elements: 0 migration events sampled, 0 missing elements
+PASS migrated record provenance (record level): 2 migration-sourced records, 0 missing record-level provenance elements
+PASS import outbox reconciliation (zero side effects): 0 outbox rows joined to migration-sourced events
+PASS notification duplicates: 0 duplicated notification keys
+PASS processed outbox sample readable: 0 processed outbox rows, 0 with empty delivery lists (rules may legitimately match nobody)
+PASS manual automation notifications reconcile to run actions: 0 event-less automation notifications without a matching run action
+PASS manual automation notification duplicates: 0 duplicated (run, user, rule_key) manual notification keys
+{
+  "sampleSize": 25,
+  "sampleSeed": 0.20261123,
+  "checks": [
+    {
+      "name": "history-vs-revision sample",
+      "ok": true,
+      "detail": "25 formal-population records sampled (seed 0.20261123), 0 problem records (zero-event 0, event-revision-exceeds 0, missing-meta 0); 30 staged-population records excluded from check 1 by stratification; 2 migration-provenance records excluded from check 1 (record-level provenance verified by check 2); check-1 scope: formal everyday population x fixed-seed sample only",
+      "population": "formal",
+      "stagedExcluded": 30,
+      "migrationExcluded": 2,
+      "problemRecordIds": [],
+      "sampledRecordIds": [
+        "8e04637d-96e8-469d-9b36-7e89d81b12e1",
+        "34568ad7-d589-4796-bc38-895e57154a9b",
+        "80b58868-a61b-498c-8fb1-e22cd8fcc5ce",
+        "d73f15a3-8f62-4e27-aa3a-a67c44e366af",
+        "45d3e630-cea3-48a2-9110-7482cafbd7e6",
+        "35b2b542-3ba3-4a42-86de-ccbd20df38aa",
+        "8ad6ee4e-0369-4ed1-b417-b92bf2103156",
+        "9f1a9699-b367-4e41-9dfa-6752928d0541",
+        "74db20c1-a099-4e2d-9a76-d0346da6fe21",
+        "08e5c264-76d2-4a47-a024-d305533925c0",
+        "84e31b15-e453-437b-8c3e-7f10c192cbf5",
+        "ffcccc6f-af4c-45f1-a2cf-b38c510039a4",
+        "76cb4bad-4d9d-452b-920e-a2bea87e128a",
+        "6fa1f244-45f5-4f10-b357-dc5cdd6627db",
+        "8c9cf3fc-68a5-4dac-a749-d1d18e1781be",
+        "d90d95c1-dfbd-4712-8cbc-0b52370d17b1",
+        "79cc345d-c3f1-44d2-9b12-d5d37a405b08",
+        "bc0a989f-b6a3-417e-994f-800665fa7633",
+        "9b352f6b-0b4c-42cf-b7ac-05eef513fb60",
+        "12edabdd-133f-406c-a86f-1200c9803a18",
+        "c2a39219-a588-4eba-a109-2e71c4758ed2",
+        "9356daa1-7b65-48ae-96e7-b614251aa9cc",
+        "77bafd24-1e27-4bc2-aa40-fdf8b16b0014",
+        "bde48895-a39b-4ddf-afdc-b292f48d9a92",
+        "beb3a74b-a12b-4e3a-a969-a8ebb687545e"
+      ]
+    },
+    {
+      "name": "migrated provenance four elements",
+      "ok": true,
+      "detail": "0 migration events sampled, 0 missing elements"
+    },
+    {
+      "name": "migrated record provenance (record level)",
+      "ok": true,
+      "detail": "2 migration-sourced records, 0 missing record-level provenance elements"
+    },
+    {
+      "name": "import outbox reconciliation (zero side effects)",
+      "ok": true,
+      "detail": "0 outbox rows joined to migration-sourced events"
+    },
+    {
+      "name": "notification duplicates",
+      "ok": true,
+      "detail": "0 duplicated notification keys"
+    },
+    {
+      "name": "processed outbox sample readable",
+      "ok": true,
+      "detail": "0 processed outbox rows, 0 with empty delivery lists (rules may legitimately match nobody)"
+    },
+    {
+      "name": "manual automation notifications reconcile to run actions",
+      "ok": true,
+      "detail": "0 event-less automation notifications without a matching run action"
+    },
+    {
+      "name": "manual automation notification duplicates",
+      "ok": true,
+      "detail": "0 duplicated (run, user, rule_key) manual notification keys"
+    }
+  ],
+  "failures": 0
+}

@@ -1,0 +1,92 @@
+PASS history-vs-revision sample: 25 formal-population records sampled (seed 0.20261123), 0 problem records (zero-event 0, event-revision-exceeds 0, missing-meta 0); 30 staged-population records excluded from check 1 by stratification; 29 migration-provenance records excluded from check 1 (record-level provenance verified by check 2); check-1 scope: formal everyday population x fixed-seed sample only
+PASS migrated provenance four elements: 25 migration events sampled, 0 missing elements
+PASS migrated record provenance (record level): 29 migration-sourced records, 0 missing record-level provenance elements
+PASS migration audit trail exists for sampled jobs: 13/13 sampled import jobs have audit rows
+PASS import outbox reconciliation (zero side effects): 0 outbox rows joined to migration-sourced events
+PASS notification duplicates: 0 duplicated notification keys
+PASS processed outbox sample readable: 3236 processed outbox rows, 2973 with empty delivery lists (rules may legitimately match nobody)
+PASS manual automation notifications reconcile to run actions: 0 event-less automation notifications without a matching run action
+PASS manual automation notification duplicates: 0 duplicated (run, user, rule_key) manual notification keys
+{
+  "sampleSize": 25,
+  "sampleSeed": 0.20261123,
+  "checks": [
+    {
+      "name": "history-vs-revision sample",
+      "ok": true,
+      "detail": "25 formal-population records sampled (seed 0.20261123), 0 problem records (zero-event 0, event-revision-exceeds 0, missing-meta 0); 30 staged-population records excluded from check 1 by stratification; 29 migration-provenance records excluded from check 1 (record-level provenance verified by check 2); check-1 scope: formal everyday population x fixed-seed sample only",
+      "population": "formal",
+      "stagedExcluded": 30,
+      "migrationExcluded": 29,
+      "problemRecordIds": [],
+      "sampledRecordIds": [
+        "5564ddf1-a586-4d5f-88c4-c84e9b01472e",
+        "ba73c665-9999-4106-8b0f-b5ce18f682d8",
+        "c2c8d63f-ee30-4184-be98-22f554209148",
+        "f3aa3ae7-7f82-4328-9926-08368ce43971",
+        "7a7c3d35-36a1-4509-8221-5a45f3e3e974",
+        "84ccbbf5-5f03-46c6-b02d-9781495f0d17",
+        "1123ff77-5f0f-4a6a-a17e-5efc91962eae",
+        "7b36f29e-a058-4611-bfef-8ca814992fcb",
+        "e0691189-188f-417e-966d-3f5ba158c4cb",
+        "5e25bbb9-635c-4fd8-b3af-8a019f6e0501",
+        "3f0fb092-5ea1-486b-b631-002967ef6882",
+        "a8d83044-ce5a-44f4-8df1-061d0532377e",
+        "8ddb5150-4171-42ee-9f75-2cf53646ab6a",
+        "53603ea9-471b-4945-bdcc-c5917b1c463c",
+        "58aec5b8-beaa-4965-bfa4-d9eee6749122",
+        "1b719749-b928-4522-808c-d99c70281400",
+        "5fe0574c-7a3e-4065-a715-aa4046950a71",
+        "8a503662-6004-470f-a61a-cabed77ccf0d",
+        "311d6ced-368b-43b0-9b13-94d221304cb7",
+        "4b1f5dd5-789f-426f-bff1-54600338dce9",
+        "1f28b5c4-8b80-4e6b-a66d-d45692c95536",
+        "e5b03e20-0e42-4d10-b8ca-b5b3500af24b",
+        "f152a52d-2fa6-4e2c-bcc0-19963b3c6142",
+        "bba869ae-3212-49b7-bb9f-7341f36a112a",
+        "460998c8-07ba-42e0-8338-f5ed053babd2"
+      ]
+    },
+    {
+      "name": "migrated provenance four elements",
+      "ok": true,
+      "detail": "25 migration events sampled, 0 missing elements"
+    },
+    {
+      "name": "migrated record provenance (record level)",
+      "ok": true,
+      "detail": "29 migration-sourced records, 0 missing record-level provenance elements"
+    },
+    {
+      "name": "migration audit trail exists for sampled jobs",
+      "ok": true,
+      "detail": "13/13 sampled import jobs have audit rows"
+    },
+    {
+      "name": "import outbox reconciliation (zero side effects)",
+      "ok": true,
+      "detail": "0 outbox rows joined to migration-sourced events"
+    },
+    {
+      "name": "notification duplicates",
+      "ok": true,
+      "detail": "0 duplicated notification keys"
+    },
+    {
+      "name": "processed outbox sample readable",
+      "ok": true,
+      "detail": "3236 processed outbox rows, 2973 with empty delivery lists (rules may legitimately match nobody)"
+    },
+    {
+      "name": "manual automation notifications reconcile to run actions",
+      "ok": true,
+      "detail": "0 event-less automation notifications without a matching run action"
+    },
+    {
+      "name": "manual automation notification duplicates",
+      "ok": true,
+      "detail": "0 duplicated (run, user, rule_key) manual notification keys"
+    }
+  ],
+  "failures": 0
+}

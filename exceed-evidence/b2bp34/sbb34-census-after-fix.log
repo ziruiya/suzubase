@@ -1,0 +1,15 @@
+           class           | records 
+---------------------------+---------
+ A1-zero-event-nonimported |       1
+ A2-zero-event-imported    |       2
+ OK                        |   13625
+ staged-excluded           |      30
+(4 rows)
+
+           class           |   app_name   | records 
+---------------------------+--------------+---------
+ A1-zero-event-nonimported | Orders       |       1
+ A2-zero-event-imported    | Fixture null |       2
+ staged-excluded           | Orders       |      30
+(3 rows)
+

@@ -1,0 +1,6 @@
+DIRECTED rc=1
+ℹ tests 47
+ℹ pass 45
+ℹ fail 2
+/root/dev/rev34-directed.sh: line 14: syntax error near unexpected token `newline'
+/root/dev/rev34-directed.sh: line 14: `psql "$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=<redacted>'

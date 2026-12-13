@@ -1,0 +1,19 @@
+5fdc4bc02064aaa51d26d1e6a4241932937ea6795d8c3c7a7ece09370351d6ce
+container created
+/run/postgresql:5432 - accepting connections
+ ?column? 
+----------
+ roles-ok
+(1 row)
+
+ pg_terminate_backend 
+----------------------
+(0 rows)
+
+NOTICE:  database "suzubase" does not exist, skipping
+fresh database created
+build ok
+migrate ok
+117
+API health: {"status":"ok","database":"connected"}
+STACK-UP DONE (no worker, no stub)

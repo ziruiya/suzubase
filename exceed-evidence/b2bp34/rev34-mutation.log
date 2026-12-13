@@ -1,0 +1,30 @@
+== STEP 0 baseline (expect: 1 problem, zero-event 1 -- the strata plant)
+FAIL history-vs-revision sample: 4 formal-population records sampled (seed 0.20261123), 1 problem records (zero-event 1, event-revision-exceeds 0, missing-meta 0); 30 staged-population records excluded from check 1 by stratification; 0 migration-provenance records excluded from check 1 (record-level provenance verified by check 2); check-1 scope: formal everyday population x fixed-seed sample only
+PASS migrated record provenance (record level): 0 migration-sourced records, 0 missing record-level provenance elements
+      "name": "history-vs-revision sample",
+      "name": "migrated record provenance (record level)",
+== STEP 1 plant event-revision-exceeds record (record rev 1, event rev 99)
+== STEP 2 (expect: 2 problems, zero-event 1 + event-revision-exceeds 1)
+FAIL history-vs-revision sample: 5 formal-population records sampled (seed 0.20261123), 2 problem records (zero-event 1, event-revision-exceeds 1, missing-meta 0); 30 staged-population records excluded from check 1 by stratification; 0 migration-provenance records excluded from check 1 (record-level provenance verified by check 2); check-1 scope: formal everyday population x fixed-seed sample only
+PASS migrated record provenance (record level): 0 migration-sourced records, 0 missing record-level provenance elements
+      "name": "history-vs-revision sample",
+      "name": "migrated record provenance (record level)",
+== STEP 3 plant migration-provenance zero-event record (complete provenance)
+== STEP 4 (expect: still 2 problems; migrationExcluded >= 1; record-level PASS)
+FAIL history-vs-revision sample: 5 formal-population records sampled (seed 0.20261123), 2 problem records (zero-event 1, event-revision-exceeds 1, missing-meta 0); 30 staged-population records excluded from check 1 by stratification; 1 migration-provenance records excluded from check 1 (record-level provenance verified by check 2); check-1 scope: formal everyday population x fixed-seed sample only
+PASS migrated record provenance (record level): 1 migration-sourced records, 0 missing record-level provenance elements
+      "name": "history-vs-revision sample",
+      "name": "migrated record provenance (record level)",
+== STEP 5 strip the migration record's source_actor_id
+== STEP 6 (expect: record-level provenance FAILs; check1 problems still 2)
+FAIL history-vs-revision sample: 5 formal-population records sampled (seed 0.20261123), 2 problem records (zero-event 1, event-revision-exceeds 1, missing-meta 0); 30 staged-population records excluded from check 1 by stratification; 1 migration-provenance records excluded from check 1 (record-level provenance verified by check 2); check-1 scope: formal everyday population x fixed-seed sample only
+FAIL migrated record provenance (record level): 1 migration-sourced records, 1 missing record-level provenance elements
+      "name": "history-vs-revision sample",
+      "name": "migrated record provenance (record level)",
+== STEP 7 cleanup plants
+== STEP 8 (expect: back to 1 problem, zero-event 1)
+FAIL history-vs-revision sample: 4 formal-population records sampled (seed 0.20261123), 1 problem records (zero-event 1, event-revision-exceeds 0, missing-meta 0); 30 staged-population records excluded from check 1 by stratification; 0 migration-provenance records excluded from check 1 (record-level provenance verified by check 2); check-1 scope: formal everyday population x fixed-seed sample only
+PASS migrated record provenance (record level): 0 migration-sourced records, 0 missing record-level provenance elements
+      "name": "history-vs-revision sample",
+      "name": "migrated record provenance (record level)",
+MUTATION SUITE DONE
