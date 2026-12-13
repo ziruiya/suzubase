@@ -50,6 +50,10 @@ export const FEATURE_GATE_REGISTRY: readonly FeatureGateDefinition[] = [
   // hides both surfaces and refuses their APIs while retaining all
   // data (main-line freeze ruling, 2026-12-12).
   { id: 'xc-people-messages', factoryState: 'available' },
+  // J3: the MCP gateway surface. Factory state deferred (brief 2.3
+  // ruling): the gateway route answers as nonexistent until a tenant
+  // administrator explicitly enables it.
+  { id: 'j3-mcp', factoryState: 'deferred' },
 ];
 
 export function featureGateDefinition(featureId: string): FeatureGateDefinition | undefined {

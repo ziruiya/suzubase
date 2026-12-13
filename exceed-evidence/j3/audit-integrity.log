@@ -1,0 +1,10 @@
+candidate: e14c2075179085954d87e38586042055dde98fd8 | started: 2026-12-13T00:52:36Z | phase: audit-integrity
+✔ P4-fix T3b: stratified check-1 ignores staged records, still catches formal defects (1747.690295ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1832.827549

@@ -1,0 +1,6 @@
+candidate: e14c2075179085954d87e38586042055dde98fd8 | official SDK client probe | started: 2026-12-13T01:56:10Z
+server: {"name":"suzubase-mcp","version":"1.0.0"}
+tools listed: 29
+get-records contains probe record: true
+sb1_ get-apps refused as tool error: true
+SDK PROBE OK
