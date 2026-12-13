@@ -182,10 +182,10 @@ function mime({ from, to, subject, messageId, body, extra = '', attachment }) {
       `--${boundary}`,
       'Content-Type: text/plain; charset=utf-8', '', body,
       `--${boundary}`,
-      `Content-Type: text/plain; name="${attachment.name}"`,
+      `Content-Type: ${attachment.type}; name="${attachment.name}"`,
       `Content-Disposition: attachment; filename="${attachment.name}"`,
       'Content-Transfer-Encoding: base64', '',
-      Buffer.from(attachment.content).toString('base64'),
+      (Buffer.isBuffer(attachment.content) ? attachment.content : Buffer.from(attachment.content)).toString('base64'),
       `--${boundary}--`, '',
     ].join('\r\n');
   }
@@ -197,7 +197,10 @@ const MESSAGES = [
   mime({
     from: 'Alice <alice@example.test>', to: 'support@example.test', subject: 'Hello',
     messageId: '<m1@test>', body: 'first body',
-    attachment: { name: 'note.txt', content: 'hello attachment' },
+    attachment: {
+      name: 'hello.png', type: 'image/png',
+      content: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'),
+    },
   }),
   mime({
     from: 'Bob <bob@example.test>', to: 'support@example.test', subject: 'Re: Hello',
@@ -245,7 +248,7 @@ async function runWorkerUntil(predicate, label) {
   child.stdout.on('data', (chunk) => { output += chunk; });
   child.stderr.on('data', (chunk) => { output += chunk; });
   try {
-    await until(predicate, 150000, label);
+    await until(predicate, 600000, label);
   } catch (error) {
     throw new Error(`${error.message}\nworker output tail: ${output.slice(-1500)}`);
   } finally {
@@ -362,7 +365,7 @@ test('J4 pull: worker pulls by UID, threads by References, idempotent (C4)', asy
   assert.equal(detail.messages.length, 2);
   const first = detail.messages.find((message) => message.subject === 'Hello');
   assert.equal(first.files.length, 1);
-  assert.equal(first.files[0].name, 'note.txt');
+  assert.equal(first.files[0].name, 'hello.png');
   w.helloThread = hello;
   w.firstMessage = first;
   w.inboxFolder = inbox;

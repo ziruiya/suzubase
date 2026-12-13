@@ -756,28 +756,31 @@ export class MailSharingService {
     });
   }
 
-  private async validateSortActions(tx: Tx, context: TenantContext, applicationId: string, actions: z.infer<typeof sortActions>) {
+  private async validateSortActions(tx: Tx, context: TenantContext, applicationId: string, actions: z.infer<typeof sortActions>): Promise<z.infer<typeof sortActions>> {
     if (actions.folderId) {
       const [folder] = await tx.select({ id: mailFolders.id }).from(mailFolders).where(and(
         eq(mailFolders.tenantId, context.tenantId), eq(mailFolders.applicationId, applicationId),
         eq(mailFolders.id, actions.folderId)));
       if (!folder) throw new BadRequestException({ code: 'mail_folder_unknown', message: '振り分け先フォルダが見つかりません' });
     }
-    if (actions.itemValues) await this.validateItemValues(tx, context.tenantId, applicationId, actions.itemValues);
+    const itemValues = actions.itemValues
+      ? await this.validateItemValues(tx, context.tenantId, applicationId, actions.itemValues)
+      : undefined;
     if (actions.assigneeUserId) {
       const member = await this.member(tx, context.tenantId, actions.assigneeUserId);
       if (!member || member.disabledAt) throw new BadRequestException({ code: 'mail_assignee_unknown', message: '担当者が見つかりません' });
     }
+    return itemValues ? { ...actions, itemValues } : actions;
   }
 
   async createSortRule(context: TenantContext, applicationId: string, body: unknown) {
     const input = parseInput(sortRuleInput, body);
     return this.run(context, async (tx) => {
       await this.requireLevel(tx, context, applicationId, MAIL_LEVEL.edit);
-      await this.validateSortActions(tx, context, applicationId, input.actions);
+      const actions = await this.validateSortActions(tx, context, applicationId, input.actions);
       const [row] = await tx.insert(mailSortRules).values({
         tenantId: context.tenantId, applicationId, conditions: input.conditions,
-        actions: input.actions as MailSortActions, enabled: input.enabled, createdBy: context.userId,
+        actions: actions as MailSortActions, enabled: input.enabled, createdBy: context.userId,
       }).returning();
       return { id: row.id, applicationId: row.applicationId, conditions: row.conditions, actions: row.actions, enabled: row.enabled, sort: row.sort, createdBy: row.createdBy };
     });
@@ -787,9 +790,9 @@ export class MailSharingService {
     const input = parseInput(sortRuleInput, body);
     return this.run(context, async (tx) => {
       await this.requireLevel(tx, context, applicationId, MAIL_LEVEL.edit);
-      await this.validateSortActions(tx, context, applicationId, input.actions);
+      const actions = await this.validateSortActions(tx, context, applicationId, input.actions);
       const [row] = await tx.update(mailSortRules).set({
-        conditions: input.conditions, actions: input.actions as MailSortActions, enabled: input.enabled,
+        conditions: input.conditions, actions: actions as MailSortActions, enabled: input.enabled,
         updatedAt: new Date().toISOString(),
       }).where(and(eq(mailSortRules.tenantId, context.tenantId),
         eq(mailSortRules.applicationId, applicationId), eq(mailSortRules.id, ruleId))).returning();
