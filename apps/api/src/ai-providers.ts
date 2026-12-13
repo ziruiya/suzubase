@@ -54,6 +54,18 @@ export const AI_DEFAULT_BASE_URLS: Record<AiProviderKind, string> = {
 // Groq's free tier sits behind Cloudflare, which rejects non-browser
 // user agents (custom.groq connector note, verified 2026-11-28); the
 // same browser UA is sent to every provider for uniformity.
+// Response-size cap for provider calls, passed to the shared pinned
+// transport as maxResponseBytes. Provider JSON responses are orders of
+// magnitude larger than a webhook delivery summary: long completions
+// (reasoning models included) routinely run to hundreds of KB and can
+// reach a few MB, so the webhook transport's 2,048-byte summary
+// retention must never apply on this path (2026-12-13 defect: truncated
+// bodies fed to JSON.parse failed every >~2KB provider response as
+// "not valid JSON"). 8 MiB keeps memory bounded while no legitimate
+// provider response comes close; beyond the cap the transport fails
+// explicitly with RESPONSE_TOO_LARGE instead of truncating.
+export const AI_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+
 const PROVIDER_USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
 
 export function aiLocalEndpointsAllowed(): boolean {
@@ -121,7 +133,7 @@ export const defaultAiTransport: AiTransport = async ({ url, headers, body, time
   if (!resolved || 'error' in resolved) {
     return { error: resolved && 'error' in resolved ? resolved.error.message : 'AI endpoint did not resolve to a public address' };
   }
-  const result = await defaultWebhookTransport({ url, pinnedIp: resolved.ips[0], headers, body, timeoutMs });
+  const result = await defaultWebhookTransport({ url, pinnedIp: resolved.ips[0], headers, body, timeoutMs, maxResponseBytes: AI_MAX_RESPONSE_BYTES });
   if (result.type === 'response') return { status: result.status, bodyText: result.bodyText };
   if (result.type === 'timeout') return { timeout: true };
   return { error: result.message };
