@@ -45,6 +45,7 @@ import { searchTokenHttp } from './search-tokens';
 import { pushHttp } from './push';
 import { peopleHttp } from './people';
 import { publicFormsHttp } from './public-forms';
+import { customizationGovernanceHttp } from './customization-governance';
 import { aggregateQueryInput, chartInput } from './chart-input';
 
 const id = identifier;
@@ -445,6 +446,89 @@ const dirAuth = ' Authentication (U-06 order): directory token (Bearer sbd1_, sc
 const scoped = (scope: string, text: string) => text + dirAuth + scope + ') > password (X-Cybozu-Authorization: not supported, refused with 401 password_auth_not_supported) > tenant administrator session. Application tokens (sb1_) are refused.';
 const compatNote = ' kintone migration compatibility adapter: official code locators, resolved to internal ids, same write rules as /directory. Multi-item requests are atomic.';
 
+// X-W10 customization governance chain (house rules, see
+// docs/customization-governance.md). Reply shapes follow the service
+// return values in customization-governance.ts.
+const govManifestCategory = z.looseObject({ granted: flag, note: text });
+const govManifest = z.looseObject({
+  record_read: govManifestCategory, record_write: govManifestCategory,
+  network_egress: z.looseObject({ granted: flag, note: text, domains: z.array(text) }),
+  external_notify: govManifestCategory, dom_custom: govManifestCategory,
+});
+const govMode = z.enum(['STANDARD', 'SMALL_TENANT']);
+const govSettingsReply = z.looseObject({
+  tenantId: id, governanceEnabled: flag, mode: govMode, mandatory: flag,
+  reviewerPool: z.array(id), approverPool: z.array(id),
+});
+const govExemption = z.looseObject({
+  tenantId: id, appId: id, reason: text, exemptedBy: id, createdAt: timestamp,
+  revokedBy: nullableId, revokedAt: dateOrNull,
+});
+const govTemplateVersion = z.looseObject({
+  tenantId: id, id, templateId: id, version: integer, contentDigest: text,
+  capabilityManifest: govManifest, itemsSnapshot: z.array(z.record(text, z.unknown())),
+  createdBy: id, createdAt: timestamp,
+});
+const govTemplate = z.looseObject({
+  tenantId: id, id, name: text, purpose: text, scopeNote: text, maintainedBy: id,
+  status: z.enum(['ACTIVE', 'RETIRED']), createdAt: timestamp, updatedAt: timestamp,
+});
+const govTemplateWithVersions = z.looseObject({
+  tenantId: id, id, name: text, purpose: text, scopeNote: text, maintainedBy: id,
+  status: z.enum(['ACTIVE', 'RETIRED']), createdAt: timestamp, updatedAt: timestamp,
+  versions: z.array(govTemplateVersion),
+});
+const govRequestStatus = z.enum(['DRAFT', 'IN_REVIEW', 'CHANGES_REQUESTED', 'REJECTED', 'REVIEW_PASSED',
+  'TEST_PASSED', 'APPROVED', 'DEPLOYED', 'WITHDRAWN', 'APPROVAL_INVALIDATED']);
+const govRequestRow = z.looseObject({
+  tenantId: id, id, appId: id, requestType: z.enum(['JS_CSS', 'CUSTOM_VIEW', 'CAPABILITY', 'BUNDLED']),
+  title: text, purpose: text, applicantId: id, status: govRequestStatus,
+  templateVersionId: nullableId, baseAppVersion: text, currentDecisionRound: integer,
+  attentionReason: text.nullable(), createdAt: timestamp, updatedAt: timestamp, submittedAt: dateOrNull,
+});
+const govItem = z.looseObject({
+  tenantId: id, id, requestId: id, position: integer,
+  itemKind: z.enum(['CUSTOMIZATION_VERSION', 'CUSTOM_VIEW_CANDIDATE', 'CAPABILITY_MANIFEST']),
+  customizationVersionId: nullableId, customizationVersionNo: integer.nullable(),
+  viewCandidateRef: z.record(text, z.unknown()).nullable(), capabilityManifestId: nullableId,
+  artifactDigest: text,
+});
+const govDecision = z.looseObject({
+  tenantId: id, id, requestId: id, round: integer, kind: z.enum(['REVIEW', 'APPROVAL']),
+  decision: z.enum(['PASS', 'APPROVE', 'REQUEST_CHANGES', 'REJECT']), deciderId: id,
+  comment: text.nullable(), candidateSetDigest: text, baseAppVersion: text,
+  bindingCustomizationVersionRef: text.nullable(), bindingArtifactDigest: text.nullable(),
+  bindingCapabilityManifestDigest: text.nullable(), bindingReviewDecisionId: nullableId,
+  bindingTestReceiptId: nullableId, createdAt: timestamp,
+});
+const govReceipt = z.looseObject({
+  tenantId: id, id, requestId: id, round: integer, candidateSetDigest: text, configDigest: text,
+  environmentKind: z.literal('ISOLATED_TEST'), isolationAttestation: z.record(text, z.unknown()),
+  result: z.enum(['PASSED', 'FAILED']), executedBy: id, detail: text.nullable(), createdAt: timestamp,
+});
+const govDeployment = z.looseObject({
+  tenantId: id, id, requestId: id, approvalDecisionId: id,
+  bindingSnapshot: z.record(text, z.unknown()), revalidationResult: z.record(text, z.unknown()),
+  deployedBy: id, outcome: z.enum(['SUCCEEDED', 'FAILED']), failureReason: text.nullable(),
+  createdAt: timestamp,
+});
+const govDetail = z.looseObject({
+  tenantId: id, id, appId: id, requestType: z.enum(['JS_CSS', 'CUSTOM_VIEW', 'CAPABILITY', 'BUNDLED']),
+  title: text, purpose: text, applicantId: id, status: govRequestStatus,
+  templateVersionId: nullableId, baseAppVersion: text, currentDecisionRound: integer,
+  attentionReason: text.nullable(), createdAt: timestamp, updatedAt: timestamp, submittedAt: dateOrNull,
+  items: z.array(govItem), candidateSetDigest: text,
+  manifest: z.looseObject({ id, manifest: govManifest, manifestDigest: text }).nullable(),
+  decisions: z.array(govDecision), testReceipts: z.array(govReceipt),
+  deployments: z.array(govDeployment),
+  approvalBinding: z.looseObject({
+    tenantId: id, appId: id, customizationVersionRef: text.nullable(),
+    artifactDigest: text.nullable(), capabilityManifestDigest: text.nullable(),
+    baseAppVersion: text, reviewDecisionId: nullableId, approvalDecisionId: id,
+    testReceiptId: nullableId,
+  }).nullable(),
+});
+
 const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   '/health': { get: { reply: z.object({ status: z.literal('ok'), database: z.literal('connected') }) } },
   '/apps/{appId}/customization/resources': {
@@ -475,6 +559,78 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   },
   '/customization/resource/{appId}/{resourceId}': {
     get: { query: z.object({ token: z.string() }), reply: text },
+  },
+  '/tenant/customization-governance/status': {
+    get: { reply: z.object({ gate: text, governanceEnabled: flag, mode: govMode, mandatory: flag }),
+      description: 'X-W10 governance chain: gate + tenant switch state for the caller tenant. Answers 404 while the feature gate is not usable for the caller.' },
+  },
+  '/tenant/customization-governance/settings': {
+    get: { reply: govSettingsReply, description: 'X-W10 governance chain: tenant governance settings (governance roles only).' },
+    put: { body: customizationGovernanceHttp.settingsInput, reply: govSettingsReply, conflict: errorSchema,
+      description: 'X-W10 governance chain: update governance settings (tenant administrators). Enabling mandatory mode runs the independent-authorization precheck and answers 400 with the failed checks.' },
+  },
+  '/tenant/customization-governance/exemptions': {
+    get: { reply: z.array(govExemption), description: 'X-W10 governance chain: per-application mandatory-mode exemptions (governance roles only).' },
+    post: { body: customizationGovernanceHttp.exemptionInput, reply: govExemption,
+      description: 'X-W10 governance chain: grant (or refresh) a per-application exemption (tenant administrators).' },
+  },
+  '/tenant/customization-governance/exemptions/{appId}': {
+    delete: { reply: govExemption, description: 'X-W10 governance chain: revoke the active exemption of one application (tenant administrators).' },
+  },
+  '/tenant/customization-governance/requests': {
+    get: { reply: z.array(govRequestRow), description: 'X-W10 governance chain: tenant-wide change request list (governance roles only).' },
+  },
+  '/tenant/customization-governance/templates': {
+    get: { reply: z.array(govTemplateWithVersions),
+      description: 'X-W10 governance chain: governance templates with their versions.' },
+    post: { body: customizationGovernanceHttp.templateInput, reply: govTemplate,
+      description: 'X-W10 governance chain: create a governance template (tenant administrators).' },
+  },
+  '/tenant/customization-governance/templates/{templateId}/versions': {
+    post: { body: customizationGovernanceHttp.templateVersionInput, reply: govTemplateVersion,
+      description: 'X-W10 governance chain: append an immutable template version (tenant administrators).' },
+  },
+  '/tenant/customization-governance/templates/{templateId}/retire': {
+    post: { reply: govTemplate, description: 'X-W10 governance chain: retire a template; in-flight requests keep their bound version (tenant administrators).' },
+  },
+  '/apps/{appId}/customization/governance/requests': {
+    get: { reply: z.array(govRequestRow), description: 'X-W10 governance chain: change requests of one application.' },
+    post: { body: customizationGovernanceHttp.createRequestInput, reply: govDetail, conflict: errorSchema,
+      description: 'X-W10 governance chain: create a change request in DRAFT (application administrators).' },
+  },
+  '/apps/{appId}/customization/governance/requests/{requestId}': {
+    get: { reply: govDetail, description: 'X-W10 governance chain: change request detail with items, decisions, test receipts, deployments and the approval binding. Reading evaluates baseline drift (T11/T14).' },
+  },
+  '/apps/{appId}/customization/governance/requests/{requestId}/items': {
+    put: { body: customizationGovernanceHttp.itemsInput, reply: govDetail, conflict: errorSchema,
+      description: 'X-W10 governance chain: replace the candidate composition (applicant only, DRAFT / CHANGES_REQUESTED only).' },
+  },
+  '/apps/{appId}/customization/governance/requests/{requestId}/manifest': {
+    put: { body: customizationGovernanceHttp.manifestInput, reply: govDetail, conflict: errorSchema,
+      description: 'X-W10 governance chain: replace the capability declaration (applicant only, DRAFT / CHANGES_REQUESTED only).' },
+  },
+  '/apps/{appId}/customization/governance/requests/{requestId}/submit': {
+    post: { reply: govDetail, conflict: errorSchema,
+      description: 'X-W10 governance chain: submit (T2 / T6 / T12). A second open request for the application answers 409 naming the occupying request.' },
+  },
+  '/apps/{appId}/customization/governance/requests/{requestId}/withdraw': {
+    post: { reply: govDetail, conflict: errorSchema, description: 'X-W10 governance chain: withdraw (T13, applicant only).' },
+  },
+  '/apps/{appId}/customization/governance/requests/{requestId}/review': {
+    post: { body: customizationGovernanceHttp.reviewInput, reply: govDetail, conflict: errorSchema,
+      description: 'X-W10 governance chain: review decision (T3 / T4 / T5, assigned reviewers only, never the applicant).' },
+  },
+  '/apps/{appId}/customization/governance/requests/{requestId}/test-runs': {
+    post: { body: customizationGovernanceHttp.testRunInput, reply: govDetail, conflict: errorSchema,
+      description: 'X-W10 governance chain: run the isolated candidate test and issue the test receipt (T7, applicant only). An incomplete isolation attestation answers 400 and no receipt is issued.' },
+  },
+  '/apps/{appId}/customization/governance/requests/{requestId}/approval': {
+    post: { body: customizationGovernanceHttp.approvalInput, reply: govDetail, conflict: errorSchema,
+      description: 'X-W10 governance chain: approval decision (T8 / T9, assigned approvers only; in STANDARD mode the approver must differ from the reviewer). Approval freezes the nine-element binding.' },
+  },
+  '/apps/{appId}/customization/governance/requests/{requestId}/deploy': {
+    post: { reply: govDetail, conflict: errorSchema,
+      description: 'X-W10 governance chain: deploy the approved candidate (T10, applicant only). The nine-element binding is revalidated first; a revalidation failure invalidates the approval (T11) and returns the per-item report.' },
   },
   '/auth/local-login/accept': { post: { status: 200, body: tenantHttp.localLoginAcceptInput, reply: z.object({ enabled: z.literal(true), email: text }), conflict: errorSchema,
     description: 'The invited member sets their own local password (tenant password policy applies). One-time; expired or used invitations are not found.' } },

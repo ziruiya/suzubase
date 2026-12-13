@@ -224,6 +224,15 @@ const testRunInput = z.strictObject({
   detail: z.string().trim().max(4000).optional(),
 });
 
+/** OpenAPI contract inputs for this surface (consumed by openapi.ts;
+ * every route of both controllers below must stay registered there —
+ * a missing entry makes /docs-json fail closed). */
+export const customizationGovernanceHttp = {
+  settingsInput, exemptionInput, templateInput, templateVersionInput,
+  createRequestInput, itemsInput, manifestInput, reviewInput, approvalInput,
+  testRunInput,
+};
+
 type ItemRow = typeof customizationRequestItems.$inferSelect;
 type RequestRow = typeof customizationChangeRequests.$inferSelect;
 

@@ -11,6 +11,7 @@ import { AppSchemaService } from './app-schema';
 import { AuthorizationService } from './authorization';
 import { CommentService } from './comments';
 import { CustomizationService } from './customization';
+import { CustomizationGovernanceService } from './customization-governance';
 import { ExternalDataService } from './external-apps';
 import { FeatureGateService } from './feature-gates';
 import { FileService } from './files';
@@ -153,6 +154,7 @@ class McpController {
   providers: [
     AuthorizationService, AppSchemaService, RecordQueryService, ExternalDataService,
     FileService, NotificationPlanner, RecordService, CommentService, CustomizationService,
+    CustomizationGovernanceService,
     WorkflowDefinitionService, WorkflowRuntimeService, SpacesService, SpaceTemplatesService,
     GlobalSearchService, FeatureGateService, IpPolicyService, McpAuthService,
   ],
