@@ -20,6 +20,10 @@ export const WEBHOOK_BACKOFF_MINUTES = [1, 2, 4, 8, 16] as const;
 export const WEBHOOK_TIMEOUT_MS = 10_000;
 export const WEBHOOK_MAX_REQUEST_BYTES = 64 * 1024;
 export const WEBHOOK_MAX_RESPONSE_SUMMARY_CHARS = 512;
+// Error code reported by a full-body transport (see maxResponseBytes on
+// WebhookTransport) when a response exceeds the caller's byte cap. The
+// failure is explicit: a truncated body is never delivered as if complete.
+export const WEBHOOK_RESPONSE_TOO_LARGE = 'RESPONSE_TOO_LARGE';
 export const WEBHOOK_RETRY_AFTER_CAP_MS = 60 * 60_000;
 export const WEBHOOK_CLAIM_LEASE_MS = 5 * 60_000;
 export const WEBHOOK_POLICIES = ['AUTO_RETRY_AT_LEAST_ONCE', 'MANUAL_ON_UNCERTAIN'] as const;
@@ -237,9 +241,16 @@ export type WebhookTransportResult =
 
 export type WebhookTransport = (request: {
   url: URL; pinnedIp: string; headers: Record<string, string>; body: string; timeoutMs: number;
+  // Full-body mode: when set, the transport retains the whole response
+  // body up to this many bytes and fails explicitly with
+  // WEBHOOK_RESPONSE_TOO_LARGE beyond it. When unset, the webhook
+  // delivery-summary retention applies (only the first
+  // WEBHOOK_MAX_RESPONSE_SUMMARY_CHARS * 4 bytes are kept, by design:
+  // the caller only ever slices a summary out of bodyText).
+  maxResponseBytes?: number;
 }) => Promise<WebhookTransportResult>;
 
-export const defaultWebhookTransport: WebhookTransport = ({ url, pinnedIp, headers, body, timeoutMs }) => new Promise((resolve) => {
+export const defaultWebhookTransport: WebhookTransport = ({ url, pinnedIp, headers, body, timeoutMs, maxResponseBytes }) => new Promise((resolve) => {
   const request = httpsRequest({
     hostname: pinnedIp,
     port: url.port ? Number(url.port) : 443,
@@ -258,6 +269,21 @@ export const defaultWebhookTransport: WebhookTransport = ({ url, pinnedIp, heade
     let received = 0;
     response.on('data', (chunk: Buffer) => {
       received += chunk.length;
+      if (maxResponseBytes !== undefined) {
+        if (received > maxResponseBytes) {
+          // Explicit failure, never a silent truncation: the caller is
+          // owed either the complete body or an error it can classify.
+          resolve({
+            type: 'error', code: WEBHOOK_RESPONSE_TOO_LARGE, uncertain: false,
+            message: `Response body exceeded the ${maxResponseBytes}-byte limit (received ${received} bytes so far); refusing to deliver a truncated body`,
+          });
+          response.destroy();
+          request.destroy();
+          return;
+        }
+        chunks.push(chunk);
+        return;
+      }
       if (received <= WEBHOOK_MAX_RESPONSE_SUMMARY_CHARS * 4) chunks.push(chunk);
     });
     response.on('end', () => resolve({
