@@ -25,8 +25,7 @@
 // cannot view answers 404 everywhere.
 import {
   BadRequestException, Body, Controller, Delete, Get, Injectable, NotFoundException,
-  Param, Patch, Post, Put, Query, StreamableFile, UseGuards,
-} from '@nestjs/common';
+  Param, Patch, Post, Put, Query, StreamableFile, UseGuards, HttpException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -1573,8 +1572,8 @@ export class MailSharingService {
             if (entry.source === 'attachments') { wantsAttachments = true; continue; }
             const value = entry.source === 'receivedAt'
               ? (field.type === 'date'
-                ? (message.receivedAt ?? message.createdAt).slice(0, 10)
-                : (message.receivedAt ?? message.createdAt))
+                ? new Date(message.receivedAt ?? message.createdAt).toISOString().slice(0, 10)
+                : new Date(message.receivedAt ?? message.createdAt).toISOString())
               : entry.source === 'subject' ? message.subject
               : entry.source === 'from' ? this.formatAddress(message.fromAddr)
               : entry.source === 'to' ? message.toAddrs.map((entry2) => this.formatAddress(entry2)).join(', ')
@@ -1614,7 +1613,10 @@ export class MailSharingService {
           return row;
         });
       } catch (error) {
-        const message2 = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+        const detail = error instanceof HttpException
+          ? JSON.stringify(error.getResponse())
+          : (error instanceof Error ? error.message : String(error));
+        const message2 = detail.slice(0, 500);
         log = await this.run(context, async (tx) => {
           const [row] = await tx.insert(mailTransferLogs).values({
             tenantId: context.tenantId, configId: args.configId ?? null, messageId: message.id,
