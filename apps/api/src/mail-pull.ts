@@ -42,9 +42,17 @@ type AccountRow = typeof mailAccounts.$inferSelect;
 type PullFailureKind = 'auth' | 'connection' | 'tls' | 'other';
 
 export function classifyMailPullError(error: unknown): PullFailureKind {
-  const code = (error as { code?: string } | null)?.code ?? '';
-  const message = error instanceof Error ? error.message : String(error);
-  if (/auth|login|credentials/i.test(message) || code === 'AUTHENTICATIONFAILED') return 'auth';
+  const shaped = error as {
+    code?: string; authenticationFailed?: boolean; serverResponseCode?: string;
+    response?: string; serverResponse?: string;
+  } | null;
+  const code = shaped?.code ?? '';
+  const message = [
+    error instanceof Error ? error.message : String(error),
+    shaped?.response ?? '', shaped?.serverResponse ?? '',
+  ].join(' ');
+  if (shaped?.authenticationFailed || shaped?.serverResponseCode === 'AUTHENTICATIONFAILED'
+    || /auth|login|credentials/i.test(message) || code === 'AUTHENTICATIONFAILED') return 'auth';
   if (/certificate|tls|ssl|self.signed/i.test(message) || code.startsWith('ERR_TLS') || code === 'DEPTH_ZERO_SELF_SIGNED_CERT') return 'tls';
   if (['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN'].includes(code) || /connect|socket|timeout/i.test(message)) return 'connection';
   return 'other';
