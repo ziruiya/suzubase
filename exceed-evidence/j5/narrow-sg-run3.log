@@ -1,0 +1,16 @@
+candidate: b6e0b379865f9ff45eb8cf0ece6e5d416f9f4598 | narrow-rerun: sg-run3 | started: 2026-12-13T18:22:48Z | loadavg: 7.02 9.11 13.83 3/3686 3588248
+✔ sample discovery reports the configured site key (2160.999532ms)
+✔ sample session requires a passing turnstile token (36.25592ms)
+✔ guest browses the sample app but not other tenants (46.218448ms)
+✔ guest submits require turnstile and accept structured values only (154.576404ms)
+✔ guest cannot delete, upload, or comment (50.21737ms)
+✔ non-guest users are unaffected by sample rules (32.77436ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 11716.911222
+node_exit: 0

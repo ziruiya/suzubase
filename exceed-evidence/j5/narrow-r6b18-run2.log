@@ -1,0 +1,11 @@
+candidate: b6e0b379865f9ff45eb8cf0ece6e5d416f9f4598 | narrow-rerun: r6b18-run2 | started: 2026-12-13T18:08:25Z | loadavg: 8.99 16.40 20.58 6/3679 3528309
+✔ R6B-18 F4 lease loss mid-run: the displaced executor stops mutating at once (P1-01-R1) (25119.792897ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 25272.209957
+node_exit: 0

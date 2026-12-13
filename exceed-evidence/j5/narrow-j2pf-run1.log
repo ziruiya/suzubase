@@ -1,0 +1,58 @@
+candidate: b6e0b379865f9ff45eb8cf0ece6e5d416f9f4598 | narrow-rerun: j2pf-run1 | started: 2026-12-13T18:10:36Z | loadavg: 12.54 15.03 19.50 9/3664 3536310
+✔ J2 layers: gate, tenant switch, allowed apps, definition refusals (5698.669908ms)
+✖ J2 public surface: definition minimal set, token regeneration, not-accepting (4833.32181ms)
+✖ J2 submissions: turnstile fail-closed, strict subset, verbatim pending row (4334.084063ms)
+✔ J2 limits: submission cap, acceptance window, per-form rate limit (7773.804721ms)
+✔ J2 attachments: staged upload, provenance, approve attaches to the record (5717.538151ms)
+✔ J2 drift + discard: approve 422 keeps pending; discard purges payload (5597.133991ms)
+✔ J2 retention: pending expires at 180d, metadata deleted at 90d, staged files purged (6076.656698ms)
+✔ J2 inbox pagination: after cursor walks older pages, unknown cursor 404 (5285.077044ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 6
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 45589.374433
+
+✖ failing tests:
+
+test at packages/db/test/j2-public-forms.test.cjs:196:1
+✖ J2 public surface: definition minimal set, token regeneration, not-accepting (4833.32181ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + null
+  - 'test-site-key'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-j5/packages/db/test/j2-public-forms.test.cjs:225:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'test-site-key',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/j2-public-forms.test.cjs:247:1
+✖ J2 submissions: turnstile fail-closed, strict subset, verbatim pending row (4334.084063ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  201 !== 403
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-j5/packages/db/test/j2-public-forms.test.cjs:263:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 201,
+    expected: 403,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+node_exit: 1

@@ -1,0 +1,17 @@
+candidate: b6e0b379865f9ff45eb8cf0ece6e5d416f9f4598 | narrow-rerun: r514-run1 | started: 2026-12-13T18:08:50Z | loadavg: 8.05 15.58 20.19 1/3807 3529937
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (12664.000479ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12794.335117
+
+✖ failing tests:
+
+test at packages/db/test/r5-search.test.cjs:614:1
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (12664.000479ms)
+  [TimeoutError: The operation was aborted due to timeout]
+node_exit: 1

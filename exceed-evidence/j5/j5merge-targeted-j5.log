@@ -1,0 +1,16 @@
+candidate: 6c86279fe4f8bb255b53db6558acfd7a0a1ad73a | started: 2026-12-13T20:37:50Z | phase: targeted-j5
+✔ J5-1 gate three states; every endpoint is tenant-admin only (1423.083844ms)
+✔ J5-2 connection CRUD, OAuth happy path, credentials never leave the API (838.342446ms)
+✔ J5-3 consent-missing is its own category; refresh expiry is detected and visible (847.330292ms)
+✔ J5-4 target enumeration stays inside the authorized account and tenant (1274.273126ms)
+✔ J5-5 scenario execution: Teams post + Outlook event + Outlook mail; usage cap stops the next step (1077.331806ms)
+✔ J5-6 six directed failure categories land as run errors plus notifications (4961.209762ms)
+✔ J5-7 preflight blocks unknown and mismatched connections; config validation is strict (937.50398ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 11438.654262
