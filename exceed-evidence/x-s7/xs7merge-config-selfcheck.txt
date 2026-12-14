@@ -1,0 +1,3 @@
+candidate: 100bacd5711f9c14f46b31e5b6242e4055ef2fef | started: 2026-12-13T22:52:18Z | phase: config-selfcheck
+health: {"status":"ok","database":"connected"}
+env SITEVERIFY=http://127.0.0.1:18777/siteverify SITE_KEY=test-site-key ATTACHMENT_DIRECTORY=<unset>

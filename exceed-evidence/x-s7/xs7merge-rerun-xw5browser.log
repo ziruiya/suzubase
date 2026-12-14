@@ -1,0 +1,10 @@
+candidate: 100bacd5711f9c14f46b31e5b6242e4055ef2fef | standalone rerun: browser xw5-external-apps (X-W5) | started: 2026-12-14T00:30:44Z | load: 4.88 5.21 5.82 1/3207 1700729
+✔ X-W5 browser: external apps tab end-to-end (3421.333673ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3719.727496

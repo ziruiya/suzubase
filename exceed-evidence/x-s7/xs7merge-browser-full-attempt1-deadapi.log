@@ -1,0 +1,9 @@
+candidate: 100bacd5711f9c14f46b31e5b6242e4055ef2fef | started: 2026-12-13T22:52:18Z | phase: browser-full
+$ node --test --test-concurrency=1 test/browser/*.test.cjs
+✖ B2B-S1-B1 directory drives disable -> pending -> exception handover -> inactive -> reactivate (1034.71051ms)
+✖ B2-NBG03 UI: visible verified / unverified badges on fields, shadow records and app rules (372.423553ms)
+✖ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (31477.576494ms)
+✖ B-UI P2-01 settings-tab publish: 409 unacknowledged items are listed one by one, confirmed, then published (335.664339ms)
+✖ XS3-B1 login with a must-change password is routed to the change screen, then into the business surface (322.218511ms)
+✖ XS1-B1 Secure Access tab: register CA and device certificate, see parsed fields, revoke (749.408788ms)
+✖ XS2-B1 BASIC gate tab: issue the access password once, enable, rotate (326.798168ms)

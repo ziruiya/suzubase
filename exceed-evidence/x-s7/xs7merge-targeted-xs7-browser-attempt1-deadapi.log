@@ -1,0 +1,25 @@
+candidate: 100bacd5711f9c14f46b31e5b6242e4055ef2fef | started: 2026-12-13T22:52:18Z | phase: targeted-xs7-browser
+✖ XS7-UI profile fields: admin panel, owner view/edit, peer privacy, non-admin surface absence (374.798006ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 804.965894
+
+✖ failing tests:
+
+test at test/browser/xs7-profile-fields-ui.test.cjs:21:1
+✖ XS7-UI profile fields: admin panel, owner view/edit, peer privacy, non-admin surface absence (374.798006ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect ECONNREFUSED 127.0.0.1:3136
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 3136
+    }
+  }

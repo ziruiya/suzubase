@@ -1,0 +1,10 @@
+candidate: 100bacd5711f9c14f46b31e5b6242e4055ef2fef | phase: targeted-xs7-browser (rerun 2, corrected recipe)
+✔ XS7-UI profile fields: admin panel, owner view/edit, peer privacy, non-admin surface absence (11098.845441ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 11619.684315

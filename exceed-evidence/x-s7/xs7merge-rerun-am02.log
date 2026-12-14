@@ -1,0 +1,15 @@
+candidate: 100bacd5711f9c14f46b31e5b6242e4055ef2fef | standalone rerun: browser track-a-r2 (A-M02) | started: 2026-12-14T00:29:34Z | load: 3.86 5.23 5.88 5/3233 1695951
+✔ A-M01: a failed save is NOT cleared by a later successful save; publish is blocked until retry lands it (7201.675323ms)
+✔ A-M02: typing registers dirty immediately — instant field switch still saves; invalid name never shows saved and blocks publish (5373.285986ms)
+✔ A-M03: conflict overwrite is conditional — a third window write survives; load-latest resyncs and old tasks are not resent (14293.372774ms)
+✔ A-M04: canvas inline rename then property-panel required toggle must not resurrect the old name (4770.168701ms)
+✔ A-M05: sharing publish shows everyone as the audience, resets the share toggle, and a real member can open the app (9246.972334ms)
+✔ A-M02 race: publish clicked during an in-flight save cannot slip through with the older value while newer input is unconfirmed (27676.839064ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 69327.418563
