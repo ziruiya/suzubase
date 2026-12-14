@@ -356,12 +356,12 @@ async function runAutoTransfers(context: TenantContext, applicationId: string,
   pulled: PulledMessage[]) {
   if (!pulled.length) return;
   const authorization = new AuthorizationService();
-  const schema = new AppSchemaService(authorization);
+  const schema = new AppSchemaService(authorization, new FeatureGateService());
   const planner = new NotificationPlanner(schema, authorization);
   const externalData = new ExternalDataService(schema, authorization);
   const recordsService = new RecordService(schema, authorization,
     new RecordQueryService(schema, authorization, externalData),
-    new FileService(schema, authorization), planner, externalData);
+    new FileService(schema, authorization), planner, externalData, new FeatureGateService());
   const service = new MailSharingService(new FeatureGateService(), schema, recordsService,
     new FileService(schema, authorization));
   const configs = await withTenantTransaction(context, async (tx) => tx.select()
