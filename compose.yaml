@@ -83,7 +83,7 @@ services:
     # FeatureGate (factory state: deferred). See docs/mcp.md.
     command: node apps/api/dist/mcp.js
     environment:
-      DATABASE_URL: postgres://suzubase_runtime:suzubase-runtime-local@postgres:5432/suzubase
+      DATABASE_URL: postgres://suzubase_runtime:${RUNTIME_DATABASE_PASSWORD:?Set RUNTIME_DATABASE_PASSWORD in .env}@postgres:5432/suzubase
       ATTACHMENT_DIRECTORY: /workspace/attachments
       SUZUBASE_MCP_RATE_LIMIT_PER_MINUTE: ${SUZUBASE_MCP_RATE_LIMIT_PER_MINUTE:-300}
     volumes:
