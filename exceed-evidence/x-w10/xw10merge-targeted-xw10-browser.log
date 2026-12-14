@@ -1,0 +1,10 @@
+candidate: ef131e4342f78526f144fc21fbbe729d7c827e0f | started: 2026-12-14T00:42:33Z | phase: targeted-xw10-browser
+✔ B2F browser: diagram, hidden button, required comment, status chips, designer preview (7421.285796ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8005.578004

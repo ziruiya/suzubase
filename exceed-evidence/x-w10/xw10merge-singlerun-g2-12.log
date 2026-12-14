@@ -1,0 +1,11 @@
+candidate: ef131e4342f78526f144fc21fbbe729d7c827e0f | singlerun: G2-12 gate2-acl-paths (worker down, fresh DB) | started: 2026-12-14T02:01:37Z | load: 4.37 4.09 3.68 4/2966 2042025
+✔ G2-12 six ACL paths agree on lookup snapshots and related records, preview predicts display, blind editor cannot re-fetch (3794.958342ms)
+ℹ Six paths agree for the restricted reader (list 2, count 2, snapshot masked, related 1/0, export clean, search masked); preview predicted both; blind editor re-fetch surfaces all 404 with snapshot untouched.
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3912.900601

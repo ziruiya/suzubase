@@ -1,0 +1,37 @@
+candidate: ef131e4342f78526f144fc21fbbe729d7c827e0f | started: 2026-12-14T00:42:33Z | phase: targeted-xw10-db
+✔ B2F-1 required comment is enforced and lands in the execute transaction (1193.895587ms)
+✔ B2F-2 disabled mode rejects comments; granularity is action name x pre-state (1140.694299ms)
+✔ B2F-3 comments are immutable: corrections append, redaction is manager-only (1135.311219ms)
+✔ B2F-4 records stay bound to their workflow version graph after a new publish (1086.386418ms)
+✔ B2F-5 batch execution applies the same comment contract per item (1238.996021ms)
+✔ B2F-6 countersign votes follow the same contract; partial-vote comments bind to the instance (1893.639975ms)
+✔ G2-05 workflow drafts validate dependencies and publish immutable independent versions (1484.294385ms)
+ℹ Publishing before the field schema returned 409. Workflow v1 and v2 published independently. Copy made a disabled draft and remapped field references.
+✔ G2-07 repair requires an independent permission, writes a reasoned event and suppresses approval outbox (1119.917874ms)
+ℹ {"eventId":"81ea24f5-6bb2-4369-a737-2b64121cffd8","recordRevision":2,"kind":"WORKFLOW_REPAIR","occurredAt":"2026-12-14 01:14:13.528397+00","actor":"9b32c989-5693-4665-be5f-1b06d911b4d2@example.test","action":null,"from":"Open","to":"Review","reason":"Recovered misrouted request","assigneeIds":["1a4dc287-f3c1-47cb-9485-bd3adfb359a2"],"comment":null}
+✔ G2-06 expense workflow resolves branches, rejects stale claims and retains bound versions (2422.621222ms)
+ℹ {"action":"Create expense","request":{"data":{"aeb6a592-9437-4a56-8c0a-bc1851a9cdca":"20"}},"response":{"state":"applicant","revision":1,"version":1,"assigneeIds":["1a3e8cbd-4826-4b00-b57b-04f801beb461"],"eventId":"66b7ba9d-a668-40f5-a489-d7a4a2385907"}}
+ℹ {"action":"Submit to supervisor","request":{"action_id":"467fa814-5bf5-4a10-9a4a-b851495e3084","revision":1},"response":{"eventId":"94b8b792-b7cb-4336-b84a-47ac392f8357","revision":2,"version":1,"state":{"id":"602ea8d9-9326-4de1-a7b7-2f440f297f4b","code":"supervisor","name":"Supervisor","terminal":false},"assigneeIds":["9b34f032-b861-4938-b911-c22a5f30f8b8","9c1238e1-09c8-4dfe-aa6c-217008a1b86e"]}}
+ℹ {"action":"Supervisor approval","request":{"action_id":"738e800f-246a-472f-8961-3b4adb2c20a1","revision":2},"responses":[{"status":201,"body":{"eventId":"f2f1f794-61ae-4d3e-b803-527834f3eff1","revision":3,"version":1,"state":{"id":"495f7c83-abf3-46f1-bf94-5cdeb96e777a","code":"manager","name":"Manager","terminal":false},"assigneeIds":["9c1238e1-09c8-4dfe-aa6c-217008a1b86e"]},"headers":{}},{"status":409,"body":{"message":"Workflow state or record version changed. Refresh the record.","error":"Conflict","statusCode":409,"code":"conflict"},"headers":{}}]}
+ℹ {"action":"Return to applicant","request":{"action_id":"ef12ace8-6694-43c7-93a8-2919e40290e2","revision":3},"response":{"eventId":"803d025c-adb4-42b4-a185-37f31bc160e2","revision":4,"version":1,"state":{"id":"0294617c-28f5-474f-999b-48410107912e","code":"applicant","name":"Applicant","terminal":false},"assigneeIds":["1a3e8cbd-4826-4b00-b57b-04f801beb461"]}}
+ℹ {"action":"Edit returned expense","request":{"revision":4,"data":{"aeb6a592-9437-4a56-8c0a-bc1851a9cdca":"150"}},"response":{"state":"applicant","revision":5,"assigneeIds":["1a3e8cbd-4826-4b00-b57b-04f801beb461"],"eventId":"cd49ceaf-2b0f-4705-95bc-11241ebbee34"}}
+ℹ {"action":"Submit to manager","request":{"action_id":"69aebb7a-2d92-4e68-9e44-cc0bee223f76","revision":5},"response":{"eventId":"8bfcd929-fcfd-4f34-98b4-f55fa7143add","revision":6,"version":1,"state":{"id":"495f7c83-abf3-46f1-bf94-5cdeb96e777a","code":"manager","name":"Manager","terminal":false},"assigneeIds":["9c1238e1-09c8-4dfe-aa6c-217008a1b86e"]}}
+ℹ {"action":"Final approval","request":{"action_id":"f9044304-17b7-438d-a8f5-be69d17aec0f","revision":6},"response":{"eventId":"62fed196-6b6d-4719-ac26-04a7a12a3c59","revision":7,"version":1,"state":{"id":"9ff19c3d-3afc-4173-a808-4371f6660cd8","code":"done","name":"Complete","terminal":true},"assigneeIds":[]}}
+✔ G2-06 construction-confirmation workflow supports an overdue state-and-date saved view (1211.460936ms)
+ℹ {"action":"Set start date and confirmer","request":{"revision":1,"data":{"b52829bc-8018-412e-be57-04a476fa4169":"2001-01-01","1c5c06d9-32c5-4b48-9ccd-aafd5333c724":"01b10df3-38eb-44b9-a921-673385c85fac"}},"response":{"state":"introduced","revision":2,"eventId":"4e3efc57-ece4-4d0e-b138-6dec37c0c17f"}}
+ℹ {"action":"契約確認","request":{"action_id":"52af5f4e-68ae-4ec6-b2de-e016d671fb70","revision":2},"response":{"eventId":"1c4f65dc-9983-4d40-b056-3a3a1bc59804","revision":3,"version":1,"state":{"id":"2b619967-5892-4262-8525-676b90ccf62d","code":"contract","name":"契約確認","terminal":false},"assigneeIds":["01b10df3-38eb-44b9-a921-673385c85fac"]}}
+ℹ {"action":"Set start date and confirmer","request":{"revision":3,"data":{"b52829bc-8018-412e-be57-04a476fa4169":"2001-01-02","1c5c06d9-32c5-4b48-9ccd-aafd5333c724":"01b10df3-38eb-44b9-a921-673385c85fac"}},"response":{"state":"contract","revision":4,"eventId":"82844086-a791-4b69-8568-435269bda7f3"}}
+ℹ {"action":"着工待確認","request":{"action_id":"02ad6985-1e0f-422a-9056-0606bb66996b","revision":4},"response":{"eventId":"3ac5d24b-1033-4176-9081-a876066c6a18","revision":5,"version":1,"state":{"id":"e87fbe61-84bf-484d-88a1-2e503d41c934","code":"waiting","name":"着工待確認","terminal":false},"assigneeIds":["01b10df3-38eb-44b9-a921-673385c85fac"]}}
+ℹ {"action":"Set start date and confirmer","request":{"revision":5,"data":{"b52829bc-8018-412e-be57-04a476fa4169":"2001-01-03","1c5c06d9-32c5-4b48-9ccd-aafd5333c724":"01b10df3-38eb-44b9-a921-673385c85fac"}},"response":{"state":"waiting","revision":6,"eventId":"8b5c04bd-ed2a-423d-9845-c9c90438f831"}}
+ℹ {"action":"着工確認済","request":{"action_id":"35c903fe-7deb-47b7-8fa7-2f459b8a3641","revision":6},"response":{"eventId":"5257da79-ab0a-4358-9332-517390485b4b","revision":7,"version":1,"state":{"id":"9a4dd3bc-2be4-4ee2-8711-934cccb507d9","code":"confirmed","name":"着工確認済","terminal":true},"assigneeIds":[]}}
+✔ G2-06 disable wizard requires active assignments to be transferred with history (1215.683139ms)
+ℹ {"blockedRecordId":"46ca0ed7-2aa0-4a04-85bc-546b2070411a","transferredTo":"28b8d0e4-6f8a-44cc-adeb-51f423b817ec","eventId":"d090fe62-c4d8-4bcd-9b60-672b81cf7905"}
+✔ X-W10: gates, published graph and caller-visible version-pinned counts (2344.859011ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 17777.747991

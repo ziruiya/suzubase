@@ -1,0 +1,11 @@
+candidate: ef131e4342f78526f144fc21fbbe729d7c827e0f | singlerun: G1-09 gate1-auto-number (worker down, fresh DB) | started: 2026-12-14T02:01:36Z | load: 4.37 4.09 3.68 2/2959 2041729
+✔ G1-09 concurrent scoped sequences issue distinct immutable numbers and never reuse deleted numbers (1573.145873ms)
+ℹ {"attempts":20,"unique":20,"first":"G-0008","last":"G-0027","afterDelete":"G-0028"}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1671.684188

@@ -1,0 +1,4 @@
+candidate: ef131e4342f78526f144fc21fbbe729d7c827e0f | started: 2026-12-14T00:42:33Z | phase: config-selfcheck
+health: {"status":"ok","database":"connected"}
+env SITEVERIFY=http://127.0.0.1:18777/siteverify SITE_KEY=test-site-key ATTACHMENT_DIRECTORY=<unset>
+journal count: 121
