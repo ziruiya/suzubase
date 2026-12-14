@@ -1,5 +1,5 @@
 import {
-  BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpException, Injectable,
+  BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpException, Injectable,
   NotFoundException, Param, Post, Put, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -816,6 +816,38 @@ export class ConnectorService {
     await withTenantTransaction(context, async (tx) => {
       await this.guarded(tx, context);
       const existing = await this.load(tx, context, id);
+      // Brief §3.2 (J5W1-P2-1): a connection still referenced by a
+      // scenario must not be deleted — the reference must be released
+      // first. References live in automation rule versions' actions.
+      // The operative references are a rule's drafts (working state)
+      // and its current published version (rules.current_version);
+      // superseded versions keep status 'published' in storage but
+      // are history and do not block, and neither do archived rules.
+      const referenceRows = await tx.execute(sql`
+        SELECT v.rule_id AS rule_id
+        FROM automation_rule_versions v
+        JOIN automation_rules r
+          ON r.tenant_id = v.tenant_id AND r.app_id = v.app_id AND r.id = v.rule_id
+        WHERE v.tenant_id = ${context.tenantId}
+          AND r.archived_at IS NULL
+          AND (v.status = 'draft'
+            OR (v.status = 'published' AND v.version = r.current_version))
+          AND EXISTS (
+            SELECT 1 FROM jsonb_array_elements(v.actions_json) AS elem
+            WHERE elem->>'type' IN ('CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL')
+              AND elem->'connector'->>'connectionId' = ${existing.id}
+          )
+        GROUP BY v.rule_id`);
+      const referencingRuleIds = ((referenceRows as unknown as { rows?: Record<string, unknown>[] }).rows
+        ?? (referenceRows as unknown as Record<string, unknown>[]))
+        .map((row) => String(row.rule_id));
+      if (referencingRuleIds.length) {
+        throw new ConflictException({
+          code: 'CONNECTOR_CONNECTION_IN_USE',
+          message: 'Connection is still referenced by automation rules; remove the references before deleting it',
+          referencingRuleIds,
+        });
+      }
       await tx.delete(connectorConnections).where(and(
         eq(connectorConnections.tenantId, context.tenantId),
         eq(connectorConnections.id, existing.id)));

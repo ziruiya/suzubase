@@ -1,0 +1,14 @@
+candidate: 52fac51a699a4e3e1fed7f9b97ecec1fca316ac1 | rerun: align-w3-04 (worker up, fresh DB, ATTACHMENT_DIRECTORY unset) | started: 2026-12-14T03:04:09Z
+✔ B3C W3-01 performance surface: admin only, honest empty shape for a fresh tenant (1491.941527ms)
+✔ B3C W3-02 metering: durations flush with the counters and agree exactly (X-W8 cross-check) (7228.151458ms)
+✔ B3C W3-03 performance surface: seeded aggregates, distribution and hints (521.680373ms)
+✔ B3C W3-04 rollup: watermark build is exactly-once and reads never double-count (47213.816668ms)
+✔ B3C W3-05 platform host endpoint: fail-closed 404 while no ops token is configured (1091.007424ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 57648.745886
