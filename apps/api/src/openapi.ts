@@ -1557,8 +1557,10 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   '/mail/applications/{applicationId}/accounts/{accountId}': {
     put: { body: mailSharingHttp.accountInput, reply: mailSharingHttp.accountView, description: 'J4: update a mail account; password fields are write-only and optional (edit level).' },
     delete: { reply: mailSharingHttp.okView, description: 'J4: delete a mail account with its pulled messages (delete level).' } },
-  '/mail/applications/{applicationId}/accounts/{accountId}/test': {
-    post: { reply: mailSharingHttp.testView, description: 'J4: connection test -- IMAP login and SMTP verify against the account servers.' } },
+  '/mail/applications/{applicationId}/accounts/{accountId}/test-imap': {
+    post: { reply: mailSharingHttp.testView, description: 'J4: receive connection test (IMAP login only). Failures answer mail_connection_failed with a category of auth / connection / tls / other; raw server text is never returned.' } },
+  '/mail/applications/{applicationId}/accounts/{accountId}/test-smtp': {
+    post: { reply: mailSharingHttp.testView, description: 'J4: send connection test (SMTP verify only, through the account own SMTP settings). Same categorized failure shape as the IMAP probe.' } },
   '/mail/applications/{applicationId}/folders': {
     get: { reply: mailSharingHttp.folderList, description: 'J4: folders of one mail application with thread counts.' },
     post: { body: mailSharingHttp.folderInput, reply: mailSharingHttp.folderView, status: 201, description: 'J4: create a custom folder (edit level).' } },

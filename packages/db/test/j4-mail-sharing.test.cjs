@@ -340,11 +340,18 @@ test('J4 accounts: gcm1-only storage, passwords never returned (C2/C3)', async (
   assert.ok(!rows[0].imap_credential_cipher.includes(PASSWORD));
   const folders = await foldersOf(w, application.id);
   assert.deepEqual(folders.map((folder) => folder.systemKey), ['inbox', 'sent', 'drafts', 'trash']);
-  // Connection test against the stubs succeeds.
-  const tested = await expectRequest(201, `/mail/applications/${application.id}/accounts/${account.id}/test`, {
+  // Connection tests are separated probes (P2-3): IMAP and SMTP each
+  // answer on their own endpoint.
+  const testedImap = await expectRequest(201, `/mail/applications/${application.id}/accounts/${account.id}/test-imap`, {
     method: 'POST', token: w.adminToken,
   });
-  assert.equal(tested.ok, true);
+  assert.equal(testedImap.ok, true);
+  assert.equal(testedImap.probe, 'imap');
+  const testedSmtp = await expectRequest(201, `/mail/applications/${application.id}/accounts/${account.id}/test-smtp`, {
+    method: 'POST', token: w.adminToken,
+  });
+  assert.equal(testedSmtp.ok, true);
+  assert.equal(testedSmtp.probe, 'smtp');
 });
 
 test('J4 pull: worker pulls by UID, threads by References, idempotent (C4)', async () => {
@@ -436,13 +443,41 @@ test('J4 levels: 4-bit grants enforced server-side (C5)', async () => {
     body: { accountId: w.account.id, to: [{ address: 'a@example.test' }], subject: 'x', bodyText: 'y' },
   });
   assert.equal(draftRefused.status, 400);
-  // view+send (9): draft works, trash refused.
-  await grant(w, application.id, w.member.userId, 9);
+  // Inclusion model (P2-4): inconsistent grants are setting-time
+  // errors -- send without view+edit (9), send alone (8) and edit
+  // without view (2) are all refused and change nothing.
+  for (const badLevel of [9, 8, 2]) {
+    const refused = await request(`/mail/applications/${application.id}/grants`, {
+      method: 'POST', token: w.adminToken,
+      body: { subjectType: 'user', subjectId: w.member.userId, level: badLevel },
+    });
+    assert.equal(refused.status, 400, `level ${badLevel} refused`);
+    assert.equal(refused.body.code, 'mail_grant_inconsistent');
+  }
+  const stillViewOnly = await request(`/mail/applications/${application.id}/drafts`, {
+    method: 'POST', token: w.memberToken,
+    body: { accountId: w.account.id, to: [{ address: 'a@example.test' }], subject: 'x', bodyText: 'y' },
+  });
+  assert.equal(stillViewOnly.status, 400);
+  // view+edit (3): drafts are an edit act and work; sending is refused.
+  await grant(w, application.id, w.member.userId, 3);
   const draft = await expectRequest(201, `/mail/applications/${application.id}/drafts`, {
     method: 'POST', token: w.memberToken,
     body: { accountId: w.account.id, to: [{ address: 'a@example.test' }], subject: 'member draft', bodyText: 'y' },
   });
   assert.equal(draft.direction, 'draft');
+  const sendRefused = await request(`/mail/applications/${application.id}/messages/send`, {
+    method: 'POST', token: w.memberToken,
+    body: { accountId: w.account.id, to: [{ address: 'a@example.test' }], subject: 'x', bodyText: 'y' },
+  });
+  assert.equal(sendRefused.status, 400);
+  // view+edit+send (11): sending works; trash (delete) still refused.
+  await grant(w, application.id, w.member.userId, 11);
+  const sentByMember = await expectRequest(201, `/mail/applications/${application.id}/messages/send`, {
+    method: 'POST', token: w.memberToken,
+    body: { accountId: w.account.id, to: [{ address: 'a@example.test' }], subject: 'member sent', bodyText: 'y' },
+  });
+  assert.equal(sentByMember.direction, 'out');
   const trashRefused = await request(`/mail/applications/${application.id}/threads/trash`, {
     method: 'POST', token: w.memberToken, body: { threadIds: [threadId] },
   });
@@ -572,6 +607,15 @@ test('J4 transfer: manual transfer creates records with source mail; failure + r
   assert.ok(recordId);
   const [event] = await sql('SELECT source FROM record_events WHERE record_id = $1', [recordId]);
   assert.equal(event.source, 'mail');
+  // P3-1: the transferred sender value is the bare lowercased address
+  // (brief 2.5 frozen table), not "Name <address>".
+  const [recordRow] = await sql('SELECT data FROM records WHERE id = $1', [recordId]);
+  assert.equal(recordRow.data[from.fieldId], 'alice@example.test');
+  // P2-5: the created record's URL is written back into the thread memo.
+  const threadAfter = await expectRequest(200,
+    `/mail/applications/${application.id}/threads/${w.helloThread.id}`, { token: w.adminToken });
+  assert.ok(threadAfter.memo.includes(`#/records/${app.id}/${recordId}`),
+    `memo carries the record URL: ${threadAfter.memo}`);
   const recordMail = await expectRequest(200, `/records/${recordId}/mail?appId=${app.id}`, { token: w.adminToken });
   assert.equal(recordMail.items.length, 1);
   assert.equal(recordMail.items[0].subject, 'Hello');
@@ -712,7 +756,12 @@ test('J4 extras: third consecutive pull failure notifies admins (C2)', async () 
 });
 
 test('J4 extras: auto transfer at pull time + trash purge (C9/C13)', async () => {
-  const w = await buildWorld();
+  // Fresh tenant: the shared world already holds five applications and
+  // the per-tenant cap (P2-1) refuses a sixth.
+  const shared = await buildWorld();
+  const admin = await provision({ isAdmin: true, canCreateApps: true });
+  const w = { ...shared, admin, adminToken: await login(admin) };
+  await openGate(w);
   const app = await createApp(w.adminToken, 'autoinbox');
   const subject = await addField(w.adminToken, app.id, 'subject', 'text');
   await publish(w.adminToken, app.id);
@@ -757,4 +806,343 @@ test('J4 extras: auto transfer at pull time + trash purge (C9/C13)', async () =>
     const res = await request(`/mail/applications/${application.id}/threads/${victim.id}`, { token: w.adminToken });
     return res.status === 404;
   }, 'trash purge');
+});
+
+// ---------------------------------------------------------------------------
+// Rework batch (2026-12-14): review P2-1..P2-9 and P3-1, item by item.
+// ---------------------------------------------------------------------------
+
+test('J4 rework: count caps enforced at the service and DB layers (P2-1)', async () => {
+  const shared = await buildWorld();
+  const admin = await provision({ isAdmin: true, canCreateApps: true });
+  const w = { ...shared, admin, adminToken: await login(admin) };
+  await openGate(w);
+  let first;
+  for (let i = 0; i < 5; i += 1) {
+    const created = await makeApplication(w, `上限アプリ${i}`);
+    if (!first) first = created;
+  }
+  const sixthApp = await request('/mail/applications', {
+    method: 'POST', token: w.adminToken,
+    body: { name: '上限アプリ6', description: '', customStatuses: [], htmlAllowed: true, attachmentsAllowed: true, keepAttachments: true },
+  });
+  assert.equal(sixthApp.status, 400);
+  assert.equal(sixthApp.body.code, 'mail_application_limit');
+  for (let i = 0; i < 5; i += 1) await makeAccount(w, first.id);
+  const sixthAccount = await request(`/mail/applications/${first.id}/accounts`, {
+    method: 'POST', token: w.adminToken,
+    body: {
+      address: 'sixth@example.test', displayName: 'Sixth',
+      imapHost: '127.0.0.1', imapPort: w.imap.port, imapEncryption: 'plain', imapAuthUser: 'sixth@example.test',
+      smtpHost: '127.0.0.1', smtpPort: w.smtp.port, smtpEncryption: 'plain', smtpAuthUser: 'sixth@example.test',
+      imapPassword: PASSWORD,
+    },
+  });
+  assert.equal(sixthAccount.status, 400);
+  assert.equal(sixthAccount.body.code, 'mail_account_limit');
+  for (let i = 0; i < 20; i += 1) {
+    await expectRequest(201, `/mail/applications/${first.id}/item-defs`, {
+      method: 'POST', token: w.adminToken, body: { name: `項目${i}`, type: 'text' },
+    });
+  }
+  const item21 = await request(`/mail/applications/${first.id}/item-defs`, {
+    method: 'POST', token: w.adminToken, body: { name: '項目21', type: 'text' },
+  });
+  assert.equal(item21.status, 400);
+  assert.equal(item21.body.code, 'mail_item_def_limit');
+  // DB layer: a direct insert past the cap is rejected by the trigger,
+  // whose message is exactly the stable code.
+  await assert.rejects(sql(
+    "INSERT INTO mail_applications (tenant_id, name, created_by) VALUES ($1, 'direct', $2)",
+    [admin.tenantId, admin.userId]), /mail_application_limit/);
+});
+
+test('J4 rework: connection probes categorize failures, never raw text (P2-3)', async () => {
+  const w = await buildWorld();
+  const application = w.application;
+  const badAuth = await makeAccount(w, application.id, { imapPassword: 'wrong-password' });
+  const imapFail = await request(`/mail/applications/${application.id}/accounts/${badAuth.id}/test-imap`, {
+    method: 'POST', token: w.adminToken,
+  });
+  assert.equal(imapFail.status, 400);
+  assert.equal(imapFail.body.code, 'mail_connection_failed');
+  assert.equal(imapFail.body.probe, 'imap');
+  assert.equal(imapFail.body.category, 'auth');
+  assert.equal(imapFail.body.message, '認証に失敗しました');
+  assert.ok(!JSON.stringify(imapFail.body).includes('AUTHENTICATIONFAILED'),
+    'raw server text never leaks into the failure body');
+  const dead = await makeAccount(w, application.id, { imapPort: 1, smtpPort: 1 });
+  const imapDead = await request(`/mail/applications/${application.id}/accounts/${dead.id}/test-imap`, {
+    method: 'POST', token: w.adminToken,
+  });
+  assert.equal(imapDead.body.code, 'mail_connection_failed');
+  assert.equal(imapDead.body.category, 'connection');
+  const smtpDead = await request(`/mail/applications/${application.id}/accounts/${dead.id}/test-smtp`, {
+    method: 'POST', token: w.adminToken,
+  });
+  assert.equal(smtpDead.body.code, 'mail_connection_failed');
+  assert.equal(smtpDead.body.probe, 'smtp');
+  assert.equal(smtpDead.body.category, 'connection');
+});
+
+test('J4 rework: one pull cycle caps at 200, the next resumes by UID (P2-2)', async () => {
+  const shared = await buildWorld();
+  const admin = await provision({ isAdmin: true, canCreateApps: true });
+  const w = { ...shared, admin, adminToken: await login(admin) };
+  await openGate(w);
+  const many = [];
+  for (let i = 1; i <= 205; i += 1) {
+    many.push(mime({
+      from: 'Bulk <bulk@example.test>', to: 'support@example.test',
+      subject: `Bulk ${i}`, messageId: `<bulk-${i}@test>`, body: `bulk body ${i}`,
+    }));
+  }
+  const bulkImap = await startImapStub(many, PASSWORD);
+  try {
+    const application = await makeApplication(w, '大量取込用');
+    const account = await expectRequest(201, `/mail/applications/${application.id}/accounts`, {
+      method: 'POST', token: w.adminToken,
+      body: {
+        address: 'support@example.test', displayName: 'Support',
+        imapHost: '127.0.0.1', imapPort: bulkImap.port, imapEncryption: 'plain', imapAuthUser: 'support@example.test',
+        smtpHost: '127.0.0.1', smtpPort: w.smtp.port, smtpEncryption: 'plain', smtpAuthUser: 'support@example.test',
+        imapPassword: PASSWORD,
+      },
+    });
+    const countFor = async () => {
+      const [row] = await sql('SELECT count(*)::int AS n FROM mail_messages WHERE account_id = $1', [account.id]);
+      return row.n;
+    };
+    const lastUid = async () => {
+      const [row] = await sql('SELECT last_uid FROM mail_accounts WHERE id = $1', [account.id]);
+      return Number(row.last_uid);
+    };
+    await runWorkerUntil(async () => (await countFor()) === 200, 'first cycle stops at 200');
+    assert.equal(await lastUid(), 200, 'cursor advanced exactly over the stored 200');
+    // Rewind the five-minute pull gate so the next worker run is a new cycle.
+    await sql('UPDATE mail_accounts SET last_pull_at = NULL WHERE id = $1', [account.id]);
+    await runWorkerUntil(async () => (await countFor()) === 205, 'second cycle resumes');
+    assert.equal(await lastUid(), 205, 'remaining five arrived, none lost or duplicated');
+  } finally {
+    bulkImap.server.close();
+  }
+});
+
+test('J4 rework: thread list filters cover every brief dimension (P2-8)', async () => {
+  const w = await buildWorld();
+  const application = w.application;
+  const threadId = w.helloThread.id;
+  const itemDef = await expectRequest(201, `/mail/applications/${application.id}/item-defs`, {
+    method: 'POST', token: w.adminToken, body: { name: '種別', type: 'text' },
+  });
+  await expectRequest(200, `/mail/applications/${application.id}/threads/${threadId}`, {
+    method: 'PATCH', token: w.adminToken,
+    body: {
+      assigneeUserId: w.member.userId, confirmerUserId: w.outsider.userId,
+      urgency: 2, itemValues: { [itemDef.id]: 'special' },
+    },
+  });
+  const list = async (qs) => {
+    const { threads } = await expectRequest(200,
+      `/mail/applications/${application.id}/threads?${qs}`, { token: w.adminToken });
+    return threads.map((thread) => thread.id);
+  };
+  assert.ok((await list(`assigneeUserId=${w.member.userId}`)).includes(threadId), 'assignee match');
+  assert.ok(!(await list(`assigneeUserId=${w.outsider.userId}`)).includes(threadId), 'assignee mismatch');
+  assert.ok((await list(`confirmerUserId=${w.outsider.userId}`)).includes(threadId), 'confirmer match');
+  assert.ok(!(await list(`confirmerUserId=${w.member.userId}`)).includes(threadId), 'confirmer mismatch');
+  assert.ok((await list('urgency=2')).includes(threadId), 'urgency match');
+  assert.ok(!(await list('urgency=3')).includes(threadId), 'urgency mismatch');
+  assert.ok((await list(`itemDefId=${itemDef.id}&itemValue=special`)).includes(threadId), 'item value match');
+  assert.ok(!(await list(`itemDefId=${itemDef.id}&itemValue=other`)).includes(threadId), 'item value mismatch');
+  assert.ok((await list('from=2000-01-01&to=2999-01-01')).includes(threadId), 'period contains');
+  assert.ok(!(await list('from=2999-01-01')).includes(threadId), 'period excludes');
+  assert.ok((await list('body=first%20body')).includes(threadId), 'body text match');
+  assert.ok(!(await list('body=no-such-text-xyz')).includes(threadId), 'body text mismatch');
+});
+
+test('J4 rework: audit covers the API-side section 7 surface (P2-6)', async () => {
+  const shared = await buildWorld();
+  const admin = await provision({ isAdmin: true, canCreateApps: true });
+  const member = await provision({ tenantId: admin.tenantId });
+  const w = { ...shared, admin, adminToken: await login(admin) };
+  await openGate(w);
+  const application = await makeApplication(w, '監査用');
+  const account = await makeAccount(w, application.id);
+  const folder = await expectRequest(201, `/mail/applications/${application.id}/folders`, {
+    method: 'POST', token: w.adminToken, body: { name: '監査フォルダ' },
+  });
+  await expectRequest(200, `/mail/applications/${application.id}/folders/${folder.id}`, {
+    method: 'PUT', token: w.adminToken, body: { name: '監査フォルダ改' },
+  });
+  await expectRequest(200, `/mail/applications/${application.id}/folders/${folder.id}`, {
+    method: 'DELETE', token: w.adminToken,
+  });
+  const ruleBody = (value) => ({
+    conditions: { match: 'all', clauses: [{ field: 'subject', op: 'contains', value }] },
+    actions: {}, enabled: true,
+  });
+  const rule = await expectRequest(201, `/mail/applications/${application.id}/sort-rules`, {
+    method: 'POST', token: w.adminToken, body: ruleBody('x'),
+  });
+  await expectRequest(200, `/mail/applications/${application.id}/sort-rules/${rule.id}`, {
+    method: 'PUT', token: w.adminToken, body: ruleBody('y'),
+  });
+  await expectRequest(200, `/mail/applications/${application.id}/sort-rules/${rule.id}`, {
+    method: 'DELETE', token: w.adminToken,
+  });
+  const app = await createApp(w.adminToken, 'audit-target');
+  const subject = await addField(w.adminToken, app.id, 'subject', 'text');
+  await publish(w.adminToken, app.id);
+  const configBody = {
+    targets: [{ appId: app.id, fieldMapping: [{ source: 'subject', targetFieldId: subject.fieldId }] }],
+    conditions: { groups: [{ match: 'all', clauses: [{ field: 'subject', op: 'contains', value: 'Hello' }] }] },
+    enabled: true,
+  };
+  const config = await expectRequest(201, `/mail/applications/${application.id}/transfer-configs`, {
+    method: 'POST', token: w.adminToken, body: configBody,
+  });
+  await expectRequest(200, `/mail/applications/${application.id}/transfer-configs/${config.id}`, {
+    method: 'PUT', token: w.adminToken, body: { ...configBody, enabled: false },
+  });
+  await expectRequest(200, `/mail/applications/${application.id}/transfer-configs/${config.id}`, {
+    method: 'DELETE', token: w.adminToken,
+  });
+  const draft = await expectRequest(201, `/mail/applications/${application.id}/drafts`, {
+    method: 'POST', token: w.adminToken,
+    body: { accountId: account.id, to: [{ address: 'a@example.test' }], subject: 'audit draft', bodyText: 'body' },
+  });
+  // A draft update replaces the row, so the update answers the new id.
+  const updatedDraft = await expectRequest(200, `/mail/applications/${application.id}/drafts/${draft.id}`, {
+    method: 'PUT', token: w.adminToken,
+    body: { accountId: account.id, to: [{ address: 'a@example.test' }], subject: 'audit draft 2', bodyText: 'body2' },
+  });
+  await expectRequest(200, `/mail/applications/${application.id}/drafts/${updatedDraft.id}`, {
+    method: 'DELETE', token: w.adminToken,
+  });
+  const granted = await grant(w, application.id, member.userId, 1);
+  await expectRequest(200, `/mail/applications/${application.id}/grants/${granted.id}`, {
+    method: 'DELETE', token: w.adminToken,
+  });
+  // Thread-side: pull the stub mail in, then view / export / restore.
+  await runWorkerUntil(async () => {
+    const rows = await sql('SELECT count(*)::int AS n FROM mail_messages WHERE tenant_id = $1 AND account_id = $2',
+      [admin.tenantId, account.id]);
+    return rows[0].n >= 4;
+  }, 'audit tenant pull');
+  const folders = await foldersOf(w, application.id);
+  const inbox = folders.find((entry) => entry.systemKey === 'inbox');
+  const { threads } = await expectRequest(200,
+    `/mail/applications/${application.id}/threads?folderId=${inbox.id}`, { token: w.adminToken });
+  assert.ok(threads.length >= 1);
+  const thread = threads[0];
+  await expectRequest(200, `/mail/applications/${application.id}/threads/${thread.id}`, { token: w.adminToken });
+  const exported = await fetch(`${process.env.TEST_API_URL}/mail/applications/${application.id}/export.csv`, {
+    headers: { Authorization: `Bearer ${w.adminToken}`, 'x-forwarded-for': '127.0.0.1' },
+  });
+  assert.equal(exported.status, 200);
+  assert.ok((await exported.text()).startsWith('subject,'), 'CSV export streams');
+  await expectRequest(201, `/mail/applications/${application.id}/threads/trash`, {
+    method: 'POST', token: w.adminToken, body: { threadIds: [thread.id] },
+  });
+  await expectRequest(201, `/mail/applications/${application.id}/threads/restore`, {
+    method: 'POST', token: w.adminToken, body: { threadIds: [thread.id] },
+  });
+  const audits = await sql(
+    "SELECT DISTINCT action FROM tenant_audit_events WHERE tenant_id = $1 AND action LIKE 'mail.%'",
+    [admin.tenantId]);
+  const actions = new Set(audits.map((row) => row.action));
+  for (const expected of [
+    'mail.folder.created', 'mail.folder.renamed', 'mail.folder.deleted',
+    'mail.sort_rule.created', 'mail.sort_rule.updated', 'mail.sort_rule.deleted',
+    'mail.transfer_config.created', 'mail.transfer_config.updated', 'mail.transfer_config.deleted',
+    'mail.draft.created', 'mail.draft.updated', 'mail.draft.deleted',
+    'mail.grant.deleted', 'mail.thread.viewed', 'mail.thread.exported', 'mail.thread.restored',
+  ]) {
+    assert.ok(actions.has(expected), `audit action present: ${expected}`);
+  }
+});
+
+test('J4 rework: worker-side audit, purge audit, new-arrival notices (P2-6/P2-9)', async () => {
+  const shared = await buildWorld();
+  const admin = await provision({ isAdmin: true, canCreateApps: true });
+  const member = await provision({ tenantId: admin.tenantId });
+  const w = { ...shared, admin, adminToken: await login(admin) };
+  await openGate(w);
+  const application = await makeApplication(w, '通知用');
+  await grant(w, application.id, member.userId, 1);
+  await expectRequest(201, `/mail/applications/${application.id}/sort-rules`, {
+    method: 'POST', token: w.adminToken,
+    body: {
+      conditions: { match: 'all', clauses: [{ field: 'from', op: 'contains', value: 'boss@example.test' }] },
+      actions: { status: 'in_progress' }, enabled: true,
+    },
+  });
+  const app = await createApp(w.adminToken, 'notify-target');
+  const subject = await addField(w.adminToken, app.id, 'subject', 'text');
+  await publish(w.adminToken, app.id);
+  await expectRequest(201, `/mail/applications/${application.id}/transfer-configs`, {
+    method: 'POST', token: w.adminToken,
+    body: {
+      targets: [{ appId: app.id, fieldMapping: [{ source: 'subject', targetFieldId: subject.fieldId }] }],
+      conditions: { groups: [{ match: 'all', clauses: [{ field: 'subject', op: 'contains', value: 'Hello' }] }] },
+      enabled: true,
+    },
+  });
+  const account = await makeAccount(w, application.id);
+  await runWorkerUntil(async () => {
+    const rows = await sql('SELECT count(*)::int AS n FROM mail_messages WHERE tenant_id = $1 AND account_id = $2',
+      [admin.tenantId, account.id]);
+    return rows[0].n >= 4;
+  }, 'notify tenant pull');
+  const audits = await sql(
+    "SELECT DISTINCT action FROM tenant_audit_events WHERE tenant_id = $1 AND action LIKE 'mail.%'",
+    [admin.tenantId]);
+  const actions = new Set(audits.map((row) => row.action));
+  assert.ok(actions.has('mail.sort.applied'), 'automatic sort execution audited');
+  assert.ok(actions.has('mail.transfer.executed'), 'automatic transfer execution audited');
+  const notices = await sql(
+    "SELECT user_id FROM notifications WHERE tenant_id = $1 AND source_type = 'MAIL' AND event_type = 'MAIL_NEW_MAIL'",
+    [admin.tenantId]);
+  assert.ok(notices.some((row) => row.user_id === admin.userId), 'admin notified of new mail');
+  assert.ok(notices.some((row) => row.user_id === member.userId), 'viewing member notified of new mail');
+  // Purge: trash a thread, age it past retention, and let the worker
+  // remove it -- the purge itself lands in the audit trail.
+  const folders = await foldersOf(w, application.id);
+  const inbox = folders.find((entry) => entry.systemKey === 'inbox');
+  const { threads } = await expectRequest(200,
+    `/mail/applications/${application.id}/threads?folderId=${inbox.id}`, { token: w.adminToken });
+  assert.ok(threads.length >= 1);
+  const victim = threads[0];
+  await expectRequest(201, `/mail/applications/${application.id}/threads/trash`, {
+    method: 'POST', token: w.adminToken, body: { threadIds: [victim.id] },
+  });
+  await sql("UPDATE mail_threads SET updated_at = now() - interval '40 days' WHERE id = $1", [victim.id]);
+  await runWorkerUntil(async () => {
+    const res = await request(`/mail/applications/${application.id}/threads/${victim.id}`, { token: w.adminToken });
+    return res.status === 404;
+  }, 'purge removes the thread');
+  const purged = await sql(
+    "SELECT count(*)::int AS n FROM tenant_audit_events WHERE tenant_id = $1 AND action = 'mail.thread.purged'",
+    [admin.tenantId]);
+  assert.ok(purged[0].n >= 1, 'purge audited');
+});
+
+test('J4 rework: record mail surface links threads by address value (P2-7)', async () => {
+  const w = await buildWorld();
+  const app = await createApp(w.adminToken, 'history');
+  const email = await addField(w.adminToken, app.id, 'contact', 'email');
+  await publish(w.adminToken, app.id);
+  const record = await expectRequest(201, `/apps/${app.id}/records`, {
+    method: 'POST', token: w.adminToken, body: { data: { [email.fieldId]: 'Alice@Example.Test' } },
+  });
+  const result = await expectRequest(200, `/records/${record.id}/mail?appId=${app.id}`, { token: w.adminToken });
+  assert.deepEqual(result.emailAddresses, ['alice@example.test']);
+  const thread = result.threads.find((entry) => entry.threadId === w.helloThread.id);
+  assert.ok(thread, 'the hello thread is linked through the record address');
+  assert.ok(thread.messages.some((message) => message.matched && message.subject === 'Hello'),
+    'the touching message is marked');
+  assert.ok(thread.messages.some((message) => !message.matched),
+    'the thread tree carries the non-touching messages too');
+  assert.deepEqual(result.items, []);
 });

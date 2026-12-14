@@ -55,6 +55,40 @@ export const MAIL_LEVEL = { view: 1, edit: 2, delete: 4, send: 8 } as const;
 export const BUILTIN_STATUSES = ['unprocessed', 'in_progress', 'waiting', 'completed'] as const;
 const MAX_CSV_ROWS = 10_000;
 const MAX_PULL_MESSAGE_BYTES = 100 * 1024 * 1024;
+// Brief 2.1 / 2.3 frozen caps (P2-1): enforced twice -- a service-side
+// count check (stable error code, friendly message) and a database
+// trigger from migration 0121 as the race backstop. The trigger raises
+// an exception whose message is exactly the same code, mapped back to
+// the stable shape by asMailLimitError below.
+export const MAIL_APPLICATION_LIMIT = 5;
+export const MAIL_ACCOUNT_LIMIT = 5;
+export const MAIL_ITEM_DEF_LIMIT = 20;
+const MAIL_LIMIT_CODES = ['mail_application_limit', 'mail_account_limit', 'mail_item_def_limit'] as const;
+type MailLimitCode = (typeof MAIL_LIMIT_CODES)[number];
+const MAIL_LIMIT_MESSAGES: Record<MailLimitCode, string> = {
+  mail_application_limit: `メールアプリの上限（${MAIL_APPLICATION_LIMIT}件）に達しています`,
+  mail_account_limit: `メールアカウントの上限（${MAIL_ACCOUNT_LIMIT}件）に達しています`,
+  mail_item_def_limit: `メール項目の上限（${MAIL_ITEM_DEF_LIMIT}件）に達しています`,
+};
+
+function mailLimitError(code: MailLimitCode): BadRequestException {
+  return new BadRequestException({ code, message: MAIL_LIMIT_MESSAGES[code] });
+}
+
+/** Map a 0121 trigger rejection (however deeply drizzle wrapped it)
+ * back to the stable limit error; anything else passes through. */
+function asMailLimitError(error: unknown): BadRequestException | null {
+  let text = '';
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current; depth += 1) {
+    if (current instanceof Error) {
+      text += ` ${current.message}`;
+      current = (current as { cause?: unknown }).cause;
+    } else { text += ` ${String(current)}`; break; }
+  }
+  for (const code of MAIL_LIMIT_CODES) if (text.includes(code)) return mailLimitError(code);
+  return null;
+}
 
 const id = identifier;
 const address = z.strictObject({ address: z.string().min(3).max(320), name: z.string().max(200).optional() });
@@ -161,6 +195,13 @@ const manualTransferInput = z.strictObject({
 });
 const threadListQuery = z.strictObject({
   folderId: id.optional(), accountId: id.optional(), status: z.string().max(60).optional(),
+  // Brief 2.3 filter dimensions (P2-8): assignee / confirmer / urgency /
+  // mail item value / period (on last activity) / message body text.
+  assigneeUserId: id.optional(), confirmerUserId: id.optional(),
+  urgency: z.coerce.number().int().min(1).max(3).optional(),
+  itemDefId: id.optional(), itemValue: z.string().max(200).optional(),
+  from: z.string().max(40).optional(), to: z.string().max(40).optional(),
+  body: z.string().max(200).optional(),
   q: z.string().max(200).optional(), limit: z.coerce.number().int().min(1).max(200).default(50),
   after: id.optional(),
 });
@@ -258,12 +299,27 @@ export const mailSharingHttp = {
   transferLogList: z.object({ logs: z.array(transferLogView) }),
   transferResult: z.object({ logs: z.array(transferLogView) }),
   signatureView: z.object({ body: z.string() }),
-  testView: z.object({ ok: z.literal(true), server: z.string() }),
+  testView: z.object({ ok: z.literal(true), probe: z.enum(['imap', 'smtp']), server: z.string() }),
   addressBookList: z.object({ entries: z.array(z.object({ name: z.string(), email: z.string() })) }),
-  recordMailList: z.object({ items: z.array(z.object({
-    messageId: id, threadId: id, applicationId: id, subject: z.string(),
-    from: address, receivedAt: z.string().nullable(), transferredAt: z.string(),
-  })) }),
+  recordMailList: z.object({
+    items: z.array(z.object({
+      messageId: id, threadId: id, applicationId: id, subject: z.string(),
+      from: address, receivedAt: z.string().nullable(), transferredAt: z.string(),
+    })),
+    // Brief 2.6 (P2-7): the record's own mail-address field values, the
+    // threads whose messages touch any of them (full message list per
+    // thread = the thread tree; `matched` marks the touching messages)
+    // and the transferred list above.
+    emailAddresses: z.array(z.string()),
+    threads: z.array(z.object({
+      threadId: id, applicationId: id, subject: z.string(), status: z.string(),
+      messages: z.array(z.object({
+        messageId: id, direction: z.enum(['in', 'out', 'draft']),
+        from: address, to: z.array(address), cc: z.array(address), subject: z.string(),
+        receivedAt: z.string().nullable(), sentAt: z.string().nullable(), matched: z.boolean(),
+      })),
+    })),
+  }),
 };
 
 // ---------------------------------------------------------------------------
@@ -338,7 +394,12 @@ export class MailSharingService {
   private async run<T>(context: TenantContext, action: (tx: Tx) => Promise<T>): Promise<T> {
     return withTenantTransaction(context, async (tx) => {
       if (!await this.gates.isUsable(tx, context, MAIL_GATE)) throw new NotFoundException();
-      return action(tx);
+      try {
+        return await action(tx);
+      } catch (error) {
+        // A 0121 cap trigger rejection surfaces with the stable code.
+        throw asMailLimitError(error) ?? error;
+      }
     });
   }
 
@@ -389,6 +450,21 @@ export class MailSharingService {
     return me;
   }
 
+  /**
+   * Send gate under the brief section 6 inclusion model (P2-4): send
+   * presupposes view + edit. Grants are normalized at set time, so this
+   * only bites for rows written before the normalization existed.
+   */
+  private async requireSend(tx: Tx, context: TenantContext, applicationId: string) {
+    const result = await this.requireLevel(tx, context, applicationId, MAIL_LEVEL.send);
+    if ((result.level & (MAIL_LEVEL.view | MAIL_LEVEL.edit)) !== (MAIL_LEVEL.view | MAIL_LEVEL.edit)) {
+      throw new BadRequestException({
+        code: 'mail_level_required', message: '送信には閲覧と編集の権限も必要です',
+      });
+    }
+    return result;
+  }
+
   private applicationView(row: typeof mailApplications.$inferSelect, level: number) {
     return {
       id: row.id, name: row.name, description: row.description, sort: row.sort,
@@ -431,6 +507,11 @@ export class MailSharingService {
     const input = parseInput(applicationInput, body);
     return this.run(context, async (tx) => {
       await this.requireAdmin(tx, context);
+      // P2-1: mail applications are capped at 5 per tenant (brief 2.1);
+      // the 0121 trigger is the database-side backstop for races.
+      const [{ count }] = await tx.select({ count: sql<number>`count(*)::int` })
+        .from(mailApplications).where(eq(mailApplications.tenantId, context.tenantId));
+      if (count >= MAIL_APPLICATION_LIMIT) throw mailLimitError('mail_application_limit');
       const [row] = await tx.insert(mailApplications).values({
         tenantId: context.tenantId, name: input.name, description: input.description,
         customStatuses: input.customStatuses, htmlAllowed: input.htmlAllowed,
@@ -502,6 +583,11 @@ export class MailSharingService {
     const imapPassword = input.imapPassword;
     return this.run(context, async (tx) => {
       await this.requireLevel(tx, context, applicationId, MAIL_LEVEL.edit);
+      // P2-1: mail accounts are capped at 5 per application (brief 2.1).
+      const [{ count }] = await tx.select({ count: sql<number>`count(*)::int` })
+        .from(mailAccounts).where(and(eq(mailAccounts.tenantId, context.tenantId),
+          eq(mailAccounts.applicationId, applicationId)));
+      if (count >= MAIL_ACCOUNT_LIMIT) throw mailLimitError('mail_account_limit');
       const [row] = await tx.insert(mailAccounts).values({
         tenantId: context.tenantId, applicationId, address: input.address, displayName: input.displayName,
         imapHost: input.imapHost, imapPort: input.imapPort, imapEncryption: input.imapEncryption,
@@ -551,8 +637,15 @@ export class MailSharingService {
     });
   }
 
-  /** Connection test: IMAP login (+ SMTP verify when possible). */
-  async testAccount(context: TenantContext, applicationId: string, accountId: string) {
+  /**
+   * Connection tests (brief 2.1, P2-3): the receive (IMAP) and send
+   * (SMTP) probes are SEPARATE endpoints. A failure answers the stable
+   * code `mail_connection_failed` plus a structured `category`
+   * (auth / connection / tls / other) and a fixed per-category message
+   * -- the raw server response and stack are never returned.
+   */
+  async testAccountConnection(context: TenantContext, applicationId: string, accountId: string,
+    probe: 'imap' | 'smtp') {
     const account = await this.run(context, async (tx) => {
       await this.requireLevel(tx, context, applicationId, MAIL_LEVEL.view);
       const [row] = await tx.select().from(mailAccounts).where(and(
@@ -561,22 +654,38 @@ export class MailSharingService {
       if (!row) throw new NotFoundException();
       return row;
     });
-    const { testImapConnection } = await import('./mail-pull.js');
+    const { testImapConnection, classifyMailPullError } = await import('./mail-pull.js');
+    const categoryMessages = {
+      auth: '認証に失敗しました', connection: 'サーバーへ接続できませんでした',
+      tls: 'TLS／証明書の検証に失敗しました', other: '接続テストに失敗しました',
+    } as const;
+    const fail = (error: unknown): never => {
+      const category = classifyMailPullError(error);
+      throw new BadRequestException({
+        code: 'mail_connection_failed', probe, category, message: categoryMessages[category],
+      });
+    };
+    if (probe === 'imap') {
+      try {
+        await testImapConnection(account);
+      } catch (error) {
+        fail(error);
+      }
+      return { ok: true as const, probe, server: `${account.imapHost}:${account.imapPort}` };
+    }
     const transport = tenantSmtpTransport({
       fromAddress: account.address, host: account.smtpHost, port: account.smtpPort,
       encryption: account.smtpEncryption, authEnabled: true, authUser: account.smtpAuthUser,
       password: decryptWebhookSecret(account.smtpCredentialCipher ?? account.imapCredentialCipher),
     });
     try {
-      await testImapConnection(account);
       await transport.verify();
     } catch (error) {
-      const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
-      throw new BadRequestException({ code: 'mail_connection_failed', message });
+      fail(error);
     } finally {
       transport.close();
     }
-    return { ok: true as const, server: `${account.imapHost}:${account.imapPort}` };
+    return { ok: true as const, probe, server: `${account.smtpHost}:${account.smtpPort}` };
   }
 
   // -- folders ----------------------------------------------------------------
@@ -611,6 +720,7 @@ export class MailSharingService {
       const [row] = await tx.insert(mailFolders).values({
         tenantId: context.tenantId, applicationId, kind: 'custom', systemKey: null, name: input.name, sort: 100,
       }).returning();
+      await writeTenantAudit(tx, context, 'mail.folder.created', 'mail_folder', row.id, { name: row.name });
       return { id: row.id, applicationId: row.applicationId, kind: row.kind, systemKey: row.systemKey, name: row.name, sort: row.sort, threadCount: 0 };
     });
   }
@@ -623,6 +733,7 @@ export class MailSharingService {
         .where(and(eq(mailFolders.tenantId, context.tenantId), eq(mailFolders.applicationId, applicationId),
           eq(mailFolders.id, folderId))).returning();
       if (!row) throw new NotFoundException();
+      await writeTenantAudit(tx, context, 'mail.folder.renamed', 'mail_folder', folderId, { name: row.name });
       return { id: row.id, applicationId: row.applicationId, kind: row.kind, systemKey: row.systemKey, name: row.name, sort: row.sort, threadCount: 0 };
     });
   }
@@ -641,6 +752,7 @@ export class MailSharingService {
       await tx.update(mailThreads).set({ folderId: inbox.id, updatedAt: new Date().toISOString() })
         .where(and(eq(mailThreads.tenantId, context.tenantId), eq(mailThreads.folderId, folderId)));
       await tx.delete(mailFolders).where(eq(mailFolders.id, folderId));
+      await writeTenantAudit(tx, context, 'mail.folder.deleted', 'mail_folder', folderId, { name: folder.name });
       return { ok: true as const };
     });
   }
@@ -672,6 +784,12 @@ export class MailSharingService {
     const input = parseInput(itemDefInput, body);
     return this.run(context, async (tx) => {
       await this.requireLevel(tx, context, applicationId, MAIL_LEVEL.edit);
+      // P2-1: mail item definitions are capped at 20 per application
+      // (brief 2.3 / U-J4-02).
+      const [{ count }] = await tx.select({ count: sql<number>`count(*)::int` })
+        .from(mailItemDefs).where(and(eq(mailItemDefs.tenantId, context.tenantId),
+          eq(mailItemDefs.applicationId, applicationId)));
+      if (count >= MAIL_ITEM_DEF_LIMIT) throw mailLimitError('mail_item_def_limit');
       const [row] = await tx.insert(mailItemDefs).values({
         tenantId: context.tenantId, applicationId, name: input.name, type: input.type,
         options: input.type === 'choice' ? input.options : [], sort: 0,
@@ -781,6 +899,8 @@ export class MailSharingService {
         tenantId: context.tenantId, applicationId, conditions: input.conditions,
         actions: actions as MailSortActions, enabled: input.enabled, createdBy: context.userId,
       }).returning();
+      await writeTenantAudit(tx, context, 'mail.sort_rule.created', 'mail_sort_rule', row.id,
+        { enabled: row.enabled });
       return { id: row.id, applicationId: row.applicationId, conditions: row.conditions, actions: row.actions, enabled: row.enabled, sort: row.sort, createdBy: row.createdBy };
     });
   }
@@ -796,6 +916,8 @@ export class MailSharingService {
       }).where(and(eq(mailSortRules.tenantId, context.tenantId),
         eq(mailSortRules.applicationId, applicationId), eq(mailSortRules.id, ruleId))).returning();
       if (!row) throw new NotFoundException();
+      await writeTenantAudit(tx, context, 'mail.sort_rule.updated', 'mail_sort_rule', ruleId,
+        { enabled: row.enabled });
       return { id: row.id, applicationId: row.applicationId, conditions: row.conditions, actions: row.actions, enabled: row.enabled, sort: row.sort, createdBy: row.createdBy };
     });
   }
@@ -807,6 +929,7 @@ export class MailSharingService {
         eq(mailSortRules.tenantId, context.tenantId), eq(mailSortRules.applicationId, applicationId),
         eq(mailSortRules.id, ruleId))).returning({ id: mailSortRules.id });
       if (!deleted.length) throw new NotFoundException();
+      await writeTenantAudit(tx, context, 'mail.sort_rule.deleted', 'mail_sort_rule', ruleId, {});
       return { ok: true as const };
     });
   }
@@ -829,6 +952,20 @@ export class MailSharingService {
 
   async upsertGrant(context: TenantContext, applicationId: string, body: unknown) {
     const input = parseInput(grantInput, body);
+    // Brief section 6 inclusion model (P2-4): edit/delete presuppose
+    // view, send presupposes view + edit. An inconsistent grant is a
+    // setting-time error, never silently stored.
+    const has = (bit: number) => (input.level & bit) !== 0;
+    if ((has(MAIL_LEVEL.edit) || has(MAIL_LEVEL.delete)) && !has(MAIL_LEVEL.view)) {
+      throw new BadRequestException({
+        code: 'mail_grant_inconsistent', message: '編集・削除の付与には閲覧が必要です',
+      });
+    }
+    if (has(MAIL_LEVEL.send) && !(has(MAIL_LEVEL.view) && has(MAIL_LEVEL.edit))) {
+      throw new BadRequestException({
+        code: 'mail_grant_inconsistent', message: '送信の付与には閲覧と編集が必要です',
+      });
+    }
     return this.run(context, async (tx) => {
       await this.requireAdmin(tx, context);
       const [application] = await tx.select({ id: mailApplications.id }).from(mailApplications)
@@ -859,11 +996,14 @@ export class MailSharingService {
   async deleteGrant(context: TenantContext, applicationId: string, grantId: string) {
     return this.run(context, async (tx) => {
       await this.requireAdmin(tx, context);
-      const deleted = await tx.delete(mailApplicationGrants).where(and(
+      const [existing] = await tx.select().from(mailApplicationGrants).where(and(
         eq(mailApplicationGrants.tenantId, context.tenantId),
         eq(mailApplicationGrants.applicationId, applicationId),
-        eq(mailApplicationGrants.id, grantId))).returning({ id: mailApplicationGrants.id });
-      if (!deleted.length) throw new NotFoundException();
+        eq(mailApplicationGrants.id, grantId)));
+      if (!existing) throw new NotFoundException();
+      await tx.delete(mailApplicationGrants).where(eq(mailApplicationGrants.id, grantId));
+      await writeTenantAudit(tx, context, 'mail.grant.deleted', 'mail_application', applicationId,
+        { subjectType: existing.subjectType, subjectId: existing.subjectId, level: existing.level });
       return { ok: true as const };
     });
   }
@@ -965,20 +1105,51 @@ export class MailSharingService {
     return views;
   }
 
+  /** Shared filter conditions for the thread list and the CSV export
+   * (brief 2.3 dimensions, P2-8). */
+  private threadConditions(tx: Tx, tenantId: string, applicationId: string,
+    input: z.infer<typeof threadListQuery>) {
+    const conditions = [
+      eq(mailThreads.tenantId, tenantId), eq(mailThreads.applicationId, applicationId),
+    ];
+    if (input.folderId) conditions.push(eq(mailThreads.folderId, input.folderId));
+    if (input.accountId) conditions.push(eq(mailThreads.accountId, input.accountId));
+    if (input.status) conditions.push(eq(mailThreads.status, input.status));
+    if (input.assigneeUserId) conditions.push(eq(mailThreads.assigneeUserId, input.assigneeUserId));
+    if (input.confirmerUserId) conditions.push(eq(mailThreads.confirmerUserId, input.confirmerUserId));
+    if (input.urgency) conditions.push(eq(mailThreads.urgency, input.urgency));
+    if (input.itemDefId) {
+      if (input.itemValue !== undefined) {
+        // Item values are stored as a scalar (text) or an array
+        // (choice / member); both shapes match.
+        conditions.push(sql`(${mailThreads.itemValues} -> ${input.itemDefId}
+          @> ${JSON.stringify([input.itemValue])}::jsonb
+          OR ${mailThreads.itemValues} ->> ${input.itemDefId} = ${input.itemValue})`);
+      } else {
+        conditions.push(sql`${mailThreads.itemValues} ? ${input.itemDefId}`);
+      }
+    }
+    if (input.from) conditions.push(sql`${mailThreads.lastAt} >= ${input.from}::timestamptz`);
+    if (input.to) conditions.push(sql`${mailThreads.lastAt} <= ${input.to}::timestamptz`);
+    if (input.body) {
+      const needle = `%${input.body.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+      const matching = tx.select({ id: mailMessages.threadId }).from(mailMessages)
+        .where(and(eq(mailMessages.tenantId, tenantId),
+          sql`${mailMessages.bodyText} ILIKE ${needle}`));
+      conditions.push(inArray(mailThreads.id, matching));
+    }
+    if (input.q) {
+      const needle = `%${input.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+      conditions.push(sql`(${mailThreads.subject} ILIKE ${needle} OR ${mailThreads.memo} ILIKE ${needle})`);
+    }
+    return conditions;
+  }
+
   async listThreads(context: TenantContext, applicationId: string, query: unknown) {
     const input = parseInput(threadListQuery, query);
     return this.run(context, async (tx) => {
       await this.requireLevel(tx, context, applicationId, MAIL_LEVEL.view);
-      const conditions = [
-        eq(mailThreads.tenantId, context.tenantId), eq(mailThreads.applicationId, applicationId),
-      ];
-      if (input.folderId) conditions.push(eq(mailThreads.folderId, input.folderId));
-      if (input.accountId) conditions.push(eq(mailThreads.accountId, input.accountId));
-      if (input.status) conditions.push(eq(mailThreads.status, input.status));
-      if (input.q) {
-        const needle = `%${input.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
-        conditions.push(sql`(${mailThreads.subject} ILIKE ${needle} OR ${mailThreads.memo} ILIKE ${needle})`);
-      }
+      const conditions = this.threadConditions(tx, context.tenantId, applicationId, input);
       if (input.after) {
         const [anchor] = await tx.select({ lastAt: mailThreads.lastAt }).from(mailThreads)
           .where(and(eq(mailThreads.tenantId, context.tenantId), eq(mailThreads.id, input.after)));
@@ -1001,6 +1172,8 @@ export class MailSharingService {
       const messageRows = await tx.select().from(mailMessages)
         .where(and(eq(mailMessages.tenantId, context.tenantId), eq(mailMessages.threadId, threadId)))
         .orderBy(mailMessages.createdAt);
+      // Brief section 7: opening a thread detail is itself audited.
+      await writeTenantAudit(tx, context, 'mail.thread.viewed', 'mail_thread', threadId, {});
       return { ...this.threadView(thread), messages: await this.messageViews(tx, context.tenantId, messageRows) };
     });
   }
@@ -1130,9 +1303,11 @@ export class MailSharingService {
     return this.run(context, async (tx) => {
       await this.requireLevel(tx, context, applicationId, MAIL_LEVEL.edit);
       const inbox = await this.systemFolder(tx, context.tenantId, applicationId, 'inbox');
-      await tx.update(mailThreads).set({ folderId: inbox.id, updatedAt: new Date().toISOString() })
+      const rows = await tx.update(mailThreads).set({ folderId: inbox.id, updatedAt: new Date().toISOString() })
         .where(and(eq(mailThreads.tenantId, context.tenantId), eq(mailThreads.applicationId, applicationId),
-          inArray(mailThreads.id, input.threadIds)));
+          inArray(mailThreads.id, input.threadIds))).returning({ id: mailThreads.id });
+      await writeTenantAudit(tx, context, 'mail.thread.restored', 'mail_application', applicationId,
+        { count: rows.length });
       return { ok: true as const };
     });
   }
@@ -1208,9 +1383,12 @@ export class MailSharingService {
   async saveDraft(context: TenantContext, applicationId: string, body: unknown) {
     const input = parseInput(composeInput, body);
     return this.run(context, async (tx) => {
-      const { application } = await this.requireLevel(tx, context, applicationId, MAIL_LEVEL.send);
+      // Brief section 6 (P2-4): saving a draft is an EDIT act, not send.
+      const { application } = await this.requireLevel(tx, context, applicationId, MAIL_LEVEL.edit);
       const account = await this.loadAccount(tx, context.tenantId, applicationId, input.accountId);
       const message = await this.persistComposed(tx, context, application, account, input, 'draft', null);
+      await writeTenantAudit(tx, context, 'mail.draft.created', 'mail_message', message.id,
+        { accountId: account.id });
       const [view] = await this.messageViews(tx, context.tenantId, [message]);
       return view;
     });
@@ -1219,7 +1397,7 @@ export class MailSharingService {
   async updateDraft(context: TenantContext, applicationId: string, messageId: string, body: unknown) {
     const input = parseInput(composeInput, body);
     return this.run(context, async (tx) => {
-      const { application } = await this.requireLevel(tx, context, applicationId, MAIL_LEVEL.send);
+      const { application } = await this.requireLevel(tx, context, applicationId, MAIL_LEVEL.edit);
       const [existing] = await tx.select().from(mailMessages).where(and(
         eq(mailMessages.tenantId, context.tenantId), eq(mailMessages.id, messageId),
         eq(mailMessages.direction, 'draft')));
@@ -1240,6 +1418,8 @@ export class MailSharingService {
         .where(eq(mailThreads.id, thread.id));
       const message = await this.persistComposed(tx, context, application, account,
         { ...input, threadId: existing.threadId }, 'draft', null);
+      await writeTenantAudit(tx, context, 'mail.draft.updated', 'mail_message', message.id,
+        { accountId: account.id });
       const [view] = await this.messageViews(tx, context.tenantId, [message]);
       return view;
     });
@@ -1256,6 +1436,7 @@ export class MailSharingService {
         .where(and(eq(mailMessageFiles.tenantId, context.tenantId), eq(mailMessageFiles.messageId, messageId)));
       for (const file of files) await this.storage.remove(mailAttachmentKey(context.tenantId, applicationId, file.id));
       await tx.delete(mailMessages).where(eq(mailMessages.id, messageId));
+      await writeTenantAudit(tx, context, 'mail.draft.deleted', 'mail_message', messageId, {});
       return { ok: true as const };
     });
   }
@@ -1268,7 +1449,7 @@ export class MailSharingService {
   async sendMessage(context: TenantContext, applicationId: string, body: unknown) {
     const input = parseInput(composeInput, body);
     const prepared = await this.run(context, async (tx) => {
-      const { application } = await this.requireLevel(tx, context, applicationId, MAIL_LEVEL.send);
+      const { application } = await this.requireSend(tx, context, applicationId);
       const account = await this.loadAccount(tx, context.tenantId, applicationId, input.accountId);
       const attachments: { filename: string; content: Buffer; contentType: string }[] = [];
       if (input.attachmentFileIds.length) {
@@ -1319,7 +1500,7 @@ export class MailSharingService {
       transport.close();
     }
     return this.run(context, async (tx) => {
-      const { application } = await this.requireLevel(tx, context, applicationId, MAIL_LEVEL.send);
+      const { application } = await this.requireSend(tx, context, applicationId);
       const freshAccount = await this.loadAccount(tx, context.tenantId, applicationId, input.accountId);
       const message = await this.persistComposed(tx, context, application, freshAccount, input, 'out', messageId);
       await writeTenantAudit(tx, context, 'mail.message.sent', 'mail_message', message.id,
@@ -1334,7 +1515,7 @@ export class MailSharingService {
   async replyMessage(context: TenantContext, applicationId: string, messageId: string, body: unknown) {
     const input = parseInput(composeInput, body);
     return this.run(context, async (tx) => {
-      await this.requireLevel(tx, context, applicationId, MAIL_LEVEL.send);
+      await this.requireSend(tx, context, applicationId);
       const [original] = await tx.select().from(mailMessages).where(and(
         eq(mailMessages.tenantId, context.tenantId), eq(mailMessages.id, messageId)));
       if (!original) throw new NotFoundException();
@@ -1352,7 +1533,8 @@ export class MailSharingService {
   async stageAttachment(context: TenantContext, applicationId: string, messageId: string,
     name: string, contentType: string, data: Buffer) {
     return this.run(context, async (tx) => {
-      const { application } = await this.requireLevel(tx, context, applicationId, MAIL_LEVEL.send);
+      // Staging an attachment onto a draft is draft editing (edit).
+      const { application } = await this.requireLevel(tx, context, applicationId, MAIL_LEVEL.edit);
       if (!application.attachmentsAllowed) {
         throw new BadRequestException({ code: 'mail_attachments_disabled', message: 'このメールアプリでは添付ファイルが無効です' });
       }
@@ -1405,13 +1587,11 @@ export class MailSharingService {
     const input = parseInput(threadListQuery, query);
     return this.run(context, async (tx) => {
       await this.requireLevel(tx, context, applicationId, MAIL_LEVEL.view);
-      const conditions = [
-        eq(mailThreads.tenantId, context.tenantId), eq(mailThreads.applicationId, applicationId),
-      ];
-      if (input.folderId) conditions.push(eq(mailThreads.folderId, input.folderId));
-      if (input.status) conditions.push(eq(mailThreads.status, input.status));
+      const conditions = this.threadConditions(tx, context.tenantId, applicationId, input);
       const rows = await tx.select().from(mailThreads).where(and(...conditions))
         .orderBy(desc(mailThreads.lastAt), desc(mailThreads.id)).limit(MAX_CSV_ROWS);
+      await writeTenantAudit(tx, context, 'mail.thread.exported', 'mail_application', applicationId,
+        { count: rows.length });
       const defs = await tx.select().from(mailItemDefs)
         .where(and(eq(mailItemDefs.tenantId, context.tenantId), eq(mailItemDefs.applicationId, applicationId)))
         .orderBy(mailItemDefs.sort);
@@ -1517,8 +1697,10 @@ export class MailSharingService {
     }
   }
 
+  /** Brief 2.5 frozen mapping (P3-1): sender / recipient / CC values
+   * land as the bare address, lowercased, comma-joined by the caller. */
   private formatAddress(entry: MailAddress): string {
-    return entry.name ? `${entry.name} <${entry.address}>` : entry.address;
+    return entry.address.trim().toLowerCase();
   }
 
   /**
@@ -1610,6 +1792,20 @@ export class MailSharingService {
             kind: args.kind, request: { fieldMapping: target.fieldMapping },
             actorUserId: context.userId,
           }).returning();
+          // Brief 2.5 (P2-5): the created record's URL is written back
+          // into the mail thread's memo, one line per transferred
+          // target, so the mail side keeps the link.
+          const recordUrl = `#/records/${target.appId}/${record.id}`;
+          const [threadRow] = await tx.select({ memo: mailThreads.memo }).from(mailThreads)
+            .where(and(eq(mailThreads.tenantId, context.tenantId), eq(mailThreads.id, thread.id)));
+          if (threadRow) {
+            const memo = threadRow.memo ? `${threadRow.memo}\n${recordUrl}` : recordUrl;
+            await tx.update(mailThreads).set({ memo, updatedAt: new Date().toISOString() })
+              .where(and(eq(mailThreads.tenantId, context.tenantId), eq(mailThreads.id, thread.id)));
+          }
+          await writeTenantAudit(tx, context, 'mail.transfer.executed', 'mail_message', message.id,
+            { kind: args.kind, configId: args.configId ?? null, targetAppId: target.appId,
+              recordId: record.id, status: 'succeeded' });
           return row;
         });
       } catch (error) {
@@ -1624,6 +1820,9 @@ export class MailSharingService {
             kind: args.kind, request: { fieldMapping: target.fieldMapping },
             actorUserId: context.userId,
           }).returning();
+          await writeTenantAudit(tx, context, 'mail.transfer.executed', 'mail_message', message.id,
+            { kind: args.kind, configId: args.configId ?? null, targetAppId: target.appId,
+              recordId: null, status: 'failed' });
           return row;
         });
         if (args.kind === 'auto') {
@@ -1746,6 +1945,8 @@ export class MailSharingService {
         tenantId: context.tenantId, applicationId, targets: input.targets,
         conditions: input.conditions, ownerUserId: context.userId, enabled: input.enabled,
       }).returning();
+      await writeTenantAudit(tx, context, 'mail.transfer_config.created', 'mail_transfer_config',
+        row.id, { enabled: row.enabled });
       return { id: row.id, applicationId: row.applicationId, targets: row.targets, conditions: row.conditions, ownerUserId: row.ownerUserId, enabled: row.enabled };
     });
   }
@@ -1762,6 +1963,8 @@ export class MailSharingService {
         eq(mailTransferConfigs.applicationId, applicationId),
         eq(mailTransferConfigs.id, configId))).returning();
       if (!row) throw new NotFoundException();
+      await writeTenantAudit(tx, context, 'mail.transfer_config.updated', 'mail_transfer_config',
+        configId, { enabled: row.enabled });
       return { id: row.id, applicationId: row.applicationId, targets: row.targets, conditions: row.conditions, ownerUserId: row.ownerUserId, enabled: row.enabled };
     });
   }
@@ -1774,17 +1977,30 @@ export class MailSharingService {
         eq(mailTransferConfigs.applicationId, applicationId),
         eq(mailTransferConfigs.id, configId))).returning({ id: mailTransferConfigs.id });
       if (!deleted.length) throw new NotFoundException();
+      await writeTenantAudit(tx, context, 'mail.transfer_config.deleted', 'mail_transfer_config',
+        configId, {});
       return { ok: true as const };
     });
   }
 
   // -- record side (C11) -----------------------------------------------------------------
 
-  /** Mails transferred into one record, for the record detail panel. */
+  /**
+   * Record detail mail surface (brief 2.6, P2-7): three parts --
+   * (1) mails transferred into this record, (2) the record's own
+   * mail-address field values, and (3) the thread tree of every thread
+   * with a message touching one of those addresses (the full message
+   * list per thread, the touching messages marked). Mail applications
+   * the caller cannot view contribute nothing.
+   */
   async listRecordMail(context: TenantContext, recordId: string, query: unknown) {
     const input = parseInput(recordMailQuery, query);
     return this.run(context, async (tx) => {
-      await this.appSchema.writable(tx, context, input.appId, 'view');
+      const grant = await this.appSchema.writable(tx, context, input.appId, 'view');
+      const [record] = await tx.select({ data: records.data }).from(records).where(and(
+        eq(records.tenantId, context.tenantId), eq(records.id, recordId),
+        eq(records.appId, input.appId), sql`${records.deletedAt} IS NULL`));
+      if (!record) throw new NotFoundException();
       const rows = await tx.select({
         log: mailTransferLogs, message: mailMessages, thread: mailThreads,
       }).from(mailTransferLogs)
@@ -1806,7 +2022,65 @@ export class MailSharingService {
           receivedAt: row.message.receivedAt, transferredAt: row.log.createdAt,
         });
       }
-      return { items };
+      // The record's mail addresses: values of its email-type fields.
+      const emailAddresses: string[] = [];
+      for (const field of grant.fields) {
+        if (field.type !== 'email') continue;
+        const value = record.data[field.fieldId];
+        if (typeof value === 'string' && value.includes('@')) {
+          const normalized = value.trim().toLowerCase();
+          if (normalized && !emailAddresses.includes(normalized)) emailAddresses.push(normalized);
+        }
+      }
+      const threads: {
+        threadId: string; applicationId: string; subject: string; status: string;
+        messages: {
+          messageId: string; direction: 'in' | 'out' | 'draft'; from: MailAddress;
+          to: MailAddress[]; cc: MailAddress[]; subject: string;
+          receivedAt: string | null; sentAt: string | null; matched: boolean;
+        }[];
+      }[] = [];
+      if (emailAddresses.length) {
+        const inList = sql.join(emailAddresses.map((value) => sql`${value}`), sql`, `);
+        const matchedRows = await tx.select({ message: mailMessages, thread: mailThreads })
+          .from(mailMessages)
+          .innerJoin(mailThreads, and(eq(mailThreads.tenantId, context.tenantId),
+            eq(mailThreads.id, mailMessages.threadId)))
+          .where(and(eq(mailMessages.tenantId, context.tenantId),
+            sql`(lower(${mailMessages.fromAddr} ->> 'address') IN (${inList})
+              OR EXISTS (SELECT 1 FROM jsonb_array_elements(${mailMessages.toAddrs}) AS entry
+                WHERE lower(entry ->> 'address') IN (${inList}))
+              OR EXISTS (SELECT 1 FROM jsonb_array_elements(${mailMessages.ccAddrs}) AS entry
+                WHERE lower(entry ->> 'address') IN (${inList})))`))
+          .orderBy(mailMessages.createdAt);
+        const matchedByThread = new Map<string, Set<string>>();
+        const threadRows = new Map<string, typeof mailThreads.$inferSelect>();
+        for (const row of matchedRows) {
+          threadRows.set(row.thread.id, row.thread);
+          const set = matchedByThread.get(row.thread.id) ?? new Set<string>();
+          set.add(row.message.id);
+          matchedByThread.set(row.thread.id, set);
+        }
+        for (const [threadId, thread] of threadRows) {
+          const level = await this.levelOf(tx, context, thread.applicationId);
+          if (!(level & MAIL_LEVEL.view)) continue;
+          const messageRows = await tx.select().from(mailMessages).where(and(
+            eq(mailMessages.tenantId, context.tenantId), eq(mailMessages.threadId, threadId)))
+            .orderBy(mailMessages.createdAt);
+          threads.push({
+            threadId, applicationId: thread.applicationId, subject: thread.subject,
+            status: thread.status,
+            messages: messageRows.map((message) => ({
+              messageId: message.id, direction: message.direction, from: message.fromAddr,
+              to: message.toAddrs, cc: message.ccAddrs, subject: message.subject,
+              receivedAt: message.receivedAt, sentAt: message.sentAt,
+              matched: matchedByThread.get(threadId)?.has(message.id) ?? false,
+            })),
+          });
+        }
+        threads.sort((a, b) => a.threadId.localeCompare(b.threadId));
+      }
+      return { items, emailAddresses, threads };
     });
   }
 }
@@ -1883,11 +2157,18 @@ export class MailSharingController {
       parseInput(identifier, accountId));
   }
 
-  @Post('applications/:applicationId/accounts/:accountId/test')
-  testAccount(@AuthenticatedTenant() context: TenantContext,
+  @Post('applications/:applicationId/accounts/:accountId/test-imap')
+  testImap(@AuthenticatedTenant() context: TenantContext,
     @Param('applicationId') applicationId: string, @Param('accountId') accountId: string) {
-    return this.mail.testAccount(context, parseInput(identifier, applicationId),
-      parseInput(identifier, accountId));
+    return this.mail.testAccountConnection(context, parseInput(identifier, applicationId),
+      parseInput(identifier, accountId), 'imap');
+  }
+
+  @Post('applications/:applicationId/accounts/:accountId/test-smtp')
+  testSmtp(@AuthenticatedTenant() context: TenantContext,
+    @Param('applicationId') applicationId: string, @Param('accountId') accountId: string) {
+    return this.mail.testAccountConnection(context, parseInput(identifier, applicationId),
+      parseInput(identifier, accountId), 'smtp');
   }
 
   @Get('applications/:applicationId/folders')

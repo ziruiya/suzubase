@@ -11,11 +11,16 @@
 // After each account pull commits, enabled auto-transfer configs run
 // for the new messages (as their owner); failures land in
 // mail_transfer_logs and notify the owner -- they never block pulling.
+// One cycle fetches at most 200 messages per account (brief section
+// 5); the rest waits for the next cycle. Freshly stored messages also
+// raise new-arrival notifications for the application's viewers
+// (brief section 7).
 import { ImapFlow } from 'imapflow';
 import { simpleParser, type AddressObject, type ParsedMail } from 'mailparser';
 import {
-  and, desc, eq, inArray, lt, mailAccounts, mailApplications, mailFolders, mailMessages,
-  mailMessageFiles, mailPullLogs, mailSortRules, mailThreads, mailTransferConfigs,
+  and, desc, eq, inArray, isNull, lt, mailAccounts, mailApplicationGrants, mailApplications,
+  mailFolders, mailMessages, mailMessageFiles, mailPullLogs, mailSortRules, mailThreads,
+  mailTransferConfigs, groupMembers,
   sql, tenantMembers, withTenantTransaction,
   type MailAddress, type TenantContext, type TenantTransaction,
 } from '@suzubase/db';
@@ -29,6 +34,7 @@ import { NotificationPlanner } from './notification-planner';
 import { RecordQueryService } from './record-query';
 import { RecordService } from './records';
 import { localAttachmentStorage, mailAttachmentKey, mailRawKey } from './storage';
+import { writeTenantAudit } from './tenant-audit';
 import {
   MAIL_GATE, insertMailNotification, mailSettingsOf, mailSortMatches, normalizeMailSubject,
   MailSharingService,
@@ -36,6 +42,10 @@ import {
 
 const PULL_INTERVAL_MS = 5 * 60 * 1000;
 const MAX_MESSAGE_BYTES = 100 * 1024 * 1024;
+// Brief section 5 (P2-2): one pull cycle fetches at most 200 messages;
+// the UID cursor only advances over stored messages, so the remainder
+// is picked up by the next cycle -- nothing is skipped or lost.
+const MAX_PULL_PER_CYCLE = 200;
 const storage = localAttachmentStorage();
 
 type AccountRow = typeof mailAccounts.$inferSelect;
@@ -52,9 +62,9 @@ export function classifyMailPullError(error: unknown): PullFailureKind {
     shaped?.response ?? '', shaped?.serverResponse ?? '',
   ].join(' ');
   if (shaped?.authenticationFailed || shaped?.serverResponseCode === 'AUTHENTICATIONFAILED'
-    || /auth|login|credentials/i.test(message) || code === 'AUTHENTICATIONFAILED') return 'auth';
+    || /auth|login|credentials/i.test(message) || code === 'AUTHENTICATIONFAILED' || code === 'EAUTH') return 'auth';
   if (/certificate|tls|ssl|self.signed/i.test(message) || code.startsWith('ERR_TLS') || code === 'DEPTH_ZERO_SELF_SIGNED_CERT') return 'tls';
-  if (['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN'].includes(code) || /connect|socket|timeout/i.test(message)) return 'connection';
+  if (['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN', 'ECONNECTION', 'ESOCKET'].includes(code) || /connect|socket|timeout/i.test(message)) return 'connection';
   return 'other';
 }
 
@@ -109,7 +119,7 @@ interface PulledMessage {
 }
 
 /** Apply the application's sort rules to a freshly stored thread. */
-async function applySortRules(tx: TenantTransaction, tenantId: string,
+async function applySortRules(context: TenantContext, tx: TenantTransaction, tenantId: string,
   applicationId: string, thread: typeof mailThreads.$inferSelect,
   message: typeof mailMessages.$inferSelect) {
   const rules = await tx.select().from(mailSortRules).where(and(
@@ -130,6 +140,10 @@ async function applySortRules(tx: TenantTransaction, tenantId: string,
     if (rule.actions.itemValues) patch.itemValues = { ...thread.itemValues, ...rule.actions.itemValues };
     const [updated] = await tx.update(mailThreads).set(patch)
       .where(and(eq(mailThreads.tenantId, tenantId), eq(mailThreads.id, thread.id))).returning();
+    // Brief section 7 (P2-6): an automatic sort execution is audited
+    // (actor is the worker's system context).
+    await writeTenantAudit(tx, context, 'mail.sort.applied', 'mail_thread', thread.id,
+      { ruleId: rule.id, applicationId });
     return updated;
   }
   return thread;
@@ -216,7 +230,7 @@ async function storePulledMessage(context: TenantContext, account: AccountRow,
       lastAt: receivedAt > thread.lastAt ? receivedAt : thread.lastAt,
       updatedAt: new Date().toISOString(),
     }).where(and(eq(mailThreads.tenantId, tenantId), eq(mailThreads.id, thread.id))).returning();
-    const sorted = await applySortRules(tx, tenantId, application.id, updatedThread, message);
+    const sorted = await applySortRules(context, tx, tenantId, application.id, updatedThread, message);
     await tx.update(mailAccounts).set({ lastUid: BigInt(uid) })
       .where(and(eq(mailAccounts.tenantId, tenantId), eq(mailAccounts.id, account.id)));
     return { uid, message, thread: sorted };
@@ -253,7 +267,7 @@ async function pullAccount(context: TenantContext, account: AccountRow,
         });
       }
       if (mailbox && mailbox.exists > 0) {
-        for await (const fetched of client.fetch(`${lastUid + 1}:*`, { uid: true, source: true }, { uid: true })) {
+        for await (const fetched of client.fetch(`${lastUid + 1}:${lastUid + MAX_PULL_PER_CYCLE}`, { uid: true, source: true }, { uid: true })) {
           const uid = fetched.uid;
           const raw = fetched.source;
           if (!raw) continue;
@@ -399,6 +413,9 @@ async function purgeTrash(context: TenantContext, retentionDays: number) {
         : [];
       await tx.delete(mailThreads).where(and(
         eq(mailThreads.tenantId, tenantId), eq(mailThreads.id, entry.threadId)));
+      // Brief section 7 (P2-6): the permanent purge is audited too.
+      await writeTenantAudit(tx, context, 'mail.thread.purged', 'mail_thread', entry.threadId,
+        { applicationId: entry.applicationId });
       return { messages: messages.map((message) => message.id), files: fileRows.map((file) => file.id) };
     });
     for (const fileId of files.files) {
@@ -410,6 +427,57 @@ async function purgeTrash(context: TenantContext, retentionDays: number) {
     purged += 1;
   }
   return purged;
+}
+
+/**
+ * New-arrival notifications (brief section 7, P2-9): every freshly
+ * stored message notifies the members who can see the mail application
+ * -- tenant administrators plus the holders of a view-level grant
+ * (direct or via a group). insertMailNotification dedupes per
+ * (kind, message, recipient), so a re-run never double-notifies.
+ */
+async function notifyNewMail(context: TenantContext,
+  application: typeof mailApplications.$inferSelect, pulled: PulledMessage[]) {
+  if (!pulled.length) return;
+  const tenantId = context.tenantId;
+  await withTenantTransaction(context, async (tx) => {
+    const settings = await mailSettingsOf(tx, tenantId);
+    const recipients = new Set<string>();
+    const admins = await tx.select({ userId: tenantMembers.userId }).from(tenantMembers)
+      .where(and(eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.isAdmin, true),
+        isNull(tenantMembers.disabledAt)));
+    for (const admin of admins) recipients.add(admin.userId);
+    const grants = await tx.select().from(mailApplicationGrants).where(and(
+      eq(mailApplicationGrants.tenantId, tenantId),
+      eq(mailApplicationGrants.applicationId, application.id)));
+    for (const grant of grants) {
+      if (!(grant.level & 1)) continue;
+      if (grant.subjectType === 'user') {
+        const [member] = await tx.select({ disabledAt: tenantMembers.disabledAt })
+          .from(tenantMembers).where(and(eq(tenantMembers.tenantId, tenantId),
+            eq(tenantMembers.userId, grant.subjectId)));
+        if (member && !member.disabledAt) recipients.add(grant.subjectId);
+      } else {
+        const members = await tx.select({ userId: groupMembers.userId }).from(groupMembers)
+          .innerJoin(tenantMembers, and(eq(tenantMembers.tenantId, tenantId),
+            eq(tenantMembers.userId, groupMembers.userId), isNull(tenantMembers.disabledAt)))
+          .where(and(eq(groupMembers.tenantId, tenantId), eq(groupMembers.groupId, grant.subjectId)));
+        for (const member of members) recipients.add(member.userId);
+      }
+    }
+    for (const entry of pulled) {
+      for (const recipientId of recipients) {
+        await insertMailNotification(tx, {
+          tenantId, recipientId, kind: 'new_mail', entityKey: entry.message.id,
+          title: '新着メールが届きました',
+          body: entry.message.subject || '(件名なし)',
+          payload: { mailApplicationId: application.id, threadId: entry.thread.id,
+            kind: 'new_mail', messageId: entry.message.id },
+          emailEnabled: settings.mailNotificationEnabled,
+        });
+      }
+    }
+  });
 }
 
 export async function processMailPull(context: TenantContext) {
@@ -465,7 +533,10 @@ export async function processMailPull(context: TenantContext) {
         return row;
       });
       if (after?.lastPullStatus && after.lastPullStatus !== 'ok' && after.failStreak > before) failedAccounts += 1;
-      if (pulled.length) await runAutoTransfers(context, application.id, pulled);
+      if (pulled.length) {
+        await runAutoTransfers(context, application.id, pulled);
+        await notifyNewMail(context, application, pulled);
+      }
     }
   }
   const purgedTrash = await purgeTrash(context, settings.trashRetentionDays);

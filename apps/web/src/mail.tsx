@@ -46,7 +46,7 @@ type Message = {
 type ThreadDetail = Thread & { messages: Message[] };
 type Member = { userId: string; displayName: string | null; email: string };
 
-export type MailTarget = { applicationId?: string; threadId?: string };
+export type MailTarget = { applicationId?: string; threadId?: string; composeTo?: string };
 
 const BUILTIN_STATUSES = ['unprocessed', 'in_progress', 'waiting', 'completed'];
 
@@ -71,7 +71,8 @@ export function MailPage({ session, initialTarget, back }: {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [detail, setDetail] = useState<ThreadDetail>();
   const [members, setMembers] = useState<Member[]>([]);
-  const [tab, setTab] = useState<'mail' | 'compose' | 'admin'>('mail');
+  const [tab, setTab] = useState<'mail' | 'compose' | 'admin'>(
+    initialTarget?.composeTo ? 'compose' : 'mail');
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const [search, setSearch] = useState('');
@@ -234,7 +235,7 @@ export function MailPage({ session, initialTarget, back }: {
     </>}
 
     {tab === 'compose' && applicationId && <ComposeView accounts={accounts} token={token}
-      applicationId={applicationId}
+      applicationId={applicationId} initialTo={initialTarget?.composeTo}
       onDone={() => { setTab('mail'); void loadThreads(); }} />}
 
     {tab === 'admin' && <MailAdmin session={session} applications={applications}
@@ -360,12 +361,12 @@ function ThreadDetailView({ detail, application, itemDefs, members, accounts, to
   </section>;
 }
 
-function ComposeView({ accounts, token, applicationId, onDone }: {
-  accounts: Account[]; token: string; applicationId: string; onDone: () => void;
+function ComposeView({ accounts, token, applicationId, initialTo, onDone }: {
+  accounts: Account[]; token: string; applicationId: string; initialTo?: string; onDone: () => void;
 }) {
   const { t } = useLanguage();
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? '');
-  const [to, setTo] = useState('');
+  const [to, setTo] = useState(initialTo ?? '');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [draftId, setDraftId] = useState<string>();
@@ -463,8 +464,11 @@ function MailAdmin({ session, applications, application, accounts, folders, item
             {account.failStreak ? ` ×${account.failStreak}` : ''}</span>
           <span className="inline">
             <button type="button" onClick={() => void run(async () => {
-              await api(`/mail/applications/${application.id}/accounts/${account.id}/test`, token, json('POST'));
-            })}>{t('j4Test')}</button>
+              await api(`/mail/applications/${application.id}/accounts/${account.id}/test-imap`, token, json('POST'));
+            })}>{t('j4TestImap')}</button>
+            <button type="button" onClick={() => void run(async () => {
+              await api(`/mail/applications/${application.id}/accounts/${account.id}/test-smtp`, token, json('POST'));
+            })}>{t('j4TestSmtp')}</button>
             <button type="button" onClick={() => void run(async () => {
               await api(`/mail/applications/${application.id}/accounts/${account.id}`, token, json('DELETE'));
             })}>{t('j4Delete')}</button>
@@ -588,6 +592,12 @@ function MailAdmin({ session, applications, application, accounts, folders, item
   </div>;
 }
 
+type RecordMailThread = {
+  threadId: string; applicationId: string; subject: string; status: string;
+  messages: { messageId: string; direction: string; from: MailAddress; to: MailAddress[];
+    subject: string; receivedAt: string | null; sentAt: string | null; matched: boolean }[];
+};
+
 export function RecordMailPanel({ session, appId, recordId, onOpenMail }: {
   session: Session;
   appId: string;
@@ -597,19 +607,49 @@ export function RecordMailPanel({ session, appId, recordId, onOpenMail }: {
   const { t } = useLanguage();
   const [items, setItems] = useState<{ messageId: string; threadId: string; applicationId: string;
     subject: string; from: MailAddress; receivedAt: string | null; transferredAt: string }[]>([]);
+  const [emailAddresses, setEmailAddresses] = useState<string[]>([]);
+  const [threads, setThreads] = useState<RecordMailThread[]>([]);
   useEffect(() => {
-    void api<{ items: typeof items }>(`/records/${recordId}/mail?appId=${appId}`, session.token)
-      .then((result) => setItems(result.items))
-      .catch(() => setItems([]));
+    void api<{ items: typeof items; emailAddresses: string[]; threads: RecordMailThread[] }>(
+      `/records/${recordId}/mail?appId=${appId}`, session.token)
+      .then((result) => {
+        setItems(result.items);
+        setEmailAddresses(result.emailAddresses ?? []);
+        setThreads(result.threads ?? []);
+      })
+      .catch(() => { setItems([]); setEmailAddresses([]); setThreads([]); });
   }, [session.token, appId, recordId]);
-  if (!items.length) return null;
+  if (!items.length && !threads.length && !emailAddresses.length) return null;
   return <section className="panel stack" aria-label={t('j4Mail')}>
-    <h2>{t('j4TransferredMail')}</h2>
-    {items.map((item) => <div key={item.messageId} className="inline spread">
-      <span>{item.subject || t('j4NoSubject')} — {addressText(item.from)}</span>
-      {onOpenMail && <button type="button" onClick={() => onOpenMail({
-        applicationId: item.applicationId, threadId: item.threadId,
-      })}>{t('j4OpenMail')}</button>}
-    </div>)}
+    {items.length > 0 && <>
+      <h2>{t('j4TransferredMail')}</h2>
+      {items.map((item) => <div key={item.messageId} className="inline spread">
+        <span>{item.subject || t('j4NoSubject')} — {addressText(item.from)}</span>
+        {onOpenMail && <button type="button" onClick={() => onOpenMail({
+          applicationId: item.applicationId, threadId: item.threadId,
+        })}>{t('j4OpenMail')}</button>}
+      </div>)}
+    </>}
+    {threads.length > 0 && <>
+      <h2>{t('j4RelatedMail')}</h2>
+      {threads.map((thread) => <div key={thread.threadId} className="stack">
+        <div className="inline spread">
+          <strong>{thread.subject || t('j4NoSubject')}</strong>
+          {onOpenMail && <button type="button" onClick={() => onOpenMail({
+            applicationId: thread.applicationId, threadId: thread.threadId,
+          })}>{t('j4OpenMail')}</button>}
+        </div>
+        {thread.messages.map((message) => <small key={message.messageId}
+          style={message.matched ? { fontWeight: 600 } : undefined}>
+          {message.direction} · {addressText(message.from)} → {message.to.map(addressText).join(', ')}
+          {' · '}{((message.receivedAt ?? message.sentAt) &&
+            new Date((message.receivedAt ?? message.sentAt) as string).toLocaleString()) || ''}
+        </small>)}
+      </div>)}
+    </>}
+    {emailAddresses.length > 0 && onOpenMail && <div>
+      <button type="button" onClick={() => onOpenMail({ composeTo: emailAddresses.join(', ') })}>
+        {t('j4ComposeToRecord')}</button>
+    </div>}
   </section>;
 }

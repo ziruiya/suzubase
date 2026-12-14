@@ -22,13 +22,24 @@
 - **メールアプリ**（`mail_applications`）：共有の器。システムフォルダ
   （受信箱／送信済み／下書き／ごみ箱）を自動作成し、カスタムフォルダ・
   カスタムステータス・項目定義（文字列／選択肢／メンバー）を持つ。
+  個数上限は **5 個/テナント**、アカウントは **5 個/アプリ**、項目定義は
+  **20 個/アプリ**で、サービス層の件数検査と DB トリガ（移行 0121）の
+  二重で強制され、上限超過は安定したエラーコード
+  （`mail_application_limit`／`mail_account_limit`／`mail_item_def_limit`）
+  で拒否される。
 - **アカウント**（`mail_accounts`）：アプリにぶら下がる既存メールボックス。
   IMAP／SMTP の接続情報を持ち、パスワードは **gcm1 暗号文のみ**保存する
   （API は設定済みフラグしか返さない）。SMTP パスワード未設定時は IMAP
-  パスワードを共用する。
+  パスワードを共用する。接続テストは**受信（IMAP）／送信（SMTP）の
+  分離プローブ**で、失敗時は分類（認証／接続／TLS／その他）だけを返し、
+  サーバの原文応答は返さない。
 - **取り込み**（worker、`processMailPull`）：5 分間隔のゲート付きで
-  INBOX を UID 増分で取得する。スレッド化は References／In-Reply-To を
+  INBOX を UID 増分で取得する。1 回の取り込みは **200 件まで**で、
+  カーソルは保存できた分だけ進むため、残りは次周期に漏れなく
+  取り込まれる。スレッド化は References／In-Reply-To を
   優先し、取れない場合は件名の正規化（Re:／Fw: 等の除去）で束ねる。
+  新着は、アプリを閲覧できるメンバー（管理者＋閲覧付与の保持者）へ
+  通知センターで知らせる。
   100MB を超えるメールはスキップして取り込みログ（`mail_pull_logs`）に
   残す。保存件数がテナント設定の上限（出荷時 100,000 件）に達したら
   取り込みを止め、管理者へ通知する。認証・接続・TLS・その他の失敗は
@@ -49,6 +60,10 @@
   アカウント単位で保持する。
 - **権限**：アプリ単位の 4 レベルビットマスク（閲覧=1／編集=2／
   削除=4／送信=8）を、ユーザー宛・グループ宛の付与から合成する。
+  包含関係（編集・削除は閲覧を含む、送信は閲覧＋編集を含む）は
+  付与時に検証され、不整合な付与は設定時エラー
+  （`mail_grant_inconsistent`）で拒否される。下書きの保存は**編集**
+  権限の行為であり、送信は送信権限に加えて閲覧＋編集を要求する。
   テナント管理者は全レベルを持つ。閲覧できないアプリは全 API で
   404 を返す。付与の管理はテナント管理者のみ。
 - **転記**（`mail_transfer_configs`／`mail_transfer_logs`）：メールを
@@ -62,11 +77,34 @@
   （条件グループ 2 つまで、設定の所有者の権限で実行）がある。
   失敗は対象ごとにログへ残り、凍結されたリクエストスナップ
   ショットから再試行できる。自動転記の失敗は所有者へ通知する。
+  転記が成功すると、作成されたレコードの URL がスレッドのメモへ
+  1 行ずつ回写される。差出人・宛先・CC の転記値は**アドレスのみ・
+  小文字**（表示名や元の大小は保持しない）。
+- **記録側表示**：レコード詳細には、そのレコードへ転記されたメール
+  の一覧に加え、レコードのメールアドレス型フィールド値に触れる
+  メッセージを含むスレッドのツリー（全メッセージ付き、触れた
+  メッセージを明示）が表示され、その画面から宛先にレコードの
+  アドレスを差し込んだメール作成を開ける。
 - **アドレス帳**：テナント設定で指定したアプリ（名前フィールド・
   メールフィールド）を宛先補完の検索対象にする。未指定なら補完は
   空を返す。
 - **FeatureGate**：`j4-mail-sharing`、工場状態 deferred。テナント
   管理者が有効化するまで全表面は存在しないものとして振る舞う。
+
+## 監査（簡報 §7 対応表）
+
+メール共有の操作は全てテナント監査（`mail.*` アクション）に残る。
+公式監査モジュールとの対応は次のとおり。
+
+| 公式モジュール | 本機能のアクション |
+|---|---|
+| Browse（閲覧） | `mail.thread.viewed`（スレッド詳細の表示） |
+| Mail（メール処理） | `mail.thread.updated`／`mail.thread.bulk_updated`／`mail.thread.trashed`／`mail.thread.restored`／`mail.thread.purged`（ごみ箱の完全削除）／`mail.folder.created`／`mail.folder.renamed`／`mail.folder.deleted`／`mail.sort.applied`（自動振り分けの実行）／`mail.draft.created`／`mail.draft.updated`／`mail.draft.deleted`／`mail.attachment.deleted` |
+| Send（送信） | `mail.message.sent`（送信失敗は `mail_send_failures` に別途記録） |
+| Export（出力） | `mail.thread.exported`（CSV 書出） |
+| MailSetting（メール設定） | `mail.application.created`／`mail.application.updated`／`mail.application.deleted`／`mail.account.created`／`mail.account.updated`／`mail.account.deleted`／`mail.settings.updated`／`mail.grant.updated`／`mail.grant.deleted`／`mail.sort_rule.created`／`mail.sort_rule.updated`／`mail.sort_rule.deleted`／`mail.transfer_config.created`／`mail.transfer_config.updated`／`mail.transfer_config.deleted` |
+| Mail（転記） | `mail.transfer.manual`／`mail.transfer.executed`（手動・自動とも、成否を detail に保持） |
+| Customer／System | 該当なし（顧客管理・システム管理に相当する面は本機能に無く、操作は上記の `mail.*` に集約される） |
 
 ## Web 画面について
 
