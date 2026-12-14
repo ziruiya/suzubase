@@ -1,0 +1,32 @@
+candidate: 0a1ca0c4227ad8769945d6c0809bc28a8b44506f | R5-14 gate singlerun: r6b (worker down, fresh DB, quiet window) | started: 2026-12-14T14:10:19Z | load: 2.33 2.25 2.51 1/2952 1315344
+✔ R6B-1 K6 countersign: frozen set, votes accumulate, single transition at unanimity (3218.381208ms)
+✔ R6B-2 K6 concurrency + rejection closes the instance at once (2739.206609ms)
+✔ R6B-3 K6 administration: reassign pending executors + act on behalf (2651.074047ms)
+✔ R6B-4 T6 tokens: workflow:execute gate, countersign forbidden, comment read, attribution (2573.842963ms)
+✔ R6B-5 K10 batch: per-item truth, already-done, countersign pending, failures (2681.08209ms)
+✔ R6B-6 M6 app groups: CRUD, assignment, and no implicit ACL (2862.002729ms)
+✔ R6B-7 M7 permission overview: effective vs configured, by user and organization (2199.92515ms)
+✔ R6B-8 T5 login history + audit trail + CSV export + T6 revoke-all (2711.089492ms)
+✔ R6B-9 F4 bulk delete: opt-in gate, frozen set, honest partial failure, idempotency (2766.459522ms)
+✔ R6B-10 T8 app webhook config materializes managed automation rules (3032.568081ms)
+✔ R6B-11 F4 lease: a held lease rejects a second executor; an expired lease is taken over (2309.970375ms)
+✔ R6B-12 F4 retry semantics: empty failure set is a no-op; progress never resets (2321.701759ms)
+✔ R6B-13 F4 concurrency: two executors race; the task completes exactly once (8447.275381ms)
+✔ R6B-14 T8 phase-A failure: old live set untouched, config unchanged, no enabled orphans (2876.810933ms)
+✔ R6B-15 T8 retire pending: archive failures stay visible and are retried on the next save (2663.057542ms)
+✔ R6B-16 T8 concurrent saves: exactly one live rule set survives (2740.707501ms)
+✔ R6B-17 T8 workflow republish rematerializes workflow-event rules (3667.804799ms)
+✔ R6B-18 F4 lease loss mid-run: the displaced executor stops mutating at once (P1-01-R1) (20016.985154ms)
+✔ R6B-19 T8 switch lease: a save in progress blocks concurrent saves deterministically (P1-03-R1) (3007.14979ms)
+✔ R6B-20 T8 persistence failure mid-switch rolls the live set back (P1-03-R1) (3556.842731ms)
+✔ R6B-21 F4 check-and-delete are atomic: a takeover cannot seize the lease mid-delete (P1-01-R2) (7130.517634ms)
+✔ R6B-22 T8 switch lease loss mid-save: the displaced save cannot touch the new live set (P1-03-R2) (3028.057643ms)
+✔ R6B-23 T8 check-and-mutate are atomic: ownership cannot change hands mid-enable (P1-03-R3) (6044.386941ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 23
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 95323.293518

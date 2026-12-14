@@ -1,0 +1,20 @@
+gate waiter started: 2026-12-14T13:56:31Z | candidate: 0a1ca0c4227ad8769945d6c0809bc28a8b44506f
+check 2026-12-14T13:56:31Z loadavg=5.14 3.46 3.04 1/2899 1273891 foreign_test_procs=4 quiet_streak=0
+check 2026-12-14T13:57:31Z loadavg=4.28 3.54 3.10 1/2859 1275685 foreign_test_procs=4 quiet_streak=0
+check 2026-12-14T13:58:31Z loadavg=2.59 3.20 3.01 1/2824 1281391 foreign_test_procs=4 quiet_streak=0
+check 2026-12-14T13:59:31Z loadavg=2.45 3.04 2.96 2/2858 1283021 foreign_test_procs=4 quiet_streak=0
+check 2026-12-14T14:00:31Z loadavg=2.26 2.85 2.90 1/2865 1288282 foreign_test_procs=4 quiet_streak=0
+check 2026-12-14T14:01:31Z loadavg=1.56 2.56 2.80 2/2798 1291349 foreign_test_procs=4 quiet_streak=0
+check 2026-12-14T14:02:31Z loadavg=2.24 2.58 2.79 1/2849 1293206 foreign_test_procs=4 quiet_streak=1
+check 2026-12-14T14:03:31Z loadavg=2.10 2.47 2.74 1/2844 1296037 foreign_test_procs=4 quiet_streak=0
+check 2026-12-14T14:04:31Z loadavg=2.41 2.50 2.73 1/2827 1299070 foreign_test_procs=4 quiet_streak=0
+check 2026-12-14T14:05:31Z loadavg=2.00 2.37 2.67 2/2838 1300762 foreign_test_procs=4 quiet_streak=0
+check 2026-12-14T14:06:31Z loadavg=1.29 2.09 2.55 1/2839 1303969 foreign_test_procs=4 quiet_streak=0
+check 2026-12-14T14:07:31Z loadavg=1.59 2.04 2.51 3/2850 1306402 foreign_test_procs=4 quiet_streak=1
+check 2026-12-14T14:08:31Z loadavg=1.69 1.96 2.45 1/2845 1309645 foreign_test_procs=4 quiet_streak=2
+quiet window open: 2026-12-14T14:08:31Z loadavg=1.69 1.96 2.45 2/2845 1309648
+stackup ok: 2026-12-14T14:09:29Z loadavg=2.99 2.33 2.55 2/2913 1311971
+siteverify probe: {"success":true,"error-codes":[],"challenge_ts":"2026-12-14T14:09:31.013Z","hostname":"localhost"}
+api-watch armed pid=1312045: 2026-12-14T14:09:31Z
+runs done: 2026-12-14T14:11:54Z r5=0 r6b=0 loadavg=2.91 2.45 2.56 4/2909 1319378
+gate done: 2026-12-14T14:11:59Z watch_death=none
