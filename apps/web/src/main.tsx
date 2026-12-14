@@ -18,6 +18,7 @@ import { Turnstile, sampleInfo, type SampleInfo } from './turnstile';
 import { PublicFormPage } from './public-forms';
 import { SampleWatermark } from './watermark';
 import { CustomizationRuntime } from './customization-runtime';
+import { WorkflowOverviewPanel } from './workflow-overview';
 import './style.css';
 
 const BulkEdit = lazy(() => import('./bulk-edit.js').then(({ BulkEdit }) => ({ default: BulkEdit })));
@@ -237,6 +238,8 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   // a chip releases the other list filters (view / category / search),
   // mirroring the official status-filter linkage.
   const [statusFilter, setStatusFilter] = useState<string>();
+  const [overviewFilter, setOverviewFilter] = useState<string>();
+  const [overviewRefresh, setOverviewRefresh] = useState(0);
   const [items, setItems] = useState<Item[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [total, setTotal] = useState<string>();
@@ -286,11 +289,13 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     }
     const month = Math.floor(calendarMonth / 12) + '-' + String((calendarMonth % 12) + 1).padStart(2, '0');
     let cancelled = false;
-    void api<{ items: Item[]; truncated: boolean }>(root + '/calendar?view=' + currentView.id + '&month=' + month, token)
+    const params = new URLSearchParams({ view: currentView.id, month });
+    if (overviewFilter) params.set('workflowState', overviewFilter);
+    void api<{ items: Item[]; truncated: boolean }>(root + '/calendar?' + params, token)
       .then((output) => { if (!cancelled) { setCalendarItems(output.items); setCalendarTruncated(output.truncated); } })
       .catch((error) => { if (!cancelled) setError(message(error)); });
     return () => { cancelled = true; };
-  }, [app, view, calendarMonth, screen]);
+  }, [app, view, calendarMonth, screen, overviewFilter]);
   const [confirm, setConfirm] = useState(false);
   const [bulkEdit, setBulkEdit] = useState(false);
   const [workflowBatch, setWorkflowBatch] = useState(false);
@@ -299,7 +304,6 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   const token = session.token;
   const base = appPath(appId);
   const root = base + '/records';
-
   const reload = async () => { setApp(await api<App>(base, token)); };
   useEffect(() => { void reload().catch((error) => {
     if (error instanceof ApiError && error.body.code === 'APP_UNDER_MAINTENANCE') setMaintenance(true);
@@ -313,12 +317,16 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     listRequest.current = request;
     const { signal } = request;
     setBusy(true); setError('');
-    if (!after) setViewTotals(undefined);
+    if (!after) {
+      setViewTotals(undefined);
+      setOverviewRefresh((current) => current + 1);
+    }
     const params = new URLSearchParams(view ? { view } : {});
     if (category) params.set('category', category);
+    if (overviewFilter) params.set('workflowState', overviewFilter);
     const target = app.views.find(({ id }) => id === (view ?? app.defaultId));
     try {
-      if (statusFilter) {
+      if (statusFilter && !overviewFilter) {
         const chipParams = new URLSearchParams({ workflowState: statusFilter });
         if (after) chipParams.set('after', after);
         const result = await api<ListPage>(root + '?' + chipParams, token, { signal });
@@ -334,6 +342,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       if (search) {
         const output = await api<{ items: Item[]; count: string; totals?: ListTotals }>(root + '/search?' + new URLSearchParams({
           ...search, ...(view && { view }), ...(target?.list && category && { category }),
+          ...(overviewFilter && { workflowState: overviewFilter }),
         }), token, { signal });
         if (signal.aborted) return;
         setItems(output.items); setTotal(output.count); setViewTotals(output.totals); setSummary([]); setCursor(null);
@@ -348,6 +357,16 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       if (signal.aborted) return;
       setItems((previous) => after ? [...previous, ...result.items] : result.items);
       setCursor(result.nextCursor);
+      if (overviewFilter) {
+        if (!after) {
+          setViewTotals(result.totals);
+          setSummary([]);
+        }
+        if (result.totals) setTotal(result.totals.count);
+        else if (!result.nextCursor) setTotal(String((after ? items.length : 0) + result.items.length));
+        else if (!after) setTotal(undefined);
+        return;
+      }
       if (!after) {
         setTotal(result.totals?.count);
         setSummary([]);
@@ -367,7 +386,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   useEffect(() => {
     if (screen === 'list' && app) void load();
     return () => listRequest.current?.abort();
-  }, [app, screen, view, search, category, statusFilter]);
+  }, [app, screen, view, search, category, statusFilter, overviewFilter]);
 
   async function open(id: string, where: 'detail' | 'edit' = 'detail') {
     setError(''); setHistory(undefined); setArchive(undefined);
@@ -638,15 +657,17 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
         {app.workflowStates.map(({ code, name }) => <button type="button" key={code}
           aria-pressed={statusFilter === code} className={statusFilter === code ? 'primary' : undefined}
           onClick={() => {
+            setOverviewFilter(undefined);
             if (statusFilter === code) { setStatusFilter(undefined); return; }
-            // B2-F X-W9: choosing a status releases the existing list
-            // filters, per the official status-filter linkage.
+            // B2-F X-W9: choosing a status releases the existing list filters.
             setSearch(undefined);
             setCategory(undefined);
             setView(undefined);
             setStatusFilter(code);
           }}>{name}</button>)}
       </div>}
+      <WorkflowOverviewPanel base={base} token={token} refresh={overviewRefresh}
+        statusFilter={overviewFilter} setStatusFilter={setOverviewFilter} />
       <div className="heading inline spread">
         <div><h1>{app.name}</h1>{app.description && <p className="muted">{app.description}</p>}</div>
         <div className="inline">

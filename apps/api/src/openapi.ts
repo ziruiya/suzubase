@@ -31,6 +31,7 @@ import { aiFeaturesHttp } from './ai-features';
 import { appWebhookHttp, bulkDeleteHttp } from './admin-collab';
 import { workflowRuntimeHttp } from './workflow-runtime';
 import { workflowHttp } from './workflow-definitions';
+import { workflowOverviewHttp } from './workflow-overview';
 import { tokenHttp } from './api-tokens';
 import { formulaInput } from './formula';
 import { importHttp, importHttp2, importHttp3 } from './import';
@@ -996,6 +997,7 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   '/notifications/{id}/open': { post: { reply: z.object({ appId: id.nullable(), recordId: id.nullable() }) } },
   '/notifications/{id}/read-later': { post: { body: notificationHttp.laterInput, reply: z.object({ readLater: z.boolean() }) } },
   [applications + '/workflow/directory']: { get: { reply: selectors } },
+  [applications + '/workflow/overview']: { get: { reply: workflowOverviewHttp.overviewReply } },
   [applications + '/workflow']: { get: { reply: workflowHttp.settings } },
   [applications + '/workflow/versions/{version}']: { get: { reply: workflowHttp.definition } },
   [applications + '/workflow/draft']: { put: { body: workflowHttp.graphInput, reply: workflowHttp.definition } },

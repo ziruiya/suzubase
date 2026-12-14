@@ -13,15 +13,31 @@ import { uniqueKey } from './schema-preflight';
 import { ExternalDataService } from './external-apps';
 import { postgresErrorCode } from './validation';
 
+export function workflowStatePredicate(code: string) {
+  return and(eq(records.status, code), sql`EXISTS (
+    SELECT 1 FROM ${recordWorkflowState} WHERE ${recordWorkflowState.tenantId} = ${records.tenantId}
+      AND ${recordWorkflowState.appId} = ${records.appId} AND ${recordWorkflowState.recordId} = ${records.id}
+  )`);
+}
+
 @Injectable()
 export class RecordQueryService {
   constructor(private readonly schema: AppSchemaService, private readonly authorization: AuthorizationService,
     private readonly external: ExternalDataService) {}
 
+  async visibleRecords(tx: TenantTransaction, context: TenantContext, appId: string, missingMessage?: string) {
+    const source = await this.schema.access(tx, context, appId, 'view', false, missingMessage);
+    const visible = and(
+      eq(records.tenantId, context.tenantId), eq(records.appId, appId), isNull(records.deletedAt),
+      this.authorization.recordScope(source.access, 'view'),
+    );
+    return { ...source, visible };
+  }
+
   async scope(tx: TenantTransaction, context: TenantContext, appId: string, viewId?: string, action: AppAction = 'view',
     preview?: z.infer<typeof viewInput>) {
     if (action !== 'view') await this.schema.access(tx, context, appId, action);
-    const { app, fields: definitions, access } = await this.schema.access(tx, context, appId, 'view');
+    const { app, fields: definitions, access, visible } = await this.visibleRecords(tx, context, appId);
     const fields = definitions.filter(({ fieldId }) => this.authorization.fieldDecision(access, fieldId, 'view').allowed);
     const types = new Map(fields.map(({ fieldId, type }) => [fieldId, type]));
     const configuration = this.schema.visibleViews(await this.schema.getViews(tx, context, appId, app.publishedSchemaVersion), access);
@@ -58,12 +74,8 @@ export class RecordQueryService {
     const order = [...sorts.map(({ value, descending }) => sql`${value} ${descending ? sql`DESC` : sql`ASC`} NULLS LAST`), records.recordNo];
     const filters = view?.list?.filters.map((filter) => listPredicate(filter, types.get(filter.fieldId)!)) ?? [];
     const where = and(
-      eq(records.tenantId, context.tenantId), eq(records.appId, appId), isNull(records.deletedAt),
-      this.authorization.recordScope(access, 'view'),
-      view?.workflowState ? and(eq(records.status, view.workflowState), sql`EXISTS (
-        SELECT 1 FROM ${recordWorkflowState} WHERE ${recordWorkflowState.tenantId} = ${records.tenantId}
-          AND ${recordWorkflowState.appId} = ${records.appId} AND ${recordWorkflowState.recordId} = ${records.id}
-      )`) : undefined,
+      visible,
+      view?.workflowState ? workflowStatePredicate(view.workflowState) : undefined,
       view?.assignedToMe ? sql`EXISTS (
         SELECT 1 FROM ${workflowAssignments} WHERE ${workflowAssignments.tenantId} = ${records.tenantId}
           AND ${workflowAssignments.appId} = ${records.appId} AND ${workflowAssignments.recordId} = ${records.id}

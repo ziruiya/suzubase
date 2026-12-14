@@ -7,8 +7,10 @@ import { categorySubtreeIds, type FieldDefinition } from '@suzubase/shared-types
 import { z } from 'zod';
 import { normalizeSearch, perFieldSearchKinds } from './search-projection';
 import { AppSchemaService } from './app-schema';
-import { RecordQueryService } from './record-query';
+import { RecordQueryService, workflowStatePredicate } from './record-query';
 import { identifier, postgresErrorCode } from './validation';
+
+import { publishedWorkflowStates } from './workflow-graph';
 
 export const searchInput = z.strictObject({
   field: identifier,
@@ -16,6 +18,7 @@ export const searchInput = z.strictObject({
   mode: z.enum(['exact', 'prefix', 'tail']).default('exact'),
   view: identifier.optional(),
   category: identifier.optional(),
+  workflowState: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).optional(),
   // Controlled traversal for consumers that must see every match (list
   // printing): the window is hard-capped so offset+limit never exceeds
   // SEARCH_WINDOW_MAX; the response count always reports the full total.
@@ -88,18 +91,22 @@ export class SearchService {
             AND ${recordCategories.appId} = ${records.appId} AND ${recordCategories.recordId} = ${records.id}
             AND ${recordCategories.categoryId} IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}))`;
         }
+        if (input.workflowState && !(await publishedWorkflowStates(tx, { tenantId: context.tenantId, appId }))
+          .some(({ code }) => code === input.workflowState)) throw new BadRequestException('Unknown workflow state');
+        const where = and(scope.where, categoryCondition,
+          input.workflowState ? workflowStatePredicate(input.workflowState) : undefined);
         const matches = this.matchingRecords(tx, context, appId, scope.fields, input);
         await tx.execute(sql`SET LOCAL statement_timeout = '1500ms'`);
         const started = performance.now();
         const list = scope.view?.list;
-        const totals = list && await listTotals(tx, and(scope.where, categoryCondition,
+        const totals = list && await listTotals(tx, and(where,
           inArray(records.id, tx.select({ id: matches.recordId }).from(matches))), list.summaries);
         // A single statement supplies both the count and its first page from one snapshot.
         const result = await tx.select({
           id: records.id, recordNo: sql<string>`${records.recordNo}::text`, data: scope.data,
           revision: records.revision, schemaVersion: records.schemaVersion,
           hitCount: sql<string>`count(*) OVER ()::text`,
-        }).from(matches).innerJoin(records, and(eq(records.id, matches.recordId), scope.where, categoryCondition))
+        }).from(matches).innerJoin(records, and(eq(records.id, matches.recordId), where))
           .orderBy(...(list ? scope.order : [records.recordNo])).limit(input.limit).offset(input.offset);
         const databaseRoundTripMs = performance.now() - started;
         return {

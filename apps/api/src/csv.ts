@@ -42,7 +42,7 @@ const exportOptions = {
 };
 const exportQuery = z.union([
   z.strictObject({ view: identifier.optional(), ...exportOptions }),
-  searchInput.extend(exportOptions),
+  searchInput.omit({ workflowState: true }).extend(exportOptions),
 ]);
 const batchInput = z.strictObject({ offset: z.int().min(0).max(1000), size: z.int().min(1).max(50).default(50) });
 export const csvHttp = { preflightInput, mappingInput, batchInput, exportQuery };
