@@ -44,3 +44,10 @@ Machine load was elevated throughout (1-min load 4.0–5.9; several other lines'
 
 ## Discipline
 - Formal instance /opt/suzubase untouched throughout (postgres container remained Exited); no deployment; no product-code changes in the merge tree beyond conflict unions and the migration renumber.
+
+---
+
+## 订正注记（2026-12-14，push 收尾时追加，不改上文原文）
+
+- **定向 db 计数订正（主审 P3-1）**：上文对账中 X-S7 定向 db「13/13」系计数多 1；主审亲数实为 **12/12**（测试文件 12 件、单跑日志 12/12、db 全量内 XS7 12 件全过）。全过实质不变。
+- **合流放行**：窄幅复核裁决 MERGE-REVIEW-XS7-20261214.md 结论为放行（3 件集合外失败全件按环境性销账，无附加前置），本分支随本证据提交机械 push 至 main。
