@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { FormDesigner } from './form-designer';
 import { localizedField, LanguageSwitcher, useLanguage } from './i18n';
 import { PermissionsSettings } from './permissions-settings';
+import { CustomizationGovernanceAppPanel } from './customization-governance';
 import { NotificationSettings } from './notification-settings';
 import { WorkflowSettings } from './workflow-settings';
 import { AutomationSettings } from './automation-settings';
@@ -427,6 +428,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
     {active === 'Notifications' && <NotificationSettings appId={app.id} token={token} fields={definitions} onSaved={async () => { await refreshDraft(); }} />}
     {active === 'Permissions' && <PermissionsSettings app={app} fields={definitions} session={session} refresh={async () => { await refreshDraft(); }} />}
     {active === 'Customization' && <CustomizationSettings app={app} session={session} />}
+    {active === 'Customization' && <CustomizationGovernanceAppPanel app={app} session={session} />}
     {active === 'General' && <form className="stack" onSubmit={(event) => {
       event.preventDefault(); const data = new FormData(event.currentTarget);
       void run(async () => {

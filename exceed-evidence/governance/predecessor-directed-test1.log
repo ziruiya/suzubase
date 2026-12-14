@@ -1,0 +1,59 @@
+✔ gate deferred hides every governance surface; tenant switch is a second condition (5362.701951ms)
+✔ full chain: draft -> review -> test -> approve -> deploy applies exactly the approved candidate (5808.594134ms)
+✔ role separation is enforced server-side (standard mode) (5225.588153ms)
+✔ small tenant mode lets reviewer == approver, never the applicant (5088.089065ms)
+✔ test receipts are a hard gate: failed test and incomplete attestation block approval (4794.470949ms)
+✖ baseline drift rolls a passed request back (T14) and invalidates approvals (T11) (4867.371943ms)
+✔ mandatory mode intercepts direct applies but never rollback or emergency disable; exemptions lift it per app (5005.400483ms)
+✔ mandatory cannot be enabled without an independent authorization path (1303.842256ms)
+✔ one open request per application; closed state machine rejects unlisted transitions (5224.886656ms)
+✔ templates: versioned, bound by exact version, retirement blocks new use but not in-flight requests (5015.430098ms)
+✔ view classification: ordinary view config is not a governance object, executable views are (5202.196345ms)
+✖ capability-only and bundled requests walk the full chain; decision records are immutable (5196.224612ms)
+✔ general members cannot see governance surfaces (5157.210329ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 11
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 63520.53362
+
+✖ failing tests:
+
+test at packages/db/test/xw10-governance.test.cjs:305:1
+✖ baseline drift rolls a passed request back (T14) and invalidates approvals (T11) (4867.371943ms)
+  AssertionError [ERR_ASSERTION]: {"statusCode":500,"code":"internal_error","message":"Internal server error"}
+  
+  500 !== 201
+  
+      at expectRequest (/root/dev/suzubase-gov/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/xw10-governance.test.cjs:327:3)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 500,
+    expected: 201,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/xw10-governance.test.cjs:556:1
+✖ capability-only and bundled requests walk the full chain; decision records are immutable (5196.224612ms)
+  AssertionError [ERR_ASSERTION]: Expected "actual" to be strictly unequal to:
+  
+  '25c769b1abb2c0a120157c5422a167337412f91fcc7067c4109c02ea52cf75d5'
+      at TestContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/xw10-governance.test.cjs:577:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '25c769b1abb2c0a120157c5422a167337412f91fcc7067c4109c02ea52cf75d5',
+    expected: '25c769b1abb2c0a120157c5422a167337412f91fcc7067c4109c02ea52cf75d5',
+    operator: 'notStrictEqual',
+    diff: 'simple'
+  }

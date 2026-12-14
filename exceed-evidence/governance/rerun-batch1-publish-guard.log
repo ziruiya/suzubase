@@ -1,0 +1,37 @@
+candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | started: 2026-12-13T18:12:59Z | phase: rerun-batch1-publish-guard
+✔ B1-P2-01 guard omitted + low-risk unknowns + no ack -> 409 listing every unacknowledged item; nothing published (2021.702617ms)
+✔ B2-P2-01 partial ack -> 409 naming exactly the remaining items, with and without guard (1651.204143ms)
+✔ B3-P2-01 full ack with the guard omitted -> published (extra ids ignored) (1406.731504ms)
+✔ B4-P2-01 full ack with the full guard -> published (1411.379279ms)
+✔ B5-NB-G02 stale: a supplied stale digest is refused even with a full ack, and stale wins over the ack gate (1372.418458ms)
+✔ B6-NB-G02 degraded semantics: omitted guard does not detect the stale draft; only the supplied field is checked (2867.179927ms)
+✔ B7-NB-G02 blocking unknowns stay unconditional: guard omitted + every id acknowledged -> 409 blockingUnknowns (1269.947158ms)
+✖ B8-NB-G02 the API document states the ruling verbatim and keeps the guard optional (511.148104ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 7
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12691.244951
+
+✖ failing tests:
+
+test at packages/db/test/batch1-publish-guard.test.cjs:166:1
+✖ B8-NB-G02 the API document states the ruling verbatim and keeps the guard optional (511.148104ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  500 !== 200
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/batch1-publish-guard.test.cjs:168:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 500,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,10 @@
+candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | started: 2026-12-13T18:12:55Z | phase: rerun-b2g-seg2
+✔ B2G-S2 search token: issue, closed mapping, ACL re-derivation, N1-20 exclusion, revoke (4016.819326ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4123.827679

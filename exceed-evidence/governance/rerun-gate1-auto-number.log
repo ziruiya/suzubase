@@ -1,0 +1,11 @@
+candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | started: 2026-12-13T18:13:44Z | phase: rerun-gate1-auto-number
+✔ G1-09 concurrent scoped sequences issue distinct immutable numbers and never reuse deleted numbers (3019.408741ms)
+ℹ {"attempts":20,"unique":20,"first":"G-0008","last":"G-0027","afterDelete":"G-0028"}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3159.913028

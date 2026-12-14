@@ -1,0 +1,25 @@
+candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | started: 2026-12-13T18:23:32Z | phase: rerun-b2a-seg3
+▶ Batch2-A seg3 X-S1 Secure Access
+  ✔ XS1-01 registration derives serial / fingerprint / validity from the certificate; nothing can be typed in (1627.474041ms)
+  ✔ XS1-02 per-user limit: default 5 valid certificates, tenant-adjustable, hard cap 20 (2622.21557ms)
+  ✔ XS1-03 revocation is authoritative and immediate; revoking one device leaves the others working (1298.315539ms)
+  ✔ XS1-04 a certificate registered in another tenant is refused (2282.512927ms)
+  ✔ XS1-05 a disabled user's certificates stop working (dynamic member check + U-15 revocation) (1723.083661ms)
+  ✔ XS1-06 a certificate of another user than the signed-in principal is refused with 403 (2358.595303ms)
+  ✔ XS1-07 the fingerprint header is believed only from a trusted proxy peer (2338.504755ms)
+  ✔ XS1-08 the no-certificate sentinel (SHA-256 of empty input) is "no certificate" and never looked up (1061.923457ms)
+  ✔ XS1-09 trusted IP passes without a certificate; outside without IP or certificate is 403 on human paths (1898.747421ms)
+  ✔ XS1-10 machine paths (API token, OAuth token exchange, inbound system webhook) are not behind the certificate gate (688.463692ms)
+  ✔ XS1-11 browser sessions are refused on the machine ingress hostname; tokens are not (620.27136ms)
+  ✔ XS1-12 validation errors fail closed (1301.27323ms)
+  ✔ XS1-13 last use is recorded on success and throttled (1260.359791ms)
+  ✔ XS1-14 dual trust anchors run in parallel; anchor revocation cuts its certificates; lockout guard (1365.080594ms)
+✔ Batch2-A seg3 X-S1 Secure Access (22449.022786ms)
+ℹ tests 14
+ℹ suites 1
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 27579.277848

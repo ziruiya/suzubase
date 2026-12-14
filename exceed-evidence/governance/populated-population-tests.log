@@ -1,0 +1,97 @@
+✔ G2-09 notification outbox captures authorized recipients and field projection, with CSV silence and live link checks (3823.651451ms)
+ℹ {"eventId":"cc976049-3060-4bfb-b2ef-2cc9e2207e7a","authorized":2,"unauthorized":0,"ruleNotice":{"id":"3ee908d8-c5d4-49a9-8568-1470a70e08de","appId":"0862cc58-cdd9-43dc-8254-73d7b6776773","appName":"Orders","sourceType":"RECORD","ruleKey":"9740ed33-dd72-4f0d-bfb0-1bce05b0f2a3","title":"Visible approved title / hidden","body":"Visible approved title / hidden ","readAt":null,"readLaterAt":null,"createdAt":"2026-12-13 20:33:20.162607+00","sources":[{"ruleKey":"9740ed33-dd72-4f0d-bfb0-1bce05b0f2a3","kind":"condition"}]},"unreadAfterMark":1,"unreadAfterAll":0,"revoked":{"message":"无权限","error":"Not Found","statusCode":404,"code":"not_found"},"csvDelivered":0,"email":"skipped"}
+✔ P2-T2 system notifications are tenant-scoped, role-resolved, and deduplicated (2294.250808ms)
+ℹ {"sourceEventId":"dc55f68e-fd6a-40a7-896c-50d51cd52854","firstDeliveryInserted":1,"replayInserted":0,"adminSystemNotifications":1,"adminUnread":"1","memberNotifications":0,"otherTenantAdminNotifications":0,"payload":{"operation":"create","status":"failed"}}
+✔ G3-06 daily API rejects writes to every system field, item by item (967.098285ms)
+✔ G3-06/G3-07/G3-09 full import: channel separation, provenance, zero side effects, activation (5501.560733ms)
+✔ G3-07 duplicate package warns and needs explicit confirmation; cancel cleans to zero (3988.012627ms)
+✔ G3-06 migration token expires after 24 hours and cannot be renewed silently (2812.966846ms)
+✔ G3-07 corrupt package fails validation with a downloadable object-level error report (3046.525654ms)
+✔ G3-07 staging failure cleans the half-written application to zero (749.480305ms)
+✔ G3-07 concurrent re-runs of one job produce exactly one copy (3026.595711ms)
+✔ G3-08 unmapped ACL subjects stay default-deny and are listed as dropped (2943.080874ms)
+✔ G3-08 unmapped assignees pend, never default to the operator, and resolve explicitly (3719.967111ms)
+✔ G3-08 cross-app lookup dependency pends, maps to the restored app, then activates (2582.648859ms)
+✔ M-02 R2-A an imported row's post-birth dependency backfill is verified and recorded as a final-state proof distinct from the birth manifest (2031.840053ms)
+✔ M-02 R2-A a Related-carrying import package receives the same final-state proof for its post-birth dependency backfill (2677.872224ms)
+✔ gap fix: import upload accepts a package larger than the 8 MB attachment cap; attachment route still refuses (2166.83353ms)
+✔ G3-11 format version above the supported window is rejected with reason and recourse (965.570123ms)
+✔ G3-11 package requiring a higher minimum program version is rejected with reason and recourse (1134.489939ms)
+✔ gap fix: queue-run requires the migration token, flags the job and audits; worker drains it when present (1945.892206ms)
+ℹ WORKER_POLL not set: queue flag + audit asserted; worker drain covered by the compose-stack scenario run
+✔ gap fix: resume returns an interrupted staging run to validated and the run then completes (1918.406541ms)
+✔ G3-15 migration token cannot act on another job (cross-job / cross-app scope) (2353.372399ms)
+✔ G3-14 least privilege: app creator without tenant-admin rights cannot upload, view or token-issue import jobs (3506.747544ms)
+✔ G3-14 export action is gated by the app ACL export permission bit (1638.55605ms)
+✔ G3-11 storage portability: the same package restored under two tenants yields identical attachment bodies and hashes (2697.838729ms)
+✔ G3-15 second migration keeps the first migration provenance chain intact (2886.388808ms)
+✔ G3-11 golden package imports cleanly with current code (regression) (883.320863ms)
+✔ P2-M3 kintone source safety and field mapping are explicit (60.312781ms)
+✔ P2-M3 resumes a failed cursor from its checkpoint without duplicate records (218.344318ms)
+✔ P2-M3 builds only frozen, complete kintone data as a verifiable M1 package (27.595852ms)
+✔ M-01 API shape: /notifications and portal notifications widget return sourceType and ruleKey consistently (1807.744914ms)
+✔ all Drizzle migrations run from an empty PostgreSQL database and can be rerun (4357.059835ms)
+ℹ Run 1 on empty database
+Applying Drizzle migrations to suzubase_empty_894bd5da1bd7 as suzubase_migration
+Drizzle migrations complete (120 applied in total)
+ℹ Run 2 on migrated database
+Applying Drizzle migrations to suzubase_empty_894bd5da1bd7 as suzubase_migration
+Drizzle migrations complete (120 applied in total)
+✔ P3-A binds record/workflow events separately, rechecks snapshot/current/grants, and persists idempotent terminal runs (3771.397948ms)
+ℹ {"stale":1,"workflowEventBinding":"workflow.transitioned:63ce9ab6-763d-44da-8b9f-30832b3f4813","workflowRejectionBinding":"workflow.rejected:7f4f4cd1-b81a-4aee-a894-fb831e1fb4bf","runStatus":"SUCCEEDED","actionStatus":"SUCCEEDED","revokedGrant":1,"deterministicCycle":false,"potentialCycle":true,"depthFiveRuns":1,"depthSixBlocked":1,"chainNotice":1}
+✔ P3-D wave2 roundtrip: export carries automation without secrets; import lands disabled drafts, remapped, grant-free, placeholder endpoint, zero side effects (5979.29005ms)
+✔ P3-D wave2 unresolved references: missing cross-app target and unmapped user are explicit in dry-run and result; rule stays disabled and completion pends (3293.790025ms)
+✔ P3-D wave2 cycle re-check: a package whose drafts form a deterministic loop imports disabled with a BLOCKING finding and pending completion (1638.576459ms)
+✔ P3-D wave2 old packages: a package without an automation section imports with unchanged semantics; manifests without automation counts still verify (1681.115588ms)
+✔ P3-D wave3 S-a (= brief S-01 / task (a)): status becomes 対応中 -> assignee notified once, source event + run/action verified (2129.458136ms)
+✔ P3-D wave3 S-c (task (c); brief S-01 family): workflow advance -> notify applicant + create next-step todo in linked app (1299.320919ms)
+✔ P3-D wave3 S-d (= brief S-03 / task (d)) + V-01: create case -> follow-up record; crash-style retry never creates a second record (1160.31198ms)
+✔ P3-D wave3 S-e (task (e)): weekly Monday cadence -> per-record summary notifications for matching records only, one shared batch (1094.835175ms)
+✔ P3-D wave3 V-05: a run created under v1 stays bound to v1 after v2 publishes, and retry still rechecks the CURRENT grant state (1299.135233ms)
+✔ P3-D wave3 section 8.3: illegal automation cannot be published by bypassing the UI (API-level negatives) (979.370553ms)
+✖ P3-D wave3 appendix-4 item 4: crash-recovery adoption judges lateness from the run start, not the recovery moment (992.921069ms)
+✔ P3-D wave3 appendix-4 item 3a: a backfill job that meets a disabled rule waits (RUNNING) and revives on re-enable (884.268855ms)
+✔ P3-D wave3 appendix-4 item 3c: a cadence slot claimed before disable is not resumed after disable; one bad record does not block others (1161.452736ms)
+✔ P3-D wave3 V-06 supplement: endpoint processed the request but the response was lost -> DELIVERY_UNCERTAIN, never claimed success or failure (1005.312155ms)
+✔ R6A-1 L8 merge: planner + automation merge per event/purpose, late-source and concurrency gates (2798.147154ms)
+ℹ {"mergedRows":8,"sources":3}
+✔ R6A-2 L1: all five app notification triggers fire (create/edit/comment/status/import) (1476.301564ms)
+ℹ {"purposes":["created","updated","workflow-action","comment-created","import"]}
+✔ R6A-3 L4: email preferences, tenant kill switch, format, and retry idempotency (2550.925575ms)
+ℹ {"calls":5,"states":["sent","sent","skipped","skipped","sent","sent","skipped"]}
+✔ R6A-4 hardening: planner re-checks recipient authorization at delivery time (1601.564866ms)
+✔ R6A-5 P0-01: template field evidence gates list display and email after revocation (1858.932921ms)
+ℹ {"calls":1,"masked":"Notification"}
+✔ R6A-6 P1-01/P1-02: import notice is visible/openable, import-only operator completes, import mail sends (2411.11607ms)
+ℹ {"calls":1}
+✔ R6A-7 P0-01-R1: uppercase template placeholders render, enter evidence, and mask on revocation (1848.056855ms)
+ℹ {"rendered":"Value: casevalue","masked":"Notification"}
+ℹ tests 52
+ℹ suites 0
+ℹ pass 51
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 112721.641673
+
+✖ failing tests:
+
+test at packages/db/test/p3-d-wave3.test.cjs:407:1
+✖ P3-D wave3 appendix-4 item 4: crash-recovery adoption judges lateness from the run start, not the recovery moment (992.921069ms)
+  AssertionError [ERR_ASSERTION]: an on-time run adopted late is NOT re-labelled LATE
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/p3-d-wave3.test.cjs:445:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+POP-TESTS EXIT: 1

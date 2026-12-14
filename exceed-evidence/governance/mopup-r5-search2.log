@@ -1,0 +1,23 @@
+candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | started: 2026-12-13T18:34:58Z | phase: mopup-r5-search2 (load-settled exclusive rerun)
+✔ R5-01 field and comment hits, filters, app scoping and both sort orders (3538.577922ms)
+✔ R5-02 hard gates 1-2: invisible-field hits never surface; mixed hits show visible snippets only (2419.947409ms)
+✔ R5-03 hard gates 3-4: private space boundary applies at query time across moves, without rebuild (2306.622957ms)
+✔ R5-04 hard gate 5: ACL revocation after indexing removes results without any index change (2176.998389ms)
+✔ R5-05 hard gate 6: deleted records and comments vanish immediately (authoritative state), before index sync (2483.869245ms)
+✔ R5-06 hard gate 7: fifty unauthorized candidates ahead do not starve visible results or the exact count (5102.74986ms)
+✔ R5-07 hard gates 8-9: rebuild never resurrects deletes, catches up new writes; tenants are isolated (2842.773702ms)
+✔ R5-08 extension: field deletion defeats stale index entries at query time; status exposes M-05 metrics (2109.781526ms)
+✔ R5-09 P0-01: a late-committing outbox event is never skipped (incremental, initial build, rebuild) (4639.528497ms)
+✔ R5-10 P1-01: exact count on every cursor page including past-the-end; keyset walk visits each record once (9562.956379ms)
+✔ R5-11 P1-02: one search reads one snapshot -- a mid-search revocation cannot mix authorization views (2017.014177ms)
+✔ R5-12 cursor binding (M-02): foreign or garbage cursors are rejected; a scope change invalidates paging (5879.357512ms)
+✔ R5-13 P1-01 (final gate): concurrent rebuild requests -- exactly one 200, one 409, audit belongs to the winner (2707.893474ms)
+✔ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (17039.160132ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 64919.544746

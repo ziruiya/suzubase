@@ -1,0 +1,30 @@
+candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | started: 2026-12-13T18:13:12Z | phase: rerun-gate1-openapi
+✖ GF-11 Gate 1 OpenAPI documents live request, query, and response contracts (511.144951ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 642.804337
+
+✖ failing tests:
+
+test at packages/db/test/gate1-openapi.test.cjs:4:1
+✖ GF-11 Gate 1 OpenAPI documents live request, query, and response contracts (511.144951ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  500 !== 200
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/gate1-openapi.test.cjs:6:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 500,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

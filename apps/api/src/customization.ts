@@ -7,6 +7,7 @@ import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { identifier, parseInput } from './validation';
 import { writeTenantAudit } from './tenant-audit';
+import { CustomizationGovernanceService } from './customization-governance';
 
 const resourceInput = z.strictObject({
   name: z.string().trim().min(1).max(120).regex(/^[^\x00\p{Surrogate}]*$/u),
@@ -80,7 +81,10 @@ function validateContent(kind: 'javascript' | 'css', content: string) {
 
 @Injectable()
 export class CustomizationService {
-  constructor(private readonly authorization: AuthorizationService) {}
+  constructor(
+    private readonly authorization: AuthorizationService,
+    private readonly governance: CustomizationGovernanceService,
+  ) {}
 
   async list(context: TenantContext, appId: string) {
     return withTenantTransaction(context, async (tx) => {
@@ -104,6 +108,7 @@ export class CustomizationService {
         this.authorization.appManagementScope(context), eq(apps.id, appId),
       ));
       if (!app) throw new ForbiddenException('No permission');
+      await this.governance.assertDirectCustomizationAllowed(tx, context, appId, 'app.customization_resource.upload');
       const [previous] = await tx.select({ version: appCustomizationResources.version })
         .from(appCustomizationResources).where(and(
           eq(appCustomizationResources.tenantId, context.tenantId),
@@ -142,6 +147,7 @@ export class CustomizationService {
         this.authorization.appManagementScope(context), eq(apps.id, appId),
       ));
       if (!app) throw new ForbiddenException('No permission');
+      await this.governance.assertDirectCustomizationAllowed(tx, context, appId, 'app.customization_resource.update');
       const [current] = await tx.select().from(appCustomizationResources).where(and(
         eq(appCustomizationResources.tenantId, context.tenantId),
         eq(appCustomizationResources.appId, appId),
@@ -262,6 +268,7 @@ export class CustomizationService {
         this.authorization.appManagementScope(context), eq(apps.id, appId),
       ));
       if (!app) throw new ForbiddenException('No permission');
+      await this.governance.assertDirectCustomizationAllowed(tx, context, appId, 'app.customization_resource.reorder');
       for (const item of body.items) {
         await tx.update(appCustomizationResources).set({ sortOrder: item.sortOrder, updatedBy: context.userId })
           .where(and(eq(appCustomizationResources.tenantId, context.tenantId),
@@ -280,6 +287,7 @@ export class CustomizationService {
         this.authorization.appManagementScope(context), eq(apps.id, appId),
       ));
       if (!app) throw new ForbiddenException('No permission');
+      await this.governance.assertDirectCustomizationAllowed(tx, context, appId, 'app.customization_resource.delete');
       const [row] = await tx.update(appCustomizationResources).set({ deletedAt: sql`clock_timestamp()`, updatedBy: context.userId })
         .where(and(eq(appCustomizationResources.tenantId, context.tenantId),
           eq(appCustomizationResources.appId, appId), eq(appCustomizationResources.id, id),

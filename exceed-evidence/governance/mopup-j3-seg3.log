@@ -1,0 +1,75 @@
+candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | started: 2026-12-13T18:33:58Z | phase: mopup-j3-seg3 (load-settled exclusive rerun)
+▶ J3 seg3 MCP schema and space write tools
+  ✖ add-form-fields writes the DRAFT only; the published surface is unchanged until deploy
+  ✖ schema writes refuse OAuth (no schema:write) and sb1_ without manage
+  ✖ update-form-fields patches the draft field
+  ✖ update-form-layout replaces the draft layout and patch-form-layout edits it row-wise
+  ✖ deploy-app publishes the draft through the service publish gate
+  ✖ delete-form-fields removes a draft field
+  ✖ update-general-settings patches settings on the token axis only
+  ✖ add-app creates a tenant application for OAuth but never for sb1_
+  ✖ space tools: create from template, patch, delete
+✖ J3 seg3 MCP schema and space write tools (60194.35932ms)
+ℹ tests 9
+ℹ suites 1
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 9
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 60302.327912
+
+✖ failing tests:
+
+test at packages/db/test/j3-mcp-seg3.test.cjs:126:3
+✖ add-form-fields writes the DRAFT only; the published surface is unchanged until deploy
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg3.test.cjs:138:3
+✖ schema writes refuse OAuth (no schema:write) and sb1_ without manage
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg3.test.cjs:150:3
+✖ update-form-fields patches the draft field
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg3.test.cjs:158:3
+✖ update-form-layout replaces the draft layout and patch-form-layout edits it row-wise
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg3.test.cjs:193:3
+✖ deploy-app publishes the draft through the service publish gate
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg3.test.cjs:201:3
+✖ delete-form-fields removes a draft field
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg3.test.cjs:215:3
+✖ update-general-settings patches settings on the token axis only
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg3.test.cjs:227:3
+✖ add-app creates a tenant application for OAuth but never for sb1_
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg3.test.cjs:235:3
+✖ space tools: create from template, patch, delete
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg3.test.cjs:53:1
+✖ J3 seg3 MCP schema and space write tools (60194.35932ms)
+  AssertionError [ERR_ASSERTION]: spawned MCP gateway did not come up
+      at SuiteContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/j3-mcp-seg3.test.cjs:66:14)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestHook.run (node:internal/test_runner/test:1439:7)
+      at async Suite.runHook (node:internal/test_runner/test:1319:9)
+      at async Suite.run (node:internal/test_runner/test:1929:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

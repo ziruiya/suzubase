@@ -1,0 +1,38 @@
+[32m[Nest] 3641116  - [39m12/14/2026, 3:36:15 AM [32m    LOG[39m [38;5;3m[NestFactory] [39m[32mStarting Nest application...[39m
+[31m[Nest] 3641116  - [39m12/14/2026, 3:36:15 AM [31m  ERROR[39m [38;5;3m[ExceptionHandler] [39mUnknownDependenciesException [Error]: Nest can't resolve dependencies of the CustomizationService (AuthorizationService, ?). Please make sure that the argument CustomizationGovernanceService at index [1] is available in the McpModule module.
+
+Potential solutions:
+- Is McpModule a valid NestJS module?
+- If CustomizationGovernanceService is a provider, is it part of the current McpModule?
+- If CustomizationGovernanceService is exported from a separate @Module, is that module imported within McpModule?
+  @Module({
+    imports: [ /* the Module containing CustomizationGovernanceService */ ]
+  })
+
+For more common dependency resolution issues, see: https://docs.nestjs.com/faq/common-errors
+    at Injector.lookupComponentInParentModules [90m(/root/dev/suzubase-gov/[39mnode_modules/[4m.pnpm[24m/@nestjs+core@11.2.11_@nestjs+common@11.2.11_reflect-metadata@0.2.2_rxjs@7.8.2__reflect-metadata@0.2.2_rxjs@7.8.2/node_modules/[4m@nestjs/core[24m/injector/injector.js:388:19[90m)[39m
+[90m    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)[39m
+    at async resolveParam [90m(/root/dev/suzubase-gov/[39mnode_modules/[4m.pnpm[24m/@nestjs+core@11.2.11_@nestjs+common@11.2.11_reflect-metadata@0.2.2_rxjs@7.8.2__reflect-metadata@0.2.2_rxjs@7.8.2/node_modules/[4m@nestjs/core[24m/injector/injector.js:198:38[90m)[39m
+    at async Promise.all (index 1)
+    at async Injector.resolveConstructorParams [90m(/root/dev/suzubase-gov/[39mnode_modules/[4m.pnpm[24m/@nestjs+core@11.2.11_@nestjs+common@11.2.11_reflect-metadata@0.2.2_rxjs@7.8.2__reflect-metadata@0.2.2_rxjs@7.8.2/node_modules/[4m@nestjs/core[24m/injector/injector.js:235:25[90m)[39m
+    at async Injector.loadInstance [90m(/root/dev/suzubase-gov/[39mnode_modules/[4m.pnpm[24m/@nestjs+core@11.2.11_@nestjs+common@11.2.11_reflect-metadata@0.2.2_rxjs@7.8.2__reflect-metadata@0.2.2_rxjs@7.8.2/node_modules/[4m@nestjs/core[24m/injector/injector.js:107:13[90m)[39m
+    at async Injector.loadProvider [90m(/root/dev/suzubase-gov/[39mnode_modules/[4m.pnpm[24m/@nestjs+core@11.2.11_@nestjs+common@11.2.11_reflect-metadata@0.2.2_rxjs@7.8.2__reflect-metadata@0.2.2_rxjs@7.8.2/node_modules/[4m@nestjs/core[24m/injector/injector.js:146:9[90m)[39m
+    at async [90m/root/dev/suzubase-gov/[39mnode_modules/[4m.pnpm[24m/@nestjs+core@11.2.11_@nestjs+common@11.2.11_reflect-metadata@0.2.2_rxjs@7.8.2__reflect-metadata@0.2.2_rxjs@7.8.2/node_modules/[4m@nestjs/core[24m/injector/instance-loader.js:56:13
+    at async Promise.all (index 11)
+    at async InstanceLoader.createInstancesOfProviders [90m(/root/dev/suzubase-gov/[39mnode_modules/[4m.pnpm[24m/@nestjs+core@11.2.11_@nestjs+common@11.2.11_reflect-metadata@0.2.2_rxjs@7.8.2__reflect-metadata@0.2.2_rxjs@7.8.2/node_modules/[4m@nestjs/core[24m/injector/instance-loader.js:55:9[90m)[39m {
+  type: [32m'CustomizationService'[39m,
+  context: {
+    index: [33m1[39m,
+    dependencies: [
+      [36m[class AuthorizationService][39m,
+      [36m[class CustomizationGovernanceService][39m
+    ],
+    name: [36m[class CustomizationGovernanceService][39m
+  },
+  metadata: {
+    id: [32m'b81ee47b661ea3ee2accb'[39m
+  },
+  moduleRef: {
+    id: [32m'41bea61c44c4a55890b81'[39m
+  }
+}

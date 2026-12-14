@@ -1,0 +1,25 @@
+candidate: 7503cd6623d9d56948ce384498d1a56216593687 + launch-fix (uncommitted test file) | rework browser xw10-only | started: 2026-12-13T20:05:33Z
+✖ XW10 browser: governance surfaces follow the role matrix (34811.687053ms)
+✔ XW10 browser: gate deferred shows the not-available note (2801.956231ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 38146.401613
+
+✖ failing tests:
+
+test at test/browser/xw10-governance.test.cjs:39:1
+✖ XW10 browser: governance surfaces follow the role matrix (34811.687053ms)
+  locator.waitFor: Timeout 30000ms exceeded.
+  Call log:
+    - waiting for getByLabel('審査プール') to be visible
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-gov/test/browser/xw10-governance.test.cjs:57:41) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByLabel('審査プール') to be visible" ]
+  }
+EXIT=1

@@ -876,6 +876,27 @@
       "when": 1797135363599,
       "tag": "0125_j4_mail_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 125,
+      "version": "7",
+      "when": 1797174665019,
+      "tag": "0126_xw10_governance_chain_core",
+      "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "7",
+      "when": 1797174665020,
+      "tag": "0127_xw10_governance_chain_decisions",
+      "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1797174665021,
+      "tag": "0128_xw10_governance_chain_templates",
+      "breakpoints": true
     }
   ]
 }

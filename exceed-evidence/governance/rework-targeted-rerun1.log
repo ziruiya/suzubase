@@ -1,0 +1,12 @@
+rework targeted rerun (audit+isolation fixes) | started: 2026-12-13T18:55:35Z
+✔ audit coverage: all 13 registered governance actions fire and read back (4640.112233ms)
+✔ isolation equivalence: the test path applies the direct surface content bar (3338.369636ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8105.063842
+EXIT=0

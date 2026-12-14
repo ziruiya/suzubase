@@ -1,0 +1,34 @@
+candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | started: 2026-12-13T18:23:59Z | phase: rerun-b2a-seg1
+▶ Batch2-A seg1 X-S3 password policy
+  ✔ XS3-01 new-baseline defaults (15 / complexity off / history 5) apply to a new tenant (1471.21577ms)
+  ✔ XS3-02 an administrator policy weaker than the member policy is rejected field by field (709.95421ms)
+  ✔ XS3-03 setting a password rejects length, complexity (when on), login name and history reuse individually (3734.204006ms)
+  ✔ XS3-04 expired password -> restricted session (business refused, auth endpoints allowed) -> change restores a full session (2064.676153ms)
+  ✔ XS3-05 administrator reset marks must-change; login is restricted until the user changes it (3129.019013ms)
+  ✔ XS3-09 (seg1b) administrator-created initial password marks must-change; first login restricted until the user changes it (2253.762793ms)
+  ✔ XS3-06 shortening the validity period: preview counts, preview-gated save, grace window (5191.679102ms)
+  ✖ XS3-07 history keeps exactly N generations (older ones deleted) and has no query surface (6017.275863ms)
+  ✔ XS3-08 legacy /tenant/settings password fields set the member policy and never weaken the admin policy (638.426761ms)
+✖ Batch2-A seg1 X-S3 password policy (25212.617649ms)
+▶ Batch2-A seg1 U-15 disable revocation
+  ✔ U15-01 disable revokes session, API token and OAuth grant; re-enable does not revive them; audit is written (1552.759991ms)
+✔ Batch2-A seg1 U-15 disable revocation (1553.034582ms)
+ℹ tests 10
+ℹ suites 2
+ℹ pass 9
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 26870.791975
+
+✖ failing tests:
+
+test at packages/db/test/batch2a-seg1-password-policy.test.cjs:341:3
+✖ XS3-07 history keeps exactly N generations (older ones deleted) and has no query surface (6017.275863ms)
+  TypeError [Error]: Cannot convert undefined or null to object
+      at Object.keys (<anonymous>)
+      at TestContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/batch2a-seg1-password-policy.test.cjs:371:29)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1004:7)

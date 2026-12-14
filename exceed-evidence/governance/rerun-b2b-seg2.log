@@ -1,0 +1,29 @@
+candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | started: 2026-12-13T18:12:32Z | phase: rerun-b2b-seg2
+✔ B2B-S2-01 directory token: separate credential, shown once, fixed scopes, closed route mapping (1270.610536ms)
+✔ B2B-S2-02 scope-escalation counter-examples: an application token can never act as a directory token (1255.838872ms)
+✔ B2B-S2-03 high-privilege isolation: no administrator elevation, administrators untouchable by directory tokens (2096.919098ms)
+✔ B2B-S2-04 internal id axis + code locators; dedicated code change with uniqueness, concurrency guard and audit (2588.739006ms)
+✖ B2B-S2-05 DELETE = deactivation (seg1 chain), deactivate / reactivate, OpenAPI states it (5101.978732ms)
+✔ B2B-S2-06 relationships: organization membership, role (group) assignment, service permissions, group members (3079.233641ms)
+✔ B2B-S2-07 CSV atomic default: a hard error in the middle rolls back the whole file and returns row errors (2536.247059ms)
+✔ B2B-S2-08 CSV partial mode is explicit; each row atomic; dependants of a failed row are not written (1193.466932ms)
+✔ B2B-S2-09 CSV preflight preview, duplicate-submission guard, idempotent retry, stale-preview protection (1451.649861ms)
+✔ B2B-S2-10 authentication order (U-06): token > password (not replicated) > session; SessionGuard merge point (2529.074688ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 9
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 23228.722283
+
+✖ failing tests:
+
+test at packages/db/test/b2b-seg2-user-api.test.cjs:179:1
+✖ B2B-S2-05 DELETE = deactivation (seg1 chain), deactivate / reactivate, OpenAPI states it (5101.978732ms)
+  TypeError [Error]: Cannot read properties of undefined (reading '/directory/users/{id}')
+      at TestContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/b2b-seg2-user-api.test.cjs:215:26)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7)

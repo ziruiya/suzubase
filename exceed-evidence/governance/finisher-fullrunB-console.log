@@ -1,0 +1,21 @@
+=== stackup ===
+120
+API health: {"status":"ok","database":"connected"}
+STACK-UP DONE (no worker, no stub)
+db exit: 1
+=== aligned reverify (ATTACHMENT_DIRECTORY unset stack-wide, worker up) ===
+API health: {"status":"ok","database":"connected"}
+align-w3-04 exit: 1
+align-p4-t5 exit: 1
+align-r5b exit: 1
+align-sg-b-21 exit: 1
+worker stopped
+=== restore default-recipe API for browser phase ===
+/root/dev/gov-fullrun.sh: line 38: 3301514 Killed                  nohup env -u ATTACHMENT_DIRECTORY taskset -c 0-3 nice -n 10 node apps/api/dist/worker.js > /root/dev/gov-worker-align.log 2>&1
+API health: {"status":"ok","database":"connected"}
+=== browserup ===
+web: 200
+S7 BROWSER-UP DONE
+browser exit: 1
+audit exit: 0
+GOV FULLRUN DONE

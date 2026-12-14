@@ -1,0 +1,12 @@
+candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | started: 2026-12-13T18:13:48Z | phase: rerun-hygiene-rollup
+✔ HYG-B2D-1 counters rollup: repeated runs never double-count (move semantics) (3831.955026ms)
+✔ HYG-B2D-2 counters rollup: the daily step splits at the tenant time zone day boundary (2433.733778ms)
+✔ HYG-B3C-1 duration rollup: a minute row flushed after its hour closed is folded in by the rescan, exactly once (1898.670043ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8468.603112

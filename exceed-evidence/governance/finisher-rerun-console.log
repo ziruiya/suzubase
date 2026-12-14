@@ -1,0 +1,43 @@
+=== stackup (fresh) ===
+API health: {"status":"ok","database":"connected"}
+STACK-UP DONE (no worker, no stub)
+=== phase 1: directed + out-of-set db files (default recipe) ===
+directed-gov exit: 0
+b2b-seg1 exit: 0
+b2b-seg2 exit: 1
+b2g-seg2 exit: 0
+batch1-publish-guard exit: 1
+gate1-openapi exit: 1
+p4fix-category exit: 1
+batch2d-statistics exit: 1
+gate1-auto-number exit: 0
+hygiene-rollup exit: 0
+j3-seg1 exit: 1
+j3-seg2 exit: 1
+j3-seg3 exit: 1
+r7-w2o4 exit: 0
+r5-search exit: 1
+r6b exit: 0
+r6c-hardening exit: 0
+r7-calendar exit: 0
+b2a-seg3 exit: 0
+b2a-seg1 exit: 1
+migration exit: 1
+=== phase 2: aligned recipe (worker up, ATTACHMENT_DIRECTORY unset) ===
+API health: {"status":"ok","database":"connected"}
+align-w3-04 exit: 0
+align-p4-t5 exit: 0
+align-r5b exit: 0
+align-sg-b-21 exit: 0
+worker stopped
+=== phase 3: browser out-of-set files ===
+API health: {"status":"ok","database":"connected"}
+web: 200
+S7 BROWSER-UP DONE
+browser-track-a-r2 exit: 0
+browser-batch4-people exit: 0
+browser-n4 exit: 0
+browser-r2-customization exit: 0
+=== phase 4: audit-integrity ===
+audit exit: 0
+GOV RERUN CAMPAIGN DONE

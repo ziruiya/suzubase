@@ -1,0 +1,70 @@
+candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | started: 2026-12-13T18:32:57Z | phase: mopup-j3-seg2 (load-settled exclusive rerun)
+▶ J3 seg2 MCP record write tools
+  ✖ tools/list now carries all 29 tools
+  ✖ add-records creates through the service layer on both credential axes
+  ✖ add-records is refused without the create grade on either axis
+  ✖ update-records applies with revision and rejects a stale revision with per-item detail
+  ✖ add-record-comment lands through the comment service and is graded
+  ✖ update-statuses runs the workflow action and refuses a repeat
+  ✖ delete-records soft-deletes with revision and the record leaves the list
+  ✖ write calls are audited with ok and denied outcomes
+✖ J3 seg2 MCP record write tools (60357.433409ms)
+ℹ tests 8
+ℹ suites 1
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 8
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 60671.654781
+
+✖ failing tests:
+
+test at packages/db/test/j3-mcp-seg2.test.cjs:136:3
+✖ tools/list now carries all 29 tools
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg2.test.cjs:158:3
+✖ add-records creates through the service layer on both credential axes
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg2.test.cjs:175:3
+✖ add-records is refused without the create grade on either axis
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg2.test.cjs:186:3
+✖ update-records applies with revision and rejects a stale revision with per-item detail
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg2.test.cjs:202:3
+✖ add-record-comment lands through the comment service and is graded
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg2.test.cjs:214:3
+✖ update-statuses runs the workflow action and refuses a repeat
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg2.test.cjs:235:3
+✖ delete-records soft-deletes with revision and the record leaves the list
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg2.test.cjs:248:3
+✖ write calls are audited with ok and denied outcomes
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg2.test.cjs:82:1
+✖ J3 seg2 MCP record write tools (60357.433409ms)
+  AssertionError [ERR_ASSERTION]: spawned MCP gateway did not come up
+      at SuiteContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/j3-mcp-seg2.test.cjs:95:14)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestHook.run (node:internal/test_runner/test:1439:7)
+      at async Suite.runHook (node:internal/test_runner/test:1319:9)
+      at async Suite.run (node:internal/test_runner/test:1929:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

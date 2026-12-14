@@ -1,0 +1,104 @@
+candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | started: 2026-12-13T18:30:56Z | phase: mopup-j3-seg1 (load-settled exclusive rerun)
+▶ J3 seg1 MCP gateway: protocol, read tools, credential matrix, gate
+  ✖ refuses unauthenticated and wrong-family credentials at the HTTP layer
+  ✖ FeatureGate: factory deferred hides the surface (404), available opens it
+  ✖ initialize negotiates and tools/list carries the read tools with official annotations
+  ✖ read tools agree with their REST equivalents
+  ✖ get-apps is grant-filtered for OAuth and refused for sb1_
+  ✖ search works via sbg1_ and via in-grant OAuth appId, and only there
+  ✖ grading negatives: family, binding, action and scope are enforced at call time
+  ✖ FeatureGate preview: tenant administrators only
+  ✖ download-file returns the attachment content as an embedded resource
+  ✖ every call lands in the tenant audit trail, denials included
+✖ J3 seg1 MCP gateway: protocol, read tools, credential matrix, gate (60486.860973ms)
+▶ J3 seg1 MCP gateway: per-credential rate limit
+  ✖ the fourth call inside a minute is refused and audited as denied
+✖ J3 seg1 MCP gateway: per-credential rate limit (60396.824876ms)
+ℹ tests 11
+ℹ suites 2
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 11
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 121072.544904
+
+✖ failing tests:
+
+test at packages/db/test/j3-mcp-seg1.test.cjs:178:3
+✖ refuses unauthenticated and wrong-family credentials at the HTTP layer
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg1.test.cjs:186:3
+✖ FeatureGate: factory deferred hides the surface (404), available opens it
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg1.test.cjs:193:3
+✖ initialize negotiates and tools/list carries the read tools with official annotations
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg1.test.cjs:219:3
+✖ read tools agree with their REST equivalents
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg1.test.cjs:252:3
+✖ get-apps is grant-filtered for OAuth and refused for sb1_
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg1.test.cjs:261:3
+✖ search works via sbg1_ and via in-grant OAuth appId, and only there
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg1.test.cjs:272:3
+✖ grading negatives: family, binding, action and scope are enforced at call time
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg1.test.cjs:288:3
+✖ FeatureGate preview: tenant administrators only
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg1.test.cjs:298:3
+✖ download-file returns the attachment content as an embedded resource
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg1.test.cjs:329:3
+✖ every call lands in the tenant audit trail, denials included
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg1.test.cjs:108:1
+✖ J3 seg1 MCP gateway: protocol, read tools, credential matrix, gate (60486.860973ms)
+  AssertionError [ERR_ASSERTION]: spawned MCP gateway did not come up
+      at SuiteContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/j3-mcp-seg1.test.cjs:121:14)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestHook.run (node:internal/test_runner/test:1439:7)
+      at async Suite.runHook (node:internal/test_runner/test:1319:9)
+      at async Suite.run (node:internal/test_runner/test:1929:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at packages/db/test/j3-mcp-seg1.test.cjs:366:3
+✖ the fourth call inside a minute is refused and audited as denied
+  'test did not finish before its parent and was cancelled'
+
+test at packages/db/test/j3-mcp-seg1.test.cjs:346:1
+✖ J3 seg1 MCP gateway: per-credential rate limit (60396.824876ms)
+  AssertionError [ERR_ASSERTION]: rate-limited MCP gateway did not come up
+      at SuiteContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/j3-mcp-seg1.test.cjs:360:14)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestHook.run (node:internal/test_runner/test:1439:7)
+      at async Suite.runHook (node:internal/test_runner/test:1319:9)
+      at async Suite.run (node:internal/test_runner/test:1929:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

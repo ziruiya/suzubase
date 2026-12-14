@@ -1,0 +1,73 @@
+rework targeted run | started: 2026-12-13T18:53:36Z
+✔ all Drizzle migrations run from an empty PostgreSQL database and can be rerun (11036.221545ms)
+ℹ Run 1 on empty database
+Applying Drizzle migrations to suzubase_empty_ff4f0bfafbe7 as suzubase_migration
+Drizzle migrations complete (120 applied in total)
+ℹ Run 2 on migrated database
+Applying Drizzle migrations to suzubase_empty_ff4f0bfafbe7 as suzubase_migration
+Drizzle migrations complete (120 applied in total)
+✔ gate deferred hides every governance surface; tenant switch is a second condition (2862.624011ms)
+✔ full chain: draft -> review -> test -> approve -> deploy applies exactly the approved candidate (3413.947262ms)
+✔ role separation is enforced server-side (standard mode) (2879.092537ms)
+✔ small tenant mode lets reviewer == approver, never the applicant (2904.372618ms)
+✔ test receipts are a hard gate: failed test and incomplete attestation block approval (2957.718332ms)
+✔ baseline drift rolls a passed request back (T14) and invalidates approvals (T11) (3309.897814ms)
+✔ mandatory mode intercepts direct applies but never rollback or emergency disable; exemptions lift it per app (3358.729181ms)
+✔ mandatory cannot be enabled without an independent authorization path (869.744029ms)
+✔ one open request per application; closed state machine rejects unlisted transitions (3377.770079ms)
+✔ templates: versioned, bound by exact version, retirement blocks new use but not in-flight requests (3479.886089ms)
+✔ view classification: ordinary view config is not a governance object, executable views are (3817.669083ms)
+✔ capability-only and bundled requests walk the full chain; decision records are immutable (3911.128553ms)
+✔ general members cannot see governance surfaces (3475.865636ms)
+✖ audit coverage: all 13 registered governance actions fire and read back (5113.405269ms)
+✔ permission matrix: role x action cells are enforced at the API layer (6680.959904ms)
+✖ isolation equivalence: the test path applies the direct surface content bar (3848.242533ms)
+ℹ tests 17
+ℹ suites 0
+ℹ pass 15
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 67521.004475
+
+✖ failing tests:
+
+test at packages/db/test/xw10-governance.test.cjs:633:1
+✖ audit coverage: all 13 registered governance actions fire and read back (5113.405269ms)
+  AssertionError [ERR_ASSERTION]: {"tenantId":"5bc2ebb8-47bd-44d4-8a9f-f5a50d890c93","id":"c47da945-c8df-40b1-bb40-b66c6045b7dd","appId":"1a80cc72-0ac1-42ea-bf33-6e3e01b93ed4","requestType":"JS_CSS","title":"audit deploy fail","purpose":"audit coverage","applicantId":"2338aba9-808e-40db-bf3d-e5911fc94983","status":"APPROVAL_INVALIDATED","templateVersionId":null,"baseAppVersion":"6997970979403053132","currentDecisionRound":1,"attentionReason":"Deployment revalidation failed: the approved binding no longer matches the current candidate or baseline.","createdAt":"2026-12-13 18:54:32.804767+00","updatedAt":"2026-12-13 18:54:33.091511+00","submittedAt":"2026-12-13 18:54:32.871358+00","items":[{"tenantId":"5bc2ebb8-47bd-44d4-8a9f-f5a50d890c93","id":"4d198617-3dce-48fd-b217-5750371eff83","requestId":"c47da945-c8df-40b1-bb40-b66c6045b7dd","position":0,"itemKind":"CUSTOMIZATION_VERSION","customizationVersionId":"05e8fe69-b6e9-4412-badf-c20232db7eea","customizationVersionNo":1,"viewCandidateRef":null,"capabilityManifestId":null,"artifactDigest":"9ede7bb4793469c3fc83d33e0d70ee1f31b2903dfd5c7f8d84fea3239c708b12"}],"candidateSetDigest":"740bf675003fabc49f5fd37b5dc34fcbaa1a54864a7312298efbb338056cefcf","manifest":null,"decisions":[{"tenantId":"5bc2ebb8-47bd-44d4-8a9f-f5a50d890c93","id":"a58c7489-a899-410d-93d6-b81662a8f001","requestId":"c47da945-c8df-40b1-bb40-b66c6045b7dd","round":1,"kind":"REVIEW","decision":"PASS","deciderId":"8f636a9f-a45e-453e-a613-c88fdda9ebd6","comment":null,"candidateSetDigest":"740bf675003fabc49f5fd37b5dc34fcbaa1a54864a7312298efbb338056cefcf","baseAppVersion":"6997970979403053132","bindingCustomizationVersionRef":null,"bindingArtifactDigest":null,"bindingCapabilityManifestDigest":null,"bindingReviewDecisionId":null,"bindingTestReceiptId":null,"createdAt":"2026-12-13 18:54:32.893192+00"},{"tenantId":"5bc2ebb8-47bd-44d4-8a9f-f5a50d890c93","id":"5b190c54-cab6-4a6d-939c-ce06b5328fe0","requestId":"c47da945-c8df-40b1-bb40-b66c6045b7dd","round":1,"kind":"APPROVAL","decision":"APPROVE","deciderId":"bf46bb8a-2a29-48c9-865c-687572e413a5","comment":null,"candidateSetDigest":"740bf675003fabc49f5fd37b5dc34fcbaa1a54864a7312298efbb338056cefcf","baseAppVersion":"6997970979403053132","bindingCustomizationVersionRef":"05e8fe69-b6e9-4412-badf-c20232db7eea:1","bindingArtifactDigest":"9ede7bb4793469c3fc83d33e0d70ee1f31b2903dfd5c7f8d84fea3239c708b12","bindingCapabilityManifestDigest":"d8e8c5d06da4eccefa38b8c7cd32d479b11467b527bf8fed9e1f0c46d3e004aa","bindingReviewDecisionId":"a58c7489-a899-410d-93d6-b81662a8f001","bindingTestReceiptId":"3cc8eb41-0a55-46ad-ad97-a21463dd5080","createdAt":"2026-12-13 18:54:32.98083+00"}],"testReceipts":[{"tenantId":"5bc2ebb8-47bd-44d4-8a9f-f5a50d890c93","id":"3cc8eb41-0a55-46ad-ad97-a21463dd5080","requestId":"c47da945-c8df-40b1-bb40-b66c6045b7dd","round":1,"candidateSetDigest":"740bf675003fabc49f5fd37b5dc34fcbaa1a54864a7312298efbb338056cefcf","configDigest":"d6065d518f753eb5c1c74d57ae5e0f1e8b72780987bd57976bccba6a94e5ecd2","environmentKind":"ISOLATED_TEST","isolationAttestation":{"attestedBy":"2338aba9-808e-40db-bf3d-e5911fc94983","noProductionRecords":true,"noProductionSecrets":true,"notificationsBlocked":true,"contentMatchesCandidate":true,"permissionsIsolatedOnly":true,"deploymentIsSeparateAction":true,"webhooksBlockedOrTestTargets":true},"result":"PASSED","executedBy":"2338aba9-808e-40db-bf3d-e5911fc94983","detail":null,"createdAt":"2026-12-13 18:54:32.932903+00"}],"deployments":[],"approvalBinding":{"tenantId":"5bc2ebb8-47bd-44d4-8a9f-f5a50d890c93","appId":"1a80cc72-0ac1-42ea-bf33-6e3e01b93ed4","customizationVersionRef":"05e8fe69-b6e9-4412-badf-c20232db7eea:1","artifactDigest":"9ede7bb4793469c3fc83d33e0d70ee1f31b2903dfd5c7f8d84fea3239c708b12","capabilityManifestDigest":"d8e8c5d06da4eccefa38b8c7cd32d479b11467b527bf8fed9e1f0c46d3e004aa","baseAppVersion":"6997970979403053132","reviewDecisionId":"a58c7489-a899-410d-93d6-b81662a8f001","approvalDecisionId":"5b190c54-cab6-4a6d-939c-ce06b5328fe0","testReceiptId":"3cc8eb41-0a55-46ad-ad97-a21463dd5080"},"revalidation":{"approvalValid":true,"candidateMatches":true,"artifactMatches":true,"manifestMatches":true,"baselineMatches":true,"receiptValid":true,"configMatches":false}}
+  
+  201 !== 200
+  
+      at expectRequest (/root/dev/suzubase-gov/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/xw10-governance.test.cjs:776:18)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 201,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/xw10-governance.test.cjs:908:1
+✖ isolation equivalence: the test path applies the direct surface content bar (3848.242533ms)
+  AssertionError [ERR_ASSERTION]: {"message":"Customization version not found at position 0","error":"Bad Request","statusCode":400,"code":"bad_request"}
+  
+  400 !== 201
+  
+      at expectRequest (/root/dev/suzubase-gov/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (/root/dev/suzubase-gov/packages/db/test/xw10-governance.test.cjs:952:20)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 400,
+    expected: 201,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+EXIT=1

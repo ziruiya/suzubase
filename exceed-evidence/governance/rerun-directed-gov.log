@@ -1,0 +1,22 @@
+candidate: 459839d7d0b39eababc64bb1c6d2c219a65374db | started: 2026-12-13T18:11:24Z | phase: rerun-directed-gov
+✔ gate deferred hides every governance surface; tenant switch is a second condition (5256.181056ms)
+✔ full chain: draft -> review -> test -> approve -> deploy applies exactly the approved candidate (4814.372429ms)
+✔ role separation is enforced server-side (standard mode) (4953.978835ms)
+✔ small tenant mode lets reviewer == approver, never the applicant (4091.526311ms)
+✔ test receipts are a hard gate: failed test and incomplete attestation block approval (4065.332711ms)
+✔ baseline drift rolls a passed request back (T14) and invalidates approvals (T11) (3850.664316ms)
+✔ mandatory mode intercepts direct applies but never rollback or emergency disable; exemptions lift it per app (3113.759ms)
+✔ mandatory cannot be enabled without an independent authorization path (800.16274ms)
+✔ one open request per application; closed state machine rejects unlisted transitions (3482.860986ms)
+✔ templates: versioned, bound by exact version, retirement blocks new use but not in-flight requests (3790.144555ms)
+✔ view classification: ordinary view config is not a governance object, executable views are (3615.736159ms)
+✔ capability-only and bundled requests walk the full chain; decision records are immutable (3555.584452ms)
+✔ general members cannot see governance surfaces (3303.555747ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 48915.864404
