@@ -1658,6 +1658,10 @@ export class RecordsController {
     return this.service.recycleBin(context, parseInput(identifier, appId), parseInput(recycleQuery, query));
   }
 
+  // Guest-auth fix (2026-12-15): batch submits stay capability-denied
+  // for guests (R7 SG-B-05 contract) -- deliberately NOT @GuestAccessible,
+  // so the session guard default-deny covers the sample guest here too.
+  // Single-record create/update remain the sample guest's submit surface.
   @Post('batch')
   @AllowApiToken('create')
   async batch(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Body() body: unknown,

@@ -4,6 +4,17 @@
 // after a Turnstile check), fictional staff members, and the
 // authentication.sample_site designation row.
 //
+// Identity note (guest-auth fix, 2026-12-15): the guest member row is
+// intentionally inserted WITHOUT member_kind='guest'. The authorization
+// layer's guest boundary keys on that column, and the sample model
+// instead fences this user with user-subject ACL grants (seed-sample.mjs)
+// plus SamplePolicy checks. Default-deny coverage for the sample
+// identity is enforced by the session guard (apps/api/src/identity.ts,
+// R7 sub-gate B): a sample-guest session reaches only handlers marked
+// @GuestAccessible. Do not "fix" the row to 'guest' -- that would move
+// the sample apps behind the guest boundary (guest-enabled space plus
+// an active guest_memberships row) and break the public sample.
+//
 // Run on the deployment host (needs docker access to the postgres container):
 //   SAMPLE_SITE_KEY=<turnstile site key> node tools/sample/provision-sample.mjs
 // Outputs (server-side only, mode 600):

@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { AuthorizationService } from './authorization';
 import { SpaceFilesService } from './space-files';
 import { AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
+import { SamplePolicy } from './sample';
 import { topicEmbedInput } from './portal-widgets';
 import { sanitizeRichText } from './rich-text';
 import { identifier, parseInput } from './validation';
@@ -211,7 +212,16 @@ export class SpacesService {
 
   async createSpace(context: TenantContext, input: z.infer<typeof createSpaceInput>) {
     return withTenantTransaction(context, async (tx) => {
-      await this.authorization.principal(tx, context);
+      const principal = await this.authorization.principal(tx, context);
+      // Guest-auth fix (2026-12-15): space creation is a member
+      // capability. Deny it here in the service -- not only via the
+      // session guard's default-deny -- so the rejection holds for
+      // every caller: guests (member_kind='guest', via principal) and
+      // the public sample guest (via the session principal kind).
+      if (principal.principalKind === 'guest' || context.principalKind === 'guest'
+        || context.principalKind === 'sample-guest') {
+        throw new ForbiddenException('无权限');
+      }
       const [space] = await tx.insert(spaces).values({
         tenantId: context.tenantId, name: input.name, visibility: input.visibility,
         category: input.category ?? null,
@@ -1033,7 +1043,7 @@ export class SpacesService {
 @UseGuards(SessionGuard)
 @Controller()
 export class SpacesController {
-  constructor(private readonly spacesService: SpacesService) {}
+  constructor(private readonly spacesService: SpacesService, private readonly sample: SamplePolicy) {}
 
   @Get('spaces/directory')
   @GuestAccessible()
@@ -1127,7 +1137,10 @@ export class SpacesController {
   }
 
   @Post('spaces/:id/topics')
-  createTopic(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
+  async createTopic(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
+    // Guest-auth fix (2026-12-15): aligned with record comments -- the
+    // sample guest is read-only in space discussions.
+    await this.sample.assertNotGuest(context, 'トピックの作成');
     return this.spacesService.createTopic(context, parseInput(identifier, id), parseInput(topicInput, body));
   }
 
@@ -1146,16 +1159,18 @@ export class SpacesController {
 
   @Post('spaces/:id/topics/:topicId/posts')
   @GuestAccessible()
-  createPost(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
+  async createPost(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
     @Param('topicId') topicId: string, @Body() body: unknown) {
+    await this.sample.assertNotGuest(context, '投稿');
     return this.spacesService.createPost(context, parseInput(identifier, id),
       parseInput(identifier, topicId), parseInput(postInput, body));
   }
 
   @Patch('spaces/:id/topics/:topicId/posts/:postId')
   @GuestAccessible()
-  patchPost(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
+  async patchPost(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
     @Param('topicId') topicId: string, @Param('postId') postId: string, @Body() body: unknown) {
+    await this.sample.assertNotGuest(context, '投稿の編集');
     return this.spacesService.patchPost(context, parseInput(identifier, id),
       parseInput(identifier, topicId), parseInput(identifier, postId), parseInput(postPatch, body));
   }

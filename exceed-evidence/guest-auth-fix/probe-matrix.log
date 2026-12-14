@@ -1,0 +1,37 @@
+PASS admin POST /spaces (positive): got 201, expected 201
+PASS admin POST post in own space (positive): got 201, expected 201
+PASS POST /auth/sample-session: got 200, expected 200
+PASS guest GET /auth/profile sampleGuest: got true, expected true
+PASS guest POST /spaces (was 201): got 403, expected 403
+PASS guest POST topic in public space: got 403, expected 403
+PASS guest POST post in public space (was 201): got 403, expected 403
+PASS guest PATCH post in public space: got 403, expected 403
+PASS guest POST /apps (was 403): got 403, expected 403
+PASS guest DELETE other space (was 404, guard may answer 403): got 403, expected 403,404
+PASS guest PATCH other space (was 404, guard may answer 403): got 403, expected 403,404
+PASS guest POST member to other space (was 404, guard may answer 403): got 403, expected 403,404
+PASS guest POST /tenant/users (was 403): got 403, expected 403
+PASS guest GET /portals/home: got 200, expected 200
+PASS guest GET /announcements: got 200, expected 200
+PASS guest GET /spaces: got 200, expected 200
+PASS guest GET /spaces/:id: got 200, expected 200
+PASS guest GET posts list: got 200, expected 200
+PASS guest GET /spaces/directory: got 200, expected 200
+PASS guest GET /notifications: got 200, expected 200
+PASS guest GET /apps: got 200, expected 200
+PASS guest GET /apps/:id: got 200, expected 200
+PASS guest GET records list: got 200, expected 200
+PASS guest GET record detail: got 200, expected 200
+PASS guest GET record form: got 200, expected 200
+PASS admin add select field: got 201, expected 201
+PASS admin PUT draft acl for guest: got 200, expected 200
+PASS guest POST record (structured, turnstile): got 201, expected 201
+PASS guest POST records/batch (R7 capability-denied): got 403, expected 403
+PASS guest PATCH records/batch (R7 capability-denied): got 403, expected 403
+PASS member POST /spaces (positive, unaffected): got 201, expected 201
+PASS member POST post in own space (positive): got 201, expected 201
+PASS real guest GET /spaces: got 200, expected 200
+PASS real guest POST /spaces: got 403, expected 403
+PASS real guest POST post in guest space (stays allowed): got 201, expected 201
+
+== 35/35 PASS ==
