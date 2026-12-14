@@ -23,9 +23,10 @@ const emptyGroup = { operator: 'and', groups: [] };
 async function buildEngine() {
   const { AppSchemaService } = require('../../../apps/api/dist/app-schema.js');
   const { AuthorizationService } = require('../../../apps/api/dist/authorization.js');
+  const { FeatureGateService } = require('../../../apps/api/dist/feature-gates.js');
   const { AutomationService } = require('../../../apps/api/dist/automation.js');
   const authorization = new AuthorizationService();
-  return new AutomationService(new AppSchemaService(authorization), authorization);
+  return new AutomationService(new AppSchemaService(authorization, new FeatureGateService()), authorization);
 }
 
 async function publishedRule() {

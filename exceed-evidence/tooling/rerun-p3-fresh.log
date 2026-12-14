@@ -1,0 +1,74 @@
+fresh-db rerun: 2026-12-14T03:41:26Z
+✔ P3-C date-relative: config validation rejects illegal source, offset, local time and timezone shapes (1053.702138ms)
+✔ P3-C date-relative: preflight blocks a date-relative rule whose source field is not a date (863.61358ms)
+✔ P3-C date-relative: S-02 form -- wish_date minus 3 days at 09:00 tenant time generates the exact due_at and executes once (1787.799834ms)
+✔ P3-C date-relative: V-02 -- moving the date 12/10 to 12/20 kills the old due_at and reschedules (1207.086552ms)
+✔ P3-C date-relative: V-03 -- soft-deleting the record invalidates the plan and nothing is sent (1192.375944ms)
+✔ P3-C date-relative: 24h boundary -- 23:59 late executes as LATE, 24:01 is MISSED with zero execution (1183.739041ms)
+✔ P3-C date-relative: backfill over 2000 stock records in injected small batches, checkpoint resume, no duplicates (16692.953947ms)
+✔ P3-C date-relative: disable, grant revoke and version supersede each invalidate plans and block execution (2934.308523ms)
+✔ P3-C date-relative: concurrent workers claim a due plan exactly once; a dead worker lease recovers without duplicates (1053.661358ms)
+✔ P3-C date-relative: mass MISSED produces one aggregated SYSTEM alert, throttled per day (1117.583303ms)
+✔ P3-C date-relative: createdAt source plans from the record creation date in the tenant timezone (1023.402044ms)
+✔ P3-C date-relative: B1 regression -- a terminal plan reopened by a date change executes a NEW run and notifies again (1186.670479ms)
+✖ P3-C date-relative: B1 regression -- replay with the SAME source date adopts the existing run (crash recovery, no duplicate execution or notification) (1068.776819ms)
+✔ P3-C date-relative: C1 grace boundary -- due consumed 14 minutes late is SUCCEEDED, 16 minutes late is LATE (injected grace) (1234.298032ms)
+✔ P3-D wave3 S-a (= brief S-01 / task (a)): status becomes 対応中 -> assignee notified once, source event + run/action verified (2194.949967ms)
+✔ P3-D wave3 S-c (task (c); brief S-01 family): workflow advance -> notify applicant + create next-step todo in linked app (1475.445508ms)
+✔ P3-D wave3 S-d (= brief S-03 / task (d)) + V-01: create case -> follow-up record; crash-style retry never creates a second record (1261.051662ms)
+✔ P3-D wave3 S-e (task (e)): weekly Monday cadence -> per-record summary notifications for matching records only, one shared batch (1186.362976ms)
+✔ P3-D wave3 V-05: a run created under v1 stays bound to v1 after v2 publishes, and retry still rechecks the CURRENT grant state (1509.090303ms)
+✔ P3-D wave3 section 8.3: illegal automation cannot be published by bypassing the UI (API-level negatives) (979.638572ms)
+✖ P3-D wave3 appendix-4 item 4: crash-recovery adoption judges lateness from the run start, not the recovery moment (1089.038246ms)
+✔ P3-D wave3 appendix-4 item 3a: a backfill job that meets a disabled rule waits (RUNNING) and revives on re-enable (945.785156ms)
+✔ P3-D wave3 appendix-4 item 3c: a cadence slot claimed before disable is not resumed after disable; one bad record does not block others (1053.453275ms)
+✔ P3-D wave3 V-06 supplement: endpoint processed the request but the response was lost -> DELIVERY_UNCERTAIN, never claimed success or failure (998.394857ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 22
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 46574.245383
+
+✖ failing tests:
+
+test at packages/db/test/p3-c-date-relative.test.cjs:800:1
+✖ P3-C date-relative: B1 regression -- replay with the SAME source date adopts the existing run (crash recovery, no duplicate execution or notification) (1068.776819ms)
+  AssertionError [ERR_ASSERTION]: adoption finalizes the plan from the old run outcome
+  + actual - expected
+  
+  + 'LATE'
+  - 'SUCCEEDED'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-tool/packages/db/test/p3-c-date-relative.test.cjs:855:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'LATE',
+    expected: 'SUCCEEDED',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/p3-d-wave3.test.cjs:410:1
+✖ P3-D wave3 appendix-4 item 4: crash-recovery adoption judges lateness from the run start, not the recovery moment (1089.038246ms)
+  AssertionError [ERR_ASSERTION]: an on-time run adopted late is NOT re-labelled LATE
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-tool/packages/db/test/p3-d-wave3.test.cjs:448:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+FRESH_RERUN_EXIT=1

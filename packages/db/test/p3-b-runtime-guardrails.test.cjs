@@ -13,6 +13,7 @@ test('P3-B C6 source binding and C2 runtime guardrails use real API and worker p
   configureRuntime();
   const { AppSchemaService } = require('../../../apps/api/dist/app-schema.js');
   const { AuthorizationService } = require('../../../apps/api/dist/authorization.js');
+  const { FeatureGateService } = require('../../../apps/api/dist/feature-gates.js');
   const { AutomationService, automationUpdateNeeded, AUTOMATION_TENANT_RUN_RATE_LIMIT, AUTOMATION_TENANT_PENDING_LIMIT } =
     require('../../../apps/api/dist/automation.js');
   assert.equal(automationUpdateNeeded('same', 'same'), false);
@@ -72,7 +73,7 @@ test('P3-B C6 source binding and C2 runtime guardrails use real API and worker p
   });
 
   const authorization = new AuthorizationService();
-  const engine = new AutomationService(new AppSchemaService(authorization), authorization);
+  const engine = new AutomationService(new AppSchemaService(authorization, new FeatureGateService()), authorization);
   const context = { tenantId: owner.tenantId, userId: owner.userId };
   await engine.processOutbox(context);
 

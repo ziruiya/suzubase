@@ -1,0 +1,123 @@
+rerun started: 2026-12-14T03:25:42Z files: j5-connectors p3-c-date-relative p3-d-wave3 r7-calendar-truncation
+✔ J5-1 gate three states; every endpoint is tenant-admin only (1232.206083ms)
+✔ J5-2 connection CRUD, OAuth happy path, credentials never leave the API (1907.167102ms)
+✔ J5-3 consent-missing is its own category; refresh expiry is detected and visible (1118.211441ms)
+✔ J5-4 target enumeration stays inside the authorized account and tenant (1376.773525ms)
+✖ J5-5 scenario execution: Teams post + Outlook event + Outlook mail; usage cap stops the next step (1115.799723ms)
+✖ J5-6 six directed failure categories land as run errors plus notifications (924.872198ms)
+✔ J5-7 preflight blocks unknown and mismatched connections; config validation is strict (998.653141ms)
+✔ P3-C date-relative: config validation rejects illegal source, offset, local time and timezone shapes (807.185519ms)
+✔ P3-C date-relative: preflight blocks a date-relative rule whose source field is not a date (842.519076ms)
+✔ P3-C date-relative: S-02 form -- wish_date minus 3 days at 09:00 tenant time generates the exact due_at and executes once (1466.027622ms)
+✔ P3-C date-relative: V-02 -- moving the date 12/10 to 12/20 kills the old due_at and reschedules (889.330847ms)
+✔ P3-C date-relative: V-03 -- soft-deleting the record invalidates the plan and nothing is sent (796.103339ms)
+✔ P3-C date-relative: 24h boundary -- 23:59 late executes as LATE, 24:01 is MISSED with zero execution (938.822662ms)
+✔ P3-C date-relative: backfill over 2000 stock records in injected small batches, checkpoint resume, no duplicates (13542.086064ms)
+✔ P3-C date-relative: disable, grant revoke and version supersede each invalidate plans and block execution (2471.535784ms)
+✔ P3-C date-relative: concurrent workers claim a due plan exactly once; a dead worker lease recovers without duplicates (940.733022ms)
+✔ P3-C date-relative: mass MISSED produces one aggregated SYSTEM alert, throttled per day (1002.592543ms)
+✔ P3-C date-relative: createdAt source plans from the record creation date in the tenant timezone (724.279626ms)
+✔ P3-C date-relative: B1 regression -- a terminal plan reopened by a date change executes a NEW run and notifies again (1051.938619ms)
+✖ P3-C date-relative: B1 regression -- replay with the SAME source date adopts the existing run (crash recovery, no duplicate execution or notification) (830.728543ms)
+✔ P3-C date-relative: C1 grace boundary -- due consumed 14 minutes late is SUCCEEDED, 16 minutes late is LATE (injected grace) (979.426976ms)
+✔ P3-D wave3 S-a (= brief S-01 / task (a)): status becomes 対応中 -> assignee notified once, source event + run/action verified (1661.947534ms)
+✔ P3-D wave3 S-c (task (c); brief S-01 family): workflow advance -> notify applicant + create next-step todo in linked app (1243.978555ms)
+✔ P3-D wave3 S-d (= brief S-03 / task (d)) + V-01: create case -> follow-up record; crash-style retry never creates a second record (1088.586289ms)
+✔ P3-D wave3 S-e (task (e)): weekly Monday cadence -> per-record summary notifications for matching records only, one shared batch (953.617229ms)
+✔ P3-D wave3 V-05: a run created under v1 stays bound to v1 after v2 publishes, and retry still rechecks the CURRENT grant state (1339.7381ms)
+✔ P3-D wave3 section 8.3: illegal automation cannot be published by bypassing the UI (API-level negatives) (747.144622ms)
+✖ P3-D wave3 appendix-4 item 4: crash-recovery adoption judges lateness from the run start, not the recovery moment (949.131031ms)
+✔ P3-D wave3 appendix-4 item 3a: a backfill job that meets a disabled rule waits (RUNNING) and revives on re-enable (812.562877ms)
+✔ P3-D wave3 appendix-4 item 3c: a cadence slot claimed before disable is not resumed after disable; one bad record does not block others (976.354363ms)
+✔ P3-D wave3 V-06 supplement: endpoint processed the request but the response was lost -> DELIVERY_UNCERTAIN, never claimed success or failure (881.627825ms)
+✔ R7-K calendar truncation: >1000 rows in a month cap at 1000 with truncated=true (19042.024664ms)
+ℹ tests 32
+ℹ suites 0
+ℹ pass 28
+ℹ fail 4
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 65993.366263
+
+✖ failing tests:
+
+test at packages/db/test/j5-connectors.test.cjs:283:1
+✖ J5-5 scenario execution: Teams post + Outlook event + Outlook mail; usage cap stops the next step (1115.799723ms)
+  AssertionError [ERR_ASSERTION]: {"run":{"tenantId":"08a3aa1b-46f1-43eb-88bc-4a17e4c334bf","appId":"949fa5a1-aa35-4c3e-96b3-80e477abffb7","id":"ad198e9b-f846-4c60-bb88-6dae6e8de61f","ruleId":"47ea363b-698d-4326-b8be-38601e2078c2","ruleVersion":1,"eventId":null,"triggerIdentity":"manual:j5-run-1","idempotencyKey":"manual:j5-run-1:47ea363b-698d-4326-b8be-38601e2078c2:1","recordId":"7b9deade-6513-4f09-bcb5-212d0c887981","batchId":null,"rootCausationId":"ad198e9b-f846-4c60-bb88-6dae6e8de61f","parentRunId":null,"causationDepth":1,"originRuleId":"47ea363b-698d-4326-b8be-38601e2078c2","originActionId":null,"status":"FAILED","attemptCount":0,"lastError":"36461a21-1fc5-4dd9-a14e-6ab3d7cd44c6: CONNECTOR_FORBIDDEN: Forbidden: The caller does not have permission","startedAt":"2026-12-14 03:25:49.602598+00","completedAt":"2026-12-14 03:25:49.642791+00"},"actions":[{"tenantId":"08a3aa1b-46f1-43eb-88bc-4a17e4c334bf","appId":"949fa5a1-aa35-4c3e-96b3-80e477abffb7","runId":"ad198e9b-f846-4c60-bb88-6dae6e8de61f","actionId":"36461a21-1fc5-4dd9-a14e-6ab3d7cd44c6","position":0,"status":"FAILED","attemptCount":1,"idempotencyKey":"manual:j5-run-1:36461a21-1fc5-4dd9-a14e-6ab3d7cd44c6","resultRef":null,"errorCode":"CONNECTOR_FORBIDDEN","startedAt":null,"completedAt":"2026-12-14 03:25:49.641901+00"},{"tenantId":"08a3aa1b-46f1-43eb-88bc-4a17e4c334bf","appId":"949fa5a1-aa35-4c3e-96b3-80e477abffb7","runId":"ad198e9b-f846-4c60-bb88-6dae6e8de61f","actionId":"aa2ffe2d-694c-4d45-ab2f-01257b800ab5","position":1,"status":"PENDING","attemptCount":0,"idempotencyKey":"manual:j5-run-1:aa2ffe2d-694c-4d45-ab2f-01257b800ab5","resultRef":null,"errorCode":null,"startedAt":null,"completedAt":null},{"tenantId":"08a3aa1b-46f1-43eb-88bc-4a17e4c334bf","appId":"949fa5a1-aa35-4c3e-96b3-80e477abffb7","runId":"ad198e9b-f846-4c60-bb88-6dae6e8de61f","actionId":"8a59781f-3023-4af1-ba44-45397aaa049f","position":2,"status":"PENDING","attemptCount":0,"idempotencyKey":"manual:j5-run-1:8a59781f-3023-4af1-ba44-45397aaa049f","resultRef":null,"errorCode":null,"startedAt":null,"completedAt":null}],"deduplicated":false}
+  + actual - expected
+  
+  + 'FAILED'
+  - 'SUCCEEDED'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-tool/packages/db/test/j5-connectors.test.cjs:327:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'FAILED',
+    expected: 'SUCCEEDED',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/j5-connectors.test.cjs:383:1
+✖ J5-6 six directed failure categories land as run errors plus notifications (924.872198ms)
+  AssertionError [ERR_ASSERTION]: forbidden
+  + actual - expected
+  
+  + 'CONNECTOR_RATE_LIMITED'
+  - 'CONNECTOR_FORBIDDEN'
+               ^
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-tool/packages/db/test/j5-connectors.test.cjs:416:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'CONNECTOR_RATE_LIMITED',
+    expected: 'CONNECTOR_FORBIDDEN',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/p3-c-date-relative.test.cjs:800:1
+✖ P3-C date-relative: B1 regression -- replay with the SAME source date adopts the existing run (crash recovery, no duplicate execution or notification) (830.728543ms)
+  AssertionError [ERR_ASSERTION]: adoption finalizes the plan from the old run outcome
+  + actual - expected
+  
+  + 'LATE'
+  - 'SUCCEEDED'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-tool/packages/db/test/p3-c-date-relative.test.cjs:855:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'LATE',
+    expected: 'SUCCEEDED',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/p3-d-wave3.test.cjs:410:1
+✖ P3-D wave3 appendix-4 item 4: crash-recovery adoption judges lateness from the run start, not the recovery moment (949.131031ms)
+  AssertionError [ERR_ASSERTION]: an on-time run adopted late is NOT re-labelled LATE
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-tool/packages/db/test/p3-d-wave3.test.cjs:448:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+RERUN_EXIT=1

@@ -1,0 +1,53 @@
+++ date -u +%Y-%m-%dT%H:%M:%SZ
++ echo 'aligned-5 recipe rerun: 2026-12-14T03:47:59Z | fresh DB, worker up, ATTACHMENT_DIRECTORY unset everywhere'
+aligned-5 recipe rerun: 2026-12-14T03:47:59Z | fresh DB, worker up, ATTACHMENT_DIRECTORY unset everywhere
++ taskset -c 0-3 nice -n 10 node --test --test-concurrency=1 packages/db/test/batch3c-performance.test.cjs packages/db/test/p4-t5-package-binding.test.cjs packages/db/test/r5b-attachments.test.cjs packages/db/test/r7-guests.test.cjs
+✔ B3C W3-01 performance surface: admin only, honest empty shape for a fresh tenant (1282.27773ms)
+✔ B3C W3-02 metering: durations flush with the counters and agree exactly (X-W8 cross-check) (8968.011877ms)
+✔ B3C W3-03 performance surface: seeded aggregates, distribution and hints (521.737518ms)
+✔ B3C W3-04 rollup: watermark build is exactly-once and reads never double-count (46915.512243ms)
+✔ B3C W3-05 platform host endpoint: fail-closed 404 while no ops token is configured (435.612739ms)
+✔ P4-T5: a package file replaced after validation cannot execute (sha256 binding) (1363.218941ms)
+✔ P4-T5: the unmodified validated package still executes and activates (control) (1161.649358ms)
+✔ R5B-01 pdf/docx/xlsx/pptx/txt bodies become searchable with file-name sources (3234.222475ms)
+✔ R5B-02 unsupported and corrupt files fail explicitly and never block other files (2128.913713ms)
+✔ R5B-03 field ACL hides attachment sources, hits and counts (1985.818797ms)
+✔ R5B-04 unlink hides instantly; content replacement swaps the searchable version (2193.10074ms)
+✔ R5B-05 pipeline size cap is explicit and attachments survive an index rebuild (1985.697768ms)
+✔ R5B-06 subtable attachment bodies are searchable through the table field (1856.302605ms)
+✔ R5B-07 claim generations: one winner per version, stale reclaim, late commit discarded (2324.330136ms)
+✔ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (4626.620129ms)
+✔ SG-B-01 invite -> accept -> login: guest identity, membership and space entry (1513.869004ms)
+✔ SG-B-02 boundary: public space without guest access and spaceless apps are invisible (1744.01971ms)
+✔ SG-B-03 guestAccess switch off defeats an active membership at once (1492.930979ms)
+✔ SG-B-04 the App/Record/Field ACL still decides inside the boundary (1439.435625ms)
+✔ SG-B-05 record single CRUD works; single delete is ACL-gated, batch/recycle stay capability-denied (1884.965912ms)
+✔ SG-B-06 capability default-deny across management surfaces (1338.054431ms)
+✔ SG-B-07 invitation conflicts, re-issue invalidation and expiry (1099.332812ms)
+✔ SG-B-08 acceptance re-checks: guest access off, space deleted, inviter demoted (1136.882587ms)
+✔ SG-B-09 existing guest account reuse requires dual proof (2050.361406ms)
+✔ SG-B-10 revoke invalidates live sessions tenant-wide at once (1646.621082ms)
+✔ SG-B-11 guest leave ends the membership and the session (1378.27183ms)
+✔ SG-B-12 database backstops: CHECK and triggers reject guest privilege rows (1766.01782ms)
+✔ SG-B-13 files plan B: binding required, consumed on attach, never public before attach (1620.518955ms)
+✔ SG-B-14 files plan B: record-bound upload attaches only to that record (1560.784132ms)
+✔ SG-B-15 portal: guests see only the home portal, published, first page (1532.683055ms)
+✔ SG-B-16 directory and member management are closed to guests (1383.687835ms)
+✔ SG-B-17 search and comments follow the same boundary (1786.078427ms)
+✔ SG-B-18 a member is never affected by the guest machinery (regression) (1294.672567ms)
+✔ SG-B-19 accept issues a session: usable at once, reuse accept too, revoke kills it (SGB-CODE-03) (1505.739683ms)
+✔ SG-B-20 plan B tightening: existing-record upload needs app edit; bindings are mode-bound (SGB-CODE-02) (1746.556141ms)
+✔ SG-B-21 staged bindings expire into the cleanup loop (SGB-CODE-04) (1565.315322ms)
+✔ SG-B-22 notification email is re-checked at send time (SGB-CODE-05) (2080.799568ms)
+✔ SG-B-23 historical notifications mask on access loss and stay masked under a pending re-invite (SGB-CODE-05) (2292.615337ms)
+✔ a guest with app view access cannot set or unset a favorite (1708.113301ms)
+ℹ tests 39
+ℹ suites 0
+ℹ pass 39
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 120034.178164
++ echo ALIGNED5_EXIT=0
+ALIGNED5_EXIT=0

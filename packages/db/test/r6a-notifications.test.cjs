@@ -42,6 +42,7 @@ test('R6A-1 L8 merge: planner + automation merge per event/purpose, late-source 
   const { AutomationService } = require('../../../apps/api/dist/automation.js');
   const { AppSchemaService } = require('../../../apps/api/dist/app-schema.js');
   const { AuthorizationService } = require('../../../apps/api/dist/authorization.js');
+  const { FeatureGateService } = require('../../../apps/api/dist/feature-gates.js');
   const { mergeNotification } = require('../../../apps/api/dist/notification-merge.js');
   const { withTenantTransaction } = require('../../../packages/db/dist/index.js');
   const owner = await provision({ isAdmin: true });
@@ -72,7 +73,7 @@ test('R6A-1 L8 merge: planner + automation merge per event/purpose, late-source 
   }, grant);
 
   const context = { tenantId: owner.tenantId, userId: owner.userId };
-  const engine = new AutomationService(new AppSchemaService(new AuthorizationService()), new AuthorizationService());
+  const engine = new AutomationService(new AppSchemaService(new AuthorizationService(), new FeatureGateService()), new AuthorizationService());
   const write = (path, body, method = 'POST', status = 201, bearer = token) =>
     expectRequest(status, base + path, { token: bearer, method, ...(body === undefined ? {} : { body }) });
 

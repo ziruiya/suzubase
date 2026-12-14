@@ -57,6 +57,47 @@ matches the password in the env file's `ADMIN_DATABASE_URL`
 Fix any mismatch in the stackup script so the env file stays the
 single source of truth.
 
+## Rule 4 — launch servers in the open, and wait on real processes (tooling batch, 2026-12-14)
+
+Two harness defects recurred across at least five batches before
+they were traced:
+
+(a) The browserup web-server launch line
+
+    (cd apps/web && nohup taskset ... vite ... > log 2>&1 &)
+
+wedges. Bash collapses the parenthesised subshell and its async
+AND-list so that a bash whose child is the server stays in wait4
+(do_wait) for the server's whole lifetime; the browserup script
+never returns, a calling pipeline (`browserup.sh | tail`) hangs
+with it, and the pid file records the subshell's pid rather than
+the server's. Every affected run was unwedged by killing that
+bash by exact pid (the server survives, reparented). The fixed
+form launches the server as a plain top-level background job
+whose wrapper execs through to the server binary, so `$!` IS
+the server's real pid and nothing waits on it:
+
+    nohup bash -c 'cd apps/web && exec taskset -c 0-3 nice -n 10 \
+      ./node_modules/.bin/vite --host 127.0.0.1 --port <port> \
+      --strictPort' > <log> 2>&1 < /dev/null &
+    echo $! > <web.pid>
+
+All seventeen browserup scripts in /root/dev were converted to
+this form in the 2026-12-14 tooling batch; new scripts copy the
+fixed form, never the parenthesised one.
+
+(b) An idle-wait of the form `pgrep -f "node --test"` false-matches
+any long-lived wrapper whose command line merely embeds the
+literal (a `bash -c` string, an ssh-launched shell), so the wait
+for a quiet stack can never fire. A wait predicate must count
+only processes whose executable is actually node and whose state
+is not zombie:
+
+    for p in $(pgrep -f "node --test"); do
+      [ "$(awk '{print $3}' /proc/$p/stat)" = "Z" ] && continue
+      case "$(readlink /proc/$p/exe)" in */node) return 0 ;; esac
+    done
+
 ## The run, in order
 
 1. Fresh PostgreSQL container (own port, own data directory);

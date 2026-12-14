@@ -1,0 +1,11 @@
+xw5 single: 2026-12-14T03:56:47Z
+✔ X-W5 browser: external apps tab end-to-end (3797.276341ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4101.617788
+XW5_EXIT=0

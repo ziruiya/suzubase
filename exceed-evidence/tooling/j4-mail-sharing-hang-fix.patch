@@ -1,0 +1,33 @@
+diff --git a/packages/db/test/j4-mail-sharing.test.cjs b/packages/db/test/j4-mail-sharing.test.cjs
+index 48c70f8..3518e8e 100644
+--- a/packages/db/test/j4-mail-sharing.test.cjs
++++ b/packages/db/test/j4-mail-sharing.test.cjs
+@@ -274,6 +274,20 @@ async function buildWorld() {
+   return world;
+ }
+ 
++// The world IMAP/SMTP stub servers are never closed by the subtests
++// that use them; a listening server (plus any socket the API process
++// still holds against it) keeps this file's event loop alive after
++// every subtest has passed, so the file process never exits and the
++// runner records the file as failed (C17 / F1-rerun hang). Close them
++// deterministically once the file's tests are done.
++test.after(async () => {
++  for (const stub of [world.imap, world.smtp]) {
++    if (!stub || !stub.server) continue;
++    stub.server.closeAllConnections?.();
++    await new Promise((resolvePromise) => stub.server.close(() => resolvePromise()));
++  }
++});
++
+ async function openGate(w) {
+   await expectRequest(200, '/tenant/feature-gates/j4-mail-sharing', {
+     method: 'PUT', token: w.adminToken, body: { state: 'available' },
+@@ -924,6 +938,7 @@ test('J4 rework: one pull cycle caps at 200, the next resumes by UID (P2-2)', as
+     await runWorkerUntil(async () => (await countFor()) === 205, 'second cycle resumes');
+     assert.equal(await lastUid(), 205, 'remaining five arrived, none lost or duplicated');
+   } finally {
++    bulkImap.server.closeAllConnections?.();
+     bulkImap.server.close();
+   }
+ });
