@@ -16,7 +16,7 @@ import {
 } from './version-row';
 import { z } from 'zod';
 import { AuthorizationService, formulaReferences, RecordAccess } from './authorization';
-import { AllowApiToken, AllowOAuth, AuthenticatedTenant, SessionGuard } from './identity';
+import { AllowApiToken, AllowOAuth, AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
 import { inboundReferences, inspectWorkflowChanges, lockSchemaChanges, moveToAdministratorPool, outgoingReferences } from './collaboration-preflight';
 import { writeTenantAudit } from './tenant-audit';
 import { FeatureGateService } from './feature-gates';
@@ -3695,7 +3695,10 @@ export class AppSchemaController {
     return templateCatalog;
   }
 
+  // Guest-auth fix (2026-12-15): the sample guest browses the app list
+  // through this handler; the service enforces the app ACL boundary.
   @Get()
+  @GuestAccessible()
   list(@AuthenticatedTenant() context: TenantContext, @Query('bin') bin: unknown,
     @Query('groupId') groupId: unknown) {
     return this.schemas.list(context, parseInput(binQuery, bin) === 'true', {
@@ -3752,6 +3755,7 @@ export class AppSchemaController {
   @Get(':appId')
   @AllowApiToken('view')
   @AllowOAuth('schema:view')
+  @GuestAccessible()
   get(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string) {
     return this.schemas.getPublished(context, parseInput(identifier, id));
   }

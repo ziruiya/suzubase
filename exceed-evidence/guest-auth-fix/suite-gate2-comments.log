@@ -1,0 +1,11 @@
+✔ G2-08 comments are ACL-scoped, preserve structured mentions and retain a deletion event (2504.715837ms)
+ℹ {"created":{"id":"b92252d3-3c4e-4653-9aec-4757a12ffcea","createdAt":"2026-12-14 17:22:02.826319+00","eventId":"980977c1-0651-4934-93ab-be363ac49225","revision":2},"removed":{"deleted":true,"eventId":"4bb13c22-a96a-4c0d-9623-f8823212d31e","revision":3},"deleted":{"id":"b92252d3-3c4e-4653-9aec-4757a12ffcea","authorId":"03b9ca6b-522d-4068-bd99-7ea78613123c","createdAt":"2026-12-14 17:22:02.826319+00","parentId":null,"deleted":true,"author":"03b9ca6b-522d-4068-bd99-7ea78613123c@example.test","importJobId":null,"sourceActorId":null,"sourceActorName":null,"sourceTimestamp":null,"parts":[],"canDelete":false},"structuredMention":{"kind":"mention","userId":"0a29615c-e581-4ddd-bf77-cd794b53cccd","name":"0a29615c-e581-4ddd-bf77-cd794b53cccd@example.test"}}
+✔ N1 replies share the record ACL and keep sanitized formatting alongside mentions (1498.308184ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4107.669897

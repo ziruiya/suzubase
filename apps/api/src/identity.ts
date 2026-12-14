@@ -577,7 +577,16 @@ export class SessionGuard implements CanActivate {
     // R7 sub-gate B: guest capability default-deny. Only handlers or
     // controllers explicitly marked GuestAccessible may serve a guest;
     // any new route therefore starts out denied for guests.
-    if (request.tenantContext.principalKind === 'guest') {
+    // Guest-auth fix (2026-12-15): the public sample guest is covered by
+    // the same default-deny. Its member row stays member_kind='member'
+    // by design (the authorization layer's guest boundary keys on that
+    // column, and the sample model fences the guest with user-subject
+    // ACL grants plus SamplePolicy instead), so without this line the
+    // sample identity silently bypassed the deny and could reach
+    // member write routes (space creation, topic posts). SamplePolicy
+    // keeps applying its finer restrictions inside the marked handlers.
+    if (request.tenantContext.principalKind === 'guest'
+      || request.tenantContext.principalKind === 'sample-guest') {
       const marked = Reflect.getMetadata(guestAccess, executionContext.getHandler())
         ?? Reflect.getMetadata(guestAccess, executionContext.getClass());
       if (!marked) throw new ForbiddenException('无权限');
