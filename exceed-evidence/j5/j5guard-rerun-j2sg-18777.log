@@ -1,0 +1,24 @@
+candidate: 52fac51a699a4e3e1fed7f9b97ecec1fca316ac1 | started: 2026-12-14T02:24:27Z | phase: rerun-j2sg-18777
+✔ J2 layers: gate, tenant switch, allowed apps, definition refusals (2349.623964ms)
+✔ J2 public surface: definition minimal set, token regeneration, not-accepting (2142.502926ms)
+✔ J2 submissions: turnstile fail-closed, strict subset, verbatim pending row (2150.407757ms)
+✔ J2 limits: submission cap, acceptance window, per-form rate limit (2612.480044ms)
+✔ J2 attachments: staged upload, provenance, approve attaches to the record (2413.408907ms)
+✔ J2 drift + discard: approve 422 keeps pending; discard purges payload (1918.68996ms)
+✔ J2 retention: pending expires at 180d, metadata deleted at 90d, staged files purged (2556.180805ms)
+✔ J2 inbox pagination: after cursor walks older pages, unknown cursor 404 (1986.659696ms)
+✔ J2-P3-3 gate states: preview keeps the public surface closed, deferred retraction closes a live form (1902.504091ms)
+✔ sample discovery reports the configured site key (5554.084419ms)
+✔ sample session requires a passing turnstile token (33.729901ms)
+✔ guest browses the sample app but not other tenants (46.06358ms)
+✔ guest submits require turnstile and accept structured values only (143.632654ms)
+✔ guest cannot delete, upload, or comment (52.286864ms)
+✔ non-guest users are unaffected by sample rules (25.389905ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 36094.11893

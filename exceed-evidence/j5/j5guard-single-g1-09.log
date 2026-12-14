@@ -1,0 +1,11 @@
+candidate: 52fac51a699a4e3e1fed7f9b97ecec1fca316ac1 | single-run: G1-09 | started: 2026-12-14T03:12:33Z
+✔ G1-09 concurrent scoped sequences issue distinct immutable numbers and never reuse deleted numbers (2352.369884ms)
+ℹ {"attempts":20,"unique":20,"first":"G-0008","last":"G-0027","afterDelete":"G-0028"}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2462.28784

@@ -1,0 +1,47 @@
+candidate: 52fac51a699a4e3e1fed7f9b97ecec1fca316ac1 | rerun: align-r5b (worker up, fresh DB, ATTACHMENT_DIRECTORY unset) | started: 2026-12-14T03:05:11Z
+✔ R5B-01 pdf/docx/xlsx/pptx/txt bodies become searchable with file-name sources (3682.237403ms)
+✔ R5B-02 unsupported and corrupt files fail explicitly and never block other files (2475.845442ms)
+✔ R5B-03 field ACL hides attachment sources, hits and counts (2644.204515ms)
+✔ R5B-04 unlink hides instantly; content replacement swaps the searchable version (2685.543593ms)
+✔ R5B-05 pipeline size cap is explicit and attachments survive an index rebuild (2277.766924ms)
+✔ R5B-06 subtable attachment bodies are searchable through the table field (1996.73845ms)
+✖ R5B-07 claim generations: one winner per version, stale reclaim, late commit discarded (2171.290319ms)
+✔ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (4884.264416ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 7
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 23236.283823
+
+✖ failing tests:
+
+test at packages/db/test/r5b-attachments.test.cjs:408:1
+✖ R5B-07 claim generations: one winner per version, stale reclaim, late commit discarded (2171.290319ms)
+  error: duplicate key value violates unique constraint "file_extractions_pk"
+      at /root/dev/suzubase-j5g/node_modules/.pnpm/pg@8.23.1/node_modules/pg/lib/client.js:694:17
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async dbQuery (/root/dev/suzubase-j5g/packages/db/test/r5b-attachments.test.cjs:28:13)
+      at async TestContext.<anonymous> (/root/dev/suzubase-j5g/packages/db/test/r5b-attachments.test.cjs:437:3)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    length: 298,
+    severity: 'ERROR',
+    code: '23505',
+    detail: 'Key (tenant_id, file_id)=(a829b012-d28f-45b8-8518-6c81af95eef9, d00d8510-4a0c-417c-b760-f13de70b1aff) already exists.',
+    hint: undefined,
+    position: undefined,
+    internalPosition: undefined,
+    internalQuery: undefined,
+    where: undefined,
+    schema: 'public',
+    table: 'file_extractions',
+    column: undefined,
+    dataType: undefined,
+    constraint: 'file_extractions_pk',
+    file: 'nbtinsert.c',
+    line: '666',
+    routine: '_bt_check_unique'
+  }
