@@ -1,0 +1,49 @@
+load at start: 2.27 2.25 2.46 4/2814 299539
+=== PRECHECK (fail-fast) ===
+PRECHECK PASS: 7 connector keys present, migration user suzubase_migration, SITE_KEY=test-site-key, ports 3050/3051/5195/18777/18783 free
+=== graph stub on 18781 ===
+graph stub pid 299694, probe http: 404
+=== stackup #1 (fresh DB) ===
+API health: {"status":"ok","database":"connected"}
+MCP health: {"status":"ok","database":"connected"}
+STACK-UP DONE (api 3050, mcp 3051, no worker, no stub)
+db exit: 1
+=== stackup #2 (fresh DB for aligned phase) ===
+API health: {"status":"ok","database":"connected"}
+MCP health: {"status":"ok","database":"connected"}
+STACK-UP DONE (api 3050, mcp 3051, no worker, no stub)
+=== aligned-5 + directed (worker up, ATTACHMENT_DIRECTORY unset stack-wide) ===
+API health: {"status":"ok","database":"connected"}
+align-w3-04 exit: 0
+align-p4-t5 exit: 0
+align-r5b exit: 0
+align-sg-b-21 exit: 0
+directed-governance exit: 0
+directed-migration exit: 0
+worker stopped
+=== browser phase: 18777 stub up, API on browser env ===
+siteverify stub probe: {"success":true,"error-codes":[],"challenge_ts":"2026-12-14T10:14:41.573Z","hostname":"localhost"}
+API health: {"status":"ok","database":"connected"}
+stub: {"success":true,"error-codes":[],"challenge_ts":"2026-12-14T10:14:44.790Z","hostname":"localhost"}
+J4 BROWSER-UP DONE
+browser exit: 1
+audit exit: 0
+=== stackup #3 (fresh DB for populated audit) ===
+API health: {"status":"ok","database":"connected"}
+MCP health: {"status":"ok","database":"connected"}
+STACK-UP DONE (api 3050, mcp 3051, no worker, no stub)
+population exit: 1
+outbox pending after drain wait: ?
+worker stopped (pop)
+records=92
+record_events=158
+migration_events=34
+migration_records=18
+import_jobs=34
+notifications=62
+ERROR:  column "processed_at" does not exist
+LINE 1: ...ssed=' || count(*) FROM search_index_outbox WHERE processed_...
+                                                             ^
+populated audit exit: 0
+load at end: 1.93 2.26 2.38 1/2933 618650
+GOVM FULLRUN DONE

@@ -1,0 +1,16 @@
+candidate: 2e66c4b01070eeb06765d229db6ec3b6715ec352 | rerun: directed-migration (worker up, aligned env, fresh DB) | started: 2026-12-14T10:14:34Z
+✔ all Drizzle migrations run from an empty PostgreSQL database and can be rerun (4090.126855ms)
+ℹ Run 1 on empty database
+Applying Drizzle migrations to suzubase_empty_a90316962893 as suzubase_migration
+Drizzle migrations complete (128 applied in total)
+ℹ Run 2 on migrated database
+Applying Drizzle migrations to suzubase_empty_a90316962893 as suzubase_migration
+Drizzle migrations complete (128 applied in total)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4151.085002

@@ -1,0 +1,9 @@
+records=92
+record_events=158
+migration_events=34
+migration_records=18
+import_jobs=34
+notifications=62
+ERROR:  column "processed_at" does not exist
+LINE 1: ...ssed=' || count(*) FROM search_index_outbox WHERE processed_...
+                                                             ^
