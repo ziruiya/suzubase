@@ -26,6 +26,7 @@ test('P3-A binds record/workflow events separately, rechecks snapshot/current/gr
   configureRuntime();
   const { AppSchemaService } = require('../../../apps/api/dist/app-schema.js');
   const { AuthorizationService } = require('../../../apps/api/dist/authorization.js');
+  const { FeatureGateService } = require('../../../apps/api/dist/feature-gates.js');
   const { AutomationService } = require('../../../apps/api/dist/automation.js');
   const owner = await provision({ isAdmin: true });
   const token = await login(owner);
@@ -84,7 +85,7 @@ test('P3-A binds record/workflow events separately, rechecks snapshot/current/gr
   const updated = await write(`/records/${record.id}`, { revision: record.revision + 1, data: { [status.fieldId]: 'closed' } }, 'PUT', 200);
 
   const authorization = new AuthorizationService();
-  const engine = new AutomationService(new AppSchemaService(authorization), authorization);
+  const engine = new AutomationService(new AppSchemaService(authorization, new FeatureGateService()), authorization);
   const context = { tenantId: owner.tenantId, userId: owner.userId };
   const firstProcess = await engine.processOutbox(context);
   assert.ok(firstProcess.events >= 3);

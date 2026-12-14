@@ -99,10 +99,15 @@ test('X-W5 browser: external apps tab end-to-end', async () => {
       .fill('[{"externalName":"code","code":"code","name":"Code","type":"text","required":true},{"externalName":"label","code":"label","name":"Label","type":"text"},{"externalName":"qty","code":"qty","name":"Qty","type":"number"}]');
     await appForm.getByRole('button', { name: '外部アプリを作成', exact: true }).click();
     await page.getByText('保存しました。', { exact: true }).waitFor();
+    // Scope the panel status assertions to this app's panel: after a
+    // verify, the verified label exists both in the page-level status
+    // line (p[role=status]) and in the app panel's own badge span, so
+    // an unscoped getByText double-matches in strict mode (X-S7 P3).
+    const appPanel = page.locator('div.panel').filter({ hasText: 'Stub Items' });
     // W3 caveat: no conflict detection was declared for this app.
-    await page.getByText('競合を検出できません', { exact: false }).waitFor();
-    await page.getByRole('button', { name: '検証', exact: true }).click();
-    await page.getByText('検証済み', { exact: false }).waitFor();
+    await appPanel.getByText('競合を検出できません', { exact: false }).waitFor();
+    await appPanel.getByRole('button', { name: '検証', exact: true }).click();
+    await appPanel.getByText('検証済み', { exact: false }).waitFor();
 
     // Browse the live records (W1 caveat from the response) and write
     // one record through the panel.

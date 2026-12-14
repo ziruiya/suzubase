@@ -231,10 +231,11 @@ test('B2B-S4-07 maintenance due-scan applies a due reservation through the same 
   const { TenantAdminService } = require('../../../apps/api/dist/tenant-admin.js');
   const { AppSchemaService } = require('../../../apps/api/dist/app-schema.js');
   const { AuthorizationService } = require('../../../apps/api/dist/authorization.js');
+  const { FeatureGateService } = require('../../../apps/api/dist/feature-gates.js');
   const { WorkflowRuntimeService } = require('../../../apps/api/dist/workflow-runtime.js');
   const { NotificationPlanner } = require('../../../apps/api/dist/notification-planner.js');
   const authorization = new AuthorizationService();
-  const schema = new AppSchemaService(authorization);
+  const schema = new AppSchemaService(authorization, new FeatureGateService());
   const planner = new NotificationPlanner(schema, authorization);
   const service = new TenantAdminService(schema, authorization, new WorkflowRuntimeService(schema, authorization, planner));
   const result = await service.processDueOrganizationReservations({

@@ -279,9 +279,10 @@ test('R2 snapshots: worker executes a due chart as its creator and is idempotent
   const { AggregationService } = require('../../../apps/api/dist/aggregation.js');
   const { AppSchemaService } = require('../../../apps/api/dist/app-schema.js');
   const { AuthorizationService } = require('../../../apps/api/dist/authorization.js');
+  const { FeatureGateService } = require('../../../apps/api/dist/feature-gates.js');
   const { RecordQueryService } = require('../../../apps/api/dist/record-query.js');
   const authorization = new AuthorizationService();
-  const schema = new AppSchemaService(authorization);
+  const schema = new AppSchemaService(authorization, new FeatureGateService());
   const service = new ChartsService(schema,
     new AggregationService(schema, authorization, new RecordQueryService(schema, authorization)));
   const maintenance = Object.freeze({
@@ -418,9 +419,10 @@ test('R2 P0-01: snapshots are readable only by the chart creator', async () => {
   const { AggregationService } = require('../../../apps/api/dist/aggregation.js');
   const { AppSchemaService } = require('../../../apps/api/dist/app-schema.js');
   const { AuthorizationService } = require('../../../apps/api/dist/authorization.js');
+  const { FeatureGateService } = require('../../../apps/api/dist/feature-gates.js');
   const { RecordQueryService } = require('../../../apps/api/dist/record-query.js');
   const authorization = new AuthorizationService();
-  const schema = new AppSchemaService(authorization);
+  const schema = new AppSchemaService(authorization, new FeatureGateService());
   const service = new ChartsService(schema,
     new AggregationService(schema, authorization, new RecordQueryService(schema, authorization)));
   const maintenance = Object.freeze({ tenantId: owner.tenantId, userId: '00000000-0000-0000-0000-000000000000' });
