@@ -1,0 +1,18 @@
+# Journal evidence excerpts — UMIDORI 2026-12-14 (JST), extracted 2026-12-14 22:5x JST by the forensics line
+# Source: journalctl (tailscaled SSH audit log records every remote command verbatim)
+
+## Case 1+2 — enumeration command shortly before the kill (ERP line surveying dist/main.js host-wide)
+cmd=ss -ltnp 2>/dev/null | grep -E "316[0-9]|317[0-9]"; ps aux | grep -E "dist/main.js" | grep -v grep]
+
+## Case 1+2 — THE KILL COMMAND, 2026-12-14 08:29:16 JST (victims: 1366152 = J4 rework API :3050, 1366531 = X-S7 merge API :3136)
+cmd=ss -ltnp 2>/dev/null | grep -E "pid=(1310436|1359558|1366152|1366531)"; kill 1310436 1359558 1366152 1366531 2>/dev/null; sleep 2; ps aux | grep "dist/main.js" | grep -v grep | wc -l; ss -ltn 2>/dev/null | grep -E "316[0-9]" | wc -l]
+
+## Case 3 — J5-guard line pattern kills, 2026-12-14 12:23:52 and 12:23:57 JST (victim: sbtool API pid 2180441)
+pkill -f "node dist/main.js" || true
+pkill -f "dist/main[.]js" || true
+
+## Negative evidence — kernel OOM records for the whole of 2026-12-14 (expected: none)
+0
+## systemd-oomd / earlyoom status
+inactive
+inactive
