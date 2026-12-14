@@ -1,0 +1,19 @@
+2026-12-14T22:48:37+09:00 watch start pid=1242299 port=3199 log=/root/dev/sbasd-api.log
+2026-12-14T22:48:37+09:00 alive pid=1242299 load1=2.45 memAvailMB=18249
+2026-12-14T22:48:42+09:00 alive pid=1242299 load1=2.33 memAvailMB=18234
+2026-12-14T22:48:47+09:00 alive pid=1242299 load1=2.30 memAvailMB=18139
+2026-12-14T22:48:52+09:00 DEATH DETECTED pid=1242299 snapshot=/root/dev/sbasd-watch/death-20261214-224852
+2026-12-14T22:49:34+09:00 watch start pid=1245417 port=3199 log=/root/dev/sbasd-api.log
+2026-12-14T22:49:34+09:00 alive pid=1245417 load1=1.72 memAvailMB=18171
+2026-12-14T22:49:39+09:00 alive pid=1245417 load1=1.66 memAvailMB=18041
+2026-12-14T22:49:44+09:00 alive pid=1245417 load1=1.53 memAvailMB=17992
+2026-12-14T22:49:49+09:00 DEATH DETECTED pid=1245417 snapshot=/root/dev/sbasd-watch/death-20261214-224949
+2026-12-14T22:50:12+09:00 watch start pid=1249955 port=3199 log=/root/dev/sbasd-api.log
+2026-12-14T22:50:12+09:00 alive pid=1249955 load1=1.48 memAvailMB=18216
+2026-12-14T22:50:17+09:00 alive pid=1249955 load1=1.44 memAvailMB=18221
+2026-12-14T22:50:22+09:00 alive pid=1249955 load1=1.57 memAvailMB=18220
+2026-12-14T22:50:27+09:00 alive pid=1249955 load1=1.68 memAvailMB=18184
+2026-12-14T22:50:32+09:00 alive pid=1249955 load1=1.63 memAvailMB=18251
+2026-12-14T22:50:37+09:00 alive pid=1249955 load1=1.58 memAvailMB=18173
+2026-12-14T22:50:42+09:00 alive pid=1249955 load1=1.53 memAvailMB=18227
+2026-12-14T22:50:47+09:00 alive pid=1249955 load1=1.57 memAvailMB=18162

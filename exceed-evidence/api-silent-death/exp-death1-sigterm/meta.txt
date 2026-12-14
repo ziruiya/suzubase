@@ -1,0 +1,6 @@
+detected_at=2026-12-14T22:48:52+09:00
+last_alive_at=2026-12-14T22:48:47+09:00
+pid=1242299 port=3199 api_log=/root/dev/sbasd-api.log
+pid_alive=no
+port_listening=no
+health=000unreachable
