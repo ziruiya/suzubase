@@ -1129,6 +1129,9 @@ export class AutomationService {
   }
 
   async processOutbox(context: TenantContext, limit = 100) {
+    // One authoritative start time for every run this pass creates;
+    // run.startedAt is written from it explicitly, not the DB default.
+    const now = new Date();
     return withTenantTransaction(context, async (tx) => {
       const events = await tx.execute(sql`
         SELECT o.event_id AS "eventId", o.app_id AS "appId", o.topic, o.root_causation_id AS "rootCausationId",
@@ -1335,6 +1338,7 @@ export class AutomationService {
               parentRunId: event.parentRunId, causationDepth: event.causationDepth + 1,
               originRuleId: event.originRuleId, originActionId: event.originActionId,
               status: status === 'EXECUTE' ? 'RUNNING' : status, lastError: null,
+              startedAt: now.toISOString(),
               completedAt: status === 'EXECUTE' ? null : sql`clock_timestamp()`,
             }).onConflictDoNothing().returning();
             if (!run) continue;
@@ -1730,7 +1734,7 @@ export class AutomationService {
     if (!prepared) return { runsCreated: 0, slotsCompleted: 0, slotsSkipped: 0 };
     let runsCreated = 0, slotsCompleted = 0;
     for (const slotRow of prepared.slotRows) {
-      const outcome = await this.executeCadenceSlot(context, prepared.plan, slotRow, prepared.cfg, prepared.grant, batchLimit);
+      const outcome = await this.executeCadenceSlot(context, prepared.plan, slotRow, prepared.cfg, prepared.grant, batchLimit, now);
       runsCreated += outcome.runsCreated;
       if (outcome.done) slotsCompleted++;
     }
@@ -1771,7 +1775,7 @@ export class AutomationService {
       return { plan, slotRow: { ...slotRow, claimToken }, cfg, grant };
     });
     if (!prepared) return null;
-    return this.executeCadenceSlot(context, prepared.plan, prepared.slotRow, prepared.cfg, prepared.grant, options.batchLimit);
+    return this.executeCadenceSlot(context, prepared.plan, prepared.slotRow, prepared.cfg, prepared.grant, options.batchLimit, options.now);
   }
 
   // Execute one claimed slot: scan candidate records in stable id order,
@@ -1783,7 +1787,7 @@ export class AutomationService {
   // resumption continues exactly where the checkpoint stopped.
   private async executeCadenceSlot(context: TenantContext, plan: typeof automationCadencePlans.$inferSelect,
     slotRow: typeof automationCadenceSlots.$inferSelect, cfg: AutomationRuleConfig,
-    grant: typeof automationGrants.$inferSelect, batchLimit: number) {
+    grant: typeof automationGrants.$inferSelect, batchLimit: number, now: Date) {
     let cursor = slotRow.cursorRecordId;
     let processed = slotRow.processedCount;
     let runsCreated = 0;
@@ -1805,6 +1809,7 @@ export class AutomationService {
             idempotencyKey: identity, recordId: candidate.id, batchId: slotRow.batchId,
             rootCausationId: slotRow.batchId ?? runId, parentRunId: null, causationDepth: 1,
             originRuleId: plan.ruleId, originActionId: null, status: 'RUNNING',
+            startedAt: now.toISOString(),
           }).onConflictDoNothing().returning();
           if (run) {
             runsCreated++;
@@ -2299,6 +2304,10 @@ export class AutomationService {
       }
       const runId = randomUUID();
       const batchId = randomUUID();
+      // startedAt is written from this pass's authoritative `now`, never
+      // left to the DB wall-clock default: adoption lateness compares
+      // run.startedAt against plan.dueAt, so the two must share one
+      // time frame (P2 fix: automation-startedat).
       const [run] = await tx.insert(automationRuns).values({
         id: runId, tenantId: context.tenantId, appId: plan.appId, ruleId: plan.ruleId,
         ruleVersion: plan.ruleVersion, eventId: null,
@@ -2306,6 +2315,7 @@ export class AutomationService {
         idempotencyKey: identity, recordId: plan.recordId, batchId,
         rootCausationId: batchId, parentRunId: null, causationDepth: 1,
         originRuleId: plan.ruleId, originActionId: null, status: 'RUNNING',
+        startedAt: now.toISOString(),
       }).onConflictDoNothing().returning();
       if (!run) {
         // P3-D wave3 (appendix-4 item 3b): the insert lost a race -- a
@@ -2817,6 +2827,7 @@ export class AutomationService {
         idempotencyKey: `${identity}:${ruleId}:${rule.currentVersion}`,
         recordId: input.recordId, rootCausationId: runId, parentRunId: null, causationDepth: 1,
         originRuleId: ruleId, originActionId: null, status: 'RUNNING',
+        startedAt: new Date().toISOString(),
       }).onConflictDoNothing().returning();
       if (!run) {
         const [winner] = await tx.select().from(automationRuns).where(and(

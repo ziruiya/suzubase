@@ -856,6 +856,64 @@ test('P3-C date-relative: B1 regression -- replay with the SAME source date adop
   } finally { await db.end(); }
 });
 
+test('P3-C date-relative: startedAt frame -- a run created under an injected clock carries that pass now as started_at, and crash-replay adoption does not mislabel it LATE', async () => {
+  configureRuntime();
+  const owner = await provision({ isAdmin: true });
+  const token = await login(owner);
+  const app = await createApp(token, 'p3c-dr-startedat-frame');
+  const base = `/apps/${app.id}`;
+  const wish = await addField(token, app.id, 'wish_date', 'date');
+  await publish(token, app.id);
+  const config = {
+    schemaVersion: 1,
+    trigger: { eventType: 'schedule.dateRelative', dateRelative: minus3At9Tokyo(wish.fieldId) },
+    conditions: emptyConditions,
+    actions: [{ actionId: randomUUID(), type: 'NOTIFY', notify: { recipientUserIds: [owner.userId], title: 'Reminder', body: 'due soon' } }],
+  };
+  const saved = await expectRequest(201, `${base}/automation/rules`, { token, method: 'POST', body: { name: 'startedAt frame', config } });
+  await expectRequest(201, `${base}/automation/rules/${saved.rule.id}/grants`, {
+    token, method: 'POST', body: {
+      version: saved.version.version, sourceAppId: app.id, readableFieldIds: [wish.fieldId],
+      targetAppIds: [], writableFieldIds: [], allowedOperations: ['NOTIFY'],
+    },
+  });
+  await expectRequest(201, `${base}/automation/rules/${saved.rule.id}/publish`, { token, method: 'POST', body: { version: saved.version.version } });
+  await expectRequest(201, `${base}/automation/rules/${saved.rule.id}/enable`, { token, method: 'POST', body: { enabled: true } });
+  await addRecord(token, base, { [wish.fieldId]: '2026-12-13' });
+  const engine = buildEngine();
+  const context = maintenanceContext(owner.tenantId);
+  await engine.processOutbox(context);
+  const db = await adminClient();
+  try {
+    // The scenario clock (due 2026-12-10T00:00Z) sits days away from
+    // the real wall clock. If run creation fell back to the DB
+    // wall-clock default for started_at, the stored value would be
+    // the real creation date instead of this pass's injected now,
+    // and the adoption pass below would compare two different time
+    // frames and stamp the plan LATE.
+    const injectedNow = new Date('2026-12-10T00:05:00Z');
+    const first = await engine.processDateRelativeSchedules(context, { now: injectedNow });
+    assert.equal(first.executed, 1);
+    const runs = await runRows(db, owner.tenantId, saved.rule.id);
+    assert.equal(runs.length, 1);
+    assert.equal(new Date(runs[0].started_at).toISOString(), injectedNow.toISOString(),
+      'run started_at must be the pass injected now, not the DB wall clock');
+    // Crash-replay: rewind the plan to its pre-finalize state;
+    // adoption must judge lateness from the run's own start (the
+    // injected frame) and finalize SUCCEEDED, never LATE.
+    await db.query(
+      `UPDATE automation_schedules SET status='PENDING', claim_token=NULL, claimed_at=NULL, executed_at=NULL
+       WHERE tenant_id=$1 AND rule_id=$2`,
+      [owner.tenantId, saved.rule.id]);
+    await engine.processDateRelativeSchedules(context, { now: new Date('2026-12-10T00:06:00Z') });
+    const plans = await planRows(db, owner.tenantId, saved.rule.id);
+    assert.equal(plans[0].status, 'SUCCEEDED',
+      'adoption must not mislabel an on-time run LATE when the injected clock and the wall clock are far apart');
+    const afterRuns = await runRows(db, owner.tenantId, saved.rule.id);
+    assert.equal(afterRuns.length, 1, 'adoption creates no second run');
+  } finally { await db.end(); }
+});
+
 test('P3-C date-relative: C1 grace boundary -- due consumed 14 minutes late is SUCCEEDED, 16 minutes late is LATE (injected grace)', async () => {
   configureRuntime();
   const owner = await provision({ isAdmin: true });
