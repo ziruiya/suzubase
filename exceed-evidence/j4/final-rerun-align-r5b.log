@@ -1,0 +1,17 @@
+candidate: 2fc95cd7d72400c11961f3b36f224f56823cda8b | rerun: align-r5b (worker up, aligned env) | started: 2026-12-13T20:52:10Z
+✔ R5B-01 pdf/docx/xlsx/pptx/txt bodies become searchable with file-name sources (4168.053429ms)
+✔ R5B-02 unsupported and corrupt files fail explicitly and never block other files (2436.96272ms)
+✔ R5B-03 field ACL hides attachment sources, hits and counts (1985.563948ms)
+✔ R5B-04 unlink hides instantly; content replacement swaps the searchable version (3257.166166ms)
+✔ R5B-05 pipeline size cap is explicit and attachments survive an index rebuild (2489.748166ms)
+✔ R5B-06 subtable attachment bodies are searchable through the table field (2220.389791ms)
+✔ R5B-07 claim generations: one winner per version, stale reclaim, late commit discarded (3212.430741ms)
+✔ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (7587.042455ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 27669.752228

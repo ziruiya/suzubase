@@ -1,0 +1,12 @@
+rerun with sbj4c2-env | started: 2026-12-13T21:48:26Z
+✔ P4-fix C4: pre-0050 database with business data upgrades through the full migration journal without loss (4616.689602ms)
+✔ P4-fix C4: cancelling a staged import purges categories and subtable file references (2263.209684ms)
+✔ P4-fix C4: cleanup never purges a still-referenced file and is idempotent (1352.220279ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8324.212751

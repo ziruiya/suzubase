@@ -1,0 +1,14 @@
+W3-04 FRESH-DB aligned rerun (fresh stackup DB, API+worker+tests, ATTACHMENT_DIRECTORY unset) | started: 2026-12-13T21:52:35Z | load: 4.87 3.59 2.99 2/3028 889813
+✔ B3C W3-01 performance surface: admin only, honest empty shape for a fresh tenant (1466.742195ms)
+✔ B3C W3-02 metering: durations flush with the counters and agree exactly (X-W8 cross-check) (8035.096253ms)
+✔ B3C W3-03 performance surface: seeded aggregates, distribution and hints (655.464618ms)
+✔ B3C W3-04 rollup: watermark build is exactly-once and reads never double-count (47211.420901ms)
+✔ B3C W3-05 platform host endpoint: fail-closed 404 while no ops token is configured (799.419477ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 58261.938419

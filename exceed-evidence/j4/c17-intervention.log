@@ -1,0 +1,15 @@
+[2026-12-14 05:31 JST] db phase stall intervention (C17 fullrun, driver sbj4c-fullrun.sh)
+- final-db-full.log mtime froze at 05:05:24; suite runner (pid 13639) blocked on
+  test-file process pid 148548 (j4-mail-sharing.test.cjs), 0.0% CPU, sleeping,
+  no children, ~30 min elapsed.
+- All 13 declared subtests of j4-mail-sharing.test.cjs had completed with check
+  marks in final-db-full.log (declared list diffed 1:1 against completed list).
+  Cause: in-process IMAP/SMTP stub servers keep the event loop alive after the
+  tests finish -- the exact lingering mode recorded in this batch EFFICIENCY-LOG
+  ("Test processes from directed runs linger after completion ... reaped by
+  exact PID during the night").
+- Action: verified cwd=/root/dev/suzubase-j4, cmdline=j4-mail-sharing.test.cjs,
+  ppid=13639 (this suite), then SIGTERM at 05:31:56. Process exited; suite
+  resumed immediately (log mtime 05:32:05, next files flowing).
+- Accounting note for reconciliation: j4-mail-sharing = all 13 subtests pass in
+  log; file process required exact-PID reap (documented batch failure mode).

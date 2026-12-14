@@ -1,0 +1,136 @@
+rerun with sbj4c2-env (MIGRATION user corrected to canonical) | started: 2026-12-13T21:48:23Z | load: 1.68 2.13 2.47 4/3041 880041
+✖ all Drizzle migrations run from an empty PostgreSQL database and can be rerun (3528.829554ms)
+ℹ Run 1 on empty database
+Applying Drizzle migrations to suzubase_empty_e5564d2c163b as suzubase_migration
+Drizzle migrations complete (120 applied in total)
+ℹ Run 2 on migrated database
+Applying Drizzle migrations to suzubase_empty_e5564d2c163b as suzubase_migration
+Drizzle migrations complete (120 applied in total)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3617.772558
+
+✖ failing tests:
+
+test at packages/db/test/migration.test.cjs:18:1
+✖ all Drizzle migrations run from an empty PostgreSQL database and can be rerun (3528.829554ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  ... Skipped lines
+  
+    [
+      'ai_analysis_runs',
+      'ai_feature_settings',
+      'ai_proposals',
+      'ai_provider_keys',
+  ...
+      'login_events',
+  +   'mail_accounts',
+  +   'mail_application_grants',
+  +   'mail_applications',
+  +   'mail_folders',
+  +   'mail_item_defs',
+  +   'mail_message_files',
+  +   'mail_messages',
+  +   'mail_pull_logs',
+      'mail_send_failures',
+  +   'mail_settings',
+  +   'mail_signatures',
+  +   'mail_sort_rules',
+  +   'mail_threads',
+  +   'mail_transfer_configs',
+  +   'mail_transfer_logs',
+      'member_groups',
+      'member_local_login_invitations',
+      'member_transfer_exceptions',
+      'migration_audit_log',
+      'migration_tokens',
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-j4/packages/db/test/migration.test.cjs:43:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [
+      'ai_analysis_runs',             'ai_feature_settings',                 'ai_proposals',
+      'ai_provider_keys',             'ai_review_runs',                      'ai_thread_summaries',
+      'ai_usage_daily',               'ai_usage_events',                     'api_tokens',
+      'app_counters',                 'app_customization_resource_versions', 'app_customization_resources',
+      'app_favorites',                'app_groups',                          'app_purge_task_files',
+      'app_purge_tasks',              'app_request_counters_daily',          'app_request_counters_hourly',
+      'app_request_counters_minute',  'app_request_duration_hourly',         'app_request_duration_minute',
+      'app_request_duration_state',   'app_versions',                        'app_webhook_configs',
+      'apps',                         'auto_number_counters',                'automation_audit_events',
+      'automation_cadence_plans',     'automation_cadence_slots',            'automation_date_backfills',
+      'automation_grants',            'automation_problem_chains',           'automation_rule_versions',
+      'automation_rules',             'automation_run_actions',              'automation_runs',
+      'automation_schedules',         'automation_webhook_attempts',         'automation_webhook_deliveries',
+      'automation_webhook_endpoints', 'bulk_delete_tasks',                   'chart_snapshots',
+      'comment_mentions',             'csv_import_mappings',                 'csv_jobs',
+      'deployment_instance',          'directory_csv_jobs',                  'directory_tokens',
+      'export_jobs',                  'external_app_fields',                 'external_apps',
+      'external_connections',         'fields',                              'file_extractions',
+      'file_references',              'files',                               'governance_app_snapshots',
+      'governance_code_approvals',    'governance_rule_exemptions',          'governance_rules',
+      'governance_runs',              'governance_violation_events',         'governance_violations',
+      'governance_weekly_snapshots',  'group_members',                       'guest_file_bindings',
+      'guest_invitations',            'guest_memberships',                   'import_jobs',
+      'issued_auto_numbers',          'login_credentials',                   'login_events',
+      'mail_accounts',                'mail_application_grants',             'mail_applications',
+      'mail_folders',                 'mail_item_defs',                      'mail_message_files',
+      'mail_messages',                'mail_pull_logs',                      'mail_send_failures',
+      'mail_settings',                'mail_signatures',                     'mail_sort_rules',
+      'mail_threads',                 'mail_transfer_configs',               'mail_transfer_logs',
+      'member_groups',                'member_local_login_invitations',      'member_transfer_exceptions',
+      'migration_audit_log',          'migration_tokens',                    'notifications',
+      'oauth_authorization_codes',    'oauth_clients',                       'oauth_consent_transactions',
+      'oauth_grants',                 'oauth_tokens',                        'organization_reservations',
+      'organizations',
+      ... 93 more items
+    ],
+    expected: [
+      'ai_analysis_runs',             'ai_feature_settings',                 'ai_proposals',
+      'ai_provider_keys',             'ai_review_runs',                      'ai_thread_summaries',
+      'ai_usage_daily',               'ai_usage_events',                     'api_tokens',
+      'app_counters',                 'app_customization_resource_versions', 'app_customization_resources',
+      'app_favorites',                'app_groups',                          'app_purge_task_files',
+      'app_purge_tasks',              'app_request_counters_daily',          'app_request_counters_hourly',
+      'app_request_counters_minute',  'app_request_duration_hourly',         'app_request_duration_minute',
+      'app_request_duration_state',   'app_versions',                        'app_webhook_configs',
+      'apps',                         'auto_number_counters',                'automation_audit_events',
+      'automation_cadence_plans',     'automation_cadence_slots',            'automation_date_backfills',
+      'automation_grants',            'automation_problem_chains',           'automation_rule_versions',
+      'automation_rules',             'automation_run_actions',              'automation_runs',
+      'automation_schedules',         'automation_webhook_attempts',         'automation_webhook_deliveries',
+      'automation_webhook_endpoints', 'bulk_delete_tasks',                   'chart_snapshots',
+      'comment_mentions',             'csv_import_mappings',                 'csv_jobs',
+      'deployment_instance',          'directory_csv_jobs',                  'directory_tokens',
+      'export_jobs',                  'external_app_fields',                 'external_apps',
+      'external_connections',         'fields',                              'file_extractions',
+      'file_references',              'files',                               'governance_app_snapshots',
+      'governance_code_approvals',    'governance_rule_exemptions',          'governance_rules',
+      'governance_runs',              'governance_violation_events',         'governance_violations',
+      'governance_weekly_snapshots',  'group_members',                       'guest_file_bindings',
+      'guest_invitations',            'guest_memberships',                   'import_jobs',
+      'issued_auto_numbers',          'login_credentials',                   'login_events',
+      'mail_send_failures',           'member_groups',                       'member_local_login_invitations',
+      'member_transfer_exceptions',   'migration_audit_log',                 'migration_tokens',
+      'notifications',                'oauth_authorization_codes',           'oauth_clients',
+      'oauth_consent_transactions',   'oauth_grants',                        'oauth_tokens',
+      'organization_reservations',    'organizations',                       'outbox',
+      'password_history',             'people_comment_mentions',             'people_comments',
+      'people_conversations',         'people_files',                        'people_follows',
+      'people_likes',                 'people_message_attachments',          'people_message_hides',
+      'people_messages',              'people_post_mentions',                'people_posts',
+      'permission_audit',
+      ... 79 more items
+    ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
