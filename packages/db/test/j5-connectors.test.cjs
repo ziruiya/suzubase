@@ -546,3 +546,84 @@ test('J5-7 preflight blocks unknown and mismatched connections; config validatio
     ]) } });
   assert.equal(bad3.status, 400, 'templates may only reference fields of the app');
 });
+
+test('J5-8 referenced connections cannot be deleted until the reference is released (J5W1-P2-1)', async () => {
+  configureRuntime();
+  await stubReset();
+  const admin = await provision({ isAdmin: true });
+  const token = await login(admin);
+  await setGate(token, 'available');
+  const app = await createApp(token, 'j5-guard');
+  const base = `/apps/${app.id}`;
+  const write = writer(token, base);
+  const title = await addField(token, app.id, 'j5_title', 'text');
+  await publish(token, app.id);
+  const grant = {
+    sourceAppId: app.id, readableFieldIds: [title.fieldId], targetAppIds: [], writableFieldIds: [],
+    allowedOperations: ['CONNECTOR_TEAMS_POST'],
+  };
+  const deleteConnection = (connectionId) =>
+    request(`/tenant/connector-connections/${connectionId}`, { token, method: 'DELETE' });
+
+  // (a) Unreferenced connection: deletable.
+  const free = await makeConnection(token, 'teams');
+  assert.equal((await deleteConnection(free.id)).status, 200);
+
+  // (b) A draft version referencing the connection blocks deletion with
+  // the stable code, and the connection survives.
+  const guarded = await makeConnection(token, 'teams');
+  await authorize(token, guarded.id);
+  const draft = await write('/automation/rules', { name: 'guard draft', config: ruleConfig([
+    { actionId: randomUUID(), type: 'CONNECTOR_TEAMS_POST', connector: {
+      connectionId: guarded.id, teamId: 'team-1', channelId: 'channel-1', message: 'guard' } },
+  ]) });
+  let blocked = await deleteConnection(guarded.id);
+  assert.equal(blocked.status, 409, JSON.stringify(blocked.body));
+  assert.equal(blocked.body.code, 'CONNECTOR_CONNECTION_IN_USE');
+  assert.deepEqual(blocked.body.referencingRuleIds, [draft.rule.id]);
+  let list = await expectRequest(200, '/tenant/connector-connections', { token });
+  assert.ok(list.connections.some((entry) => entry.id === guarded.id), 'blocked delete must not remove the connection');
+
+  // (c) The current published version referencing it still blocks.
+  await write(`/automation/rules/${draft.rule.id}/grants`, { version: draft.version.version, ...grant });
+  const preflight = await write(`/automation/rules/${draft.rule.id}/preflight`, { version: draft.version.version });
+  assert.equal(preflight.publishable, true, JSON.stringify(preflight.findings));
+  await write(`/automation/rules/${draft.rule.id}/publish`, { version: draft.version.version });
+  blocked = await deleteConnection(guarded.id);
+  assert.equal(blocked.status, 409, JSON.stringify(blocked.body));
+  assert.equal(blocked.body.code, 'CONNECTOR_CONNECTION_IN_USE');
+
+  // (d) A replacement draft alone does not release the connection while
+  // the current published version still references it; publishing the
+  // replacement does (the superseded version is history, not a live
+  // reference).
+  const v2 = await write(`/automation/rules/${draft.rule.id}/draft`, { config: ruleConfig([
+    { actionId: randomUUID(), type: 'NOTIFY', notify: { recipientUserIds: [admin.userId], title: 'released' } },
+  ]) }, 'PUT', 200);
+  blocked = await deleteConnection(guarded.id);
+  assert.equal(blocked.status, 409, JSON.stringify(blocked.body));
+  await write(`/automation/rules/${draft.rule.id}/grants`, {
+    version: v2.version, ...grant, allowedOperations: ['NOTIFY'],
+  });
+  const preflight2 = await write(`/automation/rules/${draft.rule.id}/preflight`, { version: v2.version });
+  assert.equal(preflight2.publishable, true, JSON.stringify(preflight2.findings));
+  await write(`/automation/rules/${draft.rule.id}/publish`, { version: v2.version });
+  assert.equal((await deleteConnection(guarded.id)).status, 200);
+
+  // (e) Archiving the referencing rule releases the connection.
+  const archivedConn = await makeConnection(token, 'outlook');
+  await authorize(token, archivedConn.id);
+  const rule2 = await makeRule(write, 'guard archive', ruleConfig([
+    { actionId: randomUUID(), type: 'CONNECTOR_OUTLOOK_MAIL', connector: {
+      connectionId: archivedConn.id, toRecipients: ['someone@example.test'], subject: 'x', body: 'y' } },
+  ]), { ...grant, allowedOperations: ['CONNECTOR_OUTLOOK_MAIL'] });
+  blocked = await deleteConnection(archivedConn.id);
+  assert.equal(blocked.status, 409, JSON.stringify(blocked.body));
+  assert.equal(blocked.body.code, 'CONNECTOR_CONNECTION_IN_USE');
+  const archiveResult = await request(`${base}/automation/rules/${rule2.id}`, { token, method: 'DELETE' });
+  assert.equal(archiveResult.status, 200, JSON.stringify(archiveResult.body));
+  assert.equal((await deleteConnection(archivedConn.id)).status, 200);
+
+  list = await expectRequest(200, '/tenant/connector-connections', { token });
+  assert.equal(list.connections.length, 0);
+});
