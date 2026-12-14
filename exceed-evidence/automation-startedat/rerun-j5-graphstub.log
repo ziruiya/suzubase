@@ -1,0 +1,16 @@
+candidate: 4f5d808 | rerun: j5-connectors with graph stub on 18781 (harness-omission remedy) | started: 2026-12-14T05:26:31Z
+✔ J5-1 gate three states; every endpoint is tenant-admin only (1697.477937ms)
+✔ J5-2 connection CRUD, OAuth happy path, credentials never leave the API (1205.432983ms)
+✔ J5-3 consent-missing is its own category; refresh expiry is detected and visible (845.046886ms)
+✔ J5-4 target enumeration stays inside the authorized account and tenant (1274.105143ms)
+✔ J5-5 scenario execution: Teams post + Outlook event + Outlook mail; usage cap stops the next step (1220.682829ms)
+✔ J5-6 six directed failure categories land as run errors plus notifications (5844.294836ms)
+✔ J5-7 preflight blocks unknown and mismatched connections; config validation is strict (916.007077ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13099.984927
