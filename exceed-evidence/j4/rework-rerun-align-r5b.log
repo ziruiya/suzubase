@@ -1,0 +1,55 @@
+candidate: dd2f5ac9742a6841217ad17ebd3253db47782064 | rerun: align-r5b (worker up, aligned env) | started: 2026-12-14T00:19:08Z
+✔ R5B-01 pdf/docx/xlsx/pptx/txt bodies become searchable with file-name sources (8188.092587ms)
+✔ R5B-02 unsupported and corrupt files fail explicitly and never block other files (6138.680112ms)
+✔ R5B-03 field ACL hides attachment sources, hits and counts (5141.884097ms)
+✖ R5B-04 unlink hides instantly; content replacement swaps the searchable version (5941.318036ms)
+✔ R5B-05 pipeline size cap is explicit and attachments survive an index rebuild (3887.086965ms)
+✔ R5B-06 subtable attachment bodies are searchable through the table field (3972.49964ms)
+✔ R5B-07 claim generations: one winner per version, stale reclaim, late commit discarded (4277.90248ms)
+✖ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (9926.485293ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 6
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 48469.958952
+
+✖ failing tests:
+
+test at packages/db/test/r5b-attachments.test.cjs:274:1
+✖ R5B-04 unlink hides instantly; content replacement swaps the searchable version (5941.318036ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  '0' !== '1'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-j4/packages/db/test/r5b-attachments.test.cjs:302:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '0',
+    expected: '1',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/r5b-attachments.test.cjs:460:1
+✖ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (9926.485293ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  '0' !== '1'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-j4/packages/db/test/r5b-attachments.test.cjs:525:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '0',
+    expected: '1',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
