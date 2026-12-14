@@ -1,0 +1,8 @@
+precheck: 2026-12-14T13:56:31Z candidate=0a1ca0c4227ad8769945d6c0809bc28a8b44506f
+connector keys: 7 (need 7)
+migration user: suzubase_migration
+port 3147 free
+port 16497 free
+port 18777 free
+port 18781 free
+PRECHECK PASS
