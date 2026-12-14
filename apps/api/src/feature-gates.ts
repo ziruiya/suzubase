@@ -69,6 +69,10 @@ export const FEATURE_GATE_REGISTRY: readonly FeatureGateDefinition[] = [
   // explicitly enables the gate; disabling it later falls back to
   // the standard form without deleting any definition.
   { id: 'j1-form-variants', factoryState: 'deferred' },
+  // J4: the mail sharing surface (brief J4-CONSTRUCTION-BRIEF-20261213).
+  // Factory state deferred: every J4 surface answers as nonexistent
+  // until a tenant administrator explicitly enables the gate.
+  { id: 'j4-mail-sharing', factoryState: 'deferred' },
 ];
 
 export function featureGateDefinition(featureId: string): FeatureGateDefinition | undefined {

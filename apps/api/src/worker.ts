@@ -5,6 +5,7 @@ import { ExternalDataService } from './external-apps';
 import { deliverNotificationEmail, deliverNotifications, resolveTenantSender, smtpSender } from './notification-worker';
 import { cleanupFiles, cleanupSpaceFiles, processSpaceFileCleanup } from './file-maintenance';
 import { processPublicFormRetention } from './public-forms';
+import { processMailPull } from './mail-pull';
 import { ExportService } from './export';
 import { ImportExecutionService, ImportFinalizer, ImportOrchestrator, ImportService } from './import';
 import { AppSchemaService } from './app-schema';
@@ -361,6 +362,18 @@ async function main() {
         } catch (error) {
           console.error('Public form retention failed', { tenantId: context.tenantId, error });
               noteFailure(context.tenantId, 'public-form-retention', error);
+          if (once) process.exitCode = 1;
+        }
+        try {
+          // J4 (X-O1 mail sharing): IMAP pull (5-minute per-account
+          // gate), auto sort/transfer, trash retention, storage cap.
+          const j4 = await processMailPull(context);
+          if (j4.pulled || j4.failedAccounts || j4.purgedTrash || j4.capped) {
+            console.info('Mail pull', { tenantId: context.tenantId, ...j4 });
+          }
+        } catch (error) {
+          console.error('Mail pull failed', { tenantId: context.tenantId, error });
+              noteFailure(context.tenantId, 'mail-pull', error);
           if (once) process.exitCode = 1;
         }
         try {

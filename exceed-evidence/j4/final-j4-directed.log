@@ -1,0 +1,80 @@
+candidate: 1d0c670 (exceed/j4 final) | run: 2026-12-13T18:44:17Z | phase: directed-j4-final (fresh b-stack, own PG/API 3250)
+TAP version 13
+# Subtest: J4 gate: factory deferred answers 404 until the tenant gate opens (C1)
+ok 1 - J4 gate: factory deferred answers 404 until the tenant gate opens (C1)
+  ---
+  duration_ms: 2869.799906
+  type: 'test'
+  ...
+# Subtest: J4 accounts: gcm1-only storage, passwords never returned (C2/C3)
+ok 2 - J4 accounts: gcm1-only storage, passwords never returned (C2/C3)
+  ---
+  duration_ms: 423.952874
+  type: 'test'
+  ...
+# Subtest: J4 pull: worker pulls by UID, threads by References, idempotent (C4)
+ok 3 - J4 pull: worker pulls by UID, threads by References, idempotent (C4)
+  ---
+  duration_ms: 10434.245257
+  type: 'test'
+  ...
+# Subtest: J4 sort rules apply at pull time (C6)
+ok 4 - J4 sort rules apply at pull time (C6)
+  ---
+  duration_ms: 4344.071707
+  type: 'test'
+  ...
+# Subtest: J4 levels: 4-bit grants enforced server-side (C5)
+ok 5 - J4 levels: 4-bit grants enforced server-side (C5)
+  ---
+  duration_ms: 331.724153
+  type: 'test'
+  ...
+# Subtest: J4 processing: patch notifies assignee; bulk; trash/restore (C6/C13)
+ok 6 - J4 processing: patch notifies assignee; bulk; trash/restore (C6/C13)
+  ---
+  duration_ms: 173.067421
+  type: 'test'
+  ...
+# Subtest: J4 compose/send: account SMTP only; failures recorded with account (C8)
+ok 7 - J4 compose/send: account SMTP only; failures recorded with account (C8)
+  ---
+  duration_ms: 341.558672
+  type: 'test'
+  ...
+# Subtest: J4 transfer: manual transfer creates records with source mail; failure + retry (C9)
+ok 8 - J4 transfer: manual transfer creates records with source mail; failure + retry (C9)
+  ---
+  duration_ms: 938.583151
+  type: 'test'
+  ...
+# Subtest: J4 address book + CSV + pull failure classification (C10/C12/C2)
+ok 9 - J4 address book + CSV + pull failure classification (C10/C12/C2)
+  ---
+  duration_ms: 4431.938585
+  type: 'test'
+  ...
+# Subtest: J4 maintenance: storage cap stops pulling + notifies admins (C2)
+ok 10 - J4 maintenance: storage cap stops pulling + notifies admins (C2)
+  ---
+  duration_ms: 4227.002728
+  type: 'test'
+  ...
+# Subtest: J4 extras: bulk, confirmer notice, audit trail (C7/C12/C14)
+ok 11 - J4 extras: bulk, confirmer notice, audit trail (C7/C12/C14)
+  ---
+  duration_ms: 102.826944
+  type: 'test'
+  ...
+# Subtest: J4 extras: third consecutive pull failure notifies admins (C2)
+ok 12 - J4 extras: third consecutive pull failure notifies admins (C2)
+  ---
+  duration_ms: 4190.133733
+  type: 'test'
+  ...
+# Subtest: J4 extras: auto transfer at pull time + trash purge (C9/C13)
+ok 13 - J4 extras: auto transfer at pull time + trash purge (C9/C13)
+  ---
+  duration_ms: 8533.940559
+  type: 'test'
+  ...

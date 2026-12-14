@@ -7,7 +7,7 @@ type Notice = {
   appName: string;
   title: string;
   body: string;
-  sourceType: 'RECORD' | 'SYSTEM' | 'SPACE' | 'PEOPLE';
+  sourceType: 'RECORD' | 'SYSTEM' | 'SPACE' | 'PEOPLE' | 'MAIL';
   payload?: { kind?: string; postId?: string; conversationId?: string; actorUserId?: string; authorUserId?: string };
   ruleKey: string;
   createdAt: string;
@@ -30,7 +30,7 @@ const FIXED_NOTICE_BODIES: Record<string, MessageKey> = {
 };
 
 export function localizeNoticeText(
-  notice: { sourceType?: 'RECORD' | 'SYSTEM' | 'SPACE' | 'PEOPLE' | null; ruleKey?: string | null; appName?: string | null; title: string; body: string },
+  notice: { sourceType?: 'RECORD' | 'SYSTEM' | 'SPACE' | 'PEOPLE' | 'MAIL' | null; ruleKey?: string | null; appName?: string | null; title: string; body: string },
   t: Translate,
 ): { title: string; body: string } {
   if (notice.sourceType !== 'SYSTEM') {
@@ -144,9 +144,10 @@ export function EmailPreferences({ token }: { token: string }) {
   </fieldset>;
 }
 
-export function NotificationCenter({ session, appId, onOpen, onRead, onOpenPeople }: {
+export function NotificationCenter({ session, appId, onOpen, onRead, onOpenPeople, onOpenMail }: {
   session: Session; appId?: string; onOpen: (appId: string, recordId: string) => void; onRead: () => void;
   onOpenPeople?: (target: { userId?: string; threadWith?: string }) => void;
+  onOpenMail?: (target: { applicationId?: string; threadId?: string }) => void;
 }) {
   const { t } = useLanguage();
   const { token } = session;
@@ -224,6 +225,11 @@ export function NotificationCenter({ session, appId, onOpen, onRead, onOpenPeopl
           <button type="button" disabled={busy} onClick={() => void mutate(async () => {
             const target = await api<{ appId: string | null; recordId: string | null; sourceType?: string; payload?: Notice['payload'] }>(path + '/' + item.id + '/open', token, json('POST'));
             onRead();
+            if (item.sourceType === 'MAIL' && onOpenMail) {
+              const payload = (target.payload ?? item.payload ?? {}) as { mailApplicationId?: string; threadId?: string };
+              onOpenMail({ applicationId: payload.mailApplicationId, threadId: payload.threadId });
+              return;
+            }
             if (item.sourceType === 'PEOPLE' && onOpenPeople) {
               // Batch 4: people arrival lands on the People surface --
               // a message opens its thread, everything else opens the

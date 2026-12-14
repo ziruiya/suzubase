@@ -36,7 +36,7 @@ const laterInput = z.strictObject({ later: z.boolean() });
 const noticeItem = z.object({
   id: identifier, appId: identifier.nullable(), createdAt: z.string(), readAt: z.string().nullable(),
   readLaterAt: z.string().nullable(),
-  sourceType: z.enum(['RECORD', 'SYSTEM', 'SPACE', 'PEOPLE']), ruleKey: z.string(),
+  sourceType: z.enum(['RECORD', 'SYSTEM', 'SPACE', 'PEOPLE', 'MAIL']), ruleKey: z.string(),
   appName: z.string(), title: z.string(), body: z.string(),
   sources: z.array(z.object({ ruleKey: z.string(), kind: z.string() })),
 });
@@ -173,6 +173,12 @@ export class NotificationService {
           // Batch 4: people arrival has no app/record scope; the row is
           // the member's own notification, presented as-is.
           items.push({ ...item, appId: null, appName: 'People', recordId: null });
+          continue;
+        }
+        if (item.sourceType === 'MAIL') {
+          // J4: mail events carry no app/record scope; the payload names
+          // the mail application and thread for the surface to open.
+          items.push({ ...item, appId: null, appName: 'Mail', recordId: null });
           continue;
         }
         if (item.sourceType === 'SPACE') {

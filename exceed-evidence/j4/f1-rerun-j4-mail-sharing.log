@@ -1,0 +1,30 @@
+F1 rerun j4-mail-sharing.test.cjs with sbj4c2-env | started: 2026-12-13T21:57:39Z | load: 6.41 5.38 3.93 4/3052 907772
+✔ J4 gate: factory deferred answers 404 until the tenant gate opens (C1) (2383.140414ms)
+✔ J4 accounts: gcm1-only storage, passwords never returned (C2/C3) (277.001291ms)
+✔ J4 pull: worker pulls by UID, threads by References, idempotent (C4) (4242.122153ms)
+✔ J4 sort rules apply at pull time (C6) (2163.919688ms)
+✔ J4 levels: 4-bit grants enforced server-side (C5) (222.747002ms)
+✔ J4 processing: patch notifies assignee; bulk; trash/restore (C6/C13) (131.201956ms)
+✔ J4 compose/send: account SMTP only; failures recorded with account (C8) (237.309761ms)
+✔ J4 transfer: manual transfer creates records with source mail; failure + retry (C9) (625.250111ms)
+✔ J4 address book + CSV + pull failure classification (C10/C12/C2) (2285.035397ms)
+✔ J4 maintenance: storage cap stops pulling + notifies admins (C2) (2109.387151ms)
+✔ J4 extras: bulk, confirmer notice, audit trail (C7/C12/C14) (60.815327ms)
+✔ J4 extras: third consecutive pull failure notifies admins (C2) (2111.250505ms)
+✔ J4 extras: auto transfer at pull time + trash purge (C9/C13) (4475.089816ms)
+✖ packages/db/test/j4-mail-sharing.test.cjs (2030787.0505ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 13
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2030806.453861
+
+✖ failing tests:
+
+test at packages/db/test/j4-mail-sharing.test.cjs:1:1
+✖ packages/db/test/j4-mail-sharing.test.cjs (2030787.0505ms)
+  'test failed'
+EXIT=1

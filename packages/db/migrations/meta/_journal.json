@@ -848,6 +848,34 @@
       "when": 1797140000000,
       "tag": "0121_xs7_profile_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1797135360599,
+      "tag": "0122_j4_mail_core",
+      "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1797135361599,
+      "tag": "0123_j4_mail_ops",
+      "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1797135362599,
+      "tag": "0124_j4_mail_transfer",
+      "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1797135363599,
+      "tag": "0125_j4_mail_limits",
+      "breakpoints": true
     }
   ]
 }
