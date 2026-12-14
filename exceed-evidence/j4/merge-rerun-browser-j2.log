@@ -1,0 +1,23 @@
+candidate: 89494fbb3cea90a2e9fe343360640f00b1d462bc | rerun: merge-rerun-browser-j2.log | started: 2026-12-14T09:16:22Z
+✖ J2 browser: anonymous submit lands in the inbox; reviewer imports it (31700.371677ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 32558.483444
+
+✖ failing tests:
+
+test at test/browser/j2-public-forms.test.cjs:49:1
+✖ J2 browser: anonymous submit lands in the inbox; reviewer imports it (31700.371677ms)
+  locator.waitFor: Timeout 30000ms exceeded.
+  Call log:
+    - waiting for getByText('Thanks!', { exact: true }) to be visible
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-j4m/test/browser/j2-public-forms.test.cjs:92:54) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByText('Thanks!', { exact: true }) to be visible" ]
+  }

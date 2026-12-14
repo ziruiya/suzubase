@@ -1,0 +1,15 @@
+candidate: 89494fbb3cea90a2e9fe343360640f00b1d462bc | rerun: merge-rerun-browser-m05.log | started: 2026-12-14T09:16:59Z
+✔ M-05 T03: undo during an in-flight autosave is not overridden by its echo (5357.502231ms)
+✔ M-05 T04: redo during an in-flight autosave stays consistent (5592.246062ms)
+✔ M-05 T05: consecutive edits A->B->C, the B echo must not override C (5404.184306ms)
+✔ M-05 T06: a genuine external layout update is adopted, not mistaken for an echo (4356.895857ms)
+✔ M-05 T07: a failed save keeps undo history and can be retried (5967.588906ms)
+✔ M-05 T08: after the final save, a page reload restores the last layout (7279.003909ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 34334.043807
