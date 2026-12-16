@@ -15,10 +15,13 @@ import { NotificationCenter, useDesktopNotifications, useUnread } from './notifi
 import { PeoplePage, type PeopleTarget } from './people';
 import { MailPage, RecordMailPanel, type MailTarget } from './mail';
 import { AttachmentThumbs } from './thumbs';
-import { Turnstile, sampleInfo, type SampleInfo } from './turnstile';
+import { sampleInfo, type SampleInfo } from './turnstile';
 import { PublicFormPage } from './public-forms';
 import { SampleWatermark } from './watermark';
 import { AppShell, recordRecentApp, type ShellSurface } from './app-shell';
+import { Landing, LoginHelp } from './landing';
+import { Button } from './design-system/components';
+import { IconArrowLeft, SuzuWordmark } from './design-system/icons';
 import { CustomizationRuntime } from './customization-runtime';
 import { WorkflowOverviewPanel } from './workflow-overview';
 import './style.css';
@@ -108,7 +111,10 @@ function useNarrow() {
   return narrow;
 }
 
-function Login({ onLogin, notice }: { onLogin: (session: Session) => void; notice: string }) {
+function Login({ onLogin, notice, variant, onBack, onHelp }: {
+  onLogin: (session: Session) => void; notice: string;
+  variant: 'formal' | 'demo'; onBack?: () => void; onHelp: () => void;
+}) {
   const { t, choose } = useLanguage();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -161,65 +167,45 @@ function Login({ onLogin, notice }: { onLogin: (session: Session) => void; notic
         onCancel={() => { setRestricted(undefined); setChallenge(false); }} />
     </Suspense>;
   }
-  return <main className="login" style={loginBranding?.backgroundUrl
+  return <main className="sb-loginpage" style={loginBranding?.backgroundUrl
     ? { backgroundImage: `url(/api${loginBranding.backgroundUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }
     : undefined}>
-    <section className="panel stack">
-      <TenantBrand tenantId={loginTenantHint} />
-      <h1>{t('f1Login')}</h1>
-      <LanguageSwitcher />
-      {notice && <p role="status">{notice}</p>}
-      <form className="stack" onSubmit={(event) => void submit(event)}>
-        <label>{t('f1Email')} <input name="account" required autoComplete="username" /></label>
-        <label>{t('f1Password')} <input type="password" name="password" required autoComplete="current-password" /></label>
-        {challenge && <label>{t('f1MfaCode')}
-          <input name="factor" required autoComplete="one-time-code" autoFocus />
-        </label>}
-        <button className="primary" disabled={busy}>{busy ? t('f1SigningIn') : t('f1Login')}</button>
-      </form>
-      {error && <p className="error" role="alert">{error}</p>}
-    </section>
+    <div className="sb-login-top">
+      <SuzuWordmark size={24} />
+      <span className="sb-publang"><LanguageSwitcher /></span>
+    </div>
+    <div className="sb-login-col">
+      {onBack && <button type="button" className="sb-backlink" onClick={onBack}>
+        <IconArrowLeft size={15} />{t('lgBackToTop')}
+      </button>}
+      <section className="sb-logincard">
+        {loginTenantHint && <TenantBrand tenantId={loginTenantHint} />}
+        <span className={`sb-envbadge${variant === 'demo' ? ' sb-envbadge-warn' : ''}`}>
+          {variant === 'demo' ? t('lgEnvDemo') : t('lgEnvFormal')}
+        </span>
+        <h1 className="sb-h1">{t('f1Login')}</h1>
+        <p className="sb-login-purpose">{variant === 'demo' ? t('lgPurposeDemo') : t('lgPurposeFormal')}</p>
+        {notice && <p role="status">{notice}</p>}
+        <form className="sb-loginform" onSubmit={(event) => void submit(event)}>
+          <label className="sb-login-label">{t('f1Email')}
+            <input className="sb-input" name="account" required autoComplete="username" /></label>
+          <label className="sb-login-label">{t('f1Password')}
+            <input className="sb-input" type="password" name="password" required autoComplete="current-password" /></label>
+          {challenge && <label className="sb-login-label">{t('f1MfaCode')}
+            <input className="sb-input" name="factor" required autoComplete="one-time-code" autoFocus />
+          </label>}
+          <Button variant="primary" size="lg" className="sb-login-btn" disabled={busy}>
+            {busy ? t('f1SigningIn') : t('f1Login')}</Button>
+        </form>
+        {error && <p className="sb-field-error" role="alert">{error}</p>}
+        <div className="sb-login-help">
+          <a href="#" className="sb-textlink" onClick={(event) => { event.preventDefault(); onHelp(); }}>{t('lgForgot')}</a>
+          <a href="#" className="sb-textlink" onClick={(event) => { event.preventDefault(); onHelp(); }}>{t('lgHelp')}</a>
+        </div>
+      </section>
+    </div>
   </main>;
 }
-
-function SampleLanding({ info, onLogin, onAdmin }: {
-  info: SampleInfo; onLogin: (session: Session) => void; onAdmin: () => void;
-}) {
-  const { t } = useLanguage();
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  async function enter() {
-    if (!turnstileToken) return;
-    setBusy(true); setError('');
-    try {
-      const { accessToken } = await api<{ accessToken: string }>('/auth/sample-session', undefined,
-        json('POST', { turnstileToken }));
-      const profile = await api<Profile>('/auth/profile', accessToken);
-      onLogin({ token: accessToken, profile, draftAllowed: { current: true } });
-    } catch (error) {
-      setError(message(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return <main className="login">
-    <SampleWatermark />
-    <section className="panel stack">
-      <div className="brand"><span aria-hidden="true">S</span> SuzuBase</div>
-      <h1>{t('f1Sample')}</h1>
-      <LanguageSwitcher />
-      <p>{t('f1SampleIntro')}</p>
-      <p>{t('f1SampleUsage')}</p>
-      {info.siteKey && <Turnstile siteKey={info.siteKey} onToken={setTurnstileToken} />}
-      <button className="primary" disabled={busy || !turnstileToken} onClick={() => void enter()}>
-        {busy ? t('f1EnteringSample') : t('f1EnterSample')}</button>
-      {error && <p className="error" role="alert">{error}</p>}
-      <button type="button" onClick={onAdmin}>{t('f1AdminLogin')}</button>
-    </section>
-  </main>;
-}
-
 
 export { recordTitle } from './record-list';
 
@@ -839,7 +825,12 @@ function Root() {
   const [noticeLink] = useState(() => new URLSearchParams(location.hash.replace(/^#/, '')).get('notice'));
   const [session, setSession] = useState<Session>();
   const [sample, setSample] = useState<SampleInfo>();
-  const [adminLogin, setAdminLogin] = useState(false);
+  // B2: unauthenticated surface state — the landing is the front door
+  // whenever the public sample site is enabled; the login carries its
+  // entry context as a variant (formal / demo) for the environment
+  // badge and purpose line (Contract C C-P02).
+  const [authView, setAuthView] = useState<'landing' | 'login' | 'help'>('landing');
+  const [loginVariant, setLoginVariant] = useState<'formal' | 'demo'>('formal');
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [current, setCurrent] = useState<{ appId: string; recordId?: string; prefill?: RecordData; settingsTab?: 'Notifications' | 'Automation' | 'Form' }>();
   const [spaceId, setSpaceId] = useState<string>();
@@ -1045,15 +1036,17 @@ function Root() {
             </section>}
           </div>}
     </AppShell>
-  </> : sample?.enabled && !adminLogin
-    ? <SampleLanding info={sample} onAdmin={() => setAdminLogin(true)}
-      onLogin={(value) => { setSession(value); setNotice(''); }} />
-    : <>
-      {sample?.enabled && <SampleWatermark />}
-      {sample?.enabled && <p className="login-back">
-        <button type="button" onClick={() => setAdminLogin(false)}>{t('f1BackToSample')}</button></p>}
-      <Login notice={notice} onLogin={(value) => { setSession(value); setNotice(''); }} />
-    </>;
+  </> : sample?.enabled && authView === 'landing'
+    ? <Landing info={sample} notice={notice}
+      onLogin={() => { setLoginVariant('formal'); setAuthView('login'); }}
+      onDemoAdmin={() => { setLoginVariant('demo'); setAuthView('login'); }}
+      onSession={(value) => { setSession(value); setNotice(''); }} />
+    : authView === 'help'
+      ? <LoginHelp onBack={() => setAuthView('login')} />
+      : <Login notice={notice} variant={loginVariant}
+        onBack={sample?.enabled ? () => setAuthView('landing') : undefined}
+        onHelp={() => setAuthView('help')}
+        onLogin={(value) => { setSession(value); setNotice(''); }} />;
 }
 
 createRoot(document.getElementById('root')!).render(

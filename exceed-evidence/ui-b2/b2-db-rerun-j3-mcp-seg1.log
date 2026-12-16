@@ -1,0 +1,45 @@
+▶ J3 seg1 MCP gateway: protocol, read tools, credential matrix, gate
+  ✔ refuses unauthenticated and wrong-family credentials at the HTTP layer (21.849839ms)
+  ✔ FeatureGate: factory deferred hides the surface (404), available opens it (63.444365ms)
+  ✔ initialize negotiates and tools/list carries the read tools with official annotations (23.528813ms)
+  ✔ read tools agree with their REST equivalents (364.294604ms)
+  ✔ get-apps is grant-filtered for OAuth and refused for sb1_ (23.630942ms)
+  ✔ search works via sbg1_ and via in-grant OAuth appId, and only there (93.900571ms)
+  ✔ grading negatives: family, binding, action and scope are enforced at call time (67.909879ms)
+  ✔ FeatureGate preview: tenant administrators only (33.587855ms)
+  ✖ download-file returns the attachment content as an embedded resource (137.093786ms)
+  ✔ every call lands in the tenant audit trail, denials included (20.835966ms)
+✖ J3 seg1 MCP gateway: protocol, read tools, credential matrix, gate (3582.422231ms)
+▶ J3 seg1 MCP gateway: per-credential rate limit
+  ✔ the fourth call inside a minute is refused and audited as denied (101.032782ms)
+✔ J3 seg1 MCP gateway: per-credential rate limit (1134.836046ms)
+ℹ tests 11
+ℹ suites 2
+ℹ pass 10
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9774.580443
+
+✖ failing tests:
+
+test at packages/db/test/j3-mcp-seg1.test.cjs:298:3
+✖ download-file returns the attachment content as an embedded resource (137.093786ms)
+  AssertionError [ERR_ASSERTION]: {"content":[{"type":"text","text":"ENOENT: no such file or directory, open '/root/dev/uib0-attachments/019ef5ca-a6f6-46af-a3b1-53dabe71d0f5/27236258-8ad8-4fe2-9ee7-205dd41c2ced/8375a492-08f0-4289-96a8-67104688acbd/1'"}],"isError":true}
+  + actual - expected
+  
+  + true
+  - undefined
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib2/packages/db/test/j3-mcp-seg1.test.cjs:320:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: undefined,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

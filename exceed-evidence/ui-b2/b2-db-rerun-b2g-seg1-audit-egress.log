@@ -1,0 +1,27 @@
+✖ B2G-S1 egress audit: CSV export, file download/thumbnail, delete/restore, history export, package export (+denied) (2306.395263ms)
+✔ B2G-S1 retention: both trails keep 1095 days (login_events aligned by the B2-G ruling) (358.507812ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2925.803027
+
+✖ failing tests:
+
+test at packages/db/test/b2g-seg1-audit-egress.test.cjs:42:1
+✖ B2G-S1 egress audit: CSV export, file download/thumbnail, delete/restore, history export, package export (+denied) (2306.395263ms)
+  AssertionError [ERR_ASSERTION]: sealed package file present before removal: /root/dev/uib0-attachments/exports/787ba064-7f71-4efe-bc62-1b62ecb615b4/75321a4e-d1d7-47d9-b040-18d18f8e7628.zip
+      at TestContext.<anonymous> (/root/dev/suzubase-uib2/packages/db/test/b2g-seg1-audit-egress.test.cjs:172:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

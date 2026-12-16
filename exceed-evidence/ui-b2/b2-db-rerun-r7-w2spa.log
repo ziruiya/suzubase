@@ -1,0 +1,42 @@
+✔ SPA-01 staged upload activates on post create; list + download + audit agree (3737.461954ms)
+✔ SPA-02 per-post limit of 10 is enforced atomically under concurrent replacement (4227.984293ms)
+✔ SPA-03 activation re-checks membership, topic, space and uploader (4043.734339ms)
+✔ SPA-04 post soft-delete releases references in the same transaction (3121.044101ms)
+✔ SPA-05 download re-evaluates membership and space status on every request (2997.570715ms)
+✖ SPA-06 space purge snapshots cleanup tasks; worker proves zero residue (2684.782101ms)
+✔ SPA-07 staged expiry and deleted retention are cleaned by maintenance (2591.21344ms)
+✔ SPA-08 tenant usage counts each retained object once across reference states (2484.698137ms)
+✔ SPA-09 guest access intersects with post attachments (760.552848ms)
+✖ SPA-10 FAILED cleanup task parks; an admin requeue completes it (2075.411129ms)
+✔ SPA-11 cleanup outcomes are audited exactly once per success (2501.914602ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 9
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 31355.772349
+
+✖ failing tests:
+
+test at packages/db/test/r7-w2spa.test.cjs:249:1
+✖ SPA-06 space purge snapshots cleanup tasks; worker proves zero residue (2684.782101ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib2/packages/db/test/r7-w2spa.test.cjs:259:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/r7-w2spa.test.cjs:374:1
+✖ SPA-10 FAILED cleanup task parks; an admin requeue completes it (2075.411129ms)
+  [Error: ENOENT: no such file or directory, lstat '/root/dev/uib0-attachments/9c7f2cd4-3479-49bd-92b9-0c6b42fd394a/b8684688-11ad-4a53-a86a-0d7afb01a41c/cfdcdf2e-32b8-4cf1-84d3-f37a174395f0/2'] { errno: -2, code: 'ENOENT', syscall: 'lstat', path: '/root/dev/uib0-attachments/9c7f2cd4-3479-49bd-92b9-0c6b42fd394a/b8684688-11ad-4a53-a86a-0d7afb01a41c/cfdcdf2e-32b8-4cf1-84d3-f37a174395f0/2' }

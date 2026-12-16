@@ -1,0 +1,323 @@
+$ node --test --test-concurrency=1 test/browser/*.test.cjs
+✔ B2B-S1-B1 directory drives disable -> pending -> exception handover -> inactive -> reactivate (4605.031238ms)
+✔ B2-NBG03 UI: visible verified / unverified badges on fields, shadow records and app rules (3219.625466ms)
+✖ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (711.493898ms)
+✔ B-UI P2-01 settings-tab publish: 409 unacknowledged items are listed one by one, confirmed, then published (3541.408986ms)
+✖ XS3-B1 login with a must-change password is routed to the change screen, then into the business surface (1988.326734ms)
+✔ XS1-B1 Secure Access tab: register CA and device certificate, see parsed fields, revoke (3644.054899ms)
+✔ XS2-B1 BASIC gate tab: issue the access password once, enable, rotate (4643.225267ms)
+✔ B2-E browser: Governance tab renders; SIEM tab manages destinations and pull tokens (2835.621748ms)
+✔ B2F browser: diagram, hidden button, required comment, status chips, designer preview (5590.618008ms)
+✔ B3A browser: AI tab renders the management plane for admins, nothing for members (4116.928033ms)
+✔ B3B browser: AI tools panel renders all sections and the finder answers (3420.694553ms)
+✔ B3C browser: performance tab, display-targets panel and Todo badge render (3919.509243ms)
+✖ B4-UI people surface: follow, message, notice round trip, post/comment/like, gate switch (1510.408862ms)
+✔ DS-1 edits a published grouped form, persists draft layout and edits formulas with localized tokens (13991.112451ms)
+✔ DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-tier properties, and bilingual zero-developer-term UI (8815.546157ms)
+✔ DS-2 verifies dual-path (click and drag) adding for all 31 components including lookup/related/group and captures bilingual DOM snapshots (53532.767798ms)
+ℹ {"jaTopbarAndEntry":["フォーム設計","Orders","公開中の内容と一致しています","保存済み","言語","日本語","中文","前回の画面配置に戻す","試してみる","場面別フォーム","レコード一覧に戻る","パーツ一覧"],"jaProps":["項目の設定","基本設定","項目名","入力を必須にする","一覧に表示する","詳細設定","管理番号（自動）","システムが自動で割り当てた識別番号です（変更不可）。","フォーム上で項目名を隠す","他のレコードと重複を許さない","初期値","最小文字数","最大文字数","検索での扱い","指定なし","名前・名称として使う","フリガナとして使う","顧客番号として使う"],"jaFormula":["関数","数値","数字を合計する","数字の平均","件数","件数を数える","文字列","文字をつなげる"],"zhTopbarAndEntry":["表单设计","Orders","有尚未发布的修改","已保存","语言","日本語","中文","发布应用","試してみる","场景表单","返回记录列表","组件面板"],"zhProps":["属性设置","基本设置","字段名称","设为必填","在列表中显示","高级设置","管理编号（自动）","由系统自动分配的内部识别编号（不可修改）。","在表单中隐藏字段名","不允许与其他记录重复","默认值","最少字数","最多字数","搜索用途","不指定","作为名称/标题","作为拼音/假名","作为客户编号"],"zhFormula":["函数","数值","把几个数字加起来","求几个数字的平均值","计数","数一共有几个","按指定位数四舍五入","去掉负号，变成正数"]}
+✔ DS-3 bilingual entry, eight layouts, sample opt-in, and customer and invoice record entry (11345.578758ms)
+✔ DS-4 list designer and runtime (ja) (7846.030588ms)
+✔ DS-4 list designer and runtime (zh) (7156.967408ms)
+✔ QA-1 quick add: IME composition Enter never adds, empty name and double Enter are safe, suggestion picks the type, undo removes the field (5787.465684ms)
+✔ QA-2 bulk options append: pasted lines become options, duplicates and empty lines are explained, single-item editing stays (3985.059342ms)
+✔ QA-3 bulk options replace: removals are listed and confirmed before applying, and a published record keeps its old value (4307.515862ms)
+✖ G1-13 Chromium viewports, field ACL, date controls, upload retry and draft recovery (1579.070014ms)
+✖ G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen reference picker, workflow confirm, comments, notifications, tasks (2057.434806ms)
+✔ J1 browser: designer variant drives the tablet record form (C6) (11241.847711ms)
+✔ J2 browser: anonymous submit lands in the inbox; reviewer imports it (4186.760102ms)
+✔ J4 browser: mail surface opens, thread processes, compose is offered (3368.555078ms)
+✔ J5 browser: connectors tab creates a connection and starts authorization (3071.194567ms)
+✖ M-01 regression: sourceType gates notice localization consistently across desktop, portal widget, and notification center (1328.121726ms)
+✔ M-05 T03: undo during an in-flight autosave is not overridden by its echo (4422.213075ms)
+✔ M-05 T04: redo during an in-flight autosave stays consistent (4618.525476ms)
+✔ M-05 T05: consecutive edits A->B->C, the B echo must not override C (4432.426737ms)
+✔ M-05 T06: a genuine external layout update is adopted, not mistaken for an echo (3924.624908ms)
+✔ M-05 T07: a failed save keeps undo history and can be retried (4940.341045ms)
+✔ M-05 T08: after the final save, a page reload restores the last layout (6638.406163ms)
+✔ Gate 1 browser directory, layout drag and undo, saved views, rich text, and record restore (10385.747189ms)
+ℹ Directory, pointer drag and undo, desktop and mobile previews, saved views, restore, rich text, all ACL layers and conditional preview passed.
+✔ N4 browser: locale time format, search-exclusion toggles, feature gates (12061.050623ms)
+✖ R2 charts UI: ad hoc aggregation renders, saved chart opens from the list, settings CRUD (2616.772002ms)
+✖ R2 customization: bridge, cache, session isolation, scope and emergency behavior (3527.090331ms)
+✖ R3 spaces UI: portal lists spaces, space page shows topics/apps, non-member sees the join panel (2551.845038ms)
+✖ R4 portals UI: published widget renders for the owner, manager publishes, member sees neither (2474.986877ms)
+✖ R5 search UI: header search, highlight, open record, in-app full-text search (2030.059767ms)
+✖ R5B browser: attachment bodies (PDF and docx) hit in the global search UI with file-name sources (2180.605886ms)
+✖ FGJ browser (L7 / FGJ-CODE-01-R1-R1): a stale preference response cannot resurrect a disabled state (1889.677929ms)
+✖ FGJ browser (L7 / FGJ-CODE-01): unread rise fires exactly one desktop notification across re-renders; preference toggles apply immediately (2085.110102ms)
+✖ R7-W2Q11 browser: bin surfaces space-orphaned apps to tenant admins only (CODE-06) (2057.476038ms)
+✖ R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse with subtable rows (1422.105553ms)
+✖ R7 wave 1 browser: search-mode list print traverses beyond the first 50 matches (2712.945608ms)
+✔ A-M01: a failed save is NOT cleared by a later successful save; publish is blocked until retry lands it (5770.645638ms)
+✔ A-M02: typing registers dirty immediately — instant field switch still saves; invalid name never shows saved and blocks publish (4838.242022ms)
+✔ A-M03: conflict overwrite is conditional — a third window write survives; load-latest resyncs and old tasks are not resent (13604.669335ms)
+✔ A-M04: canvas inline rename then property-panel required toggle must not resurrect the old name (3542.222366ms)
+✔ A-M05: sharing publish shows everyone as the audience, resets the share toggle, and a real member can open the app (6445.815789ms)
+✔ A-M02 race: publish clicked during an in-flight save cannot slip through with the older value while newer input is unconfirmed (25527.611459ms)
+✔ TC-A2 (B-M03): compare unknowns are warnings with object, reason and next step — never a success state (3172.14905ms)
+✔ B-M06 E2E: submit, switch role, approve, shadow automation, zero formal writes, exit and re-enter (3511.566765ms)
+✔ B-M07: preset on an app with existing rules needs a diff + confirmation and preserves them; cancel changes nothing (4437.072521ms)
+✔ B-M07: preset on a blank app initialises directly without a diff panel (3918.538273ms)
+✔ TRACK-S API: baseRevision is enforced, revision increments, stale write gets 409 DRAFT_CONFLICT (657.597859ms)
+✔ TRACK-S UI: rename autosaves without a save button, survives field switch and reload (5739.82934ms)
+✔ TRACK-S UI: offline edit keeps input, retry after recovery persists it (4717.133901ms)
+✔ TRACK-S UI: two tabs — stale tab is refused, A change survives, load-latest shows A change (11776.419821ms)
+✖ XS7-UI profile fields: admin panel, owner view/edit, peer privacy, non-admin surface absence (1628.028945ms)
+✔ XW10 browser: governance surfaces follow the role matrix (6397.376925ms)
+✔ XW10 browser: gate deferred shows the not-available note (2621.939941ms)
+✔ X-W5 browser: external apps tab end-to-end (3788.621237ms)
+ℹ tests 66
+ℹ suites 0
+ℹ pass 48
+ℹ fail 18
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 394235.511784
+
+✖ failing tests:
+
+test at test/browser/b2g-push-ui.test.cjs:34:1
+✖ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (711.493898ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: 'ログイン' }) resolved to 2 elements:
+      1) <button class="sb-btn sb-btn-primary sb-btn-lg sb-login-btn">ログイン</button> aka getByRole('button', { name: 'ログイン', exact: true })
+      2) <button type="button" class="sb-textlink">ログインでお困りの方</button> aka getByRole('button', { name: 'ログインでお困りの方' })
+  
+  Call log:
+    - waiting for getByRole('button', { name: 'ログイン' })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib2/test/browser/b2g-push-ui.test.cjs:75:54) {
+    log: [ "  - waiting for getByRole('button', { name: 'ログイン' })" ]
+  }
+
+test at test/browser/batch2a-seg1-password-change.test.cjs:14:1
+✖ XS3-B1 login with a must-change password is routed to the change screen, then into the business surface (1988.326734ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: 'ログイン' }) resolved to 2 elements:
+      1) <button class="sb-btn sb-btn-primary sb-btn-lg sb-login-btn">ログイン</button> aka getByRole('button', { name: 'ログイン', exact: true })
+      2) <button type="button" class="sb-textlink">ログインでお困りの方</button> aka getByRole('button', { name: 'ログインでお困りの方' })
+  
+  Call log:
+    - waiting for getByRole('button', { name: 'ログイン' })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib2/test/browser/batch2a-seg1-password-change.test.cjs:30:54) {
+    log: [ "  - waiting for getByRole('button', { name: 'ログイン' })" ]
+  }
+
+test at test/browser/batch4-people.test.cjs:35:1
+✖ B4-UI people surface: follow, message, notice round trip, post/comment/like, gate switch (1510.408862ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: 'ログイン' }) resolved to 2 elements:
+      1) <button class="sb-btn sb-btn-primary sb-btn-lg sb-login-btn">ログイン</button> aka getByRole('button', { name: 'ログイン', exact: true })
+      2) <button type="button" class="sb-textlink">ログインでお困りの方</button> aka getByRole('button', { name: 'ログインでお困りの方' })
+  
+  Call log:
+    - waiting for getByRole('button', { name: 'ログイン' })
+  
+      at loginUi (/root/dev/suzubase-uib2/test/browser/batch4-people.test.cjs:31:52)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib2/test/browser/batch4-people.test.cjs:49:5) {
+    log: [ "  - waiting for getByRole('button', { name: 'ログイン' })" ]
+  }
+
+test at test/browser/gate1.test.cjs:43:1
+✖ G1-13 Chromium viewports, field ACL, date controls, upload retry and draft recovery (1579.070014ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: 'ログイン' }) resolved to 2 elements:
+      1) <button class="sb-btn sb-btn-primary sb-btn-lg sb-login-btn">ログイン</button> aka getByRole('button', { name: 'ログイン', exact: true })
+      2) <button type="button" class="sb-textlink">ログインでお困りの方</button> aka getByRole('button', { name: 'ログインでお困りの方' })
+  
+  Call log:
+    - waiting for getByRole('button', { name: 'ログイン' })
+  
+      at enter (/root/dev/suzubase-uib2/test/browser/gate1.test.cjs:13:52)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib2/test/browser/gate1.test.cjs:55:9) {
+    log: [ "  - waiting for getByRole('button', { name: 'ログイン' })" ]
+  }
+
+test at test/browser/gate2.test.cjs:28:1
+✖ G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen reference picker, workflow confirm, comments, notifications, tasks (2057.434806ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: 'ログイン' }) resolved to 2 elements:
+      1) <button class="sb-btn sb-btn-primary sb-btn-lg sb-login-btn">ログイン</button> aka getByRole('button', { name: 'ログイン', exact: true })
+      2) <button type="button" class="sb-textlink">ログインでお困りの方</button> aka getByRole('button', { name: 'ログインでお困りの方' })
+  
+  Call log:
+    - waiting for getByRole('button', { name: 'ログイン' })
+  
+      at enter (/root/dev/suzubase-uib2/test/browser/gate2.test.cjs:18:52)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib2/test/browser/gate2.test.cjs:39:9) {
+    log: [ "  - waiting for getByRole('button', { name: 'ログイン' })" ]
+  }
+
+test at test/browser/m01-notifications.test.cjs:29:1
+✖ M-01 regression: sourceType gates notice localization consistently across desktop, portal widget, and notification center (1328.121726ms)
+  page.waitForResponse: Target page, context or browser has been closed
+      at TestContext.<anonymous> (/root/dev/suzubase-uib2/test/browser/m01-notifications.test.cjs:95:34) {
+    log: []
+  }
+
+test at test/browser/r2-charts.test.cjs:10:1
+✖ R2 charts UI: ad hoc aggregation renders, saved chart opens from the list, settings CRUD (2616.772002ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: 'ログイン' }) resolved to 2 elements:
+      1) <button class="sb-btn sb-btn-primary sb-btn-lg sb-login-btn">ログイン</button> aka getByRole('button', { name: 'ログイン', exact: true })
+      2) <button type="button" class="sb-textlink">ログインでお困りの方</button> aka getByRole('button', { name: 'ログインでお困りの方' })
+  
+  Call log:
+    - waiting for getByRole('button', { name: 'ログイン' })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib2/test/browser/r2-charts.test.cjs:39:54) {
+    log: [ "  - waiting for getByRole('button', { name: 'ログイン' })" ]
+  }
+
+test at test/browser/r2-customization.test.cjs:38:1
+✖ R2 customization: bridge, cache, session isolation, scope and emergency behavior (3527.090331ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: 'ログイン' }) resolved to 2 elements:
+      1) <button class="sb-btn sb-btn-primary sb-btn-lg sb-login-btn">ログイン</button> aka getByRole('button', { name: 'ログイン', exact: true })
+      2) <button type="button" class="sb-textlink">ログインでお困りの方</button> aka getByRole('button', { name: 'ログインでお困りの方' })
+  
+  Call log:
+    - waiting for getByRole('button', { name: 'ログイン' })
+  
+      at signIn (/root/dev/suzubase-uib2/test/browser/r2-customization.test.cjs:13:52)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib2/test/browser/r2-customization.test.cjs:182:5) {
+    log: [ "  - waiting for getByRole('button', { name: 'ログイン' })" ]
+  }
+
+test at test/browser/r3-spaces.test.cjs:18:1
+✖ R3 spaces UI: portal lists spaces, space page shows topics/apps, non-member sees the join panel (2551.845038ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: 'ログイン' }) resolved to 2 elements:
+      1) <button class="sb-btn sb-btn-primary sb-btn-lg sb-login-btn">ログイン</button> aka getByRole('button', { name: 'ログイン', exact: true })
+      2) <button type="button" class="sb-textlink">ログインでお困りの方</button> aka getByRole('button', { name: 'ログインでお困りの方' })
+  
+  Call log:
+    - waiting for getByRole('button', { name: 'ログイン' })
+  
+      at signIn (/root/dev/suzubase-uib2/test/browser/r3-spaces.test.cjs:14:52)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib2/test/browser/r3-spaces.test.cjs:41:5) {
+    log: [ "  - waiting for getByRole('button', { name: 'ログイン' })" ]
+  }
+
+test at test/browser/r4-portals.test.cjs:18:1
+✖ R4 portals UI: published widget renders for the owner, manager publishes, member sees neither (2474.986877ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: 'ログイン' }) resolved to 2 elements:
+      1) <button class="sb-btn sb-btn-primary sb-btn-lg sb-login-btn">ログイン</button> aka getByRole('button', { name: 'ログイン', exact: true })
+      2) <button type="button" class="sb-textlink">ログインでお困りの方</button> aka getByRole('button', { name: 'ログインでお困りの方' })
+  
+  Call log:
+    - waiting for getByRole('button', { name: 'ログイン' })
+  
+      at signIn (/root/dev/suzubase-uib2/test/browser/r4-portals.test.cjs:14:52)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib2/test/browser/r4-portals.test.cjs:55:5) {
+    log: [ "  - waiting for getByRole('button', { name: 'ログイン' })" ]
+  }
+
+test at test/browser/r5-search.test.cjs:18:1
+✖ R5 search UI: header search, highlight, open record, in-app full-text search (2030.059767ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: 'ログイン' }) resolved to 2 elements:
+      1) <button class="sb-btn sb-btn-primary sb-btn-lg sb-login-btn">ログイン</button> aka getByRole('button', { name: 'ログイン', exact: true })
+      2) <button type="button" class="sb-textlink">ログインでお困りの方</button> aka getByRole('button', { name: 'ログインでお困りの方' })
+  
+  Call log:
+    - waiting for getByRole('button', { name: 'ログイン' })
+  
+      at signIn (/root/dev/suzubase-uib2/test/browser/r5-search.test.cjs:14:52)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib2/test/browser/r5-search.test.cjs:40:5) {
+    log: [ "  - waiting for getByRole('button', { name: 'ログイン' })" ]
+  }
+
+test at test/browser/r5b-attachments.test.cjs:51:1
+✖ R5B browser: attachment bodies (PDF and docx) hit in the global search UI with file-name sources (2180.605886ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: 'ログイン' }) resolved to 2 elements:
+      1) <button class="sb-btn sb-btn-primary sb-btn-lg sb-login-btn">ログイン</button> aka getByRole('button', { name: 'ログイン', exact: true })
+      2) <button type="button" class="sb-textlink">ログインでお困りの方</button> aka getByRole('button', { name: 'ログインでお困りの方' })
+  
+  Call log:
+    - waiting for getByRole('button', { name: 'ログイン' })
+  
+      at signIn (/root/dev/suzubase-uib2/test/browser/r5b-attachments.test.cjs:37:52)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib2/test/browser/r5b-attachments.test.cjs:77:5) {
+    log: [ "  - waiting for getByRole('button', { name: 'ログイン' })" ]
+  }
+
+test at test/browser/r7-w2fgj.test.cjs:19:1
+✖ FGJ browser (L7 / FGJ-CODE-01-R1-R1): a stale preference response cannot resurrect a disabled state (1889.677929ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: 'ログイン' }) resolved to 2 elements:
+      1) <button class="sb-btn sb-btn-primary sb-btn-lg sb-login-btn">ログイン</button> aka getByRole('button', { name: 'ログイン', exact: true })
+      2) <button type="button" class="sb-textlink">ログインでお困りの方</button> aka getByRole('button', { name: 'ログインでお困りの方' })
+  
+  Call log:
+    - waiting for getByRole('button', { name: 'ログイン' })
+  
+      at signIn (/root/dev/suzubase-uib2/test/browser/r7-w2fgj.test.cjs:15:52)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib2/test/browser/r7-w2fgj.test.cjs:74:7) {
+    log: [ "  - waiting for getByRole('button', { name: 'ログイン' })" ]
+  }
+
+test at test/browser/r7-w2fgj.test.cjs:107:1
+✖ FGJ browser (L7 / FGJ-CODE-01): unread rise fires exactly one desktop notification across re-renders; preference toggles apply immediately (2085.110102ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: 'ログイン' }) resolved to 2 elements:
+      1) <button class="sb-btn sb-btn-primary sb-btn-lg sb-login-btn">ログイン</button> aka getByRole('button', { name: 'ログイン', exact: true })
+      2) <button type="button" class="sb-textlink">ログインでお困りの方</button> aka getByRole('button', { name: 'ログインでお困りの方' })
+  
+  Call log:
+    - waiting for getByRole('button', { name: 'ログイン' })
+  
+      at signIn (/root/dev/suzubase-uib2/test/browser/r7-w2fgj.test.cjs:15:52)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib2/test/browser/r7-w2fgj.test.cjs:149:7) {
+    log: [ "  - waiting for getByRole('button', { name: 'ログイン' })" ]
+  }
+
+test at test/browser/r7-w2q11.test.cjs:16:1
+✖ R7-W2Q11 browser: bin surfaces space-orphaned apps to tenant admins only (CODE-06) (2057.476038ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: 'ログイン' }) resolved to 2 elements:
+      1) <button class="sb-btn sb-btn-primary sb-btn-lg sb-login-btn">ログイン</button> aka getByRole('button', { name: 'ログイン', exact: true })
+      2) <button type="button" class="sb-textlink">ログインでお困りの方</button> aka getByRole('button', { name: 'ログインでお困りの方' })
+  
+  Call log:
+    - waiting for getByRole('button', { name: 'ログイン' })
+  
+      at signIn (/root/dev/suzubase-uib2/test/browser/r7-w2q11.test.cjs:12:52)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib2/test/browser/r7-w2q11.test.cjs:36:7) {
+    log: [ "  - waiting for getByRole('button', { name: 'ログイン' })" ]
+  }
+
+test at test/browser/r7-wave1.test.cjs:20:1
+✖ R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse with subtable rows (1422.105553ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: 'ログイン' }) resolved to 2 elements:
+      1) <button class="sb-btn sb-btn-primary sb-btn-lg sb-login-btn">ログイン</button> aka getByRole('button', { name: 'ログイン', exact: true })
+      2) <button type="button" class="sb-textlink">ログインでお困りの方</button> aka getByRole('button', { name: 'ログインでお困りの方' })
+  
+  Call log:
+    - waiting for getByRole('button', { name: 'ログイン' })
+  
+      at signIn (/root/dev/suzubase-uib2/test/browser/r7-wave1.test.cjs:16:52)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib2/test/browser/r7-wave1.test.cjs:64:7) {
+    log: [ "  - waiting for getByRole('button', { name: 'ログイン' })" ]
+  }
+
+test at test/browser/r7-wave1.test.cjs:102:1
+✖ R7 wave 1 browser: search-mode list print traverses beyond the first 50 matches (2712.945608ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: 'ログイン' }) resolved to 2 elements:
+      1) <button class="sb-btn sb-btn-primary sb-btn-lg sb-login-btn">ログイン</button> aka getByRole('button', { name: 'ログイン', exact: true })
+      2) <button type="button" class="sb-textlink">ログインでお困りの方</button> aka getByRole('button', { name: 'ログインでお困りの方' })
+  
+  Call log:
+    - waiting for getByRole('button', { name: 'ログイン' })
+  
+      at signIn (/root/dev/suzubase-uib2/test/browser/r7-wave1.test.cjs:16:52)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib2/test/browser/r7-wave1.test.cjs:122:7) {
+    log: [ "  - waiting for getByRole('button', { name: 'ログイン' })" ]
+  }
+
+test at test/browser/xs7-profile-fields-ui.test.cjs:21:1
+✖ XS7-UI profile fields: admin panel, owner view/edit, peer privacy, non-admin surface absence (1628.028945ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: 'ログイン' }) resolved to 2 elements:
+      1) <button class="sb-btn sb-btn-primary sb-btn-lg sb-login-btn">ログイン</button> aka getByRole('button', { name: 'ログイン', exact: true })
+      2) <button type="button" class="sb-textlink">ログインでお困りの方</button> aka getByRole('button', { name: 'ログインでお困りの方' })
+  
+  Call log:
+    - waiting for getByRole('button', { name: 'ログイン' })
+  
+      at loginUi (/root/dev/suzubase-uib2/test/browser/xs7-profile-fields-ui.test.cjs:17:52)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib2/test/browser/xs7-profile-fields-ui.test.cjs:44:5) {
+    log: [ "  - waiting for getByRole('button', { name: 'ログイン' })" ]
+  }
+[ELIFECYCLE] Command failed with exit code 1.
+BROWSER_DONE exit=1

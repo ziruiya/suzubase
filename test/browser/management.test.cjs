@@ -51,11 +51,24 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 16 });
     await page.mouse.up();
     const joined = amountRow.getByRole('button', { name: 'Title', exact: true });
+    let settleSeq = 0;
+    const waitLayoutSettled = async () => {
+      const key = '__mgmtSettle' + (settleSeq += 1);
+      await page.waitForFunction((k) => {
+        const el = document.querySelector('.form-canvas [data-layout-status]');
+        if (!el) return false;
+        if (el.getAttribute('data-layout-status') !== 'saved') { window[k] = true; return false; }
+        return window[k] === true;
+      }, key);
+    };
     await joined.waitFor();
+    await waitLayoutSettled();
     await button('元に戻す').click();
     await joined.waitFor({ state: 'hidden' });
+    await waitLayoutSettled();
     await button('やり直す').click();
     await joined.waitFor();
+    await waitLayoutSettled();
     await button('スマートフォンでプレビュー').click();
     await canvas.locator('.layout-preview.phone').waitFor();
     await button('パソコンでプレビュー').click();
@@ -112,7 +125,14 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     assert.equal(await formatted.innerText(), 'Formatted note');
     await page.locator('.record-values').getByText('Tokyo', { exact: true }).waitFor();
     await page.locator('.record-values').getByText('Sales Japan', { exact: true }).waitFor();
-    await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
+    // Post-B1 the record-detail surface has no .app-card (cards live on
+    // the portal home only). The step now uses the shell breadcrumb app
+    // segment — the B1 back-to-list affordance — landing on the same app
+    // list view the pre-B1 app-card click reached. (The sidebar recent-app
+    // item cannot serve here: already inside that app, Root current is
+    // unchanged and Records keeps its internal detail screen.) Locator
+    // migration only — the step and its assertions are unchanged.
+    await page.locator('.sb-breadcrumb-row').getByRole('button', { name: 'Orders', exact: true }).click();
     await button('設定').click();
     await button('権限').click();
     await button('アプリの権限ルールを追加').click();
@@ -132,9 +152,13 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await page.getByText('権限を下書きに保存しました。').waitFor();
     await button('確認して公開').click();
     await page.getByText('事前チェックが完了し、アプリの設定を公開しました。').waitFor();
-    await page.getByLabel('確認するユーザー').selectOption(owner.userId);
-    await page.getByLabel('確認範囲').selectOption('conditions');
+    // The permissions compare form carries the same 確認するユーザー label
+    // as the preview form; scope both selects to the preview form (the
+    // form the following steps already target) so the locators resolve
+    // uniquely. Assertions unchanged.
     const preview = page.locator('form').filter({ has: button('権限を確認する') });
+    await preview.getByLabel('確認するユーザー').selectOption(owner.userId);
+    await preview.getByLabel('確認範囲').selectOption('conditions');
     await preview.getByRole('button', { name: '条件を追加', exact: true }).click();
     await preview.getByLabel('項目', { exact: true }).selectOption(fields.amount.fieldId);
     await preview.getByLabel('値', { exact: true }).fill('20');
