@@ -16,7 +16,7 @@ import {
 } from './version-row';
 import { z } from 'zod';
 import { AuthorizationService, formulaReferences, RecordAccess } from './authorization';
-import { AllowApiToken, AllowOAuth, AuthenticatedTenant, GuestAccessible, SessionGuard } from './identity';
+import { AllowApiToken, AllowOAuth, AuthenticatedTenant, GuestAccessible, SampleGuestAccessible, SessionGuard } from './identity';
 import { inboundReferences, inspectWorkflowChanges, lockSchemaChanges, moveToAdministratorPool, outgoingReferences } from './collaboration-preflight';
 import { writeTenantAudit } from './tenant-audit';
 import { FeatureGateService } from './feature-gates';
@@ -3697,8 +3697,14 @@ export class AppSchemaController {
 
   // Guest-auth fix (2026-12-15): the sample guest browses the app list
   // through this handler; the service enforces the app ACL boundary.
+  // G1-08/M1 fix (2026-12-16): the app LIST is an enumeration surface.
+  // R7 SG-B reserves it to the sample guest: a real space guest gets
+  // 403 here (gate1-acl M1) and reaches granted apps only through the
+  // space guest surface. The single-app GET below stays the granted-app
+  // read surface for both guest kinds; its boundary is the service
+  // appScope/ACL predicate (a non-granted app reads as 404).
   @Get()
-  @GuestAccessible()
+  @SampleGuestAccessible()
   list(@AuthenticatedTenant() context: TenantContext, @Query('bin') bin: unknown,
     @Query('groupId') groupId: unknown) {
     return this.schemas.list(context, parseInput(binQuery, bin) === 'true', {
@@ -3755,6 +3761,9 @@ export class AppSchemaController {
   @Get(':appId')
   @AllowApiToken('view')
   @AllowOAuth('schema:view')
+  // G1-08/M1: granted-app read surface for both guest kinds (see the
+  // list handler note); non-granted apps are 404 via the service
+  // predicate, so this marker does not open enumeration.
   @GuestAccessible()
   get(@AuthenticatedTenant() context: TenantContext, @Param('appId') id: string) {
     return this.schemas.getPublished(context, parseInput(identifier, id));
