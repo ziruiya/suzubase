@@ -1,0 +1,51 @@
+PASS  fixture: designed view created
+PASS  head: app name h1
+PASS  head: bell icon-button (M-44)
+PASS  head: no full-width notification button
+PASS  head: add-record primary present
+PASS  table: legacy columns = all fields — |予算上限（万円）|予算下限（万円）|メール|顧客名|担当者|単価
+PASS  table: 12 rows — 12
+PASS  table: row height 40px — 40
+PASS  table: numeric cells right-aligned — right
+PASS  table: title cell semibold — 600
+PASS  list: single vertical scroller (M-41)
+PASS  toolbar: count on the toolbar row (M-46)
+PASS  agg(legacy): budget_max sum/avg — 予算上限（万円） 合計 4,500　平均 375 / 予算下限（万円） 合計 1,800　平均 150 / 単価 合計 7,805.6661円　平均 650.4722円 / 集計はこのビューの全12件を対象としています
+PASS  agg(legacy): budget_min sum/avg
+PASS  agg(D-08): price sum keeps 4 decimals + unit — 予算上限（万円） 合計 4,500　平均 375 / 予算下限（万円） 合計 1,800　平均 150 / 単価 合計 7,805.6661円　平均 650.4722円 / 集計はこのビューの全12件を対象としています
+PASS  agg(D-08): price average keeps 4 decimals + unit
+PASS  menu: print/csv/bulk/charts/ai reachable — 一覧を印刷/CSV エクスポート/一括編集/グラフ/AI ツール/このアプリ内を全文検索/設定
+PASS  menu: CSV export panel opens with options
+PASS  selection: caption shows 1 selected
+PASS  selection: row marked
+PASS  bulk edit: panel opens for selected rows
+PASS  inline edit: editor opens on double-click (no navigation)
+PASS  inline edit: value saved — 999
+PASS  quick search: exact name hit = 1 row
+PASS  quick search: removable chip shows field + query
+PASS  quick search: chip clear restores 12 rows
+PASS  quick search: partial query = honest no-match (D-07)
+PASS  detail search: method label is explicit — 検索フィールド/メール/顧客名/検索方法/完全一致/検索値/検索//詳細検索はこのアプリ内のレコードを対象に、フィールドごとの条件で絞り込みます。
+PASS  detail search: exact method named in full — 完全一致
+PASS  detail search: email exact hit = 1 row
+PASS  tabs: designed view columns apply — |顧客名|予算上限（万円）|単価|担当者
+PASS  agg(designed): view summaries only — 予算上限（万円） 合計 4,500 / 単価 平均 650.4722円 / 集計はこのビューの全12件を対象としています
+PASS  agg(designed): whole-view scope note
+PASS  display: card mode renders grid, table unmounted
+PASS  display: table mode restores table
+PASS  yellow: records workspace <= 2% — 0.0081
+YELLOW_RATIO=0.0081
+PASS  row click: detail opens for the record
+PASS  pager: first page renders 50 rows
+PASS  pager: range label 1-50 / 55 — 1〜50件 / 55件/次へ
+PASS  table: header sticks while shell scrolls (M-41) — {"containerTop":96,"thTop":96,"scrollTop":600,"fit":"sb-rtable-wrap sb-rtable-fit","tableW":1160,"wrapW":1160}
+PASS  pager: next appends to 55 rows
+PASS  pager: range label 1-55 / 55, next exhausted — 1〜55件 / 55件
+PASS  empty: no-records copy + add action
+PASS  mobile: summary cards render (12) — 12
+PASS  mobile: no table on narrow
+PASS  mobile: card title not repeated in field rows (M-42) — 顧客01/予算上限（万円）/100/予算下限（万円）/40/メール/user01@example.jp/12/17更新
+PASS  mobile: short add label
+PASS  mobile: no horizontal overflow
+FAIL  mobile: view switch lives in the menu with current marked — 一覧を印刷/CSV エクスポート/一括編集/グラフ/AI ツール/このアプリ内を全文検索/設定
+B4 PROBE: 48/49 checks passed

@@ -595,10 +595,16 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   if (session.profile.canManageRecycleBin && app.can.delete) {
     listMenuItems.push({ label: t('f1Trash'), icon: <IconTrash size={17} />, onClick: () => setScreen('recycle') });
   }
-  if (narrow && app.views.length > 1) {
-    listMenuItems.push('sep');
-    for (const entry of app.views) {
-      listMenuItems.push({ label: (entry.id === (view ?? app.defaultId) ? '✓ ' : '') + entry.name, onClick: () => setView(entry.id) });
+  if (narrow) {
+    // Mirror the desktop tabs: the all-records pseudo entry (when the app
+    // has no explicit default view) plus every saved view.
+    const viewEntries = [...(!app.defaultId ? [{ id: '', label: t('viewAllRecords') }] : []),
+      ...app.views.map((entry) => ({ id: entry.id, label: entry.name }))];
+    if (viewEntries.length > 1) {
+      listMenuItems.push('sep');
+      for (const entry of viewEntries) {
+        listMenuItems.push({ label: (entry.id === (view ?? app.defaultId ?? '') ? '✓ ' : '') + entry.label, onClick: () => setView(entry.id || undefined) });
+      }
     }
   }
   const renderListMenu = () => (

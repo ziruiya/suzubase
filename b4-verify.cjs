@@ -68,7 +68,23 @@ async function uiLogin(page, identity) {
   await page.waitForTimeout(600);
 }
 async function openApp(page, name) {
-  await page.locator('.app-card').filter({ hasText: name }).first().click();
+  const card = page.locator('.app-card').filter({ hasText: name }).first();
+  try {
+    await card.waitFor({ timeout: 6000 });
+  } catch {
+    // The shell can restore the previous screen after login; go home first.
+    await page.getByText('ホーム', { exact: true }).first().click().catch(() => {});
+    await page.waitForTimeout(1200);
+  }
+  try {
+    await card.waitFor({ timeout: 20000 });
+  } catch {
+    const cards = await page.locator('.app-card').allInnerTexts().catch(() => []);
+    console.log('DIAG openApp(' + name + ') cards=' + JSON.stringify(cards));
+    console.log('DIAG body=' + (await page.locator('body').innerText()).slice(0, 300).replace(/\n/g, '/'));
+    throw new Error('app card not found: ' + name);
+  }
+  await card.click();
   await page.locator('.sb-records-head h1').waitFor();
   await page.waitForTimeout(500);
 }
@@ -85,6 +101,7 @@ const PRICE = [100.1111, 200.2222, 300.3333, 400.4444, 500.5555, 600.6666, 700.7
   // --- Fixture: customers app -------------------------------------------
   const app = await api(token, 'POST', '/apps', { code: 'customers', name: '顧客管理' }, 201);
   const base = '/apps/' + app.id;
+  await api(token, 'PATCH', base + '/settings', { inlineEditEnabled: true });
   const field = async (body) => (await api(token, 'POST', base + '/fields', body, 201));
   const fName = await field({ code: 'name', name: '顧客名', type: 'text', searchMode: 'name' });
   const fEmail = await field({ code: 'email', name: 'メール', type: 'email' });
@@ -140,7 +157,7 @@ const PRICE = [100.1111, 200.2222, 300.3333, 400.4444, 500.5555, 600.6666, 700.7
   await api(token, 'POST', '/apps/' + empty.id + '/publish', undefined, 201);
 
   const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   await uiLogin(page, admin);
   await openApp(page, '顧客管理');
 
@@ -215,24 +232,26 @@ const PRICE = [100.1111, 200.2222, 300.3333, 400.4444, 500.5555, 600.6666, 700.7
   await page.waitForTimeout(300);
 
   // --- Inline edit (desktop table) ------------------------------------------
-  const maxCell = page.locator('.sb-rtable tbody tr').nth(1).locator('td').nth(4);
-  await maxCell.dblclick();
-  await page.waitForTimeout(400);
-  const editor = page.locator('.sb-rtable tbody tr').nth(1).locator('input, select, textarea').first();
-  check('inline edit: editor opens on double-click', await editor.count() === 1);
+  // Column order in the rendered table: [check, 予算上限, 予算下限, メール,
+  // 顧客名, 担当者, 単価]; row 2 is 顧客02 with 予算上限 = 150.
+  const maxCell = page.locator('.sb-rtable tbody tr').nth(1).locator('td').nth(1);
+  await maxCell.locator('.inline-value').dblclick();
+  await page.waitForTimeout(500);
+  const editor = page.locator('.sb-rtable tbody tr').nth(1).locator('td').nth(1).locator('input, select, textarea').first();
+  check('inline edit: editor opens on double-click (no navigation)', (await editor.count()) === 1 && (await page.locator('.sb-rtable').count()) === 1);
   if (await editor.count() === 1) {
     await editor.fill('999');
-    await editor.press('Enter');
-    await page.waitForTimeout(800);
-    const after = await page.locator('.sb-rtable tbody tr').nth(1).locator('td').nth(4).innerText();
+    await page.locator('.sb-rtable tbody tr').nth(1).getByRole('button', { name: '保存', exact: true }).click();
+    await page.waitForTimeout(900);
+    const after = await page.locator('.sb-rtable tbody tr').nth(1).locator('td').nth(1).innerText();
     check('inline edit: value saved', after.includes('999'), after);
-    const cell2 = page.locator('.sb-rtable tbody tr').nth(1).locator('td').nth(4);
-    await cell2.dblclick();
-    await page.waitForTimeout(400);
-    const editor2 = page.locator('.sb-rtable tbody tr').nth(1).locator('input, select, textarea').first();
+    const cell2 = page.locator('.sb-rtable tbody tr').nth(1).locator('td').nth(1);
+    await cell2.locator('.inline-value').dblclick();
+    await page.waitForTimeout(500);
+    const editor2 = page.locator('.sb-rtable tbody tr').nth(1).locator('td').nth(1).locator('input, select, textarea').first();
     await editor2.fill('150');
-    await editor2.press('Enter');
-    await page.waitForTimeout(800);
+    await page.locator('.sb-rtable tbody tr').nth(1).getByRole('button', { name: '保存', exact: true }).click();
+    await page.waitForTimeout(900);
   }
 
   // --- Quick search (D-07 exact) ---------------------------------------------
@@ -243,7 +262,7 @@ const PRICE = [100.1111, 200.2222, 300.3333, 400.4444, 500.5555, 600.6666, 700.7
   check('quick search: exact name hit = 1 row', (await page.locator('.sb-rtable tbody tr').count()) === 1);
   check('quick search: removable chip shows field + query', (await page.locator('.sb-records-toolbar').innerText()).includes('顧客名：顧客03'));
   await page.screenshot({ path: shots + '/records-search-chip.png' });
-  await page.getByRole('button', { name: '検索条件をクリア', exact: true }).click();
+  await page.locator('.sb-records-toolbar').getByRole('button', { name: '検索条件をクリア', exact: true }).click();
   await page.waitForTimeout(700);
   check('quick search: chip clear restores 12 rows', (await page.locator('.sb-rtable tbody tr').count()) === 12);
   await keyword.fill('顧客0');
@@ -251,7 +270,7 @@ const PRICE = [100.1111, 200.2222, 300.3333, 400.4444, 500.5555, 600.6666, 700.7
   await page.waitForTimeout(700);
   const emptyText = await page.locator('body').innerText();
   check('quick search: partial query = honest no-match (D-07)', emptyText.includes('「顧客0」に一致するレコードがありません'));
-  await page.getByRole('button', { name: '検索条件をクリア', exact: true }).click();
+  await page.locator('.sb-records-toolbar').getByRole('button', { name: '検索条件をクリア', exact: true }).click();
   await page.waitForTimeout(700);
 
   // --- Detail search -----------------------------------------------------------
@@ -268,7 +287,7 @@ const PRICE = [100.1111, 200.2222, 300.3333, 400.4444, 500.5555, 600.6666, 700.7
   await page.locator('.sb-records-detailsearch').getByRole('button', { name: '検索', exact: true }).click();
   await page.waitForTimeout(700);
   check('detail search: email exact hit = 1 row', (await page.locator('.sb-rtable tbody tr').count()) === 1);
-  await page.getByRole('button', { name: '検索条件をクリア', exact: true }).click();
+  await page.locator('.sb-records-toolbar').getByRole('button', { name: '検索条件をクリア', exact: true }).click();
   await page.waitForTimeout(700);
   await page.getByRole('button', { name: '詳細検索', exact: true }).click();
   await page.waitForTimeout(300);
@@ -299,12 +318,13 @@ const PRICE = [100.1111, 200.2222, 300.3333, 400.4444, 500.5555, 600.6666, 700.7
   console.log('YELLOW_RATIO=' + yellow.toFixed(4));
 
   // --- Row click into detail ------------------------------------------------------------
-  await page.locator('.sb-rtable tbody tr').first().locator('td').nth(1).click();
+  // Click lands on the cell body itself (not the inline-edit value span).
+  await page.locator('.sb-rtable tbody tr').first().locator('td').nth(4).evaluate((el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await page.waitForTimeout(700);
   check('row click: detail opens for the record', (await page.locator('body').innerText()).includes('顧客01') && (await page.locator('.sb-rtable').count()) === 0);
 
   // --- Pager (fresh page: the session does not survive a full navigation) -------
-  const page2 = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page2 = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   await uiLogin(page2, admin);
   await openApp(page2, '大量データ');
   check('pager: first page renders 50 rows', (await page2.locator('.sb-rtable tbody tr').count()) === 50);
@@ -336,17 +356,16 @@ const PRICE = [100.1111, 200.2222, 300.3333, 400.4444, 500.5555, 600.6666, 700.7
   check('pager: next appends to 55 rows', (await page2.locator('.sb-rtable tbody tr').count()) === 55);
   const pagerText2 = await page2.locator('.sb-records-pager').innerText();
   check('pager: range label 1-55 / 55, next exhausted', pagerText2.includes('1〜55件 / 55件') && !pagerText2.includes('次へ'), pagerText2.replace(/\n/g, '/'));
-  await page2.goto(origin);
-  await page2.waitForTimeout(800);
-
-  // --- Empty state ------------------------------------------------------------------------------
-  await openApp(page, '空アプリ');
+  // --- Empty state (fresh page) -------------------------------------------------------------------
+  const page3 = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  await uiLogin(page3, admin);
+  await openApp(page3, '空アプリ');
   check('empty: no-records copy + add action', (await page3.locator('body').innerText()).includes('レコードがありません')
     && (await page3.getByRole('button', { name: 'レコードを追加', exact: true }).count()) >= 1);
   await page3.screenshot({ path: shots + '/records-empty.png' });
 
   // --- Mobile summary cards ----------------------------------------------------------------------
-  const mob = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const mob = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
   await uiLogin(mob, admin);
   await openApp(mob, '顧客管理');
   const cards = mob.locator('.sb-sumcard');
