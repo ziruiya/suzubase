@@ -8,7 +8,7 @@ import { useLanguage } from './i18n';
 import type { SelectorOptions } from './selector-options';
 import { AttachmentThumbs } from './thumbs';
 
-type Item = Pick<RecordResponse, 'id' | 'recordNo' | 'data' | 'revision' | 'schemaVersion' | 'updatedAt'> & { status?: string };
+type Item = Pick<RecordResponse, 'id' | 'recordNo' | 'data' | 'revision' | 'schemaVersion'> & { status?: string; updatedAt?: string };
 
 export interface ListTotals {
   count: string;

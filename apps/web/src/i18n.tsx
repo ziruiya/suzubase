@@ -1831,6 +1831,7 @@ const messages = {
   viewMore: ['さらに読み込む', '加载更多'],
   rlAppNotificationSettings: ['アプリの通知設定', '应用通知设置'],
   rlStatusColumn: ['ステータス', '状态'],
+  rlAddShort: ['追加', '新增'],
   rlOther: ['その他', '其他'],
   rlTableView: ['表', '表格'],
   rlCardView: ['カード', '卡片'],
