@@ -970,6 +970,10 @@ export function SpacePage({ session, spaceId, back, openApp, openAppDesigner }: 
   const canCreateApp = access.canEnter && (space.onlyAdminsCreateApps
     ? access.isSpaceAdmin
     : (access.canManageMetadata || profile.isAdmin || profile.canCreateApps || profile.allowAppCreation));
+  /* R3 §3.6 (D-22): the sample guest is server-denied space posting
+     (2.2.1 rules), so the composer entry is not presented to them;
+     real space guests post through their membership and keep it. */
+  const canPost = access.canEnter && !profile.sampleGuest;
   if (wizardOpen) return <CreateAppWizard token={token} spaceId={spaceId}
     onCancel={() => setWizardOpen(false)}
     onDesign={(appId) => { setWizardOpen(false); (openAppDesigner ?? openApp)(appId); }}
@@ -1026,7 +1030,8 @@ export function SpacePage({ session, spaceId, back, openApp, openAppDesigner }: 
           }}><input name="title" required maxLength={200} placeholder={t('f1NewTopic')} /><button type="submit">{t('f1AddTopic')}</button></form>}
         </div>}
         {topic && <>
-          {!composerOpen ? <button type="button" className="sb-composer-entry" onClick={() => setComposerOpen(true)}>
+          {!canPost ? null
+          : !composerOpen ? <button type="button" className="sb-composer-entry" onClick={() => setComposerOpen(true)}>
             <Avatar name={profile.displayName ?? profile.email} userId={profile.userId} size={28} />
             <span>{t('spComposerEntry')}</span>
           </button>
@@ -1081,7 +1086,7 @@ export function SpacePage({ session, spaceId, back, openApp, openAppDesigner }: 
             </div>
           </li>)}</ul>
           : <EmptyState kind="not-created" title={t('spNoPostsTitle')} description={t('spNoPostsHelp')}
-            action={{ label: t('spComposerEntry'), onClick: () => setComposerOpen(true) }} />}
+            action={canPost ? { label: t('spComposerEntry'), onClick: () => setComposerOpen(true) } : undefined} />}
           {posts.length > 0 && <ThreadSummaryBox session={session} spaceId={spaceId} topicId={topic.id} />}
         </>}
       </section>
