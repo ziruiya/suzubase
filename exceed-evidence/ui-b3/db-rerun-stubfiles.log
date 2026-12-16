@@ -1,0 +1,60 @@
+node:internal/test_runner/harness:117
+      throw err;
+      ^
+
+Error: listen EADDRINUSE: address already in use 127.0.0.1:18777
+    at Server.setupListenHandle [as _listen2] (node:net:2390:16)
+    at listenInCluster (node:net:2504:12)
+    at node:net:2733:7
+    at process.processTicksAndRejections (node:internal/process/task_queues:90:21)
+Emitted 'error' event on Server instance at:
+    at emitErrorNT (node:net:2483:8)
+    at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {
+  code: 'EADDRINUSE',
+  errno: -98,
+  syscall: 'listen',
+  address: '127.0.0.1',
+  port: 18777
+}
+
+Node.js v24.24.0
+✖ packages/db/test/j2-public-forms.test.cjs (46.829868ms)
+node:internal/test_runner/harness:117
+      throw err;
+      ^
+
+Error: listen EADDRINUSE: address already in use 127.0.0.1:18777
+    at Server.setupListenHandle [as _listen2] (node:net:2390:16)
+    at listenInCluster (node:net:2504:12)
+    at node:net:2733:7
+    at process.processTicksAndRejections (node:internal/process/task_queues:90:21)
+Emitted 'error' event on Server instance at:
+    at emitErrorNT (node:net:2483:8)
+    at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {
+  code: 'EADDRINUSE',
+  errno: -98,
+  syscall: 'listen',
+  address: '127.0.0.1',
+  port: 18777
+}
+
+Node.js v24.24.0
+✖ packages/db/test/sample-guest.test.cjs (44.933356ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 98.0083
+
+✖ failing tests:
+
+test at packages/db/test/j2-public-forms.test.cjs:1:1
+✖ packages/db/test/j2-public-forms.test.cjs (46.829868ms)
+  'test failed'
+
+test at packages/db/test/sample-guest.test.cjs:1:1
+✖ packages/db/test/sample-guest.test.cjs (44.933356ms)
+  'test failed'

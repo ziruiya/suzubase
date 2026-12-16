@@ -1,0 +1,46 @@
+✖ B3B browser: AI tools panel renders all sections and the finder answers (15468.342773ms)
+✖ N4 browser: locale time format, search-exclusion toggles, feature gates (21097.262911ms)
+✖ R3 spaces UI: portal lists spaces, space page shows topics/apps, non-member sees the join panel (15007.818041ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 0
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 53802.502666
+
+✖ failing tests:
+
+test at test/browser/batch3b-ai.test.cjs:47:1
+✖ B3B browser: AI tools panel renders all sections and the finder answers (15468.342773ms)
+  locator.click: Timeout 12000ms exceeded.
+  Call log:
+    - waiting for getByRole('button', { name: 'スペース', exact: true }).first()
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b3/test/browser/batch3b-ai.test.cjs:90:75) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByRole('button', { name: 'スペース', exact: true }).first()" ]
+  }
+
+test at test/browser/n4-surfaces.test.cjs:24:1
+✖ N4 browser: locale time format, search-exclusion toggles, feature gates (21097.262911ms)
+  locator.waitFor: Timeout 15000ms exceeded.
+  Call log:
+    - waiting for getByText('スペース設定を保存しました。', { exact: true }) to be visible
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b3/test/browser/n4-surfaces.test.cjs:115:61) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByText('スペース設定を保存しました。', { exact: true }) to be visible" ]
+  }
+
+test at test/browser/r3-spaces.test.cjs:18:1
+✖ R3 spaces UI: portal lists spaces, space page shows topics/apps, non-member sees the join panel (15007.818041ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for getByRole('button', { name: 'スペース', exact: true }).first()
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b3/test/browser/r3-spaces.test.cjs:61:75) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByRole('button', { name: 'スペース', exact: true }).first()" ]
+  }

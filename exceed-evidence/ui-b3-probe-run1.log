@@ -1,0 +1,70 @@
+PASS  fixture: space created
+PASS  fixture: member added — status 201
+PASS  fixture: app created in space
+PASS  fixture: default topic exists
+PASS  admin: login reaches shell
+PASS  workspace: title is the space name
+PASS  workspace: no cover -> no banner area
+PASS  workspace: settings gear present for manager
+PASS  workspace: no management form on the page
+PASS  workspace: app list shows the app
+PASS  workspace: create-app entry present for admin
+PASS  workspace: posts empty state with guidance
+PASS  workspace: composer entry shown, editor collapsed
+PASS  workspace: member overview count
+PASS  workspace: member list expands
+PASS  workspace: yellow <= 2% — 0.530%
+PASS  workspace: no horizontal overflow @1440
+PASS  composer: expands to the full editor
+FAIL  composer: FileUpload present, native file input clipped away — 24.375x42
+PASS  composer: post appears in the stream
+PASS  summary: box renders with data-destination note
+PASS  wizard step1: name is the only field
+PASS  wizard step2: code auto-generated in API format — app-symiyfekff
+PASS  wizard step3: completion screen
+PASS  wizard: created app lands in the space app list
+PASS  wizard: app persisted with the generated code — app-symiyfekff
+PASS  wizard: design button leaves the space for the app form surface
+PASS  settings: section nav "基本設定"
+PASS  settings: section nav "メンバー"
+PASS  settings: section nav "ゲスト"
+PASS  settings: section nav "アプリ管理"
+PASS  settings: section nav "テンプレート"
+PASS  settings: section nav "危険な操作"
+PASS  settings: basic shows the name field
+PASS  settings: visibility impact note
+FAIL  settings: cover upload is a FileUpload (native input clipped away) — 24.375x42
+PASS  settings: yellow <= 2% — 0.538%
+PASS  settings: rename applies to the workspace title
+PASS  settings members: table + add form present
+PASS  settings members: join/leave policy toggle present
+PASS  settings guests: rules note matches server rules
+PASS  settings guests: guest panel present
+PASS  settings apps: create entry + move-in control + creation policy
+PASS  settings template: form present
+PASS  danger: confirm disabled before the name matches
+PASS  danger: wrong name keeps confirm disabled
+PASS  danger: exact name enables confirm
+PASS  danger: modal cancels without deleting
+PASS  member: no settings gear
+PASS  member: no create-app entry
+PASS  member: composer available
+PASS  member: sees the admin post
+PASS  guest: demo session entered
+PASS  guest: no space-creation button anywhere on the surface
+PASS  guest: can open the space and read posts
+PASS  guest: no gear / no create-app / no composer
+PASS  guest: logout returns to landing
+FAIL  mobile landing: wordmark stays on one line — 146.984375x32
+FAIL  mobile landing: login link stays on one line — 42px
+PROBE ERROR locator.waitFor: Timeout 30000ms exceeded.
+Call log:
+  - waiting for getByRole('button', { name: 'アカウントメニュー' }) to be visible
+
+    at uiLogin (/root/dev/suzubase-b3/b3-verify.cjs:66:57)
+    at async /root/dev/suzubase-b3/b3-verify.cjs:330:5 {
+  log: [
+    "  - waiting for getByRole('button', { name: 'アカウントメニュー' }) to be visible"
+  ],
+  name: 'TimeoutError'
+}

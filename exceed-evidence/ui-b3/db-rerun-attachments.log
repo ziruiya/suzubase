@@ -1,0 +1,288 @@
+✔ B2G-S1 egress audit: CSV export, file download/thumbnail, delete/restore, history export, package export (+denied) (3478.274403ms)
+✔ B2G-S1 retention: both trails keep 1095 days (login_events aligned by the B2-G ruling) (533.110746ms)
+▶ J3 seg1 MCP gateway: protocol, read tools, credential matrix, gate
+  ✔ refuses unauthenticated and wrong-family credentials at the HTTP layer (27.421655ms)
+  ✔ FeatureGate: factory deferred hides the surface (404), available opens it (95.226064ms)
+  ✔ initialize negotiates and tools/list carries the read tools with official annotations (37.196027ms)
+  ✔ read tools agree with their REST equivalents (591.612718ms)
+  ✔ get-apps is grant-filtered for OAuth and refused for sb1_ (39.340782ms)
+  ✔ search works via sbg1_ and via in-grant OAuth appId, and only there (155.375881ms)
+  ✔ grading negatives: family, binding, action and scope are enforced at call time (112.020792ms)
+  ✔ FeatureGate preview: tenant administrators only (55.839195ms)
+  ✔ download-file returns the attachment content as an embedded resource (257.637191ms)
+  ✔ every call lands in the tenant audit trail, denials included (28.012792ms)
+✔ J3 seg1 MCP gateway: protocol, read tools, credential matrix, gate (5673.375753ms)
+▶ J3 seg1 MCP gateway: per-credential rate limit
+  ✔ the fourth call inside a minute is refused and audited as denied (211.389291ms)
+✔ J3 seg1 MCP gateway: per-credential rate limit (1777.555906ms)
+✔ J4 gate: factory deferred answers 404 until the tenant gate opens (C1) (1949.506085ms)
+✔ J4 accounts: gcm1-only storage, passwords never returned (C2/C3) (284.571408ms)
+✔ J4 pull: worker pulls by UID, threads by References, idempotent (C4) (133961.869604ms)
+✔ J4 sort rules apply at pull time (C6) (69013.668239ms)
+✔ J4 levels: 4-bit grants enforced server-side (C5) (362.755387ms)
+✔ J4 processing: patch notifies assignee; bulk; trash/restore (C6/C13) (104.031894ms)
+✔ J4 compose/send: account SMTP only; failures recorded with account (C8) (185.811177ms)
+✔ J4 transfer: manual transfer creates records with source mail; failure + retry (C9) (634.054777ms)
+✔ J4 address book + CSV + pull failure classification (C10/C12/C2) (52978.626541ms)
+✔ J4 maintenance: storage cap stops pulling + notifies admins (C2) (52662.40321ms)
+✔ J4 extras: bulk, confirmer notice, audit trail (C7/C12/C14) (51.201177ms)
+✔ J4 extras: third consecutive pull failure notifies admins (C2) (62831.077632ms)
+✔ J4 extras: auto transfer at pull time + trash purge (C9/C13) (116693.45619ms)
+✔ J4 rework: count caps enforced at the service and DB layers (P2-1) (1114.015585ms)
+✔ J4 rework: connection probes categorize failures, never raw text (P2-3) (89.276634ms)
+✔ J4 rework: one pull cycle caps at 200, the next resumes by UID (P2-2) (136571.204744ms)
+✔ J4 rework: thread list filters cover every brief dimension (P2-8) (183.58351ms)
+✔ J4 rework: audit covers the API-side section 7 surface (P2-6) (54061.036681ms)
+✔ J4 rework: worker-side audit, purge audit, new-arrival notices (P2-6/P2-9) (73151.337031ms)
+✔ J4 rework: record mail surface links threads by address value (P2-7) (175.662017ms)
+✔ R5B-01 pdf/docx/xlsx/pptx/txt bodies become searchable with file-name sources (3040.054634ms)
+✔ R5B-02 unsupported and corrupt files fail explicitly and never block other files (2628.853835ms)
+✔ R5B-03 field ACL hides attachment sources, hits and counts (2335.379987ms)
+✖ R5B-04 unlink hides instantly; content replacement swaps the searchable version (2443.44563ms)
+✔ R5B-05 pipeline size cap is explicit and attachments survive an index rebuild (2253.393263ms)
+✔ R5B-06 subtable attachment bodies are searchable through the table field (2053.173674ms)
+✔ R5B-07 claim generations: one winner per version, stale reclaim, late commit discarded (2437.102ms)
+✖ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (4558.840746ms)
+✔ R7-W2Q11-01 restore inside the window; bin list presents the DB-clock deadline (754.648471ms)
+✔ R7-W2Q11-02 restore past the window is rejected; purge remains available (820.570506ms)
+✔ R7-W2Q11-03 restore across a deleted space: restore-space-first, reassign, detach (945.718873ms)
+✔ R7-W2Q11-04 purge clears all five surfaces and keeps the audit trail (1035.201877ms)
+✔ R7-W2Q11-05 purge is blocked by references from live and soft-deleted dependents (1191.457658ms)
+✔ R7-W2Q11-06 purge/restore mutual exclusion, duplicate guard, retry after failure (828.883523ms)
+✔ R7-W2Q11-07 space purge stays blocked by a soft-deleted application (649.885895ms)
+✔ R7-W2Q11-08 purge SQL functions reject cross-tenant and unbound calls (CODE-01) (653.086948ms)
+✔ R7-W2Q11-09 task actions require target-app management, not just recycle access (CODE-02) (1359.984512ms)
+✔ R7-W2Q11-10 file marks are lease-fenced; a held lease rejects a second executor (CODE-03) (837.365616ms)
+✔ R7-W2Q11-11 storage exists(): only ENOENT means absent (CODE-04) (2.826111ms)
+✔ R7-W2Q11-12 purge drops the physical runtime index objects (CODE-05) (849.670991ms)
+✔ R7-W2Q11-13 bin list surfaces space-orphaned apps to tenant admins only (CODE-06) (1351.837483ms)
+✔ R7-W2Q11-14 purge task creation refuses a live application (P2-01) (668.555296ms)
+✔ R7-W2Q11-15 tenant-admin fallback applies only to deleted-space orphans (CODE-02-R1) (1296.621395ms)
+✔ R7-W2Q11-16 file marking is fenced by the task row lock against concurrent takeover (CODE-03-R1) (2242.185916ms)
+✔ SPA-01 staged upload activates on post create; list + download + audit agree (2837.274776ms)
+✔ SPA-02 per-post limit of 10 is enforced atomically under concurrent replacement (2955.252427ms)
+✔ SPA-03 activation re-checks membership, topic, space and uploader (2939.424903ms)
+✔ SPA-04 post soft-delete releases references in the same transaction (2505.181597ms)
+✔ SPA-05 download re-evaluates membership and space status on every request (2554.726765ms)
+✔ SPA-06 space purge snapshots cleanup tasks; worker proves zero residue (2736.633524ms)
+✔ SPA-07 staged expiry and deleted retention are cleaned by maintenance (2819.780933ms)
+✔ SPA-08 tenant usage counts each retained object once across reference states (2903.795909ms)
+✔ SPA-09 guest access intersects with post attachments (1367.093638ms)
+Space file cleanup task failed {
+  tenantId: '2ed65c29-768e-49ee-8e34-321fe3d3c681',
+  taskId: '81894cab-a425-4a5c-bc28-8639ceabe80a',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2']
+  }
+}
+Space file cleanup task failed {
+  tenantId: '2ed65c29-768e-49ee-8e34-321fe3d3c681',
+  taskId: '81894cab-a425-4a5c-bc28-8639ceabe80a',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2']
+  }
+}
+Space file cleanup task failed {
+  tenantId: '2ed65c29-768e-49ee-8e34-321fe3d3c681',
+  taskId: '81894cab-a425-4a5c-bc28-8639ceabe80a',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2']
+  }
+}
+Space file cleanup task failed {
+  tenantId: '2ed65c29-768e-49ee-8e34-321fe3d3c681',
+  taskId: '81894cab-a425-4a5c-bc28-8639ceabe80a',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2']
+  }
+}
+Space file cleanup task failed {
+  tenantId: '2ed65c29-768e-49ee-8e34-321fe3d3c681',
+  taskId: '81894cab-a425-4a5c-bc28-8639ceabe80a',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2']
+  }
+}
+Space file cleanup task failed {
+  tenantId: '2ed65c29-768e-49ee-8e34-321fe3d3c681',
+  taskId: '81894cab-a425-4a5c-bc28-8639ceabe80a',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2']
+  }
+}
+Space file cleanup task failed {
+  tenantId: '2ed65c29-768e-49ee-8e34-321fe3d3c681',
+  taskId: '81894cab-a425-4a5c-bc28-8639ceabe80a',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2']
+  }
+}
+Space file cleanup task failed {
+  tenantId: '2ed65c29-768e-49ee-8e34-321fe3d3c681',
+  taskId: '81894cab-a425-4a5c-bc28-8639ceabe80a',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2']
+  }
+}
+Space file cleanup task failed {
+  tenantId: '2ed65c29-768e-49ee-8e34-321fe3d3c681',
+  taskId: '81894cab-a425-4a5c-bc28-8639ceabe80a',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2']
+  }
+}
+Space file cleanup task failed {
+  tenantId: '2ed65c29-768e-49ee-8e34-321fe3d3c681',
+  taskId: '81894cab-a425-4a5c-bc28-8639ceabe80a',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/2ed65c29-768e-49ee-8e34-321fe3d3c681/8ee183a5-a5a8-4f1e-be22-88d5fe24a6f1/ef936e6e-d6aa-4e4c-a1ef-b7864c2b1840/2']
+  }
+}
+✔ SPA-10 FAILED cleanup task parks; an admin requeue completes it (2845.376255ms)
+✔ SPA-11 cleanup outcomes are audited exactly once per success (2918.521983ms)
+ℹ tests 68
+ℹ suites 2
+ℹ pass 66
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 841025.932295
+
+✖ failing tests:
+
+test at packages/db/test/r5b-attachments.test.cjs:285:1
+✖ R5B-04 unlink hides instantly; content replacement swaps the searchable version (2443.44563ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  '0' !== '1'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b3/packages/db/test/r5b-attachments.test.cjs:331:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '0',
+    expected: '1',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/r5b-attachments.test.cjs:471:1
+✖ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (4558.840746ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b3/packages/db/test/r5b-attachments.test.cjs:534:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

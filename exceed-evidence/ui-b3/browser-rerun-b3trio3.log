@@ -1,0 +1,11 @@
+✔ B3B browser: AI tools panel renders all sections and the finder answers (4257.640258ms)
+✔ N4 browser: locale time format, search-exclusion toggles, feature gates (11937.502044ms)
+✔ R3 spaces UI: portal lists spaces, space page shows topics/apps, non-member sees the join panel (7944.169043ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 25335.218131
