@@ -199,8 +199,8 @@ function Login({ onLogin, notice, variant, onBack, onHelp }: {
         </form>
         {error && <p className="sb-field-error" role="alert">{error}</p>}
         <div className="sb-login-help">
-          <button type="button" className="sb-textlink" onClick={onHelp}>{t('lgForgot')}</button>
-          <button type="button" className="sb-textlink" onClick={onHelp}>{t('lgHelp')}</button>
+          <a href="#" className="sb-textlink" onClick={(event) => { event.preventDefault(); onHelp(); }}>{t('lgForgot')}</a>
+          <a href="#" className="sb-textlink" onClick={(event) => { event.preventDefault(); onHelp(); }}>{t('lgHelp')}</a>
         </div>
       </section>
     </div>

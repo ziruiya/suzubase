@@ -151,7 +151,7 @@ export function Landing({ info, notice, onLogin, onDemoAdmin, onSession }: {
             {error && <p className="sb-field-error" role="alert">{error}</p>}
           </div>
           <p className="sb-demo-admin">
-            <button type="button" className="sb-textlink" onClick={onDemoAdmin}>{t('ldDemoAdminLogin')}</button>
+            <a href="#" className="sb-textlink" onClick={(event) => { event.preventDefault(); onDemoAdmin(); }}>{t('ldDemoAdminLogin')}</a>
           </p>
         </section>
         <hr className="sb-hr" />
