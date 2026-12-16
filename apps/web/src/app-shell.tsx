@@ -68,7 +68,11 @@ export function readRecentSearches(session: Session): string[] {
 export function AppShell(props: {
   session: Session;
   surface: ShellSurface;
-  crumbs: ShellCrumb[];
+  /* Records reports its app name and sub-screen tail (レコード / 編集 /
+     設定 …) so the shell breadcrumb can render the full path
+     ホーム ＞ スペース名 ＞ アプリ名 ＞ tail (R3 §1.5). */
+  recordTrail?: { appName?: string; tail?: string };
+  onBackToList?: () => void;
   unreadCount: number;
   peopleUsable: boolean;
   mailUsable: boolean;
@@ -188,6 +192,45 @@ export function AppShell(props: {
     setDrawer(undefined);
     action();
   }
+
+  /* Breadcrumb path per the R3 §1.5 navigation-state contract. Names
+     resolve from the shell's own /spaces and /apps reads; the record
+     tail comes from Records via recordTrail. */
+  const homeCrumb: ShellCrumb = { label: t('shHome'), onClick: props.onHome };
+  const crumbs: ShellCrumb[] = (() => {
+    switch (props.surface) {
+      case 'home': return [{ label: t('shHome') }];
+      case 'notifications': return [homeCrumb, { label: t('f1Notifications') }];
+      case 'people': return [homeCrumb, { label: t('shMembers') }];
+      case 'mail': return [homeCrumb, { label: t('j4Mail') }];
+      case 'directory': return [homeCrumb, { label: t('f1UserDirectory') }];
+      case 'security': return [homeCrumb, { label: t('f1Settings') }];
+      case 'portalAdmin': return [homeCrumb, { label: t('shAdmin') }];
+      case 'notifyAdmin': return [homeCrumb, { label: t('f1NotificationSettings') }];
+      case 'search': return [homeCrumb, { label: t('f1Search') }];
+      case 'conditionSearch': return [homeCrumb, { label: t('shDetailSearch') }];
+      case 'oauth': return [{ label: t('shHome') }];
+      case 'space': {
+        const space = spaces.find((item) => item.id === props.currentSpaceId);
+        return [homeCrumb, { label: space?.name ?? t('f1Spaces') }];
+      }
+      case 'app': {
+        const app = apps.find((item) => item.id === props.currentAppId);
+        const appName = props.recordTrail?.appName ?? app?.name ?? '';
+        const space = app?.spaceId ? spaces.find((item) => item.id === app.spaceId) : undefined;
+        const path: ShellCrumb[] = [homeCrumb];
+        if (space) path.push({ label: space.name, onClick: () => props.onOpenSpace(space.id) });
+        if (appName) {
+          path.push(props.recordTrail?.tail && props.onBackToList
+            ? { label: appName, onClick: props.onBackToList }
+            : { label: appName });
+        }
+        if (props.recordTrail?.tail) path.push({ label: props.recordTrail.tail });
+        return path;
+      }
+      default: return [{ label: t('shHome') }];
+    }
+  })();
 
   const brand = branding?.logoUrl ? (
     branding.logoLinkUrl
@@ -351,7 +394,7 @@ export function AppShell(props: {
 
         <div className="sb-app-content">
           <div className="sb-breadcrumb-row">
-            <Breadcrumb items={props.crumbs} />
+            <Breadcrumb items={crumbs} />
           </div>
           <main className="sb-app-scroll">{props.children}</main>
         </div>

@@ -1549,6 +1549,7 @@ const messages = {
   shAccountMenu: ["アカウントメニュー", "账户菜单"],
   shFormalUse: ["正式利用について", "关于正式使用"],
   shRecord: ["レコード", "记录"],
+  shRecordNew: ["新規作成", "新建"],
   shNavigation: ["メインナビゲーション", "主导航"],
   shSidebar: ["サイドバー", "侧栏"],
   shNoRecentApps: ["最近使ったアプリはありません", "暂无最近使用的应用"],
