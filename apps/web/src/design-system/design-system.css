@@ -1,0 +1,338 @@
+/* SuzuBase design system components — Contract C V1.1 ch.6 visual contract,
+   R3 §3.4 component list & behavior. All classes are sb- prefixed and only
+   take effect inside .sb-root, so existing pages keep their current
+   rendering until their own batch migrates them. */
+
+.sb-root {
+  font-family: var(--sb-font-ja);
+  background: var(--sb-background);
+  color: var(--sb-text-primary);
+  font-size: 14px;
+  line-height: 22px;
+  -webkit-font-smoothing: antialiased;
+}
+.sb-root[lang="zh"], .sb-root :lang(zh) { font-family: var(--sb-font-zh); }
+.sb-root *, .sb-root *::before, .sb-root *::after { box-sizing: border-box; }
+.sb-root .sb-num { font-variant-numeric: tabular-nums; }
+.sb-root a { color: var(--sb-link); }
+.sb-root a:hover { color: var(--sb-link-hover); }
+.sb-root .sb-u { text-decoration: underline; text-underline-offset: 2px; }
+.sb-root .sb-sec { color: var(--sb-text-secondary); }
+.sb-root :focus-visible { outline: 2px solid var(--sb-focus-ring); outline-offset: 1px; }
+
+/* Type scale (Contract C §3.2) */
+.sb-display { font-size: 56px; line-height: 68px; font-weight: 800; letter-spacing: -0.02em; margin: 0; }
+.sb-display-m { font-size: 36px; line-height: 46px; font-weight: 800; letter-spacing: -0.02em; margin: 0; }
+.sb-h1 { font-size: 28px; line-height: 36px; font-weight: 700; margin: 0; }
+.sb-h1-m { font-size: 24px; line-height: 32px; font-weight: 700; margin: 0; }
+.sb-h2 { font-size: 20px; line-height: 28px; font-weight: 600; margin: 0; }
+.sb-h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0; }
+.sb-body { font-size: 14px; line-height: 22px; font-weight: 400; }
+.sb-body-m { font-size: 15px; line-height: 24px; font-weight: 400; }
+.sb-label { font-size: 13px; line-height: 20px; font-weight: 500; }
+.sb-caption { font-size: 12px; line-height: 18px; font-weight: 400; color: var(--sb-text-secondary); }
+.sb-data { font-size: 14px; line-height: 20px; font-weight: 500; font-variant-numeric: tabular-nums; }
+@media (max-width: 767px) {
+  /* Contract C §3.2 mobile tokens: display-mobile 36/46, heading-1-mobile 24/32 */
+  .sb-display { font-size: 36px; line-height: 46px; }
+  .sb-h1 { font-size: 24px; line-height: 32px; }
+  .sb-body { font-size: 15px; line-height: 24px; }
+}
+
+/* Buttons — three tiers only (R3 §3.4 / Contract C ch.6).
+   Primary is graphite, never brand yellow (Y-X01). */
+.sb-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--sb-space-2);
+  height: var(--sb-control-height); padding: 0 var(--sb-space-4);
+  border-radius: var(--sb-radius-sm); border: 1px solid transparent;
+  font-size: 14px; line-height: 20px; font-weight: 600; white-space: nowrap;
+  cursor: pointer; background: none; color: var(--sb-text-primary); font-family: inherit;
+}
+.sb-btn-primary { background: var(--sb-brand-primary); color: #FFFFFF; }
+.sb-btn-primary:hover { background: var(--sb-primary-hover); }
+.sb-btn-primary:active { background: var(--sb-primary-pressed); }
+.sb-btn-secondary { background: var(--sb-surface); border-color: var(--sb-control-border); color: var(--sb-text-primary); }
+.sb-btn-secondary:hover { background: var(--sb-surface-muted); }
+.sb-btn-text { color: var(--sb-text-primary); }
+.sb-btn-text:hover { background: var(--sb-surface-muted); }
+.sb-btn-danger { background: var(--sb-danger-text); color: #FFFFFF; }
+.sb-btn-danger:hover { background: #8F1D12; }
+.sb-btn-lg { height: 48px; padding: 0 var(--sb-space-5); }
+.sb-btn[disabled], .sb-btn.sb-disabled {
+  background: var(--sb-disabled-background); color: var(--sb-disabled-text);
+  border-color: transparent; cursor: not-allowed;
+}
+@media (max-width: 767px) { .sb-btn { min-height: var(--sb-control-height-touch); } }
+
+/* IconButton: 20/24px glyph, touch target >= 44px on mobile (Contract C ch.6) */
+.sb-ibtn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; flex: none;
+  border-radius: var(--sb-radius-sm); border: 1px solid var(--sb-control-border);
+  background: var(--sb-surface); color: var(--sb-text-primary); cursor: pointer; font-family: inherit;
+}
+.sb-ibtn-plain { border-color: transparent; background: transparent; }
+.sb-ibtn-plain:hover, .sb-ibtn:hover { background: var(--sb-surface-muted); }
+.sb-ibtn[disabled] { background: var(--sb-disabled-background); color: var(--sb-disabled-text); border-color: transparent; cursor: not-allowed; }
+@media (max-width: 767px) { .sb-ibtn { width: 44px; height: 44px; } }
+
+/* Form controls (Contract C ch.6; R3 §3.4 accessibility baseline) */
+.sb-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sb-field-label { display: flex; align-items: center; font-size: 13px; line-height: 20px; font-weight: 500; }
+.sb-required {
+  display: inline-flex; background: var(--sb-danger-background); color: var(--sb-danger-text);
+  font-size: 11px; font-weight: 600; line-height: 16px; padding: 1px 5px;
+  border-radius: var(--sb-radius-micro); margin-left: var(--sb-space-2);
+}
+.sb-field-error { color: var(--sb-danger-text); font-size: 12px; line-height: 18px; }
+.sb-field-help { color: var(--sb-text-secondary); font-size: 12px; line-height: 18px; }
+.sb-input, .sb-select, .sb-textarea {
+  font: inherit; color: var(--sb-text-primary); background: var(--sb-input-surface);
+  border: 1px solid var(--sb-control-border); border-radius: var(--sb-radius-sm);
+  font-size: 14px; width: 100%; min-width: 0;
+}
+.sb-input, .sb-select { height: 40px; padding: 0 var(--sb-space-3); }
+.sb-textarea { padding: 9px var(--sb-space-3); line-height: 22px; resize: vertical; }
+.sb-input:focus, .sb-select:focus, .sb-textarea:focus {
+  outline: 2px solid var(--sb-focus-ring); outline-offset: 0; border-color: var(--sb-focus-ring);
+}
+.sb-input.sb-error, .sb-select.sb-error, .sb-textarea.sb-error { border-color: var(--sb-danger-text); }
+.sb-input.sb-error:focus, .sb-select.sb-error:focus, .sb-textarea.sb-error:focus { outline-color: var(--sb-danger-text); }
+.sb-input[disabled], .sb-select[disabled], .sb-textarea[disabled] {
+  background: var(--sb-disabled-background); color: var(--sb-disabled-text); border-color: var(--sb-divider);
+}
+.sb-input[readonly], .sb-textarea[readonly] { background: var(--sb-background); }
+.sb-select {
+  appearance: none; padding-right: 32px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23222522' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 9.5 12 15.5 18 9.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center;
+}
+
+/* Checkbox: 16px, 2px micro radius exception (Contract C §4.2) */
+.sb-checkbox {
+  width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  border: 1.5px solid var(--sb-control-border); border-radius: var(--sb-radius-micro);
+  background: var(--sb-input-surface); cursor: pointer; padding: 0;
+}
+.sb-checkbox[aria-checked="true"] { background: var(--sb-brand-primary); border-color: var(--sb-brand-primary); color: #FFFFFF; }
+.sb-checkbox[disabled] { background: var(--sb-disabled-background); border-color: var(--sb-divider); cursor: not-allowed; }
+
+/* FileUpload: own localized button, native control never visible (R3 M-65) */
+.sb-fileupload {
+  border: 1px solid var(--sb-control-border); border-radius: var(--sb-radius-sm);
+  background: var(--sb-input-surface); padding: var(--sb-space-3);
+  display: flex; flex-direction: column; gap: var(--sb-space-2);
+}
+.sb-fileupload.sb-dragover { border-color: var(--sb-focus-ring); outline: 2px solid var(--sb-focus-ring); }
+.sb-fileupload-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.sb-fileupload input[type="file"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* Card: 4px radius, hairline border, no default shadow (Contract C ch.6) */
+.sb-card { background: var(--sb-surface); border: 1px solid var(--sb-divider); border-radius: var(--sb-radius-sm); }
+.sb-card-head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sb-space-3);
+  padding: var(--sb-space-3) var(--sb-space-4); border-bottom: 1px solid var(--sb-divider);
+}
+.sb-card-body { padding: var(--sb-space-4); }
+
+/* Table (Contract C C-P05): flat plane, 40px rows, sticky header */
+.sb-table { border-collapse: collapse; background: var(--sb-surface); width: 100%; }
+.sb-table th {
+  background: var(--sb-table-header); font-size: 13px; line-height: 20px; font-weight: 600;
+  text-align: left; padding: 0 10px; height: 40px;
+  border-top: 1px solid var(--sb-structural-line); border-bottom: 1px solid var(--sb-structural-line);
+  position: sticky; top: 0; z-index: 1;
+}
+.sb-table td { font-size: 14px; line-height: 20px; padding: 0 10px; height: var(--sb-table-row-height); border-bottom: 1px solid var(--sb-divider); }
+.sb-table tbody tr:hover { background: var(--sb-surface-muted); }
+.sb-table tr.sb-selected { background: var(--sb-selection-subtle); }
+.sb-table .sb-cell-num { text-align: right; font-variant-numeric: tabular-nums; }
+.sb-table .sb-cell-title { font-weight: 600; }
+
+/* Chips (Contract C ch.6): status carries dot + text, never color alone */
+.sb-status {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px;
+  border-radius: var(--sb-radius-sm); font-size: 12px; line-height: 18px; font-weight: 500; white-space: nowrap;
+}
+.sb-status i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; display: block; flex: none; }
+.sb-status-success { background: var(--sb-success-background); color: var(--sb-success-text); }
+.sb-status-info { background: var(--sb-info-background); color: var(--sb-info-text); }
+.sb-status-warning { background: var(--sb-warning-background); color: var(--sb-warning-text); }
+.sb-status-danger { background: var(--sb-danger-background); color: var(--sb-danger-text); }
+.sb-status-neutral { background: var(--sb-neutral-background); color: var(--sb-neutral-text); }
+.sb-filterchip {
+  display: inline-flex; align-items: center; gap: var(--sb-space-2);
+  background: var(--sb-neutral-background); border-radius: var(--sb-radius-sm);
+  padding: 4px 8px 4px 10px; font-size: 13px; line-height: 20px; color: var(--sb-text-primary);
+}
+.sb-filterchip button { display: inline-flex; color: var(--sb-text-secondary); background: none; border: none; cursor: pointer; padding: 2px; font-family: inherit; }
+
+/* Tabs: current item is the yellow marker surface (Y-04) */
+.sb-tabs { display: flex; gap: var(--sb-space-1); flex-wrap: wrap; }
+.sb-tab {
+  display: inline-flex; align-items: center; height: 32px; padding: 0 var(--sb-space-3);
+  border: none; background: none; cursor: pointer; font: inherit; font-size: 14px;
+  color: var(--sb-text-primary); border-radius: var(--sb-radius-micro);
+}
+.sb-tab[aria-selected="true"] { background: var(--sb-brand-yellow); font-weight: 700; }
+
+/* Breadcrumb (Contract C ch.6): 12px secondary, current page primary */
+.sb-breadcrumb { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; line-height: 18px; color: var(--sb-text-secondary); }
+.sb-breadcrumb button { background: none; border: none; padding: 2px; cursor: pointer; font: inherit; color: var(--sb-text-secondary); }
+.sb-breadcrumb button:hover { color: var(--sb-link-hover); text-decoration: underline; text-underline-offset: 2px; }
+.sb-breadcrumb [aria-current] { color: var(--sb-text-primary); }
+
+/* Banner: semantic tones, may wrap (Contract C ch.6) */
+.sb-banner { display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-radius: var(--sb-radius-sm); font-size: 13px; line-height: 20px; }
+.sb-banner-warning { background: var(--sb-warning-background); color: var(--sb-warning-text); }
+.sb-banner-info { background: var(--sb-info-background); color: var(--sb-info-text); }
+.sb-banner-success { background: var(--sb-success-background); color: var(--sb-success-text); }
+.sb-banner-danger { background: var(--sb-danger-background); color: var(--sb-danger-text); border: 1px solid var(--sb-danger-text); }
+.sb-banner-neutral { background: var(--sb-neutral-background); color: var(--sb-text-primary); }
+
+/* Modal (Contract C ch.6): 8px radius, single title zone, overlay token */
+.sb-modal-overlay {
+  position: fixed; inset: 0; background: var(--sb-overlay); z-index: 100;
+  display: flex; align-items: center; justify-content: center; padding: var(--sb-space-4);
+}
+.sb-modal {
+  background: var(--sb-surface); border-radius: var(--sb-radius-lg); box-shadow: var(--sb-shadow-modal);
+  width: 100%; max-width: 480px; max-height: calc(100dvh - 32px); overflow: auto;
+}
+.sb-modal-head { padding: var(--sb-space-5) var(--sb-space-6) 0; }
+.sb-modal-body { padding: var(--sb-space-4) var(--sb-space-6); }
+.sb-modal-foot {
+  display: flex; justify-content: flex-end; gap: var(--sb-space-2);
+  padding: 0 var(--sb-space-6) var(--sb-space-5);
+}
+
+/* Menu / Popover */
+.sb-menu {
+  background: var(--sb-surface); border: 1px solid var(--sb-divider); border-radius: var(--sb-radius-md);
+  box-shadow: var(--sb-shadow-menu); padding: 6px; min-width: 208px;
+}
+.sb-menu button, .sb-menu a {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  padding: 8px 10px; border-radius: var(--sb-radius-sm); font-size: 14px; line-height: 20px;
+  color: var(--sb-text-primary); background: none; border: none; cursor: pointer; font-family: inherit; text-decoration: none;
+}
+.sb-menu button:hover, .sb-menu a:hover { background: var(--sb-surface-muted); }
+.sb-menu .sb-menu-danger { color: var(--sb-danger-text); }
+.sb-menu-sep { border-top: 1px solid var(--sb-divider); margin: 6px 4px; }
+
+/* Toast: semantic edge + text, clear of bottom bars (R3 §3.4 D-21 behavior) */
+.sb-toast {
+  display: flex; gap: 10px; align-items: center; background: var(--sb-surface);
+  border: 1px solid var(--sb-divider); border-left: 4px solid var(--sb-success-text);
+  border-radius: var(--sb-radius-sm); padding: 10px 14px; box-shadow: var(--sb-shadow-menu); font-size: 13px;
+}
+.sb-toast-danger { border-left-color: var(--sb-danger-text); }
+.sb-toast-info { border-left-color: var(--sb-info-text); }
+
+/* Skeleton / Spinner: neutral only, no brand yellow (Contract C ch.6) */
+.sb-skeleton { background: var(--sb-neutral-background); border-radius: var(--sb-radius-sm); }
+.sb-spinner {
+  width: 20px; height: 20px; border-radius: 50%; flex: none;
+  border: 2.5px solid var(--sb-divider); border-top-color: var(--sb-brand-primary);
+  display: inline-block; animation: sb-spin 1s linear infinite;
+}
+@keyframes sb-spin { to { transform: rotate(360deg); } }
+
+/* Avatar: initial on a stable low-saturation tone (Contract C ch.6) */
+.sb-avatar {
+  border-radius: var(--sb-radius-full); display: inline-flex; align-items: center; justify-content: center;
+  font-weight: 600; flex: none; background: var(--sb-neutral-background); color: var(--sb-text-primary);
+}
+.sb-avatar-blue { background: var(--sb-module-blue); }
+.sb-avatar-green { background: var(--sb-module-green); }
+.sb-avatar-purple { background: var(--sb-module-purple); }
+.sb-avatar-clay { background: var(--sb-module-clay); }
+
+/* Notification badge: danger red, never yellow (Y-X03) */
+.sb-nbadge {
+  background: var(--sb-danger-text); color: #FFFFFF; font-size: 11px; font-weight: 600; line-height: 16px;
+  min-width: 18px; height: 18px; border-radius: var(--sb-radius-full);
+  display: inline-flex; align-items: center; justify-content: center; padding: 0 5px;
+}
+
+/* App module icon tile: category tint + graphite line icon (Contract C §2.1) */
+.sb-appicon {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  border-radius: var(--sb-radius-md); color: var(--sb-text-primary);
+}
+.sb-appicon-blue { background: var(--sb-module-blue); }
+.sb-appicon-green { background: var(--sb-module-green); }
+.sb-appicon-purple { background: var(--sb-module-purple); }
+.sb-appicon-clay { background: var(--sb-module-clay); }
+.sb-appicon-neutral { background: var(--sb-module-neutral); }
+
+/* EmptyState: one line of state + the next action the viewer's real
+   permission allows (R3 §3.6 four categories, D-22). No large illustration. */
+.sb-empty {
+  background: var(--sb-surface); border: 1px solid var(--sb-divider); border-radius: var(--sb-radius-sm);
+  padding: var(--sb-space-5); display: flex; flex-direction: column; gap: var(--sb-space-3); align-items: flex-start;
+}
+
+/* Pagination: current page is the yellow marker surface (Y-06) */
+.sb-pagination { display: flex; align-items: center; gap: 6px; }
+.sb-page {
+  min-width: 28px; height: 28px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center;
+  border: none; background: none; cursor: pointer; font: inherit; font-size: 13px;
+  border-radius: var(--sb-radius-micro); color: var(--sb-text-primary);
+}
+.sb-page:hover { background: var(--sb-surface-muted); }
+.sb-page[aria-current="page"] { background: var(--sb-brand-yellow); font-weight: 700; }
+
+/* Tooltip (Contract C ch.6): graphite surface; never the only explanation
+   on touch devices — pair with aria-label / visible text. */
+.sb-tooltip { background: var(--sb-brand-primary); color: #FFFFFF; font-size: 12px; line-height: 18px; padding: 5px 9px; border-radius: var(--sb-radius-sm); white-space: nowrap; }
+
+/* Shell sample layout (R3 §1.2/§1.3 metrics; full shell lands in B1) */
+.sb-shell { display: flex; flex-direction: column; min-height: 100dvh; background: var(--sb-background); }
+.sb-topbar {
+  height: var(--sb-topbar-height); flex: none; display: flex; align-items: center; gap: var(--sb-space-4);
+  background: var(--sb-surface); border-bottom: 1px solid var(--sb-structural-line); padding: 0 var(--sb-space-6);
+}
+.sb-shell-main { display: flex; flex: 1; min-height: 0; }
+.sb-sidebar {
+  width: var(--sb-sidebar-width); flex: none; background: var(--sb-surface);
+  border-right: 1px solid var(--sb-divider); padding: var(--sb-space-3); overflow: auto;
+}
+.sb-nav-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  padding: 8px 10px; border: none; background: none; cursor: pointer; font: inherit;
+  font-size: 14px; line-height: 20px; color: var(--sb-text-primary); border-radius: var(--sb-radius-micro);
+}
+.sb-nav-item:hover { background: var(--sb-surface-muted); }
+/* Current navigation item is the yellow marker surface (Y-03) */
+.sb-nav-item[aria-current] { background: var(--sb-brand-yellow); font-weight: 700; }
+.sb-nav-group { font-size: 12px; line-height: 18px; font-weight: 600; color: var(--sb-text-secondary); padding: 14px 10px 6px; }
+.sb-content { flex: 1; min-width: 0; padding: 0 var(--sb-content-padding) var(--sb-space-8); overflow: auto; }
+.sb-breadcrumb-row { height: var(--sb-breadcrumb-height); display: flex; align-items: center; }
+
+/* Mobile shell (R3 §1.3): two-piece top bar, four-tab bottom bar */
+.sb-mobile-topbar {
+  height: var(--sb-topbar-height-mobile); display: flex; align-items: center; justify-content: space-between;
+  background: var(--sb-surface); border-bottom: 1px solid var(--sb-structural-line); padding: 0 var(--sb-space-4);
+}
+.sb-bottombar {
+  position: sticky; bottom: 0; display: flex; background: var(--sb-surface);
+  border-top: 1px solid var(--sb-structural-line); padding-bottom: env(safe-area-inset-bottom);
+}
+.sb-bottombar-item {
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 6px 0 8px; background: none; border: none; cursor: pointer; font: inherit;
+  font-size: 11px; line-height: 16px; color: var(--sb-text-primary);
+}
+.sb-bottombar-icon { display: inline-flex; padding: 3px 10px; border-radius: var(--sb-radius-micro); }
+/* Current mobile tab marker (Y-05) */
+.sb-bottombar-item[aria-current] .sb-bottombar-icon { background: var(--sb-brand-yellow); }
+.sb-bottombar-item[aria-current] { font-weight: 700; }
+
+/* Mobile summary card (Contract C C-P05) */
+.sb-summary-card {
+  background: var(--sb-surface); border: 1px solid var(--sb-divider); border-radius: var(--sb-radius-sm);
+  padding: var(--sb-space-3); display: flex; flex-direction: column; gap: var(--sb-space-2);
+}
+.sb-summary-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sb-space-3); font-size: 14px; }
+.sb-summary-row .sb-k { color: var(--sb-text-secondary); font-size: 13px; }
