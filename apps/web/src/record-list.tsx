@@ -185,7 +185,7 @@ export function RecordTable({ app, session, view: selectedView, items, directory
           return (
             <tr key={record.id} className={selection?.selected.has(record.id) ? 'sb-selected' : undefined}
               onClick={(event) => {
-                if ((event.target as HTMLElement).closest('button, input, select, textarea, a, label, [role="checkbox"]')) return;
+                if ((event.target as HTMLElement).closest('button, input, select, textarea, a, label, [role="checkbox"], .inline-value')) return;
                 onOpen?.(record);
               }}>
               {selection && <td className="sb-rtable-check" style={{ left: 0 }}>
