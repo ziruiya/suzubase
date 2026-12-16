@@ -1087,7 +1087,7 @@ export function SpacePage({ session, spaceId, back, openApp, openAppDesigner }: 
           </li>)}</ul>
           : <EmptyState kind="not-created" title={t('spNoPostsTitle')} description={t('spNoPostsHelp')}
             action={canPost ? { label: t('spComposerEntry'), onClick: () => setComposerOpen(true) } : undefined} />}
-          {posts.length > 0 && <ThreadSummaryBox session={session} spaceId={spaceId} topicId={topic.id} />}
+          {<ThreadSummaryBox session={session} spaceId={spaceId} topicId={topic.id} />}
         </>}
       </section>
       <section className="stack" aria-label={t('f1Members')}>
