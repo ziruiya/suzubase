@@ -14,6 +14,8 @@ import { LanguageSwitcher, useLanguage } from './i18n';
 import { Turnstile, type SampleInfo } from './turnstile';
 import { Button, StatusChip } from './design-system/components';
 import { IconArrowLeft, IconBuilding, IconFileText, IconMessages, IconUsers, SuzuBlock, SuzuWordmark } from './design-system/icons';
+import './design-system/tokens.css';
+import './design-system/design-system.css';
 
 function PublicHeader({ onLogin }: { onLogin?: () => void }) {
   const { t } = useLanguage();
