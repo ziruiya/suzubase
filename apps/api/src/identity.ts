@@ -163,6 +163,16 @@ export const PASSWORD_AUTH_HEADER = 'x-cybozu-authorization';
 const guestAccess = Symbol('guest access');
 export const GuestAccessible = () => SetMetadata(guestAccess, true);
 
+// G1-08/M1 fix (2026-12-16): a second marker family for surfaces that
+// exist ONLY for the public sample guest (today: the sample app-list
+// browse). The sample guest may use both marker families; a real space
+// guest is refused on a sample-only surface before business logic runs
+// (R7 SG-B: real guests never enumerate tenant surfaces -- they reach
+// granted apps through the space guest surface). Members are
+// unaffected by either marker.
+const sampleGuestAccess = Symbol('sample guest access');
+export const SampleGuestAccessible = () => SetMetadata(sampleGuestAccess, true);
+
 // Batch2-A X-S3 (contract ①: one authentication stack). A session in the
 // restricted password state (expired password or must-change marker) is
 // refused by SessionGuard on every handler EXCEPT those carrying this
@@ -589,7 +599,14 @@ export class SessionGuard implements CanActivate {
       || request.tenantContext.principalKind === 'sample-guest') {
       const marked = Reflect.getMetadata(guestAccess, executionContext.getHandler())
         ?? Reflect.getMetadata(guestAccess, executionContext.getClass());
-      if (!marked) throw new ForbiddenException('无权限');
+      const sampleMarked = Reflect.getMetadata(sampleGuestAccess, executionContext.getHandler())
+        ?? Reflect.getMetadata(sampleGuestAccess, executionContext.getClass());
+      if (!marked && !sampleMarked) throw new ForbiddenException('无权限');
+      // G1-08/M1: a surface marked only SampleGuestAccessible stays
+      // closed to real guests; the sample guest may use both families.
+      if (request.tenantContext.principalKind === 'guest' && !marked) {
+        throw new ForbiddenException('无权限');
+      }
     }
     return true;
   }
