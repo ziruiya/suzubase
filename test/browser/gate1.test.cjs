@@ -12,7 +12,7 @@ async function enter(page, identity) {
   await page.getByLabel('パスワード').fill(identity.password);
   await page.getByRole('button', { name: 'ログイン' }).click();
   await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
-  await page.getByRole('button', { name: 'レコード 1', exact: true }).waitFor();
+  await page.locator('.sb-rtable tbody tr, .sb-sumcard-title').first().waitFor();
 }
 
 async function checkWidth(page) {
@@ -54,7 +54,7 @@ test('G1-13 Chromium viewports, field ACL, date controls, upload retry and draft
       try {
         await enter(page, owner);
         await checkWidth(page);
-        await page.getByRole('button', { name: 'レコード 1', exact: true }).click();
+        await page.locator('.sb-rtable tbody tr, .sb-sumcard-title').first().click();
         await page.getByRole('heading', { name: 'レコード 1', exact: true }).waitFor();
         assert.match(await page.locator('.record-values').innerText(), /Second line/);
         await checkWidth(page);
@@ -91,7 +91,7 @@ test('G1-13 Chromium viewports, field ACL, date controls, upload retry and draft
           await backend(page, token, path + '/publish', 'POST');
           await page.locator('.sb-breadcrumb').getByRole('button', { name: 'ホーム', exact: true }).click();
           await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
-          await page.getByRole('button', { name: 'レコード 1', exact: true }).click();
+          await page.locator('.sb-rtable tbody tr, .sb-sumcard-title').first().click();
           await page.getByRole('button', { name: '編集', exact: true }).click();
           await page.getByText(/フォームのバージョンが変わっています/).waitFor();
           await page.getByRole('button', { name: '下書きを復元' }).click();
@@ -131,13 +131,13 @@ test('G1-13 Chromium viewports, field ACL, date controls, upload retry and draft
 
     const page = await browser.newPage({ viewport: { width: 320, height: 780 }, hasTouch: true });
     await enter(page, viewer);
-    assert.equal(await page.getByRole('button', { name: '設定' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: '設定', exact: true }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'レコードを追加' }).count(), 0);
     assert.equal(await page.getByText('Changed on server').count(), 0);
     await page.route('**/records/*/form', (route) => route.fulfill({
       status: 403, json: { message: 'Hidden content marker' },
     }), { times: 1 });
-    await page.getByRole('button', { name: 'レコード 1', exact: true }).click();
+    await page.locator('.sb-rtable tbody tr, .sb-sumcard-title').first().click();
     await page.getByText('権限がありません', { exact: true }).waitFor();
     assert.equal(await page.getByText('Hidden content marker').count(), 0);
     t.diagnostic('Mobile ordinary user saw no management entry, hidden field content, or permission-error details');

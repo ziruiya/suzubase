@@ -224,7 +224,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     }
     assert.equal(frameSequence, 'first,second');
     const adminListSession = await frame.locator('body').evaluate((body) => body.dataset.session);
-    await page.getByRole('button', { name: `レコード ${record.recordNo}` }).click();
+    await page.locator('.sb-rtable tbody tr').first().click();
     await page.getByRole('button', { name: '編集', exact: true }).click();
     const formFrame = page.frameLocator('form.editor iframe[title="SuzuBase カスタマイズの実行環境"]');
     await formFrame.locator('body').waitFor({ state: 'attached' });
@@ -426,7 +426,8 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     const hangDuration = Date.now() - hangStarted;
     assert.ok(hangDuration >= 7500, `timeout fired too early: ${hangDuration}ms`);
     assert.ok(hangDuration <= 12000, `8-second timeout took too long: ${hangDuration}ms`);
-    await page.getByRole('button', { name: '設定', exact: true }).click();
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    await page.getByRole('menuitem', { name: '設定', exact: true }).click();
     await page.locator('.sb-breadcrumb').getByRole('button', { name: 'ホーム', exact: true }).waitFor();
   } finally {
     await browser.close();

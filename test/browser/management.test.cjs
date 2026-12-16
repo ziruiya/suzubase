@@ -35,7 +35,8 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await button('アプリ一覧に戻る').click();
     await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
 
-    await button('設定').click();
+    await button('その他').click();
+  await page.getByRole('menuitem', { name: '設定', exact: true }).click();
     const canvas = page.locator('.form-canvas');
     const rows = canvas.locator('.canvas-row');
     const card = (name) => canvas.getByRole('button', { name, exact: true });
@@ -96,13 +97,15 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await page.getByText('事前チェックが完了し、アプリの設定を公開しました。').waitFor();
     await button('レコード一覧に戻る').click();
 
-    await button('ごみ箱').click();
+    await button('その他').click();
+    await page.getByRole('menuitem', { name: 'ごみ箱', exact: true }).click();
     await button('レコード 2 を復元').click();
     await button('レコード 2 の復元を確認').click();
     await page.getByText('レコード 2 を復元しました。').waitFor();
     await button('レコード一覧に戻る').click();
-    await button('レコード 2').waitFor();
-    await button('一括編集').click();
+    await page.locator('.sb-rtable tbody tr').filter({ hasText: 'Deleted' }).waitFor();
+    await button('その他').click();
+    await page.getByRole('menuitem', { name: '一括編集', exact: true }).click();
     const batch = page.getByRole('region', { name: '一括編集' });
     await batch.getByLabel('レコード 2', { exact: true }).check();
     await batch.getByLabel('編集する項目').selectOption(fields.title.fieldId);
@@ -111,7 +114,7 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await batch.getByText('レコード 2 · 保存しました', { exact: true }).waitFor();
     await button('一括編集を閉じる').click();
 
-    await button('レコード 1').click();
+    await page.locator('.sb-rtable tbody tr').filter({ hasText: 'Active' }).locator('td', { hasText: /^Active$/ }).click();
     await button('編集').click();
     const rich = page.getByRole('textbox', { name: 'Notes' });
     await page.getByLabel('Region', { exact: true }).selectOption({ label: 'Tokyo' });
@@ -133,7 +136,8 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     // unchanged and Records keeps its internal detail screen.) Locator
     // migration only — the step and its assertions are unchanged.
     await page.locator('.sb-breadcrumb-row').getByRole('button', { name: 'Orders', exact: true }).click();
-    await button('設定').click();
+    await button('その他').click();
+  await page.getByRole('menuitem', { name: '設定', exact: true }).click();
     await button('権限').click();
     await button('アプリの権限ルールを追加').click();
     const applicationRules = page.getByRole('group', { name: 'アプリの権限' });

@@ -63,10 +63,10 @@ test('R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse wi
       const page = await browser.newPage();
       await signIn(page, admin);
       await page.locator('.app-card').filter({ hasText: /Wave1 Browser App/ }).click();
-      await page.getByRole('button', { name: 'レコード 1', exact: true }).waitFor();
-      // P2: list cards render the server thumbnail for image attachments.
+      await page.locator('.sb-rtable tbody tr').filter({ hasText: 'Print me' }).waitFor();
+      // P2: list rows render the server thumbnail for image attachments.
       await page.locator('img.attachment-thumb').first().waitFor();
-      await page.getByRole('button', { name: 'レコード 1', exact: true }).click();
+      await page.locator('.sb-rtable tbody tr').filter({ hasText: 'Print me' }).locator('td', { hasText: /^Print me$/ }).click();
       await page.getByRole('heading', { name: 'レコード 1' }).waitFor();
       // P2: detail view renders the thumbnail too.
       await page.locator('img.attachment-thumb').first().waitFor();
@@ -89,8 +89,9 @@ test('R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse wi
       assert.ok(await page.getByText('Print me').count() >= 1);
       // P4/G7: list print entry renders the current list as a table.
       await page.locator('.sb-breadcrumb').getByRole('button', { name: 'Wave1 Browser App' }).click();
-      await page.getByRole('button', { name: 'レコード 1', exact: true }).waitFor();
-      await page.getByRole('button', { name: '一覧を印刷' }).click();
+      await page.locator('.sb-rtable tbody tr').filter({ hasText: 'Print me' }).first().waitFor();
+      await page.getByRole('button', { name: 'その他', exact: true }).click();
+      await page.getByRole('menuitem', { name: '一覧を印刷', exact: true }).click();
       await page.locator('.print-table tbody tr').first().waitFor();
       assert.equal(await page.locator('.print-table tbody tr').count(), 2);
       assert.ok(await page.getByText('レコード 2 件').count() >= 1);
@@ -121,13 +122,13 @@ test('R7 wave 1 browser: search-mode list print traverses beyond the first 50 ma
       const page = await browser.newPage();
       await signIn(page, admin);
       await page.locator('.app-card').filter({ hasText: /Wave1 Search Print/ }).click();
-      await page.getByLabel('検索値').waitFor();
-      await page.getByLabel('検索値').fill('PrintBatch');
-      await page.getByRole('button', { name: '検索', exact: true }).click();
+      await page.getByRole('button', { name: '詳細検索' }).click();
+      await page.locator('.sb-records-detailsearch').getByLabel('検索値').fill('PrintBatch');
+      await page.locator('.sb-records-detailsearch').getByRole('button', { name: '検索', exact: true }).click();
       // The interactive list shows one window (50); the printout must
       // traverse every window and contain all 60 matches (W1-CODE-03).
-      await page.getByRole('button', { name: '一覧を印刷' }).waitFor();
-      await page.getByRole('button', { name: '一覧を印刷' }).click();
+      await page.getByRole('button', { name: 'その他', exact: true }).click();
+      await page.getByRole('menuitem', { name: '一覧を印刷', exact: true }).click();
       await page.locator('.print-table tbody tr').first().waitFor();
       assert.equal(await page.locator('.print-table tbody tr').count(), 60);
       assert.ok(await page.getByText('レコード 60 件').count() >= 1);

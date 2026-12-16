@@ -12,7 +12,8 @@ async function openDesigner(page, owner) {
   await page.getByLabel('パスワード', { exact: true }).fill(owner.password);
   await button('ログイン').click();
   await page.locator('.app-card').filter({ hasText: 'Orders' }).click();
-  await button('設定').click();
+  await button('その他').click();
+  await page.getByRole('menuitem', { name: '設定', exact: true }).click();
   const designer = page.locator('.form-designer');
   await designer.waitFor();
   return designer;

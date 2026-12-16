@@ -100,7 +100,8 @@ test('J2 browser: anonymous submit lands in the inbox; reviewer imports it', { t
     const adminPage = await adminContext.newPage();
     await loginUi(adminPage, admin);
     await adminPage.locator('.app-card').filter({ hasText: 'Orders' }).click();
-    await adminPage.getByRole('button', { name: '設定', exact: true }).click();
+    await adminPage.getByRole('button', { name: 'その他', exact: true }).click();
+    await adminPage.getByRole('menuitem', { name: '設定', exact: true }).click();
     await adminPage.getByRole('button', { name: '外部公開フォーム', exact: true }).click();
     await adminPage.getByText('隔離受信箱', { exact: true }).waitFor();
     await adminPage.getByRole('button', { name: 'Browser form', exact: true }).click();

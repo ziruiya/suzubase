@@ -38,10 +38,11 @@ test('R2 charts UI: ad hoc aggregation renders, saved chart opens from the list,
     await page.getByLabel('パスワード').fill(identity.password);
     await page.getByRole('button', { name: 'ログイン' }).click();
     await page.getByRole('button', { name: /Orders r2-ui/ }).and(page.locator('.app-card')).click();
-    await page.getByRole('button', { name: 'レコード 1', exact: true }).waitFor();
+    await page.locator('.sb-rtable tbody tr').first().waitFor();
 
     // Saved chart from the selector renders an SVG column chart.
-    await page.getByRole('button', { name: 'グラフ' }).click();
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'グラフ', exact: true }).click();
     // The panel now opens on the first saved chart; switch to ad hoc first so
     // selecting the saved chart from the list is a real change that runs it.
     await page.getByRole('combobox', { name: 'グラフ', exact: true }).selectOption('adhoc');
@@ -66,7 +67,8 @@ test('R2 charts UI: ad hoc aggregation renders, saved chart opens from the list,
 
     // Settings → Charts: create a chart in the draft.
     await page.getByRole('button', { name: 'レコード一覧に戻る' }).click();
-    await page.getByRole('button', { name: '設定' }).click();
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    await page.getByRole('menuitem', { name: '設定', exact: true }).click();
     await page.getByRole('button', { name: 'グラフ', exact: true }).click();
     await page.getByLabel('グラフ名').fill('Won deals');
     await page.getByLabel('グループ（大）').selectOption(status.fieldId);

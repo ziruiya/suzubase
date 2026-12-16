@@ -15,7 +15,7 @@ const translations = {
     summaries: '集計行', sum: '合計', count: '件数', save: '一覧を下書きに保存', saved: '下書きに保存しました。',
     defaultView: '最初に表示する', publish: '変更を確認して公開', published: '下書きを確認して公開しました。',
     copy: '一覧を複製', copySuffix: '（コピー）', delete: '一覧を削除', confirm: '一覧の削除を確定',
-    preview: '一覧のプレビュー', record: 'レコード', back: 'レコード一覧に戻る', settings: '設定',
+    preview: '一覧のプレビュー', record: 'レコード', back: 'レコード一覧に戻る', settings: '設定', other: 'その他',
   },
   zh: {
     tab: '视图', language: '语言', name: '列表名称', choose: '选择列表', add: '添加列', width: '列宽',
@@ -27,7 +27,7 @@ const translations = {
     summaries: '汇总行', sum: '合计', count: '计数', save: '保存列表到草稿', saved: '已保存到草稿。',
     defaultView: '设为默认列表', publish: '检查并发布更改', published: '草稿已检查并发布。',
     copy: '复制列表', copySuffix: '（副本）', delete: '删除列表', confirm: '确认删除列表',
-    preview: '列表预览', record: '记录', back: '返回记录列表', settings: '设置',
+    preview: '列表预览', record: '记录', back: '返回记录列表', settings: '设置', other: '其他',
   },
 };
 
@@ -64,6 +64,15 @@ for (const [language, text] of Object.entries(translations)) {
       const column = ({ fieldId }) => page.locator('[data-view-column="' + fieldId + '"]');
       const waitSaved = () => page.getByText(text.saved, { exact: true }).waitFor();
       const rows = (root = page) => allCards(root).locator('.record-link');
+      const tableRows = (root = page) => root.locator('.sb-rtable tbody tr');
+      const cellTexts = async (root = page) => tableRows(root).evaluateAll((trs) => trs.map((tr) =>
+        [...tr.querySelectorAll('td')].filter((td) => !td.classList.contains('sb-rtable-check'))
+          .map((td) => (td.textContent ?? '').trim())));
+      const rowRecordNos = async (root = page) => tableRows(root).evaluateAll((trs) => trs.map((tr) => {
+        const label = tr.querySelector('td.sb-rtable-check [aria-label]')?.getAttribute('aria-label') ?? '';
+        const match = label.match(/\d+/);
+        return match ? match[0] : '';
+      }));
       const filteredName = language === 'ja' ? '対象の一覧' : '筛选后的列表';
 
       await page.goto(origin);
@@ -71,10 +80,11 @@ for (const [language, text] of Object.entries(translations)) {
       await label('パスワード').fill(owner.password);
       await button('ログイン').click();
       await page.locator('.app-card').filter({ hasText: 'Orders' }).click();
-      await button('レコード 6').waitFor();
-      const legacyCards = await allCards().allTextContents();
-      assert.equal(legacyCards.length, 6);
-      await button('設定').click();
+      await tableRows().first().waitFor();
+      const legacyRows = await cellTexts();
+      assert.equal(legacyRows.length, 6);
+      await button('その他').click();
+      await page.getByRole('menuitem', { name: '設定', exact: true }).click();
       await button('ビュー').click();
       await label('言語').selectOption(language);
       await button(text.tab).waitFor();
@@ -156,6 +166,23 @@ for (const [language, text] of Object.entries(translations)) {
         assert.equal(await total.getByText('Units · ' + text.count, { exact: true }).count(), 1);
         return first.locator('dl').innerHTML();
       }
+      async function assertRuntimeRendered() {
+        const agg = page.locator('.sb-records-agg');
+        await agg.waitFor();
+        const aggText = await agg.innerText();
+        assert.match(aggText, /Amount/);
+        assert.match(aggText, /Units/);
+        assert.ok(aggText.includes('50'), 'runtime total for Amount: ' + aggText);
+        assert.ok(aggText.includes('3'), 'runtime total for Units: ' + aggText);
+        const heads = await page.locator('.sb-rtable thead th:not(.sb-rtable-check)').allTextContents();
+        assert.deepEqual(heads.map((head) => head.trim()), ['Amount', 'Title', 'Units']);
+        const cells = await cellTexts();
+        assert.deepEqual(cells.map((row) => row[1]), ['key B', 'key F', 'key A']);
+        assert.deepEqual(cells[0], ['20', 'key B', '3']);
+        const widths = await page.locator('.sb-rtable thead th:not(.sb-rtable-check)')
+          .evaluateAll((nodes) => nodes.map((node) => node.style.width));
+        assert.deepEqual(widths, ['260px', '160px', '100px']);
+      }
       const previewColumns = await assertRendered(preview);
       await button(text.save).click();
       await waitSaved();
@@ -185,26 +212,27 @@ for (const [language, text] of Object.entries(translations)) {
       assert.equal(beforePublish.fields.some(({ fieldId }) => fieldId === formField.fieldId), false);
 
       await button(text.back).click();
-      // legacyCards were captured in the ja UI before the per-language switch; the card
-      // fallback label is localized, so map it to this iteration's language before comparing.
-      const expectedLegacy = legacyCards.map((card) => card.replace(/^レコード/, text.record));
-      assert.deepEqual(await allCards().allTextContents(), expectedLegacy);
-      await button(text.settings).click();
+      // The plain runtime list is a table now; compare cell texts (the
+      // selection checkbox label is localized, the cells are not).
+      assert.deepEqual(await cellTexts(), legacyRows);
+      await button(text.other).click();
+      await page.getByRole('menuitem', { name: text.settings, exact: true }).click();
       await button(text.tab).click();
       await button(text.publish).click();
       await page.getByText(text.published, { exact: true }).waitFor();
       await button(text.back).click();
-      await label(text.tab).waitFor();
-      assert.equal(await label(text.tab).inputValue(), firstId);
+      const firstTab = page.getByRole('tab', { name: filteredName, exact: true });
+      await firstTab.waitFor();
+      assert.equal(await firstTab.getAttribute('aria-selected'), 'true');
       const publishedApp = await call(200, '');
       assert.equal(publishedApp.schemaVersion, draft.version);
       assert.equal(publishedApp.fields.some(({ fieldId }) => fieldId === formField.fieldId), true);
-      assert.equal(await assertRendered(page), previewColumns);
-      await label(text.tab).selectOption(secondId);
-      await button(text.record + ' 4').waitFor();
-      assert.deepEqual(await rows().allTextContents(), rowNames([1, 2, 3, 4, 5, 6]));
-      await label(text.tab).selectOption(firstId);
-      await assertRendered(page);
+      await assertRuntimeRendered();
+      await page.getByRole('tab', { name: 'All amounts', exact: true }).click();
+      await tableRows().filter({ hasText: '40' }).waitFor();
+      assert.deepEqual(await rowRecordNos(), ['1', '2', '3', '4', '5', '6']);
+      await firstTab.click();
+      await assertRuntimeRendered();
 
       let after = '';
       const paginated = [];
@@ -221,7 +249,8 @@ for (const [language, text] of Object.entries(translations)) {
       assert.deepEqual(search.items.map(({ recordNo }) => recordNo), ['2']);
       assert.deepEqual(search.totals.summaries.map(({ value }) => value), ['20', '1']);
 
-      await button(text.settings).click();
+      await button(text.other).click();
+      await page.getByRole('menuitem', { name: text.settings, exact: true }).click();
       await button(text.tab).click();
       await label(text.choose).selectOption(firstId);
       await label(text.name).fill('Unpublished rename');
@@ -229,8 +258,8 @@ for (const [language, text] of Object.entries(translations)) {
       await waitSaved();
       assert.equal((await call(200, '/draft')).views[0].name, 'Unpublished rename');
       await button(text.back).click();
-      assert.equal(await label(text.tab).locator('option:checked').textContent(), filteredName);
-      await assertRendered(page);
+      assert.equal(await page.getByRole('tab', { name: filteredName, exact: true }).getAttribute('aria-selected'), 'true');
+      await assertRuntimeRendered();
     } finally {
       await browser.close();
     }

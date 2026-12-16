@@ -26,7 +26,8 @@ async function signIn(page, identity) {
 async function openSettings(page, identity) {
   await signIn(page, identity);
   await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
-  await page.getByRole('button', { name: '設定', exact: true }).click();
+  await page.getByRole('button', { name: 'その他', exact: true }).click();
+  await page.getByRole('menuitem', { name: '設定', exact: true }).click();
   await page.locator('.form-canvas').waitFor();
 }
 

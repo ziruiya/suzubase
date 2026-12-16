@@ -90,7 +90,8 @@ test('B3B browser: AI tools panel renders all sections and the finder answers', 
     await page.locator('.sb-topbar .sb-brandbtn').click();
 
     await page.locator('.app-card').filter({ hasText: code }).click();
-    await button('AI ツール').click();
+    await button('その他').click();
+    await page.getByRole('menuitem', { name: 'AI ツール', exact: true }).click();
     await page.getByRole('heading', { name: 'AI ツール' }).waitFor();
     for (const heading of ['アプリを探す', 'レコードに質問', 'アプリ構成の増分提案',
       '設定レビュー', '次アクション分析', 'プロセス設定の増分提案']) {

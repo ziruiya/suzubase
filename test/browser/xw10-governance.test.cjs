@@ -62,7 +62,8 @@ test('XW10 browser: governance surfaces follow the role matrix', async () => {
     await adminPage.getByRole('button', { name: 'アプリ一覧に戻る' }).click();
     await adminPage.locator('.app-card', { hasText: app.name }).click();
     await adminPage.getByRole('heading', { name: app.name }).waitFor();
-    await adminPage.getByRole('button', { name: '設定', exact: true }).click();
+    await adminPage.getByRole('button', { name: 'その他', exact: true }).click();
+    await adminPage.getByRole('menuitem', { name: '設定', exact: true }).click();
     await adminPage.getByRole('button', { name: 'カスタマイズ', exact: true }).click();
     await adminPage.getByRole('button', { name: '申請を作成', exact: true }).waitFor();
     await adminPage.getByText('このアプリは強制モードの対象です。').waitFor();
@@ -91,7 +92,8 @@ test('XW10 browser: governance surfaces follow the role matrix', async () => {
     const card = memberPage.locator('.app-card', { hasText: app.name });
     if (await card.count()) {
       await card.first().click();
-      await memberPage.getByRole('button', { name: '設定', exact: true }).click();
+      await memberPage.getByRole('button', { name: 'その他', exact: true }).click();
+      await memberPage.getByRole('menuitem', { name: '設定', exact: true }).click();
       await memberPage.getByRole('button', { name: 'カスタマイズ', exact: true }).click();
       await memberPage.waitForTimeout(1500);
       assert.equal(

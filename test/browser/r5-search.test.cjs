@@ -56,7 +56,8 @@ test('R5 search UI: header search, highlight, open record, in-app full-text sear
     // Back home, open the app, then use the in-app full-text search entry.
     await page.locator('.sb-topbar .sb-brandbtn').click();
     await page.getByRole('button', { name: 'Search Browser App' }).and(page.locator('.app-card')).click();
-    await page.getByRole('button', { name: 'このアプリ内を全文検索' }).click();
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'このアプリ内を全文検索', exact: true }).click();
     await page.getByRole('heading', { name: '全体検索' }).waitFor();
     await page.locator('.search-form input[type="search"]').first().fill('ブラウザコメント');
     await page.locator('form .primary[type="submit"]').click();
