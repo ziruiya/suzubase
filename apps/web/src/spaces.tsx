@@ -978,10 +978,14 @@ export function SpacePage({ session, spaceId, back, openApp, openAppDesigner }: 
     onCancel={() => setWizardOpen(false)}
     onDesign={(appId) => { setWizardOpen(false); (openAppDesigner ?? openApp)(appId); }}
     onDone={() => { setWizardOpen(false); void load(); }} />;
-  if (view === 'settings') return <SpaceSettingsPage session={session} detail={detail}
-    directory={directory} myApps={myApps} allSpaces={allSpaces} run={run}
-    backToSpace={() => setView('workspace')} leaveSpace={back}
-    onCreateApp={() => setWizardOpen(true)} />;
+  if (view === 'settings') return <>
+    {error && <p className="error" role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    <SpaceSettingsPage session={session} detail={detail}
+      directory={directory} myApps={myApps} allSpaces={allSpaces} run={run}
+      backToSpace={() => setView('workspace')} leaveSpace={back}
+      onCreateApp={() => setWizardOpen(true)} />
+  </>;
   return <div className="stack sb-space">
     <SpaceBanner spaceId={space.id} coverRef={space.coverRef} token={token} height={110} />
     <div className="sb-space-title">
