@@ -1,0 +1,4 @@
+Yellow area measurement (method: pixel distance <=26 from #EFCA42, full screenshot)
+workspace shell-1440x900: b0-shots/shell-1440x900.png: 0.791%
+gate landing-1440x900: b0-shots/landing-1440x900.png: 1.775%
+limits: workspace <=2% (Contract C 2.2), gate <=12%

@@ -1,0 +1,107 @@
+{
+  "total": 20,
+  "passed": 20,
+  "failed": [],
+  "log": [
+    {
+      "name": "components renders",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no emoji glyphs in sample page",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "button tiers exactly 3 + danger",
+      "ok": true,
+      "detail": "sb-btn-danger,sb-btn-primary,sb-btn-secondary,sb-btn-text"
+    },
+    {
+      "name": "primary button height 36 (desktop)",
+      "ok": true,
+      "detail": "36"
+    },
+    {
+      "name": "icon button 36x36 (desktop)",
+      "ok": true,
+      "detail": "36x36"
+    },
+    {
+      "name": "tab click selects",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "row select toggles .sb-selected",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "pagination click moves current",
+      "ok": true,
+      "detail": "2"
+    },
+    {
+      "name": "danger action disabled before gate",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "danger action enabled after name+check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "modal closes on Escape",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "normal modal confirm closes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "shell current nav is 顧客管理",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "shell nav click moves current",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "shell tab click selects",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "shell primary height 36",
+      "ok": true,
+      "detail": "36"
+    },
+    {
+      "name": "landing primary is graphite",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile bottom bar present",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile current tab marker",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile primary touch height >=44",
+      "ok": true,
+      "detail": "44"
+    }
+  ]
+}
