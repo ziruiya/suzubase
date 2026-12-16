@@ -152,8 +152,12 @@ export function AppShell(props: {
   }, [profile.tenantId, profile.userId, props.currentAppId, props.surface, searchOpen, drawer]);
   const recentApps = useMemo(() => {
     const byId = new Map(apps.map((app) => [app.id, app]));
-    return recentIds.map((id) => byId.get(id)).filter((app): app is ShellApp => !!app).slice(0, 5);
-  }, [apps, recentIds]);
+    /* The open app is by definition the most recent one; heading the
+       list with it also covers the effect-ordering race where the
+       shell storage read runs before Root record write lands. */
+    const ids = [props.currentAppId, ...recentIds].filter((id, index, all): id is string => !!id && all.indexOf(id) === index);
+    return ids.map((id) => byId.get(id)).filter((app): app is ShellApp => !!app).slice(0, 5);
+  }, [apps, recentIds, props.currentAppId]);
   const recentSearches = useMemo(
     () => readRecentSearches(session),
     // eslint-disable-next-line react-hooks/exhaustive-deps
