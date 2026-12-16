@@ -43,6 +43,7 @@ const ChangePasswordRequired = lazy(() => import('./password-policy.js').then(({
 const AccountSecurity = lazy(() => import('./account-security.js').then(({ AccountSecurity }) => ({ default: AccountSecurity })));
 const OAuthConsent = lazy(() => import('./oauth-consent.js').then(({ OAuthConsent }) => ({ default: OAuthConsent })));
 const GlobalSearchPage = lazy(() => import('./search.js').then(({ GlobalSearchPage }) => ({ default: GlobalSearchPage })));
+const DesignSystemShowcase = lazy(() => import('./design-system-showcase.js').then(({ DesignSystemShowcase }) => ({ default: DesignSystemShowcase })));
 const ConditionSearchPage = lazy(() => import('./condition-search.js').then(({ ConditionSearchPage }) => ({ default: ConditionSearchPage })));
 const ListPrint = lazy(() => import('./print.js').then(({ ListPrint }) => ({ default: ListPrint })));
 const RecordPrint = lazy(() => import('./print.js').then(({ RecordPrint }) => ({ default: RecordPrint })));
@@ -834,6 +835,10 @@ function Root() {
   // J2: the anonymous public form page lives outside the signed-in
   // shell (and outside the login flow) at /public/forms/:token.
   const [publicFormToken] = useState(() => /^\/public\/forms\/([^/]+)$/.exec(location.pathname)?.[1]);
+  // B0 (UI redesign): the design-system sample pages live outside the
+  // signed-in shell at #/design-system (tokens / components / shell /
+  // landing samples), mirroring the public-form route pattern.
+  const [designSystem] = useState(() => location.hash.startsWith('#/design-system'));
   const [portalAdmin, setPortalAdmin] = useState(false);
   const [notifyAdmin, setNotifyAdmin] = useState(false);
   const [globalSearch, setGlobalSearch] = useState<{ q: string; appId?: string }>();
@@ -890,6 +895,7 @@ function Root() {
     if (authMethod === 'saml') location.assign('/api/auth/saml/' + tenantId + '/logout');
   }
   if (publicFormToken) return <PublicFormPage token={decodeURIComponent(publicFormToken)} />;
+  if (designSystem) return <DesignSystemShowcase />;
   if (samlHandoff && !session) {
     return <Suspense fallback={<AppLoading />}>
       <SamlHandoff tenantId={samlHandoff.tenantId} code={samlHandoff.code}

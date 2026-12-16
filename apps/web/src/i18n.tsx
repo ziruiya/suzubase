@@ -2889,6 +2889,23 @@ const messages = {
   b3aChangeAdd: ['追加', '新增'],
   b3aChangeModify: ['変更', '修改'],
   b3aChangeUnchanged: ['変更なし', '无变更'],
+  dsTitle: ['コンポーネント様板', '组件样板'],
+  dsSubtitle: ['設計合同 C V1.1 第六章コンポーネント視覚合同の実物様板（状態つき）', '设计合同 C V1.1 第六章组件视觉合同的实物样板（含状态）'],
+  dsNavComponents: ['コンポーネント', '组件'],
+  dsNavShell: ['シェル（デスクトップ）', '外壳（桌面）'],
+  dsNavShellMobile: ['シェル（モバイル）', '外壳（手机）'],
+  dsNavLanding: ['正門', '正门'],
+  dsSectionTokens: ['デザイントークン（色・字階・間距）', '设计令牌（色・字阶・间距）'],
+  dsSectionButtons: ['ボタン（三級＋危険）', '按钮（三级＋危险）'],
+  dsSectionForms: ['フォーム部品', '表单控件'],
+  dsSectionChips: ['状態・チップ・ページ付け', '状态・标签・分页'],
+  dsSectionTable: ['テーブル', '表格'],
+  dsSectionFeedback: ['フィードバック（バナー・トースト・モーダル・メニュー）', '反馈（横幅・提示・弹窗・菜单）'],
+  dsSectionEmpty: ['空状態（四分類）', '空状态（四分类）'],
+  dsSectionIcons: ['アイコン集', '图标集'],
+  dsSectionTerms: ['用語定稿表', '术语定稿表'],
+  dsSectionBrand: ['ブランド資産（Suzu Block）', '品牌资产（Suzu Block）'],
+  dsVerifyNote: ['ここに人による確認（検証）が入ります。通過した場合のみデモに進みます（静的様板のため検証は実行されません）。', '此处将嵌入人机验证；仅在通过后进入演示（静态样板不执行验证）。'],
 } as const;
 
 export const componentNames = {
