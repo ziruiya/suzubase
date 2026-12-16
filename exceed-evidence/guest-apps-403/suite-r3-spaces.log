@@ -1,0 +1,22 @@
+✔ R3-1 NULL-space apps keep legacy ACL behavior exactly (1815.092495ms)
+✔ R3-2 members-only boundary denies every entry point for non-members (2162.04335ms)
+✔ R3-3 API tokens follow the issuing user space boundary (2705.042272ms)
+✔ R3-4 organization and group subjects, descendant toggle (2527.10386ms)
+✔ R3-5 tenant admin elevation is explicit, notified and revocable (2452.208836ms)
+✔ R3-6 deletion lifecycle: hide, restore, purge blocked by apps, disposal move (2278.021573ms)
+✔ R3-7 move precheck, optimistic lock, idempotent replay, audit (2243.793197ms)
+✔ R3-8 automation authorization latch and resume on re-grant (3119.285725ms)
+✔ R3-9 topics, reactions, notify and cover (2216.810597ms)
+✔ R3-10 public space entry and membership rules (2044.221812ms)
+✔ R3-12 move gate: app manage alone cannot move across a space boundary (GPT P0-01) (2064.076702ms)
+✔ R3-13 automation notifications honor the recipient boundary (GPT P0-02) (2960.832933ms)
+✔ R3-14 authorization latch is consistent across cadence and date-relative triggers (GPT P1-01) (2526.753658ms)
+✔ R3-15 stored notification bodies re-check template fields at read time (GPT P0-02-R1) (2319.561934ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33501.68167

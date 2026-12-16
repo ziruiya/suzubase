@@ -1,0 +1,9 @@
+✔ email and password authenticate independent tenant accounts and reject a supplied tenant ID (1877.765507ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1943.50726
