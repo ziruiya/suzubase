@@ -334,11 +334,11 @@ export function AppShell(props: {
                   <span>{profile.email}</span>
                 </div>
                 <div className="sb-menu-sep" />
-                <button type="button" role="menuitem" onClick={() => go(props.onOpenSecurity)}>
+                <button type="button" onClick={() => go(props.onOpenSecurity)}>
                   <IconSettings size={18} />{t('f1AccountSecurity')}
                 </button>
                 {props.peopleUsable && (
-                  <button type="button" role="menuitem" onClick={() => go(props.onOpenPeople)}>
+                  <button type="button" onClick={() => go(props.onOpenPeople)}>
                     <IconUsers size={18} />{t('shMembers')}
                   </button>
                 )}
@@ -346,18 +346,18 @@ export function AppShell(props: {
                 {profile.isAdmin && <>
                   <div className="sb-menu-sep" />
                   <div className="sb-panel-group">{t('shAdminConsole')}</div>
-                  <button type="button" role="menuitem" onClick={() => go(props.onOpenDirectory)}>
+                  <button type="button" onClick={() => go(props.onOpenDirectory)}>
                     <IconUsers size={18} />{t('f1UserDirectory')}
                   </button>
-                  <button type="button" role="menuitem" onClick={() => go(props.onOpenPortalAdmin)}>
+                  <button type="button" onClick={() => go(props.onOpenPortalAdmin)}>
                     <IconPanels size={18} />{t('f1Portal')}
                   </button>
-                  <button type="button" role="menuitem" onClick={() => go(props.onOpenNotifyAdmin)}>
+                  <button type="button" onClick={() => go(props.onOpenNotifyAdmin)}>
                     <IconBell size={18} />{t('f1NotificationSettings')}
                   </button>
                 </>}
                 <div className="sb-menu-sep" />
-                <button type="button" role="menuitem" className="sb-menu-danger" onClick={() => go(props.onLogout)}>
+                <button type="button" className="sb-menu-danger" onClick={() => go(props.onLogout)}>
                   <IconLogout size={18} />{t('f1Logout')}
                 </button>
               </div>
