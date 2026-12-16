@@ -1,0 +1,50 @@
+✔ J4 gate: factory deferred answers 404 until the tenant gate opens (C1) (1754.810087ms)
+✔ J4 accounts: gcm1-only storage, passwords never returned (C2/C3) (87.711864ms)
+✔ J4 pull: worker pulls by UID, threads by References, idempotent (C4) (117237.86219ms)
+✔ J4 sort rules apply at pull time (C6) (54530.873638ms)
+✔ J4 levels: 4-bit grants enforced server-side (C5) (288.30913ms)
+✔ J4 processing: patch notifies assignee; bulk; trash/restore (C6/C13) (97.34864ms)
+✔ J4 compose/send: account SMTP only; failures recorded with account (C8) (152.189549ms)
+✖ J4 transfer: manual transfer creates records with source mail; failure + retry (C9) (207.310966ms)
+✔ J4 address book + CSV + pull failure classification (C10/C12/C2) (34888.608757ms)
+✔ J4 maintenance: storage cap stops pulling + notifies admins (C2) (58937.816634ms)
+✔ J4 extras: bulk, confirmer notice, audit trail (C7/C12/C14) (68.785772ms)
+✔ J4 extras: third consecutive pull failure notifies admins (C2) (64880.214967ms)
+✔ J4 extras: auto transfer at pull time + trash purge (C9/C13) (126535.323293ms)
+✔ J4 rework: count caps enforced at the service and DB layers (P2-1) (968.786365ms)
+✔ J4 rework: connection probes categorize failures, never raw text (P2-3) (41.895357ms)
+✔ J4 rework: one pull cycle caps at 200, the next resumes by UID (P2-2) (95568.576006ms)
+✔ J4 rework: thread list filters cover every brief dimension (P2-8) (142.080163ms)
+✔ J4 rework: audit covers the API-side section 7 surface (P2-6) (48101.80665ms)
+✔ J4 rework: worker-side audit, purge audit, new-arrival notices (P2-6/P2-9) (78732.576927ms)
+✔ J4 rework: record mail surface links threads by address value (P2-7) (193.335294ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 19
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 688226.465903
+
+✖ failing tests:
+
+test at packages/db/test/j4-mail-sharing.test.cjs:599:1
+✖ J4 transfer: manual transfer creates records with source mail; failure + retry (C9) (207.310966ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'failed'
+  - 'succeeded'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib2/packages/db/test/j4-mail-sharing.test.cjs:619:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'failed',
+    expected: 'succeeded',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

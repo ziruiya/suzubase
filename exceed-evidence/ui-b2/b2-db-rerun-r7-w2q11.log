@@ -1,0 +1,41 @@
+✔ R7-W2Q11-01 restore inside the window; bin list presents the DB-clock deadline (643.768129ms)
+✔ R7-W2Q11-02 restore past the window is rejected; purge remains available (632.636926ms)
+✔ R7-W2Q11-03 restore across a deleted space: restore-space-first, reassign, detach (691.331589ms)
+✖ R7-W2Q11-04 purge clears all five surfaces and keeps the audit trail (1501.181331ms)
+✔ R7-W2Q11-05 purge is blocked by references from live and soft-deleted dependents (1050.653035ms)
+✔ R7-W2Q11-06 purge/restore mutual exclusion, duplicate guard, retry after failure (760.35362ms)
+✔ R7-W2Q11-07 space purge stays blocked by a soft-deleted application (598.256643ms)
+✔ R7-W2Q11-08 purge SQL functions reject cross-tenant and unbound calls (CODE-01) (553.047714ms)
+✔ R7-W2Q11-09 task actions require target-app management, not just recycle access (CODE-02) (1008.326869ms)
+✔ R7-W2Q11-10 file marks are lease-fenced; a held lease rejects a second executor (CODE-03) (588.221997ms)
+✔ R7-W2Q11-11 storage exists(): only ENOENT means absent (CODE-04) (1.827825ms)
+✔ R7-W2Q11-12 purge drops the physical runtime index objects (CODE-05) (771.519971ms)
+✔ R7-W2Q11-13 bin list surfaces space-orphaned apps to tenant admins only (CODE-06) (1224.587809ms)
+✔ R7-W2Q11-14 purge task creation refuses a live application (P2-01) (629.753346ms)
+✔ R7-W2Q11-15 tenant-admin fallback applies only to deleted-space orphans (CODE-02-R1) (2322.09223ms)
+✔ R7-W2Q11-16 file marking is fenced by the task row lock against concurrent takeover (CODE-03-R1) (3349.569024ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 15
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 16403.736969
+
+✖ failing tests:
+
+test at packages/db/test/r7-w2q11.test.cjs:112:1
+✖ R7-W2Q11-04 purge clears all five surfaces and keeps the audit trail (1501.181331ms)
+  AssertionError [ERR_ASSERTION]: storage object exists before purge
+      at TestContext.<anonymous> (/root/dev/suzubase-uib2/packages/db/test/r7-w2q11.test.cjs:161:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

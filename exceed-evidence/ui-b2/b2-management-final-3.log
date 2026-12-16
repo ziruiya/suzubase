@@ -1,0 +1,10 @@
+✔ Gate 1 browser directory, layout drag and undo, saved views, rich text, and record restore (10393.455836ms)
+ℹ Directory, pointer drag and undo, desktop and mobile previews, saved views, restore, rich text, all ACL layers and conditional preview passed.
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10752.931468

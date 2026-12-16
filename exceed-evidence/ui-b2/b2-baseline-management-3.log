@@ -1,0 +1,22 @@
+✖ Gate 1 browser directory, layout drag and undo, saved views, rich text, and record restore (15890.094043ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 16396.93467
+
+✖ failing tests:
+
+test at test/browser/management.test.cjs:9:1
+✖ Gate 1 browser directory, layout drag and undo, saved views, rich text, and record restore (15890.094043ms)
+  locator.click: Timeout 7000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib1-tree/test/browser/management.test.cjs:115:67) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }

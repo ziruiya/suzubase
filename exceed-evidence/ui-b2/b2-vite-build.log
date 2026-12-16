@@ -1,0 +1,51 @@
+$ tsc --noEmit && vite build
+vite v7.3.8 building client environment for production...
+transforming...
+../../node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/regexes.js (74:0): A comment
+
+"/** Anchors a pattern source. The interpolation lives here rather than at the call site because
+ * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
+ * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
+
+in "../../node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+../../node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js (400:0): A comment
+
+"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
+
+in "../../node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+✓ 240 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                     0.55 kB │ gzip:   0.33 kB
+dist/assets/portal-B-PcBa20.css                     0.69 kB │ gzip:   0.36 kB
+dist/assets/settings-BHJnjXF0.css                   8.97 kB │ gzip:   2.55 kB
+dist/assets/index-CdFpHgG0.css                     44.46 kB │ gzip:   9.19 kB
+dist/assets/recycle-bin-DIO8jYPM.js                 1.75 kB │ gzip:   0.81 kB
+dist/assets/oauth-consent-Bchwj3H4.js               2.04 kB │ gzip:   0.88 kB
+dist/assets/notification-admin-DpkXi9pP.js          2.07 kB │ gzip:   0.86 kB
+dist/assets/bulk-edit-5WGkYYjl.js                   3.18 kB │ gzip:   1.49 kB
+dist/assets/workflow-batch-DZ71VNxT.js              3.45 kB │ gzip:   1.52 kB
+dist/assets/account-security-5XHB5fRN.js            3.63 kB │ gzip:   1.42 kB
+dist/assets/comments-DrFiCYcJ.js                    4.86 kB │ gzip:   1.95 kB
+dist/assets/print-ZfMmiil5.js                       5.14 kB │ gzip:   1.83 kB
+dist/assets/condition-search-BdoQv1wL.js            5.32 kB │ gzip:   1.86 kB
+dist/assets/search-5NxU6pUc.js                      5.33 kB │ gzip:   1.81 kB
+dist/assets/password-policy-Cb9QD8sJ.js             6.02 kB │ gzip:   2.06 kB
+dist/assets/saml-DtjdY6p_.js                        8.93 kB │ gzip:   2.73 kB
+dist/assets/workflow-runtime-OGaQ7D1W.js           10.95 kB │ gzip:   3.32 kB
+dist/assets/customization-governance-yZrL6nUF.js   11.40 kB │ gzip:   3.22 kB
+dist/assets/import-export-DXI9KfJH.js              17.07 kB │ gzip:   4.85 kB
+dist/assets/charts-DANOmMnF.js                     21.10 kB │ gzip:   6.40 kB
+dist/assets/spaces-OLIcr3Fk.js                     27.63 kB │ gzip:   7.64 kB
+dist/assets/design-system-showcase-C14Uvcqu.js     33.77 kB │ gzip:   9.59 kB
+dist/assets/portal-pScFAYW0.js                     37.19 kB │ gzip:  10.29 kB
+dist/assets/directory-C2JQZnNJ.js                  94.47 kB │ gzip:  22.99 kB
+dist/assets/vendor-react-DLtBxoaI.js              221.84 kB │ gzip:  69.03 kB
+dist/assets/settings-CEqZ4RsN.js                  275.28 kB │ gzip:  77.31 kB
+dist/assets/index-D8KdRju-.js                     819.67 kB │ gzip: 254.90 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 6.19s

@@ -1,0 +1,189 @@
+✔ SPA-01 staged upload activates on post create; list + download + audit agree (1905.361042ms)
+✔ SPA-02 per-post limit of 10 is enforced atomically under concurrent replacement (2195.78357ms)
+✔ SPA-03 activation re-checks membership, topic, space and uploader (1867.265196ms)
+✔ SPA-04 post soft-delete releases references in the same transaction (1726.438099ms)
+✔ SPA-05 download re-evaluates membership and space status on every request (1748.996846ms)
+✔ SPA-06 space purge snapshots cleanup tasks; worker proves zero residue (1806.771828ms)
+✔ SPA-07 staged expiry and deleted retention are cleaned by maintenance (1909.676748ms)
+✔ SPA-08 tenant usage counts each retained object once across reference states (1741.750548ms)
+✔ SPA-09 guest access intersects with post attachments (765.582968ms)
+Space file cleanup task failed {
+  tenantId: '6c0086e4-5e71-451c-ac0c-d5d85c921048',
+  taskId: '14cd14da-c8f1-414f-8f93-844d0f1f7d9f',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2']
+  }
+}
+Space file cleanup task failed {
+  tenantId: '6c0086e4-5e71-451c-ac0c-d5d85c921048',
+  taskId: '14cd14da-c8f1-414f-8f93-844d0f1f7d9f',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2']
+  }
+}
+Space file cleanup task failed {
+  tenantId: '6c0086e4-5e71-451c-ac0c-d5d85c921048',
+  taskId: '14cd14da-c8f1-414f-8f93-844d0f1f7d9f',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2']
+  }
+}
+Space file cleanup task failed {
+  tenantId: '6c0086e4-5e71-451c-ac0c-d5d85c921048',
+  taskId: '14cd14da-c8f1-414f-8f93-844d0f1f7d9f',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2']
+  }
+}
+Space file cleanup task failed {
+  tenantId: '6c0086e4-5e71-451c-ac0c-d5d85c921048',
+  taskId: '14cd14da-c8f1-414f-8f93-844d0f1f7d9f',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2']
+  }
+}
+Space file cleanup task failed {
+  tenantId: '6c0086e4-5e71-451c-ac0c-d5d85c921048',
+  taskId: '14cd14da-c8f1-414f-8f93-844d0f1f7d9f',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2']
+  }
+}
+Space file cleanup task failed {
+  tenantId: '6c0086e4-5e71-451c-ac0c-d5d85c921048',
+  taskId: '14cd14da-c8f1-414f-8f93-844d0f1f7d9f',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2']
+  }
+}
+Space file cleanup task failed {
+  tenantId: '6c0086e4-5e71-451c-ac0c-d5d85c921048',
+  taskId: '14cd14da-c8f1-414f-8f93-844d0f1f7d9f',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2']
+  }
+}
+Space file cleanup task failed {
+  tenantId: '6c0086e4-5e71-451c-ac0c-d5d85c921048',
+  taskId: '14cd14da-c8f1-414f-8f93-844d0f1f7d9f',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2']
+  }
+}
+Space file cleanup task failed {
+  tenantId: '6c0086e4-5e71-451c-ac0c-d5d85c921048',
+  taskId: '14cd14da-c8f1-414f-8f93-844d0f1f7d9f',
+  error: [SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) /root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2] {
+    code: 'ERR_FS_EISDIR',
+    info: {
+      code: 'EISDIR',
+      message: 'is a directory',
+      path: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2',
+      syscall: 'rm',
+      errno: 21
+    },
+    errno: [Getter/Setter: 21],
+    syscall: [Getter/Setter: 'rm'],
+    path: [Getter/Setter: '/root/dev/uib0-attachments/6c0086e4-5e71-451c-ac0c-d5d85c921048/a75919ac-ecfa-485f-bcce-0ad9d76c2517/d3b98366-50bc-4204-8074-f83e98bf25c9/2']
+  }
+}
+✔ SPA-10 FAILED cleanup task parks; an admin requeue completes it (2085.139005ms)
+✔ SPA-11 cleanup outcomes are audited exactly once per success (2185.777557ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 20000.121317
