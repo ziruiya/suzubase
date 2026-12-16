@@ -140,6 +140,15 @@ export function RecordTable({ app, session, view: selectedView, items, directory
   }
   if (hasStatus && !tableColumns.some((column) => 'status' in column)) tableColumns.unshift({ status: true });
   const allSelected = !!selection && items.length > 0 && items.every((item) => selection.selected.has(item.id));
+  // An untitled record still needs a scannable label in its title cell:
+  // the same record-number fallback the card link and the summary cards
+  // use (recordTitle ?? viewRecord + recordNo), never a blank cell.
+  const displayValue = (record: Item, field: Field) => {
+    const value = valueFor(record, field);
+    return field === titleField && (value === '' || value === undefined)
+      ? (recordTitle(app.fields, record.data) ?? t('viewRecord') + ' ' + record.recordNo)
+      : value;
+  };
   const stickyLeft = selection ? 38 : 0;
   // The wrap only becomes a horizontal scroll container when the
   // columns actually overflow; otherwise overflow stays visible so the
@@ -201,7 +210,7 @@ export function RecordTable({ app, session, view: selectedView, items, directory
                       column.field === titleField ? 'sb-cell-title' : '',
                       column.field === stickyField ? 'sb-rtable-sticky' : ''].filter(Boolean).join(' ') || undefined}
                     style={column.field === stickyField ? { left: stickyLeft } : undefined}>
-                    {renderValue ? renderValue(record, column.field, valueFor(record, column.field)) : <span>{valueFor(record, column.field)}</span>}
+                    {renderValue ? renderValue(record, column.field, displayValue(record, column.field)) : <span>{displayValue(record, column.field)}</span>}
                     {column.field.type === 'attachment' && app.thumbnailsEnabled !== false &&
                       <AttachmentThumbs appId={app.id} field={column.field} value={record.data[column.field.fieldId]} session={session} />}
                   </td>
