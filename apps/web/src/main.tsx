@@ -545,7 +545,8 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
         onChange={(value) => setInlineEdit({ recordId: record.id, fieldId: field.fieldId, value })} />
       <button type="button" onClick={() => void saveInlineEdit(record, field)}>{t('f1Save')}</button>
       <button type="button" onClick={() => setInlineEdit(undefined)}>{t('f1Cancel')}</button></span>
-    : <span className="inline-value" onDoubleClick={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? () =>
+    : <span className="inline-value" data-inline-armed={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? 'true' : undefined}
+      onDoubleClick={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? () =>
         setInlineEdit({ recordId: record.id, fieldId: field.fieldId, value: record.data[field.fieldId] ?? '' }) : undefined}
       title={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? t('f1DoubleClickToEdit') : undefined}>
       {value}</span>;
