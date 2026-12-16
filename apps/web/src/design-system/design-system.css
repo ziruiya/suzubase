@@ -13,6 +13,11 @@
 }
 .sb-root[lang="zh"], .sb-root :lang(zh) { font-family: var(--sb-font-zh); }
 .sb-root *, .sb-root *::before, .sb-root *::after { box-sizing: border-box; }
+/* Legacy global element rules (style.css: button/input min-height 42px,
+   button padding) must not leak into the design system. :where() keeps
+   this reset below every component rule in this file. */
+.sb-root :where(button, input, select, textarea) { min-height: 0; }
+.sb-root :where(button) { padding: 0; }
 .sb-root .sb-num { font-variant-numeric: tabular-nums; }
 .sb-root a { color: var(--sb-link); }
 .sb-root a:hover { color: var(--sb-link-hover); }
