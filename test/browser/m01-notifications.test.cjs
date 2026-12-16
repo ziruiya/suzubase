@@ -179,7 +179,9 @@ test('M-01 regression: sourceType gates notice localization consistently across 
       assert.ok(centerZhText.includes('Record notification'));
       assert.ok(centerZhText.includes('Deployment backup failed'));
       assert.ok(centerZhText.includes('User custom title for same-body check'));
+      await page.getByRole('button', { name: '账户菜单' }).click();
       await page.getByLabel('语言').selectOption('ja');
+      await page.keyboard.press('Escape');
 
       // Toggle notification center closed to remount the Home Portal and verify the Portal notifications widget.
       await page.getByRole('button', { name: /通知、未読5件/ }).click();

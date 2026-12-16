@@ -88,7 +88,7 @@ test('R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse wi
       await page.getByRole('heading', { name: 'レコード 2' }).waitFor();
       assert.ok(await page.getByText('Print me').count() >= 1);
       // P4/G7: list print entry renders the current list as a table.
-      await page.getByRole('button', { name: 'Wave1 Browser App' }).and(page.locator('.app-card')).click();
+      await page.locator('.sb-breadcrumb').getByRole('button', { name: 'Wave1 Browser App' }).click();
       await page.getByRole('button', { name: 'レコード 1', exact: true }).waitFor();
       await page.getByRole('button', { name: '一覧を印刷' }).click();
       await page.locator('.print-table tbody tr').first().waitFor();

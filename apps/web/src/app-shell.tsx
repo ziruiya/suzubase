@@ -427,6 +427,7 @@ export function AppShell(props: {
           { id: 'menu', label: t('shMenu'), icon: <IconMenu size={22} />, action: () => setDrawer(drawer === 'menu' ? undefined : 'menu') },
         ] as const).map((tab) => (
           <button key={tab.id} type="button" className="sb-bottombar-item"
+            aria-label={tab.id === 'notifications' && props.unreadCount > 0 ? t('f1UnreadNotifications', { count: props.unreadCount }) : undefined}
             aria-current={mobileTab === tab.id ? 'page' : undefined} onClick={tab.action}>
             <span className="sb-bottombar-icon" style={{ position: 'relative' }}>
               {tab.icon}
