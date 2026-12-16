@@ -523,7 +523,7 @@
 .sb-vslot {
   margin-top: 14px; border: 1px dashed var(--sb-control-border); border-radius: var(--sb-radius-sm);
   padding: 14px 16px; font-size: 13px; color: var(--sb-text-secondary);
-  background: var(--sb-surface); min-height: 76px; max-width: 46em;
+  background: var(--sb-surface); min-height: 93px; max-width: 46em;
 }
 .sb-vslot-note { margin: 0; line-height: 20px; }
 .sb-demo-admin { margin-top: 14px; }
