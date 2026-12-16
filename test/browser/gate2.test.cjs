@@ -58,7 +58,7 @@ test('G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen
         assert.ok(box && Math.abs(box.width - width) <= 1 && Math.abs(box.height - 780) <= 2,
           'reference picker should fill the viewport, got ' + JSON.stringify(box));
         await page.getByLabel('参照キーで検索').fill('K1');
-        await page.getByRole('button', { name: '検索', exact: true }).click();
+        await page.locator('main').getByRole('button', { name: '検索', exact: true }).click();
         await dialog.locator('li').filter({ hasText: 'K1' }).getByRole('button', { name: '選択', exact: true }).waitFor();
         await checkWidth(page);
         await dialog.getByRole('button', { name: 'キャンセル' }).click();

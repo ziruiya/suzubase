@@ -169,7 +169,9 @@ test('M-01 regression: sourceType gates notice localization consistently across 
       assert.equal(await center.getByText('デプロイのバックアップに失敗しました').count(), 1);
       assert.equal(await center.getByText('Deployment backup failed', { exact: true }).count(), 1);
 
+      await page.getByRole('button', { name: 'アカウントメニュー' }).click();
       await page.getByLabel('言語').selectOption('zh');
+      await page.keyboard.press('Escape');
       await center.getByText('部署备份失败', { exact: true }).waitFor();
       const centerZhText = await center.innerText();
       assert.ok(centerZhText.includes('备份操作失败。请检查部署日志和本地告警以进行诊断。'));

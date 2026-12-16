@@ -11,7 +11,7 @@ async function signIn(page, identity) {
   await page.getByLabel('メールアドレス').fill(identity.email);
   await page.getByLabel('パスワード').fill(identity.password);
   await page.getByRole('button', { name: 'ログイン' }).click();
-  await page.getByRole('button', { name: 'アカウントメニュー' }).waitFor();
+  await page.locator('.sb-app').waitFor();
 }
 
 async function mutateBeforeNextPoll(page, appId, mutate) {
