@@ -48,7 +48,9 @@ test('R3 spaces UI: portal lists spaces, space page shows topics/apps, non-membe
     const editor = page.locator('div[contenteditable="true"]').first();
     await editor.click();
     await page.keyboard.type('Hello from the browser test');
-    await page.getByRole('button', { name: '投稿する', exact: true }).click();
+    // Scope to the composer form: the posts empty state carries the
+    // same label on its own entry action.
+    await page.locator('form.panel').getByRole('button', { name: '投稿する', exact: true }).click();
     await page.getByText('Hello from the browser test').waitFor();
     // Space settings are reachable for the space admin.
     // B3: settings live on their own page behind the workspace gear;
