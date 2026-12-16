@@ -1830,6 +1830,7 @@ const messages = {
   viewEmpty: ['レコードが見つかりません', '没有符合条件的记录'],
   viewMore: ['さらに読み込む', '加载更多'],
   rlAppNotificationSettings: ['アプリの通知設定', '应用通知设置'],
+  rlStatusColumn: ['ステータス', '状态'],
   rlOther: ['その他', '其他'],
   rlTableView: ['表', '表格'],
   rlCardView: ['カード', '卡片'],

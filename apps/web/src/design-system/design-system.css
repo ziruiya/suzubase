@@ -633,3 +633,71 @@
   .sb-settings-navitem { white-space: nowrap; }
   .sb-settings-navitem[aria-current="page"] { box-shadow: inset 0 -3px 0 var(--sb-brand-yellow); }
 }
+
+/* ---------- Record list (B4, R3 §2.5 / Contract C C-P05) ---------- */
+.sb-records-head { display: flex; align-items: center; gap: var(--sb-space-3); flex-wrap: wrap; }
+.sb-records-head h1 { margin: 0; }
+.sb-records-head .sb-records-desc { flex-basis: 100%; margin: 0; }
+.sb-records-actions { margin-left: auto; display: inline-flex; align-items: center; gap: var(--sb-space-2); }
+.sb-listmenu-wrap { position: relative; display: inline-flex; }
+.sb-listmenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 80; }
+.sb-records-toolbar {
+  display: flex; align-items: center; gap: var(--sb-space-2); flex-wrap: wrap;
+}
+.sb-records-toolbar .sb-records-count { font-weight: 600; white-space: nowrap; }
+.sb-records-toolbar .sb-records-right { margin-left: auto; display: inline-flex; align-items: center; gap: var(--sb-space-2); }
+.sb-seg { display: inline-flex; border: 1px solid var(--sb-control-border); border-radius: var(--sb-radius-sm); overflow: hidden; }
+.sb-seg button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; height: 34px;
+  background: var(--sb-surface); color: var(--sb-text-primary); border: none; cursor: pointer; font: inherit; font-size: 13px;
+}
+.sb-seg button[aria-pressed="true"] { background: var(--sb-neutral-background); font-weight: 600; }
+.sb-seg button + button { border-left: 1px solid var(--sb-divider); }
+.sb-records-searchrow { display: flex; align-items: center; gap: var(--sb-space-2); flex-wrap: wrap; }
+.sb-records-searchrow .sb-records-keyword { flex: 1 1 220px; display: flex; gap: var(--sb-space-2); }
+.sb-records-searchrow .sb-records-keyword input { flex: 1; min-width: 0; }
+.sb-records-detailsearch {
+  border: 1px solid var(--sb-divider); border-radius: var(--sb-radius-md);
+  background: var(--sb-surface); padding: var(--sb-space-3); display: grid; gap: var(--sb-space-2);
+}
+.sb-records-detailsearch .sb-records-dsrow { display: flex; gap: var(--sb-space-3); flex-wrap: wrap; align-items: end; }
+.sb-records-agg {
+  display: flex; align-items: baseline; gap: var(--sb-space-4); flex-wrap: wrap;
+  font-size: 13px; color: var(--sb-text-primary);
+}
+.sb-records-agg .sb-records-agg-note { color: var(--sb-text-secondary); font-size: 12px; }
+.sb-records-pager { display: flex; align-items: center; gap: var(--sb-space-3); }
+.sb-records-pager .sb-records-pager-range { color: var(--sb-text-secondary); font-size: 13px; }
+.sb-records-pager .sb-records-pager-next { margin-left: auto; }
+
+/* Table wrap: local horizontal scroll only when the columns actually
+   overflow (D-28 附则). When everything fits, the wrap stays
+   overflow:visible (toggled by RecordTable) so the sticky header keeps
+   working against the shell's single scroll container. */
+.sb-rtable-wrap { overflow-x: auto; }
+.sb-rtable-wrap.sb-rtable-fit { overflow: visible; }
+.sb-rtable { background: var(--sb-surface); }
+.sb-rtable tbody tr { cursor: pointer; }
+.sb-rtable th.sb-rtable-check, .sb-rtable td.sb-rtable-check {
+  position: sticky; left: 0; width: 38px; min-width: 38px; background: var(--sb-surface); z-index: 2;
+}
+.sb-rtable th.sb-rtable-check { background: var(--sb-table-header); z-index: 4; }
+.sb-rtable th.sb-rtable-sticky, .sb-rtable td.sb-rtable-sticky {
+  position: sticky; background: var(--sb-surface); z-index: 2;
+}
+.sb-rtable th.sb-rtable-sticky { background: var(--sb-table-header); z-index: 3; }
+.sb-rtable tr.sb-selected td.sb-rtable-sticky, .sb-rtable tr.sb-selected td.sb-rtable-check { background: var(--sb-selection-subtle); }
+
+/* Mobile summary cards (R3 §2.5): single column, no inner scroll. */
+.sb-sumcards { display: grid; gap: 8px; }
+.sb-sumcard {
+  background: var(--sb-surface); border: 1px solid var(--sb-divider); border-radius: var(--sb-radius-sm);
+  padding: 12px 14px; display: grid; gap: 6px; cursor: pointer;
+}
+.sb-sumcard-head { display: flex; align-items: center; gap: var(--sb-space-2); }
+.sb-sumcard-title { font-weight: 600; text-align: left; }
+.sb-sumcard-head .sb-status { margin-left: auto; flex: none; }
+.sb-sumcard-row { display: flex; align-items: baseline; gap: var(--sb-space-3); }
+.sb-sumcard-label { color: var(--sb-text-secondary); font-size: 13px; flex: none; }
+.sb-sumcard-value { margin-left: auto; font-size: 14px; text-align: right; overflow-wrap: anywhere; }
+.sb-sumcard-foot { color: var(--sb-text-secondary); font-size: 12px; text-align: right; }
