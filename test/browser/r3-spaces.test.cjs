@@ -61,7 +61,7 @@ test('R3 spaces UI: portal lists spaces, space page shows topics/apps, non-membe
       'non-member never sees the members-only space card');
     const bodyText = await page2.locator('body').innerText();
     assert.ok(!bodyText.includes('Den App'), 'non-member never sees the hidden app name');
-    await page2.getByRole('button', { name: /Browser Plaza/ }).click();
+    await page2.locator('main').getByRole('button', { name: /Browser Plaza/ }).click();
     await page2.getByRole('heading', { name: 'Browser Plaza' }).waitFor();
   } finally {
     await browser.close();
