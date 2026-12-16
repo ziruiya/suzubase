@@ -102,7 +102,7 @@ test('N4 browser: locale time format, search-exclusion toggles, feature gates', 
     assert.equal(await page.getByLabel('全体検索の対象外にする', { exact: true }).isChecked(), true,
       'the app search-exclusion toggle persists');
     await page.getByRole('button', { name: 'レコード一覧に戻る', exact: true }).click();
-    await page.getByRole('button', { name: 'アプリ', exact: true }).click();
+    await page.locator('.sb-topbar .sb-brandbtn').click();
 
     // --- N1-20: space settings toggle ---
     await page.getByRole('button', { name: /N4 Space/ }).click();
