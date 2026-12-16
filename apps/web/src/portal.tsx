@@ -197,7 +197,11 @@ function SpaceListView({ session, data, openSpace, reload }: {
   session: Session; data: unknown; openSpace: (id: string) => void; reload: () => void;
 }) {
   const { t } = useLanguage();
-  const { token } = session;
+  const { token, profile } = session;
+  /* B3 residual: space creation is server-denied for guests and the
+     sample guest (2.2.1 rules); the entry must not be presented to
+     them at all (R3 §6 regression matrix). */
+  const canCreateSpace = !profile.guest && !profile.sampleGuest;
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const spaces = data as SpaceSummary[];
@@ -214,10 +218,10 @@ function SpaceListView({ session, data, openSpace, reload }: {
     } catch (error) { setError(message(error)); }
   }
   return <div className="stack">
-    <div className="inline spread"><span />
-      <button type="button" className="primary" onClick={() => setCreating(!creating)}>{creating ? t('f1Cancel') : t('f1NewSpace')}</button></div>
+    {canCreateSpace && <div className="inline spread"><span />
+      <button type="button" className="primary" onClick={() => setCreating(!creating)}>{creating ? t('f1Cancel') : t('f1NewSpace')}</button></div>}
     {error && <p className="error" role="alert">{error}</p>}
-    {creating && <form className="panel stack" onSubmit={(event) => void create(event)}>
+    {creating && canCreateSpace && <form className="panel stack" onSubmit={(event) => void create(event)}>
       <label>{t('f1Name')}<input name="name" required maxLength={120} /></label>
       <label>{t('f1Visibility')}<select name="visibility" defaultValue="public">
         <option value="public">{t('f1PublicSpace')}</option>
