@@ -341,3 +341,110 @@
 }
 .sb-summary-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sb-space-3); font-size: 14px; }
 .sb-summary-row .sb-k { color: var(--sb-text-secondary); font-size: 13px; }
+
+/* ---------- App shell (B1: R3 §1.2/§1.3, Contract C §4.4) ----------
+   The signed-in workspace frame. One Shell instance serves every
+   work-layer page: desktop top bar (56px, five pieces), collapsible
+   sidebar (232px / 64px icon state), breadcrumb row (40px), mobile
+   top bar (52px, two pieces) and the four-tab mobile bottom bar.
+   Only the current navigation item (Y-03) and the current mobile tab
+   marker (Y-05) may carry brand yellow inside the shell. */
+.sb-app { display: flex; flex-direction: column; height: 100dvh; }
+.sb-app .sb-topbar { position: relative; z-index: 60; flex: none; }
+.sb-app-main { display: flex; flex: 1; min-height: 0; }
+.sb-app-content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sb-app-scroll { flex: 1; overflow: auto; padding: 0 var(--sb-content-padding) var(--sb-space-12); }
+.sb-app-content .sb-breadcrumb-row { flex: none; padding: 0 var(--sb-content-padding); }
+.sb-reading { max-width: var(--sb-reading-max-width); }
+
+/* Brand piece: tenant logo when the tenant uploaded one (B2-C X-S4
+   semantics preserved), otherwise the SuzuBase wordmark. */
+.sb-brandbtn {
+  display: inline-flex; align-items: center; gap: 10px; flex: none;
+  background: none; border: none; cursor: pointer; font: inherit; padding: 4px 6px; margin-left: -6px;
+  color: var(--sb-text-primary); border-radius: var(--sb-radius-sm);
+}
+.sb-brandbtn .sb-wordmark { font-size: 19px; font-weight: 750; letter-spacing: -0.01em; }
+.sb-brandlogo { display: block; max-height: 36px; max-width: 200px; }
+.sb-envname { color: var(--sb-text-secondary); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
+.sb-envbadge {
+  display: inline-flex; align-items: center; padding: 3px 8px; border-radius: var(--sb-radius-sm);
+  background: var(--sb-warning-background); color: var(--sb-warning-text);
+  font-size: 12px; line-height: 18px; font-weight: 600; white-space: nowrap;
+}
+
+/* Global search: centered box (max 420px) + focus expansion panel with
+   recent searches and app shortcuts (R3 §1.2 piece 3). */
+.sb-searchwrap { position: relative; flex: 1; display: flex; justify-content: center; min-width: 0; }
+.sb-searchbox { width: min(420px, 100%); position: relative; }
+.sb-searchpanel {
+  position: absolute; left: 0; right: 0; top: calc(100% + 8px); z-index: 70;
+  background: var(--sb-surface); border: 1px solid var(--sb-divider); border-radius: var(--sb-radius-md);
+  box-shadow: var(--sb-shadow-menu); padding: 6px; max-height: min(70dvh, 480px); overflow: auto;
+}
+.sb-panel-group { font-size: 12px; line-height: 18px; font-weight: 600; color: var(--sb-text-secondary); padding: 8px 10px 4px; }
+.sb-panel-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  padding: 8px 10px; border: none; background: none; cursor: pointer; font: inherit;
+  font-size: 14px; line-height: 20px; color: var(--sb-text-primary); border-radius: var(--sb-radius-sm);
+}
+.sb-panel-item:hover { background: var(--sb-surface-muted); }
+.sb-panel-item .sb-panel-meta { margin-left: auto; color: var(--sb-text-secondary); font-size: 12px; }
+
+/* Account menu (R3 §1.2 piece 5): avatar button + dropdown. */
+.sb-accountwrap { position: relative; flex: none; }
+.sb-accountbtn { display: inline-flex; background: none; border: none; cursor: pointer; padding: 2px; border-radius: var(--sb-radius-full); font: inherit; }
+.sb-accountmenu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 80; width: 264px; }
+.sb-accountmenu .sb-menu-head { padding: 8px 10px 4px; display: flex; flex-direction: column; }
+.sb-accountmenu .sb-menu-head strong { font-size: 14px; line-height: 20px; }
+.sb-accountmenu .sb-menu-head span { color: var(--sb-text-secondary); font-size: 12px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; }
+.sb-accountmenu .sb-menu-lang { padding: 6px 10px; }
+
+/* Sidebar states: manual collapse (desktop) and the tablet compact
+   form (768–1023px, R3 D-04) share the 64px icon presentation. */
+.sb-nav-item .sb-nav-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-nav-badge { margin-left: auto; }
+.sb-nav-dot { width: 8px; height: 8px; border-radius: var(--sb-radius-full); background: var(--sb-danger-text); margin-left: auto; flex: none; }
+.sb-sidebar-toggle { margin-top: auto; }
+.sb-sidebar-collapsed { width: var(--sb-sidebar-collapsed-width); padding: var(--sb-space-3) var(--sb-space-2); }
+.sb-sidebar-collapsed .sb-nav-label, .sb-sidebar-collapsed .sb-nav-group,
+.sb-sidebar-collapsed .sb-nav-badge, .sb-sidebar-collapsed .sb-nav-dot { display: none; }
+.sb-sidebar-collapsed .sb-nav-item { justify-content: center; padding: 8px 0; }
+@media (min-width: 768px) and (max-width: 1023px) {
+  .sb-sidebar { width: var(--sb-sidebar-collapsed-width); padding: var(--sb-space-3) var(--sb-space-2); }
+  .sb-sidebar .sb-nav-label, .sb-sidebar .sb-nav-group,
+  .sb-sidebar .sb-nav-badge, .sb-sidebar .sb-nav-dot { display: none; }
+  .sb-sidebar .sb-nav-item { justify-content: center; padding: 8px 0; }
+}
+
+/* Mobile shell pieces (R3 §1.3 / Contract C C-P07) */
+.sb-app-mobiletop { display: none; }
+.sb-app-bottombar { display: none; }
+.sb-drawer-overlay { position: fixed; inset: 0; background: var(--sb-overlay); z-index: 90; }
+.sb-drawer {
+  position: fixed; inset: 0; z-index: 91; background: var(--sb-surface); color: var(--sb-text-primary);
+  display: flex; flex-direction: column; font-family: var(--sb-font-ja);
+}
+.sb-drawer-head {
+  height: var(--sb-topbar-height-mobile); flex: none; display: flex; align-items: center; gap: var(--sb-space-3);
+  padding: 0 var(--sb-space-4); border-bottom: 1px solid var(--sb-structural-line);
+}
+.sb-drawer-body { flex: 1; overflow: auto; padding: var(--sb-space-3) var(--sb-space-4) var(--sb-space-8); }
+.sb-drawer .sb-menu-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; text-align: left;
+  padding: 10px 6px; background: none; border: none; border-bottom: 1px solid var(--sb-divider);
+  cursor: pointer; font: inherit; font-size: 15px; line-height: 24px; color: var(--sb-text-primary);
+}
+.sb-drawer .sb-menu-row .sb-nav-badge { margin-left: auto; }
+@media (max-width: 767px) {
+  .sb-app .sb-topbar, .sb-app .sb-sidebar { display: none; }
+  .sb-app-mobiletop {
+    display: flex; height: calc(var(--sb-topbar-height-mobile) + env(safe-area-inset-top));
+    padding-top: env(safe-area-inset-top);
+    align-items: center; justify-content: space-between; flex: none;
+    background: var(--sb-surface); border-bottom: 1px solid var(--sb-structural-line); padding-left: var(--sb-space-4); padding-right: var(--sb-space-4);
+  }
+  .sb-app-bottombar { display: flex; flex: none; background: var(--sb-surface); border-top: 1px solid var(--sb-structural-line); padding-bottom: env(safe-area-inset-bottom); }
+  .sb-app-scroll { padding: 0 var(--sb-content-padding-mobile) var(--sb-space-10); }
+  .sb-app-content .sb-breadcrumb-row { padding: 0 var(--sb-content-padding-mobile); height: auto; min-height: 32px; }
+}
