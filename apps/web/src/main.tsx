@@ -1019,7 +1019,8 @@ function Root() {
         setNotice(t('f1SecurityChanged'));
         void logout();
       }} /> : spaceId ? <SpacePage session={session} spaceId={spaceId} back={() => setSpaceId(undefined)}
-          openApp={(appId) => { setSpaceId(undefined); setCurrent({ appId }); }} />
+          openApp={(appId) => { setSpaceId(undefined); setCurrent({ appId }); }}
+          openAppDesigner={(appId) => { setSpaceId(undefined); setCurrent({ appId, settingsTab: 'Form' }); }} />
         : current ? <Records key={current.appId + (current.recordId ?? '') + (current.settingsTab ?? '')} appId={current.appId} initialRecord={current.recordId} initialSettingsTab={current.settingsTab} refreshUnread={unread.reload} session={session} narrow={narrow} leave={() => setCurrent(undefined)}
           onTrail={handleTrail}
           prefill={current.prefill} navigate={(appId, prefill) => setCurrent({ appId, prefill })}

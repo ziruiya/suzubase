@@ -1,0 +1,54 @@
+✖ B3B browser: AI tools panel renders all sections and the finder answers (16059.143342ms)
+✖ N4 browser: locale time format, search-exclusion toggles, feature gates (13448.395491ms)
+✖ R3 spaces UI: portal lists spaces, space page shows topics/apps, non-member sees the join panel (5148.459478ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 0
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 36246.671171
+
+✖ failing tests:
+
+test at test/browser/batch3b-ai.test.cjs:47:1
+✖ B3B browser: AI tools panel renders all sections and the finder answers (16059.143342ms)
+  locator.click: Timeout 12000ms exceeded.
+  Call log:
+    - waiting for getByRole('button', { name: '← ポータル' })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b3/test/browser/batch3b-ai.test.cjs:88:56) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByRole('button', { name: '← ポータル' })" ]
+  }
+
+test at test/browser/n4-surfaces.test.cjs:24:1
+✖ N4 browser: locale time format, search-exclusion toggles, feature gates (13448.395491ms)
+  AssertionError [ERR_ASSERTION]: the saved time format reads back on re-entry
+  
+  '' !== '12h'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b3/test/browser/n4-surfaces.test.cjs:62:12)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: '',
+    expected: '12h',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/browser/r3-spaces.test.cjs:18:1
+✖ R3 spaces UI: portal lists spaces, space page shows topics/apps, non-member sees the join panel (5148.459478ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: '投稿する', exact: true }) resolved to 2 elements:
+      1) <button class="primary">投稿する</button> aka getByRole('button', { name: '投稿する' }).first()
+      2) <button class="sb-btn sb-btn-primary ">投稿する</button> aka getByRole('status').getByRole('button', { name: '投稿する' })
+  
+  Call log:
+    - waiting for getByRole('button', { name: '投稿する', exact: true })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b3/test/browser/r3-spaces.test.cjs:51:67) {
+    log: [ "  - waiting for getByRole('button', { name: '投稿する', exact: true })" ]
+  }

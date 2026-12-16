@@ -112,10 +112,10 @@ export function SuzuBlock({ variant = 'standard', size = 32 }: { variant?: 'stan
 
 export function SuzuWordmark({ size = 32, reversed = false }: { size?: number; reversed?: boolean }) {
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: size >= 32 ? 12 : 8 }}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: size >= 32 ? 12 : 8, flex: 'none' }}>
       <SuzuBlock variant={reversed ? 'reversed' : 'standard'} size={size} />
       <span style={{
-        fontWeight: 750, letterSpacing: '-0.03em', lineHeight: 1,
+        fontWeight: 750, letterSpacing: '-0.03em', lineHeight: 1, whiteSpace: 'nowrap', flexShrink: 0,
         fontSize: Math.round(size * 0.72), color: reversed ? '#FFFDF9' : 'var(--sb-text-primary)',
       }}>SuzuBase</span>
     </span>

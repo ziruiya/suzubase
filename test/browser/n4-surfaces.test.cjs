@@ -105,7 +105,9 @@ test('N4 browser: locale time format, search-exclusion toggles, feature gates', 
     await page.locator('.sb-topbar .sb-brandbtn').click();
 
     // --- N1-20: space settings toggle ---
+    // B3: space settings live on their own page behind the workspace gear.
     await page.locator('.sb-sidebar').getByRole('button', { name: /N4 Space/ }).click();
+    await page.locator('button[aria-label="スペース設定"]').click();
     await page.getByRole('heading', { name: 'スペース設定' }).waitFor();
     const spaceForm = page.locator('form').filter({ hasText: '全体検索の対象外にする' });
     await spaceForm.getByLabel('全体検索の対象外にする', { exact: true }).check();
@@ -117,6 +119,7 @@ test('N4 browser: locale time format, search-exclusion toggles, feature gates', 
       await signIn(page, owner);
     });
     await page.locator('.sb-sidebar').getByRole('button', { name: /N4 Space/ }).click();
+    await page.locator('button[aria-label="スペース設定"]').click();
     await page.getByRole('heading', { name: 'スペース設定' }).waitFor();
     assert.equal(await page.getByLabel('全体検索の対象外にする', { exact: true }).isChecked(), true,
       'the space search-exclusion toggle persists');
