@@ -437,7 +437,10 @@
 }
 .sb-drawer .sb-menu-row .sb-nav-badge { margin-left: auto; }
 @media (max-width: 767px) {
-  .sb-app .sb-topbar, .sb-app .sb-sidebar { display: none; }
+  .sb-app .sb-topbar { display: none; }
+  /* The sidebar carries an inline display:flex from the shell layout;
+     the narrow layout must win over it. */
+  .sb-app .sb-sidebar { display: none !important; }
   .sb-app-mobiletop {
     display: flex; height: calc(var(--sb-topbar-height-mobile) + env(safe-area-inset-top));
     padding-top: env(safe-area-inset-top);
