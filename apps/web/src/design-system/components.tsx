@@ -65,14 +65,19 @@ export function Checkbox({ checked, onChange, disabled, label }: {
 
 /* ---------- FileUpload: localized button, file list, drop zone.
    The native file control is never exposed (R3 M-65). ---------- */
-export function FileUpload({ buttonLabel, files, onFiles, disabled }: {
-  buttonLabel: string; files: string[]; onFiles?: (names: string[]) => void; disabled?: boolean;
+export function FileUpload({ buttonLabel, files, onFiles, onSelectFiles, multiple = true, acceptTypes, disabled }: {
+  buttonLabel: string; files: string[]; onFiles?: (names: string[]) => void;
+  /* B3 landing: consumers that upload immediately (post attachments,
+     cover image) need the File objects themselves, not only names. */
+  onSelectFiles?: (files: File[]) => void;
+  multiple?: boolean; acceptTypes?: string; disabled?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
   const accept = (list: FileList | null) => {
     if (!list) return;
     onFiles?.([...files, ...Array.from(list).map((f) => f.name)]);
+    onSelectFiles?.(Array.from(list));
   };
   return (
     <div className={`sb-fileupload${drag ? ' sb-dragover' : ''}`}
@@ -87,7 +92,7 @@ export function FileUpload({ buttonLabel, files, onFiles, disabled }: {
       {files.length > 0 && (
         <ul className="sb-fileupload-list">{files.map((name) => <li key={name}>{name}</li>)}</ul>
       )}
-      <input ref={inputRef} type="file" multiple disabled={disabled}
+      <input ref={inputRef} type="file" multiple={multiple} accept={acceptTypes} disabled={disabled}
         onChange={(e) => { accept(e.target.files); e.target.value = ''; }} />
     </div>
   );
