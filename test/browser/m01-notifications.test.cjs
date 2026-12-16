@@ -184,7 +184,7 @@ test('M-01 regression: sourceType gates notice localization consistently across 
       await page.keyboard.press('Escape');
 
       // Toggle notification center closed to remount the Home Portal and verify the Portal notifications widget.
-      await page.getByRole('button', { name: /通知、未読5件/ }).click();
+      await page.locator('.sb-topbar .sb-brandbtn').click();
       const portalWidget = page.locator('section.portal-widget').filter({
         has: page.getByRole('heading', { name: '通知' }),
       });
