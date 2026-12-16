@@ -335,7 +335,7 @@ export function AppShell(props: {
                 </div>
                 <div className="sb-menu-sep" />
                 <button type="button" role="menuitem" onClick={() => go(props.onOpenSecurity)}>
-                  <IconSettings size={18} />{t('shPersonalSettings')}
+                  <IconSettings size={18} />{t('f1AccountSecurity')}
                 </button>
                 {props.peopleUsable && (
                   <button type="button" role="menuitem" onClick={() => go(props.onOpenPeople)}>
@@ -397,7 +397,7 @@ export function AppShell(props: {
               () => props.onOpenApp(app.id)))
             : <div className="sb-nav-group" style={{ paddingTop: 0, fontWeight: 400 }}>{t('shNoRecentApps')}</div>}
           <div style={{ marginTop: 'auto' }}>
-            {navItem('settings', <IconSettings size={20} />, t('f1Settings'), props.onOpenSecurity)}
+            {navItem('settings', <IconSettings size={20} />, t('f1AccountSecurity'), props.onOpenSecurity)}
             <button type="button" className="sb-nav-item sb-sidebar-toggle"
               aria-label={collapsed ? t('shExpandSidebar') : t('shCollapseSidebar')}
               title={collapsed ? t('shExpandSidebar') : t('shCollapseSidebar')} onClick={toggleCollapsed}>
@@ -478,7 +478,7 @@ export function AppShell(props: {
               </button>
             )}
             <button type="button" className="sb-menu-row" onClick={() => go(props.onOpenSecurity)}>
-              <IconSettings size={20} />{t('shPersonalSettings')}
+              <IconSettings size={20} />{t('f1AccountSecurity')}
             </button>
             {profile.isAdmin && <>
               <button type="button" className="sb-menu-row" onClick={() => go(props.onOpenDirectory)}>
