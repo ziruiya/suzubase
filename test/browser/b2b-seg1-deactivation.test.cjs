@@ -36,8 +36,8 @@ test('B2B-S1-B1 directory drives disable -> pending -> exception handover -> ina
     await page.getByLabel('メールアドレス').fill(admin.email);
     await page.getByLabel('パスワード', { exact: true }).fill(admin.password);
     await button('ログイン').click();
+    await button('アカウントメニュー').click();
     await button('ユーザー・組織').click();
-
     const member = page.locator('details.panel').filter({ has: page.locator('summary', { hasText: names.leaver }) });
     const open = async () => { if (!await member.evaluate((element) => element.open)) await member.locator('summary').click(); };
     await open();
@@ -61,7 +61,7 @@ test('B2B-S1-B1 directory drives disable -> pending -> exception handover -> ina
     await row.getByRole('button', { name: '担当を引き継ぐ' }).click();
     await page.getByText('未処理の引き継ぎ例外はありません').waitFor();
 
-    await button('メンバー').click();
+    await page.locator('main').getByRole('button', { name: 'メンバー', exact: true }).click();
     await open();
     await member.locator('[data-member-status="inactive"]').waitFor();
     await member.getByRole('button', { name: '再有効化 ' + names.leaver }).click();

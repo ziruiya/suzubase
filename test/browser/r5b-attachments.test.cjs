@@ -35,7 +35,7 @@ async function signIn(page, identity) {
   await page.getByLabel('メールアドレス').fill(identity.email);
   await page.getByLabel('パスワード').fill(identity.password);
   await page.getByRole('button', { name: 'ログイン' }).click();
-  await page.getByRole('button', { name: 'ログアウト' }).waitFor();
+  await page.getByRole('button', { name: 'アカウントメニュー' }).waitFor();
 }
 
 async function upload(token, appId, name, type, body) {
@@ -76,8 +76,8 @@ test('R5B browser: attachment bodies (PDF and docx) hit in the global search UI 
     page.setDefaultTimeout(10000);
     await signIn(page, admin);
 
-    await page.getByRole('searchbox', { name: '全体検索' }).fill('BROWSERPDFTOKEN7');
-    await page.locator('.global-search-form button[type="submit"]').click();
+    await page.locator('.sb-searchbox input').fill('BROWSERPDFTOKEN7');
+    await page.locator('.sb-searchbox input').press('Enter');
     await page.getByRole('heading', { name: '全体検索' }).waitFor();
     await page.getByText('検索結果 1 件').waitFor();
     await page.locator('.search-source', { hasText: 'browser.pdf' }).first().waitFor();

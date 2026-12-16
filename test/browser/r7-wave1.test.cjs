@@ -14,7 +14,7 @@ async function signIn(page, identity) {
   await page.getByLabel('メールアドレス').fill(identity.email);
   await page.getByLabel('パスワード').fill(identity.password);
   await page.getByRole('button', { name: 'ログイン' }).click();
-  await page.getByRole('button', { name: 'ログアウト' }).waitFor();
+  await page.getByRole('button', { name: 'アカウントメニュー' }).waitFor();
 }
 
 test('R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse with subtable rows',
@@ -88,7 +88,7 @@ test('R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse wi
       await page.getByRole('heading', { name: 'レコード 2' }).waitFor();
       assert.ok(await page.getByText('Print me').count() >= 1);
       // P4/G7: list print entry renders the current list as a table.
-      await page.getByRole('button', { name: 'Wave1 Browser App' }).click();
+      await page.locator('.sb-breadcrumb').getByRole('button', { name: 'Wave1 Browser App' }).click();
       await page.getByRole('button', { name: 'レコード 1', exact: true }).waitFor();
       await page.getByRole('button', { name: '一覧を印刷' }).click();
       await page.locator('.print-table tbody tr').first().waitFor();

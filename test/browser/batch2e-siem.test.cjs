@@ -22,8 +22,8 @@ test('B2-E browser: Governance tab renders; SIEM tab manages destinations and pu
     await page.getByLabel('パスワード', { exact: true }).fill(owner.password);
     await button('ログイン').click();
 
+    await button('アカウントメニュー').click();
     await button('ユーザー・組織').click();
-
     // B2D-P3-2: the Governance tab (B2-D's web surface) gets its
     // browser smoke coverage here.
     await button('アプリガバナンス').click();

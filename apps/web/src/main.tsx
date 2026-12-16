@@ -18,6 +18,7 @@ import { AttachmentThumbs } from './thumbs';
 import { Turnstile, sampleInfo, type SampleInfo } from './turnstile';
 import { PublicFormPage } from './public-forms';
 import { SampleWatermark } from './watermark';
+import { AppShell, recordRecentApp, type ShellSurface } from './app-shell';
 import { CustomizationRuntime } from './customization-runtime';
 import { WorkflowOverviewPanel } from './workflow-overview';
 import './style.css';
@@ -227,7 +228,7 @@ export function formatAggregate(value: string | null): string {
   return formatDecimal(value);
 }
 
-function Records({ appId, initialRecord, initialSettingsTab, session, narrow, leave, refreshUnread, prefill, navigate, onFullTextSearch, onOpenMail }: { appId: string; initialRecord?: string; initialSettingsTab?: 'Notifications' | 'Automation' | 'Form'; refreshUnread: () => void; session: Session; narrow: boolean; leave: () => void; prefill?: RecordData; navigate?: (appId: string, prefill?: RecordData) => void; onFullTextSearch?: () => void; onOpenMail?: (target: MailTarget) => void }) {
+function Records({ appId, initialRecord, initialSettingsTab, session, narrow, leave, refreshUnread, prefill, navigate, onFullTextSearch, onOpenMail, onTrail }: { appId: string; initialRecord?: string; initialSettingsTab?: 'Notifications' | 'Automation' | 'Form'; refreshUnread: () => void; session: Session; narrow: boolean; leave: () => void; prefill?: RecordData; navigate?: (appId: string, prefill?: RecordData) => void; onFullTextSearch?: () => void; onOpenMail?: (target: MailTarget) => void; onTrail?: (trail: { appName?: string; tail?: string } | undefined, backToList?: () => void) => void }) {
   const { language, t } = useLanguage();
   const [rawApp, setApp] = useState<App>();
   const app = useMemo(() => rawApp && { ...rawApp, fields: rawApp.fields.map((field) => localizedField(field, language)) }, [rawApp, language]);
@@ -400,6 +401,21 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     }
   }
   useEffect(() => { if (initialRecord) void open(initialRecord); }, [initialRecord]);
+  // B1: the app shell owns the breadcrumb row (R3 §1.2/§1.5); report
+  // this surface's trail (app name + sub-screen tail) and the
+  // back-to-list action upward instead of rendering a local breadcrumb.
+  useEffect(() => {
+    if (!onTrail) return;
+    const tail = screen === 'list' ? undefined
+      : screen === 'detail' ? t('shRecord')
+      : screen === 'edit' ? t('f1Edit')
+      : screen === 'new' ? t('shRecordNew')
+      : screen === 'settings' ? t('f1Settings')
+      : screen === 'notifications' ? t('f1Notifications')
+      : undefined;
+    onTrail({ appName: app?.name, tail }, screen === 'list' ? undefined : back);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen, app?.name, form?.record.id]);
   useEffect(() => { if (prefill && !initialRecord) setScreen('new'); }, []);
 
   function back() {
@@ -506,8 +522,6 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   const customizationActive = ['list', 'detail'].includes(screen);
 
   return <div className="stack">
-    <nav aria-label={t('f1PageLocation')} className="inline breadcrumb"><button onClick={leave}>{t('f1Application')}</button>
-      {screen !== 'list' && <button onClick={back}>{app.name}</button>}</nav>
     <CustomizationRuntime
       appId={app.id}
       session={session}
@@ -852,6 +866,20 @@ function Root() {
   const [importsOpen, setImportsOpen] = useState(false);
   const [notice, setNotice] = useState(() => samlFailed ? t('w3SsoFailed') : '');
   const narrow = useNarrow();
+  // B1: record-surface trail for the shell breadcrumb, plus the
+  // recent-apps trail the sidebar reads (client-side state only).
+  const [recordTrail, setRecordTrail] = useState<{ appName?: string; tail?: string }>();
+  const recordsBackRef = useRef<(() => void) | undefined>(undefined);
+  const handleTrail = useCallback((trail: { appName?: string; tail?: string } | undefined, backFn?: () => void) => {
+    recordsBackRef.current = backFn;
+    setRecordTrail((prev) => (prev?.appName === trail?.appName && prev?.tail === trail?.tail ? prev : trail));
+  }, []);
+  useEffect(() => {
+    if (!current) { setRecordTrail(undefined); recordsBackRef.current = undefined; }
+  }, [current]);
+  useEffect(() => {
+    if (session && current?.appId) recordRecentApp(session, current.appId);
+  }, [session, current?.appId]);
   useEffect(() => {
     if (samlHandoff || samlFailed) history.replaceState(null, '', location.pathname + location.search);
   }, []);
@@ -920,42 +948,59 @@ function Root() {
       }).catch(() => setNotice(t('f1InviteAccepted')));
     }} />;
   }
+  // B1: shell navigation state. The surface mirrors the render
+  // precedence below exactly, so the shell's current-nav marker and
+  // breadcrumb always describe the page actually on screen.
+  const surface: ShellSurface = conditionSearch ? 'conditionSearch'
+    : globalSearch ? 'search'
+    : notifyAdmin ? 'notifyAdmin'
+    : portalAdmin ? 'portalAdmin'
+    : mailOpen ? 'mail'
+    : peopleOpen ? 'people'
+    : notificationOpen ? 'notifications'
+    : oauthSearch ? 'oauth'
+    : directory ? 'directory'
+    : security ? 'security'
+    : spaceId ? 'space'
+    : current ? 'app'
+    : 'home';
+  const closeOverlays = () => {
+    setNotificationOpen(false); setPeopleOpen(false); setMailOpen(false);
+    setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false);
+    setGlobalSearch(undefined); setConditionSearch(false);
+  };
+  const goHome = () => {
+    closeOverlays();
+    setCurrent(undefined); setSpaceId(undefined);
+    setPeopleTarget(undefined); setMailTarget(undefined);
+  };
   return session ? <>
     {session.profile.sampleGuest && <SampleWatermark />}
-    <header className="top"><div className="top-inner inline spread">
-      <TenantBrand tenantId={session.profile.tenantId} onHome={() => { setCurrent(undefined); setSpaceId(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); setGlobalSearch(undefined); setPeopleOpen(false); }} />
-      <form className="global-search-form" onSubmit={(event) => {
-        event.preventDefault();
-        const value = String(new FormData(event.currentTarget).get('q') ?? '').trim();
-        if (!value) return;
-        setGlobalSearch({ q: value }); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setConditionSearch(false);
-      }}><input name="q" type="search" placeholder={t('f1GlobalSearchPlaceholder')} aria-label={t('f1GlobalSearch')} />
-        <button type="submit" aria-label={t('f1SubmitSearch')}>{t('f1Search')}</button></form>
-      <button type="button" onClick={() => { setConditionSearch(true); setGlobalSearch(undefined); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>{t('f1ConditionSearch')}</button>
-      <div className="inline account">{(!current || notificationOpen || security || directory || portalAdmin || notifyAdmin || globalSearch || conditionSearch || oauthSearch) && <LanguageSwitcher />}<span>{session.profile.displayName ?? session.profile.email}</span>
-        {peopleUsable && <button type="button" aria-expanded={peopleOpen}
-          onClick={() => { setPeopleOpen(!peopleOpen); setPeopleTarget(undefined); setMailOpen(false); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>
-          {t('xcPeople')}
-        </button>}
-        {mailUsable && <button type="button" aria-expanded={mailOpen}
-          onClick={() => { setMailOpen(!mailOpen); setMailTarget(undefined); setPeopleOpen(false); setNotificationOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>
-          {t('j4Mail')}
-        </button>}
-        <button type="button" aria-label={t('f1UnreadNotifications', { count: unread.count })} aria-expanded={notificationOpen}
-          onClick={() => { setNotificationOpen(!notificationOpen); setPeopleOpen(false); setSecurity(false); setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); }}>
-          <span aria-hidden="true">🔔</span> {unread.count}
-        </button>
-        {session.profile.isAdmin && <>
-          <button onClick={() => { setDirectory(true); setSecurity(false); setNotificationOpen(false); setPortalAdmin(false); setNotifyAdmin(false); }}>{t('f1UserDirectory')}</button>
-          <button onClick={() => { setSecurity(true); setDirectory(false); setNotificationOpen(false); setPortalAdmin(false); setNotifyAdmin(false); }}>{t('f1AccountSecurity')}</button>
-          <button onClick={() => { setPortalAdmin(true); setDirectory(false); setSecurity(false); setNotificationOpen(false); setNotifyAdmin(false); }}>{t('f1Portal')}</button>
-          <button onClick={() => { setNotifyAdmin(true); setPortalAdmin(false); setDirectory(false); setSecurity(false); setNotificationOpen(false); }}>{t('f1NotificationSettings')}</button>
-        </>}
-        <button onClick={() => { setNotice(''); void logout(); }}>{t('f1Logout')}</button></div>
-    </div></header>
-    {session.profile.sampleGuest && <div className="sample-banner" role="note">
-      {t('f1SampleBanner')}</div>}
-    <main className="workspace">
+    <AppShell session={session} surface={surface} recordTrail={recordTrail}
+      onBackToList={() => recordsBackRef.current?.()}
+      unreadCount={Number.parseInt(unread.count, 10) || 0}
+      peopleUsable={peopleUsable} mailUsable={mailUsable}
+      currentSpaceId={spaceId} currentAppId={current?.appId}
+      banner={session.profile.sampleGuest ? <div className="sample-banner" role="note">{t('f1SampleBanner')}</div> : undefined}
+      onHome={goHome}
+      onOpenNotifications={() => { closeOverlays(); setNotificationOpen(true); }}
+      onOpenPeople={() => { closeOverlays(); setPeopleOpen(true); setPeopleTarget(undefined); }}
+      onOpenMail={() => { closeOverlays(); setMailOpen(true); setMailTarget(undefined); }}
+      onOpenDirectory={() => { setDirectory(true); setSecurity(false); setNotificationOpen(false); setPortalAdmin(false); setNotifyAdmin(false); }}
+      onOpenSecurity={() => { setSecurity(true); setDirectory(false); setNotificationOpen(false); setPortalAdmin(false); setNotifyAdmin(false); }}
+      onOpenPortalAdmin={() => { setPortalAdmin(true); setDirectory(false); setSecurity(false); setNotificationOpen(false); setNotifyAdmin(false); }}
+      onOpenNotifyAdmin={() => { setNotifyAdmin(true); setPortalAdmin(false); setDirectory(false); setSecurity(false); setNotificationOpen(false); }}
+      onSearch={(value) => {
+        setGlobalSearch({ q: value }); setNotificationOpen(false); setSecurity(false); setDirectory(false);
+        setPortalAdmin(false); setConditionSearch(false); setPeopleOpen(false); setMailOpen(false); setNotifyAdmin(false);
+      }}
+      onOpenConditionSearch={() => {
+        setConditionSearch(true); setGlobalSearch(undefined); setNotificationOpen(false); setSecurity(false);
+        setDirectory(false); setPortalAdmin(false); setNotifyAdmin(false); setPeopleOpen(false); setMailOpen(false);
+      }}
+      onOpenSpace={(id) => { closeOverlays(); setCurrent(undefined); setSpaceId(id); }}
+      onOpenApp={(appId) => { closeOverlays(); setSpaceId(undefined); setCurrent({ appId }); }}
+      onLogout={() => { setNotice(''); void logout(); }}>
       {conditionSearch ? <ConditionSearchPage session={session}
         back={() => setConditionSearch(false)}
         onOpen={(appId, recordId) => { setConditionSearch(false); setSpaceId(undefined); setCurrent({ appId, recordId }); }} />
@@ -985,6 +1030,7 @@ function Root() {
       }} /> : spaceId ? <SpacePage session={session} spaceId={spaceId} back={() => setSpaceId(undefined)}
           openApp={(appId) => { setSpaceId(undefined); setCurrent({ appId }); }} />
         : current ? <Records key={current.appId + (current.recordId ?? '') + (current.settingsTab ?? '')} appId={current.appId} initialRecord={current.recordId} initialSettingsTab={current.settingsTab} refreshUnread={unread.reload} session={session} narrow={narrow} leave={() => setCurrent(undefined)}
+          onTrail={handleTrail}
           prefill={current.prefill} navigate={(appId, prefill) => setCurrent({ appId, prefill })}
           onOpenMail={(target) => { setMailTarget(target); setMailOpen(true); setCurrent(undefined); }}
           onFullTextSearch={() => setGlobalSearch({ q: '', appId: current.appId })} />
@@ -998,7 +1044,7 @@ function Root() {
               {importsOpen && <ImportWizard session={session} />}
             </section>}
           </div>}
-    </main>
+    </AppShell>
   </> : sample?.enabled && !adminLogin
     ? <SampleLanding info={sample} onAdmin={() => setAdminLogin(true)}
       onLogin={(value) => { setSession(value); setNotice(''); }} />

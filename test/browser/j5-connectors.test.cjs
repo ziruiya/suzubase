@@ -22,9 +22,10 @@ test('J5 browser: connectors tab creates a connection and starts authorization',
     await page.getByLabel('メールアドレス').fill(owner.email);
     await page.getByLabel('パスワード', { exact: true }).fill(owner.password);
     await page.getByRole('button', { name: 'ログイン', exact: true }).click();
-    await page.getByText('ログアウト', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'アカウントメニュー' }).waitFor();
 
     // Enable the gate first (factory state is deferred).
+    await page.getByRole('button', { name: 'アカウントメニュー' }).click();
     await page.getByRole('button', { name: 'ユーザー・組織', exact: true }).click();
     await page.getByRole('button', { name: '機能ゲート', exact: true }).click();
     await page.getByText('j5-connectors', { exact: true }).waitFor();

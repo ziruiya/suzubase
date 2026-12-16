@@ -89,7 +89,7 @@ test('G1-13 Chromium viewports, field ACL, date controls, upload retry and draft
           const path = '/apps/' + app.id;
           await backend(page, token, path + '/fields', 'POST', { name: 'Later', code: 'later', type: 'text' });
           await backend(page, token, path + '/publish', 'POST');
-          await page.getByRole('button', { name: 'アプリ', exact: true }).click();
+          await page.locator('.sb-breadcrumb').getByRole('button', { name: 'ホーム', exact: true }).click();
           await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
           await page.getByRole('button', { name: 'レコード 1', exact: true }).click();
           await page.getByRole('button', { name: '編集', exact: true }).click();

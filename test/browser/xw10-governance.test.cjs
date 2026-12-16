@@ -20,7 +20,7 @@ async function signIn(page, account) {
   await page.getByLabel('メールアドレス').fill(account.email);
   await page.getByLabel('パスワード', { exact: true }).fill(account.password);
   await page.getByRole('button', { name: 'ログイン', exact: true }).click();
-  await page.getByRole('button', { name: 'ログアウト' }).waitFor();
+  await page.getByRole('button', { name: 'アカウントメニュー' }).waitFor();
 }
 
 async function enableGovernance(token, tenantAdmin, reviewer, approver) {
@@ -50,6 +50,7 @@ test('XW10 browser: governance surfaces follow the role matrix', async () => {
     // Tenant administrator: the console shows the settings form.
     const adminPage = await browser.newPage();
     await signIn(adminPage, admin);
+    await adminPage.getByRole('button', { name: 'アカウントメニュー' }).click();
     await adminPage.getByRole('button', { name: 'ユーザー・組織' }).click();
     await adminPage.getByRole('button', { name: 'カスタマイズ管理', exact: true }).click();
     await adminPage.getByLabel('カスタマイズ管理を有効化').waitFor();
@@ -85,7 +86,7 @@ test('XW10 browser: governance surfaces follow the role matrix', async () => {
         );
       }
       await memberPage.getByRole('button', { name: 'アプリ一覧に戻る' }).click();
-      await memberPage.getByRole('button', { name: 'ログアウト' }).waitFor();
+      await memberPage.getByRole('button', { name: 'アカウントメニュー' }).waitFor();
     }
     const card = memberPage.locator('.app-card', { hasText: app.name });
     if (await card.count()) {
@@ -110,6 +111,7 @@ test('XW10 browser: gate deferred shows the not-available note', async () => {
   try {
     const page = await browser.newPage();
     await signIn(page, admin);
+    await page.getByRole('button', { name: 'アカウントメニュー' }).click();
     await page.getByRole('button', { name: 'ユーザー・組織' }).click();
     await page.getByRole('button', { name: 'カスタマイズ管理', exact: true }).click();
     await page.getByText('カスタマイズ管理は現在利用できません').waitFor();

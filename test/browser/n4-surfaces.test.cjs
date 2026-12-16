@@ -18,7 +18,7 @@ async function signIn(page, identity) {
   await page.getByLabel('メールアドレス').fill(identity.email);
   await page.getByLabel('パスワード', { exact: true }).fill(identity.password);
   await page.getByRole('button', { name: 'ログイン', exact: true }).click();
-  await page.getByText('ログアウト', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'アカウントメニュー' }).waitFor();
 }
 
 test('N4 browser: locale time format, search-exclusion toggles, feature gates', async () => {
@@ -64,6 +64,7 @@ test('N4 browser: locale time format, search-exclusion toggles, feature gates', 
     await page.getByRole('button', { name: '戻る', exact: true }).first().click();
 
     // --- N1-17: Directory feature-gates tab ---
+    await page.getByRole('button', { name: 'アカウントメニュー' }).click();
     await page.getByRole('button', { name: 'ユーザー・組織', exact: true }).click();
     await page.getByRole('button', { name: '機能ゲート', exact: true }).click();
     await page.getByText('xw5-external-apps', { exact: true }).waitFor();
@@ -101,10 +102,10 @@ test('N4 browser: locale time format, search-exclusion toggles, feature gates', 
     assert.equal(await page.getByLabel('全体検索の対象外にする', { exact: true }).isChecked(), true,
       'the app search-exclusion toggle persists');
     await page.getByRole('button', { name: 'レコード一覧に戻る', exact: true }).click();
-    await page.getByRole('button', { name: 'アプリ', exact: true }).click();
+    await page.locator('.sb-topbar .sb-brandbtn').click();
 
     // --- N1-20: space settings toggle ---
-    await page.getByRole('button', { name: /N4 Space/ }).click();
+    await page.locator('.sb-sidebar').getByRole('button', { name: /N4 Space/ }).click();
     await page.getByRole('heading', { name: 'スペース設定' }).waitFor();
     const spaceForm = page.locator('form').filter({ hasText: '全体検索の対象外にする' });
     await spaceForm.getByLabel('全体検索の対象外にする', { exact: true }).check();
@@ -112,10 +113,10 @@ test('N4 browser: locale time format, search-exclusion toggles, feature gates', 
     await page.getByText('スペース設定を保存しました。', { exact: true }).waitFor();
     // Read back by returning home and re-entering the space.
     await page.goto(origin + '/');
-    await page.getByText('ログアウト', { exact: true }).waitFor({ timeout: 4000 }).catch(async () => {
+    await page.getByRole('button', { name: 'アカウントメニュー' }).waitFor({ timeout: 4000 }).catch(async () => {
       await signIn(page, owner);
     });
-    await page.getByRole('button', { name: /N4 Space/ }).click();
+    await page.locator('.sb-sidebar').getByRole('button', { name: /N4 Space/ }).click();
     await page.getByRole('heading', { name: 'スペース設定' }).waitFor();
     assert.equal(await page.getByLabel('全体検索の対象外にする', { exact: true }).isChecked(), true,
       'the space search-exclusion toggle persists');

@@ -19,6 +19,7 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await page.getByLabel('パスワード', { exact: true }).fill(owner.password);
     await button('ログイン').click();
 
+    await button('アカウントメニュー').click();
     await button('ユーザー・組織').click();
     await button('組織').click();
     await page.getByLabel('新しい組織').fill('Tokyo');
@@ -111,7 +112,7 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     assert.equal(await formatted.innerText(), 'Formatted note');
     await page.locator('.record-values').getByText('Tokyo', { exact: true }).waitFor();
     await page.locator('.record-values').getByText('Sales Japan', { exact: true }).waitFor();
-    await button('Orders').click();
+    await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
     await button('設定').click();
     await button('権限').click();
     await button('アプリの権限ルールを追加').click();

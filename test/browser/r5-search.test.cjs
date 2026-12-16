@@ -12,7 +12,7 @@ async function signIn(page, identity) {
   await page.getByLabel('メールアドレス').fill(identity.email);
   await page.getByLabel('パスワード').fill(identity.password);
   await page.getByRole('button', { name: 'ログイン' }).click();
-  await page.getByRole('button', { name: 'ログアウト' }).waitFor();
+  await page.getByRole('button', { name: 'アカウントメニュー' }).waitFor();
 }
 
 test('R5 search UI: header search, highlight, open record, in-app full-text search', async () => {
@@ -40,8 +40,8 @@ test('R5 search UI: header search, highlight, open record, in-app full-text sear
     await signIn(page, admin);
 
     // Header global search: type, submit, see the hit with a <mark> highlight.
-    await page.getByRole('searchbox', { name: '全体検索' }).fill('ブラウザ検索');
-    await page.locator('.global-search-form button[type="submit"]').click();
+    await page.locator('.sb-searchbox input').fill('ブラウザ検索');
+    await page.locator('.sb-searchbox input').press('Enter');
     await page.getByRole('heading', { name: '全体検索' }).waitFor();
     await page.getByText('検索結果 1 件').waitFor();
     await page.locator('.search-result-app', { hasText: 'Search Browser App' }).waitFor();
@@ -54,7 +54,7 @@ test('R5 search UI: header search, highlight, open record, in-app full-text sear
     await page.getByText('ブラウザ検索対象レコード').first().waitFor();
 
     // Back home, open the app, then use the in-app full-text search entry.
-    await page.getByRole('button', { name: 'アプリ', exact: true }).click();
+    await page.locator('.sb-topbar .sb-brandbtn').click();
     await page.getByRole('button', { name: 'Search Browser App' }).and(page.locator('.app-card')).click();
     await page.getByRole('button', { name: 'このアプリ内を全文検索' }).click();
     await page.getByRole('heading', { name: '全体検索' }).waitFor();

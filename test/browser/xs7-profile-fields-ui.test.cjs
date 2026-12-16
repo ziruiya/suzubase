@@ -42,6 +42,7 @@ test('XS7-UI profile fields: admin panel, owner view/edit, peer privacy, non-adm
     const contextA = await browser.newContext();
     const pageA = await contextA.newPage();
     await loginUi(pageA, admin);
+    await pageA.getByRole('button', { name: 'アカウントメニュー' }).click();
     await pageA.getByRole('button', { name: 'ユーザー・組織' }).click();
     await pageA.getByRole('button', { name: 'プロフィール項目' }).click();
     await pageA.getByText('Ui Hobby (ui_hobby)').waitFor({ timeout: 15000 });
@@ -58,7 +59,7 @@ test('XS7-UI profile fields: admin panel, owner view/edit, peer privacy, non-adm
     const contextB = await browser.newContext();
     const pageB = await contextB.newPage();
     await loginUi(pageB, memberB);
-    await pageB.getByRole('button', { name: 'ピープル' }).click();
+    await pageB.getByRole('button', { name: 'メンバー' }).click();
     const fieldsPanel = pageB.locator('div.panel', { hasText: 'カスタムプロフィール項目' });
     const hobbyRow = fieldsPanel.locator('div.inline', { hasText: 'Ui Hobby' });
     await hobbyRow.waitFor({ timeout: 15000 });
@@ -82,7 +83,7 @@ test('XS7-UI profile fields: admin panel, owner view/edit, peer privacy, non-adm
     await loginUi(pageC, memberC);
     assert.equal(await pageC.getByRole('button', { name: 'ユーザー・組織' }).count(), 0,
       'non-administrator must not see the Directory entry');
-    await pageC.getByRole('button', { name: 'ピープル' }).click();
+    await pageC.getByRole('button', { name: 'メンバー' }).click();
     await pageC.getByRole('button', { name: /Xs7 Bee/ }).click();
     const peerPanel = pageC.locator('div.panel', { hasText: 'カスタムプロフィール項目' });
     await peerPanel.getByText('camera').waitFor({ timeout: 15000 });

@@ -238,6 +238,11 @@ legend { font-weight: 600; padding: 0 .4rem; }
 .print-table th { background: #eef3f7; }
 @media print {
   .no-print, header.top, .sample-banner, .breadcrumb { display: none !important; }
+  /* B1: the app shell chrome never prints, and its 100dvh scroll
+     frame must open up so the printed page is not clipped. */
+  .sb-topbar, .sb-sidebar, .sb-app-mobiletop, .sb-app-bottombar, .sb-breadcrumb-row, .sb-drawer { display: none !important; }
+  .sb-app { height: auto !important; }
+  .sb-app-scroll { overflow: visible !important; }
   body { background: #fff; }
   .print-page { color: #000; }
   .print-page button { display: none !important; }

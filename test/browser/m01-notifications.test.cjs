@@ -13,7 +13,7 @@ async function signIn(page, identity) {
   await page.getByLabel('メールアドレス').fill(identity.email);
   await page.getByLabel('パスワード').fill(identity.password);
   await page.getByRole('button', { name: 'ログイン' }).click();
-  await page.getByRole('button', { name: 'ログアウト' }).waitFor();
+  await page.getByRole('button', { name: 'アカウントメニュー' }).waitFor();
 }
 
 async function waitForDesktopCount(page, expected, timeoutMs = 15000) {
@@ -169,7 +169,9 @@ test('M-01 regression: sourceType gates notice localization consistently across 
       assert.equal(await center.getByText('デプロイのバックアップに失敗しました').count(), 1);
       assert.equal(await center.getByText('Deployment backup failed', { exact: true }).count(), 1);
 
+      await page.getByRole('button', { name: 'アカウントメニュー' }).click();
       await page.getByLabel('言語').selectOption('zh');
+      await page.keyboard.press('Escape');
       await center.getByText('部署备份失败', { exact: true }).waitFor();
       const centerZhText = await center.innerText();
       assert.ok(centerZhText.includes('备份操作失败。请检查部署日志和本地告警以进行诊断。'));
@@ -177,10 +179,12 @@ test('M-01 regression: sourceType gates notice localization consistently across 
       assert.ok(centerZhText.includes('Record notification'));
       assert.ok(centerZhText.includes('Deployment backup failed'));
       assert.ok(centerZhText.includes('User custom title for same-body check'));
+      await page.getByRole('button', { name: '账户菜单' }).click();
       await page.getByLabel('语言').selectOption('ja');
+      await page.keyboard.press('Escape');
 
       // Toggle notification center closed to remount the Home Portal and verify the Portal notifications widget.
-      await page.getByRole('button', { name: /通知、未読5件/ }).click();
+      await page.locator('.sb-topbar .sb-brandbtn').click();
       const portalWidget = page.locator('section.portal-widget').filter({
         has: page.getByRole('heading', { name: '通知' }),
       });

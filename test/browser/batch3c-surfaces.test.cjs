@@ -16,7 +16,7 @@ async function login(page, identity) {
   await page.getByLabel('メールアドレス').fill(identity.email);
   await page.getByLabel('パスワード', { exact: true }).fill(identity.password);
   await page.getByRole('button', { name: 'ログイン', exact: true }).click();
-  await page.getByText('ログアウト', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'アカウントメニュー' }).waitFor();
 }
 
 test('B3C browser: performance tab, display-targets panel and Todo badge render', async () => {
@@ -50,6 +50,7 @@ test('B3C browser: performance tab, display-targets panel and Todo badge render'
     await page.getByText('ToDo', { exact: true }).first().waitFor();
 
     // Directory > Performance renders the X-W3 surface.
+    await page.getByRole('button', { name: 'アカウントメニュー' }).click();
     await page.getByRole('button', { name: 'ユーザー・組織', exact: true }).click();
     await page.getByRole('button', { name: '性能', exact: true }).click();
     await page.getByText('API リクエストの応答時間と負荷の状況です', { exact: false }).waitFor();
@@ -57,6 +58,7 @@ test('B3C browser: performance tab, display-targets panel and Todo badge render'
     await page.getByText('応答時間の分布', { exact: true }).waitFor();
 
     // Portal manager: the display-targets panel lists the seeded items.
+    await page.getByRole('button', { name: 'アカウントメニュー' }).click();
     await page.getByRole('button', { name: 'ポータル', exact: true }).click();
     await page.getByText('表示対象', { exact: true }).first().waitFor();
     await page.getByText('B3C お知らせ', { exact: true }).waitFor();

@@ -39,7 +39,7 @@ test('R3 spaces UI: portal lists spaces, space page shows topics/apps, non-membe
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10000);
     await signIn(page, owner);
-    await page.getByRole('button', { name: /Browser Den/ }).click();
+    await page.locator('main').getByRole('button', { name: /Browser Den/ }).click();
     await page.getByRole('heading', { name: 'Browser Den' }).waitFor();
     await page.getByRole('button', { name: 'Den App' }).waitFor();
     // Post to the default topic through the rich text editor.
@@ -61,7 +61,7 @@ test('R3 spaces UI: portal lists spaces, space page shows topics/apps, non-membe
       'non-member never sees the members-only space card');
     const bodyText = await page2.locator('body').innerText();
     assert.ok(!bodyText.includes('Den App'), 'non-member never sees the hidden app name');
-    await page2.getByRole('button', { name: /Browser Plaza/ }).click();
+    await page2.locator('main').getByRole('button', { name: /Browser Plaza/ }).click();
     await page2.getByRole('heading', { name: 'Browser Plaza' }).waitFor();
   } finally {
     await browser.close();

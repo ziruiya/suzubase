@@ -57,9 +57,10 @@ test('X-W5 browser: external apps tab end-to-end', async () => {
     await page.getByLabel('メールアドレス').fill(owner.email);
     await page.getByLabel('パスワード', { exact: true }).fill(owner.password);
     await page.getByRole('button', { name: 'ログイン', exact: true }).click();
-    await page.getByText('ログアウト', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'アカウントメニュー' }).waitFor();
 
     // Enable the feature gate first (factory state is deferred).
+    await page.getByRole('button', { name: 'アカウントメニュー' }).click();
     await page.getByRole('button', { name: 'ユーザー・組織', exact: true }).click();
     await page.getByRole('button', { name: '機能ゲート', exact: true }).click();
     await page.getByText('xw5-external-apps', { exact: true }).waitFor();
