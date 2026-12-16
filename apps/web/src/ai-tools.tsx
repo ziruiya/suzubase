@@ -373,6 +373,7 @@ export function ThreadSummaryBox({ session, spaceId, topicId }: {
             json('POST', { spaceId, topicId }));
           setView(value);
         })}>{t('b3bSummarize')}</button></div>
+      <p className="muted">{t('spSummaryNote')}</p>
       {error && <p role="alert" className="error">{error}</p>}
     </section>
   );

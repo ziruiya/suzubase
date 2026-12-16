@@ -4,6 +4,8 @@ import { formatMemberTimestamp, api, appPath, download, json, message, response,
 import { PostBody, type TopicEmbed } from './portal';
 import { ThreadSummaryBox } from './ai-tools';
 import { RichTextEditor, RichTextValue } from './rich-text';
+import { AppIcon, Avatar, Button, EmptyState, Field, FileUpload, IconButton, Modal, Textarea, TextInput } from './design-system/components';
+import { IconSettings } from './design-system/icons';
 
 export interface SpaceRow {
   id: string;
@@ -114,6 +116,9 @@ function useCoverUrl(spaceId: string, coverRef: string | null, token: string) {
 
 function SpaceBanner({ spaceId, coverRef, token, height }: { spaceId: string; coverRef: string | null; token: string; height?: number }) {
   const coverUrl = useCoverUrl(spaceId, coverRef, token);
+  /* R3 §2.3 (M-31): no cover configured -> no banner area at all,
+     not even a placeholder band. */
+  if (!coverRef) return null;
   const preset = coverRef?.startsWith('preset:') ? coverRef.slice(7) : null;
   const style = coverUrl
     ? { backgroundImage: 'url(' + coverUrl + ')', backgroundSize: 'cover', backgroundPosition: 'center', height: height ?? 64 }
@@ -136,7 +141,9 @@ interface SpaceTemplateBuild {
   resetSettings: string[];
 }
 
-function SpaceTemplatesPanel({ token, openSpace }: { token: string; openSpace: (id: string) => void }) {
+function SpaceTemplatesPanel({ token, openSpace, canCreate = true }: {
+  token: string; openSpace: (id: string) => void; canCreate?: boolean;
+}) {
   const { t } = useLanguage();
   const [templates, setTemplates] = useState<SpaceTemplateSummary[]>([]);
   const [notice, setNotice] = useState('');
@@ -170,10 +177,10 @@ function SpaceTemplatesPanel({ token, openSpace }: { token: string; openSpace: (
     {templates.map((template) => <div className="panel stack" key={template.id}>
       <div className="inline spread"><strong>{template.name}</strong>
         <small className="muted">{t('f1TemplateSummaryMeta', { count: template.appCount, space: template.space.name })}</small></div>
-      <form className="inline" onSubmit={(event) => void createSpace(event, template)}>
+      {canCreate && <form className="inline" onSubmit={(event) => void createSpace(event, template)}>
         <label>{t('f1NewSpaceName')} <input name="name" required maxLength={120} /></label>
         <button className="primary">{t('f1CreateSpace')}</button>
-      </form>
+      </form>}
       <div className="inline">
         <button type="button" onClick={() => void (async () => {
           const name = window.prompt(t('f1RenameTemplatePrompt'), template.name);
@@ -201,6 +208,9 @@ export function SpacesSection({ session, openSpace }: { session: Session; openSp
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const { token } = session;
+  /* Same B3 residual gate as the portal space list: guests and the
+     sample guest never see a space-creation entry (server denies). */
+  const canCreateSpace = !session.profile.guest && !session.profile.sampleGuest;
   useEffect(() => {
     void api<SpaceSummary[]>('/spaces', token).then(setSpaces).catch((error) => setError(message(error)));
   }, []);
@@ -219,9 +229,9 @@ export function SpacesSection({ session, openSpace }: { session: Session; openSp
   }
   return <section aria-label={t('f1Space')} className="stack">
     <div className="inline spread"><h2>{t('f1Space')}</h2>
-      <button type="button" className="primary" onClick={() => setCreating(!creating)}>{t(creating ? 'f1Cancel' : 'f1NewSpace')}</button></div>
+      {canCreateSpace && <button type="button" className="primary" onClick={() => setCreating(!creating)}>{t(creating ? 'f1Cancel' : 'f1NewSpace')}</button>}</div>
     {error && <p className="error" role="alert">{error}</p>}
-    {creating && <form className="panel stack" onSubmit={(event) => void create(event)}>
+    {creating && canCreateSpace && <form className="panel stack" onSubmit={(event) => void create(event)}>
       <label>{t('f1Name')}<input name="name" required maxLength={120} /></label>
       <label>{t('f1Visibility')}<select name="visibility" defaultValue="public">
         <option value="public">{t('f1PublicSpace')}</option>
@@ -236,7 +246,7 @@ export function SpacesSection({ session, openSpace }: { session: Session; openSp
           <small>{t('f1SpaceSummaryMeta', { visibility: t(space.visibility === 'members-only' ? 'f1MembersOnly' : 'f1Public'), apps: space.appCount, members: space.memberSubjects })}</small></span>
       </button>))}</div>
     {!spaces.length && !error && <p className="muted">{t('f1NoJoinableSpacesWithApps')}</p>}
-    <SpaceTemplatesPanel token={token} openSpace={openSpace} />
+    <SpaceTemplatesPanel token={token} openSpace={openSpace} canCreate={canCreateSpace} />
   </section>;
 }
 
@@ -510,10 +520,352 @@ function EmbedPicker({ token, apps, onAdd }: {
   </div>;
 }
 
-export function SpacePage({ session, spaceId, back, openApp }: {
-  session: Session; spaceId: string; back: () => void; openApp: (id: string) => void;
+/* ---------- B3: app creation wizard (R3 §2.4, M-34).
+   Step 1 asks only for the name; the app code is generated up front
+   (the create API requires one and has no server-side generator, so
+   the R3 fallback applies: a safe candidate value the user may
+   override in step 2's advanced section, with conflict retries). */
+function generateAppCode(): string {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const bytes = new Uint8Array(10);
+  crypto.getRandomValues(bytes);
+  return 'app-' + Array.from(bytes).map((byte) => alphabet[byte % alphabet.length]).join('');
+}
+
+function CreateAppWizard({ token, spaceId, onCancel, onDesign, onDone }: {
+  token: string; spaceId: string;
+  onCancel: () => void;
+  onDesign: (appId: string) => void;
+  onDone: () => void;
 }) {
-  const { language, t } = useLanguage();
+  const { t } = useLanguage();
+  const [step, setStep] = useState(1);
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [code, setCode] = useState(generateAppCode);
+  const [codeEdited, setCodeEdited] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [created, setCreated] = useState<AppSummary>();
+  async function create() {
+    setBusy(true);
+    setError('');
+    let candidate = code;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      try {
+        const app = await api<AppSummary>('/apps', token, json('POST', {
+          name: name.trim(), code: candidate, spaceId,
+        }));
+        if (description.trim()) {
+          await api(appPath(app.id) + '/settings', token, json('PATCH', {
+            description: description.trim(),
+          })).catch(() => undefined);
+        }
+        setCreated(app);
+        setStep(3);
+        setBusy(false);
+        return;
+      } catch (reason) {
+        const text = message(reason);
+        if (!codeEdited && attempt < 3) {
+          candidate = generateAppCode();
+          setCode(candidate);
+          continue;
+        }
+        setError(codeEdited && /code|unique|exist|duplicate/i.test(text)
+          ? t('spWizCodeTaken') : text || t('spWizCreateFailed'));
+        setBusy(false);
+        return;
+      }
+    }
+  }
+  return <div className="stack sb-space">
+    <div className="sb-space-title"><h1>{t('spWizTitle')}</h1></div>
+    <p className="muted" aria-label={t('spWizTitle')}>
+      {[t('spWizStepName'), t('spWizStepDetail'), t('spWizStepDone')].map((label, index) =>
+        <span key={label}>{index > 0 ? ' › ' : ''}{step === index + 1 ? <strong>{label}</strong> : label}</span>)}
+    </p>
+    {error && <p className="error" role="alert">{error}</p>}
+    {step === 1 && <div className="stack">
+      <Field label={t('f1NewAppName')} required>
+        <TextInput value={name} onChange={(event) => setName(event.target.value)}
+          maxLength={120} autoFocus />
+      </Field>
+      <div className="inline">
+        <Button disabled={!name.trim()} onClick={() => setStep(2)}>{t('spWizNext')}</Button>
+        <Button variant="text" onClick={onCancel}>{t('f1Cancel')}</Button>
+      </div>
+    </div>}
+    {step === 2 && <div className="stack">
+      <Field label={t('spWizDescLabel')}>
+        <Textarea value={description} onChange={(event) => setDescription(event.target.value)}
+          maxLength={4000} rows={3} />
+      </Field>
+      <div>
+        <button type="button" className="sb-textlink" aria-expanded={advancedOpen}
+          onClick={() => setAdvancedOpen(!advancedOpen)}>{t('spWizAdvanced')}</button>
+        {advancedOpen && <div className="stack" style={{ marginTop: 8 }}>
+          <Field label={t('spWizCodeLabel')} help={t('spWizCodeHelp')}>
+            <TextInput value={code} onChange={(event) => { setCode(event.target.value); setCodeEdited(true); }}
+              pattern="[a-z][a-z0-9_\-]{0,63}" />
+          </Field>
+        </div>}
+      </div>
+      <div className="inline">
+        <Button disabled={busy} onClick={() => void create()}>{t('spWizCreate')}</Button>
+        <Button variant="text" disabled={busy} onClick={() => setStep(1)}>{t('spWizBack')}</Button>
+      </div>
+    </div>}
+    {step === 3 && created && <div className="stack">
+      <p role="status"><strong>{t('spWizDoneTitle')}</strong>：{created.name}</p>
+      <div className="inline">
+        <Button onClick={() => onDesign(created.id)}>{t('spWizDesign')}</Button>
+        <Button variant="secondary" onClick={onDone}>{t('spWizToSpace')}</Button>
+      </div>
+    </div>}
+  </div>;
+}
+
+/* ---------- B3: space settings as their own surface (R3 §2.4).
+   Six sections behind a sub-navigation; every former sidebar/settings
+   control from the old mixed space page has its section here (the
+   D-09 migration matrix in REDESIGN-DESIGN §2.4 is the checklist). */
+type SpaceSettingsSection = 'basic' | 'members' | 'guests' | 'apps' | 'template' | 'danger';
+
+function SpaceSettingsPage({ session, detail, directory, myApps, allSpaces, run, backToSpace, leaveSpace, onCreateApp }: {
+  session: Session; detail: SpaceDetail; directory?: DirectoryData;
+  myApps: (AppSummary & { spaceId?: string | null })[]; allSpaces: SpaceSummary[];
+  run: (action: () => Promise<void>, ok?: string) => Promise<void>;
+  backToSpace: () => void; leaveSpace: () => void; onCreateApp: () => void;
+}) {
+  const { t } = useLanguage();
+  const { token } = session;
+  const { space, access } = detail;
+  const [section, setSection] = useState<SpaceSettingsSection>('basic');
+  const [lockMembership, setLockMembership] = useState(space.lockMembership);
+  const [onlyAdmins, setOnlyAdmins] = useState(space.onlyAdminsCreateApps);
+  const [moveInAppId, setMoveInAppId] = useState('');
+  const [moveOutAppId, setMoveOutAppId] = useState('');
+  const [moveOutTarget, setMoveOutTarget] = useState('');
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteName, setDeleteName] = useState('');
+  if (!access.canManageMetadata) {
+    return <div className="stack sb-space">
+      <EmptyState kind="no-permission" title={t('spNoPermissionTitle')} />
+      <div><Button variant="secondary" onClick={backToSpace}>{t('spBackToSpace')}</Button></div>
+    </div>;
+  }
+  async function uploadCover(file: File) {
+    const dataBase64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    await api('/spaces/' + space.id + '/cover', token, json('POST', { contentType: file.type, dataBase64 }));
+  }
+  const sections: { id: SpaceSettingsSection; label: string }[] = [
+    { id: 'basic', label: t('spSectionBasic') },
+    { id: 'members', label: t('spSectionMembers') },
+    { id: 'guests', label: t('spSectionGuests') },
+    { id: 'apps', label: t('spSectionApps') },
+    { id: 'template', label: t('spSectionTemplate') },
+    { id: 'danger', label: t('spSectionDanger') },
+  ];
+  return <div className="stack sb-space">
+    <div className="sb-space-title">
+      <h1>{t('spSettings')}</h1>
+      <span className="sb-pubspacer" />
+      <Button variant="text" onClick={backToSpace}>{t('spBackToSpace')}</Button>
+    </div>
+    <div className="sb-settings-layout">
+      <nav className="sb-settings-nav" aria-label={t('spSettings')}>
+        {sections.map((item) => <button type="button" key={item.id}
+          className="sb-settings-navitem" aria-current={section === item.id ? 'page' : undefined}
+          onClick={() => setSection(item.id)}>{item.label}</button>)}
+      </nav>
+      <div className="sb-settings-main">
+        {section === 'basic' && <section className="stack" aria-label={t('spSectionBasic')}>
+          <form className="stack" onSubmit={(event) => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            void run(async () => {
+              const coverRef = data.get('coverRef');
+              await api('/spaces/' + space.id, token, json('PATCH', {
+                name: data.get('name'), visibility: data.get('visibility'),
+                category: String(data.get('category') ?? '').trim() || null,
+                portalMultiTopic: data.has('multiTopic'),
+                searchExcluded: data.has('searchExcluded'),
+                ...(coverRef === 'upload' ? {} : { coverRef: coverRef === '' ? null : coverRef }),
+              }));
+            }, t('f1SpaceSettingsSaved'));
+          }}>
+            <label>{t('f1Name')}<input name="name" defaultValue={space.name} required maxLength={120} /></label>
+            <label>{t('b3cCategory')}<input name="category" defaultValue={space.category ?? ''} maxLength={60} /></label>
+            <fieldset className="stack">
+              <legend>{t('f1Visibility')}</legend>
+              <label className="option"><input type="radio" name="visibility" value="public"
+                defaultChecked={space.visibility === 'public'} /> {t('f1Public')}</label>
+              <label className="option"><input type="radio" name="visibility" value="members-only"
+                defaultChecked={space.visibility === 'members-only'} /> {t('f1MembersOnly')}</label>
+              <p className="muted">{t('spVisibilityHelp')}</p>
+            </fieldset>
+            <label className="option"><input type="checkbox" name="multiTopic" defaultChecked={space.portalMultiTopic} /> {t('f1MultipleTopics')}</label>
+            <label className="option"><input type="checkbox" name="searchExcluded" defaultChecked={space.searchExcluded} /> {t('n4SearchExcluded')}</label>
+            <label>{t('spCoverPreset')}<select name="coverRef" defaultValue={space.coverRef ?? ''}>
+              <option value="">{t('f1None')}</option>
+              {Object.keys(PRESET_COLORS).map((preset) => <option key={preset} value={'preset:' + preset}>{preset}</option>)}
+              {space.coverRef === 'upload' && <option value="upload">{t('f1CurrentCoverImage')}</option>}
+            </select></label>
+            <div><button className="primary">{t('f1SaveSettings')}</button></div>
+          </form>
+          <div className="stack">
+            <span>{t('f1CoverImage')}</span>
+            <FileUpload buttonLabel={t('spFileSelect')} files={[]} multiple={false}
+              acceptTypes="image/png,image/jpeg,image/webp"
+              onSelectFiles={(files) => { const file = files[0]; if (file) void run(async () => { await uploadCover(file); }, t('f1CoverUpdated')); }} />
+            <small className="muted">{t('f1UploadCoverImage')}</small>
+          </div>
+        </section>}
+        {section === 'members' && <section className="stack" aria-label={t('spSectionMembers')}>
+          <table className="sb-settings-table">
+            <tbody>{detail.members.map((member) => <tr key={member.id}>
+              <td>{member.label} <small className="muted">{member.subjectKind === 'user' ? '' : t(member.subjectKind === 'organization' ? 'f1Organization' : 'f1Group')}{member.role === 'admin' ? t('f1RoleAdminTag') : ''}{member.includeDescendants ? t('f1IncludeSuborgsTag') : ''}</small></td>
+              <td>{access.isSpaceAdmin && <button type="button" onClick={() => void run(async () => {
+                await api('/spaces/' + space.id + '/members/' + member.subjectKind + '/' + member.subjectId, token, json('DELETE'));
+              })}>{t('f1Delete')}</button>}</td>
+            </tr>)}</tbody>
+          </table>
+          {!detail.members.length && <p className="muted">{t('spNoMembers')}</p>}
+          {access.isSpaceAdmin && directory && <AddMemberForm directory={directory} onAdd={async (body) => {
+            await run(async () => {
+              await api('/spaces/' + space.id + '/members', token, json('POST', body));
+            }, t('f1MemberAddedNotice'));
+          }} />}
+          <form className="stack" onSubmit={(event) => {
+            event.preventDefault();
+            void run(async () => {
+              await api('/spaces/' + space.id, token, json('PATCH', { lockMembership }));
+            }, t('f1SpaceSettingsSaved'));
+          }}>
+            <label className="option"><input type="checkbox" checked={lockMembership}
+              onChange={(event) => setLockMembership(event.target.checked)} /> {t('f1LockMembers')}</label>
+            <div><button>{t('f1SaveSettings')}</button></div>
+          </form>
+        </section>}
+        {section === 'guests' && <section className="stack" aria-label={t('spSectionGuests')}>
+          <p className="muted">{t('spGuestRules')}</p>
+          <GuestsPanel spaceId={space.id} token={token} run={run} />
+        </section>}
+        {section === 'apps' && <section className="stack" aria-label={t('spSectionApps')}>
+          <div><Button variant="secondary" onClick={onCreateApp}>{t('spCreateApp')}</Button></div>
+          <ul className="plain stack">{detail.apps.map((app) => <li key={app.id}>
+            <span>{app.name} <small className="muted">{app.code}</small></span></li>)}
+          </ul>
+          {!detail.apps.length && <p className="muted">{t('f1NoSpaceApps')}</p>}
+          <p className="muted">{t('spAppsReorderNote')}</p>
+          <form className="stack" onSubmit={(event) => {
+            event.preventDefault();
+            void run(async () => {
+              await api('/spaces/' + space.id, token, json('PATCH', { onlyAdminsCreateApps: onlyAdmins }));
+            }, t('f1SpaceSettingsSaved'));
+          }}>
+            <label className="option"><input type="checkbox" checked={onlyAdmins}
+              onChange={(event) => setOnlyAdmins(event.target.checked)} /> {t('f1OnlyAdminsCreateApps')}</label>
+            <div><button>{t('f1SaveSettings')}</button></div>
+          </form>
+          <div className="stack">
+            <label>{t('f1MoveExistingApp')}
+              <select value={moveInAppId} onChange={(event) => setMoveInAppId(event.target.value)}>
+                <option value="">{t('f1ChooseApp')}</option>
+                {myApps.filter((app) => app.spaceId !== space.id)
+                  .map((app) => <option key={app.id} value={app.id}>{app.name}</option>)}
+              </select></label>
+            <div><button type="button" disabled={!moveInAppId} onClick={() => {
+              const app = myApps.find((item) => item.id === moveInAppId);
+              if (!app) return;
+              void run(async () => {
+                if (await runMove(t, token, app.id, space.id, app.spaceId ?? null)) setMoveInAppId('');
+              }, t('f1AppMovedToSpace'));
+            }}>{t('f1ReviewMove')}</button></div>
+          </div>
+          <div className="stack">
+            <label>{t('f1Application')}
+              <select value={moveOutAppId} onChange={(event) => setMoveOutAppId(event.target.value)}>
+                <option value="">{t('f1ChooseApp')}</option>
+                {detail.apps.map((app) => <option key={app.id} value={app.id}>{app.name}</option>)}
+              </select></label>
+            <label>{t('f1MoveTo')}
+              <select value={moveOutTarget} onChange={(event) => setMoveOutTarget(event.target.value)}>
+                <option value="">{t('f1TenantNoSpace')}</option>
+                {allSpaces.filter((item) => item.id !== space.id)
+                  .map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select></label>
+            <div><button type="button" disabled={!moveOutAppId} onClick={() => {
+              void run(async () => {
+                if (await runMove(t, token, moveOutAppId, moveOutTarget === '' ? null : moveOutTarget, space.id)) {
+                  setMoveOutAppId('');
+                }
+              }, t('f1AppMoved'));
+            }}>{t('f1ReviewMove')}</button></div>
+          </div>
+        </section>}
+        {section === 'template' && <section className="stack" aria-label={t('spSectionTemplate')}>
+          <form className="stack" onSubmit={(event) => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            void run(async () => {
+              const result = await api<{ skippedApps: { name: string }[] }>('/space-templates', token,
+                json('POST', { spaceId: space.id, name: data.get('templateName') }));
+              if (result.skippedApps.length) {
+                throw new Error(t('f1TemplateSavedWithSkips', {
+                  apps: result.skippedApps.map((entry) => entry.name).join(', '),
+                }));
+              }
+            }, t('f1SpaceTemplateSaved'));
+          }}>
+            <label>{t('f1SaveSpaceTemplate')} <input name="templateName" required maxLength={120} placeholder={t('f1TemplateName')} /></label>
+            <p className="muted">{t('f1SpaceTemplateHelp')}</p>
+            <div><button>{t('f1CreateTemplate')}</button></div>
+          </form>
+        </section>}
+        {section === 'danger' && <section className="stack" aria-label={t('spSectionDanger')}>
+          <h3 style={{ color: 'var(--sb-danger-text)' }}>{t('f1DangerZone')}</h3>
+          {space.status === 'active' && <>
+            <div><Button variant="danger" onClick={() => { setDeleteName(''); setDeleteOpen(true); }}>{t('f1DeleteSpace')}</Button></div>
+            <small className="muted">{t('f1DeleteSpaceHelp')}</small>
+          </>}
+          <Modal open={deleteOpen} title={t('f1DeleteSpace')} onClose={() => setDeleteOpen(false)}
+            closeLabel={t('f1Cancel')}
+            footer={<>
+              <Button variant="text" onClick={() => setDeleteOpen(false)}>{t('f1Cancel')}</Button>
+              <Button variant="danger" disabled={deleteName !== space.name} onClick={() => {
+                setDeleteOpen(false);
+                void run(async () => {
+                  await api('/spaces/' + space.id, token, json('DELETE'));
+                  leaveSpace();
+                });
+              }}>{t('f1DeleteSpace')}</Button>
+            </>}>
+            <div className="stack">
+              <p>{t('spDeleteConfirmBody', { name: space.name })}</p>
+              <Field label={t('spDeleteConfirmLabel')}>
+                <TextInput value={deleteName} onChange={(event) => setDeleteName(event.target.value)} />
+              </Field>
+            </div>
+          </Modal>
+        </section>}
+      </div>
+    </div>
+  </div>;
+}
+
+export function SpacePage({ session, spaceId, back, openApp, openAppDesigner }: {
+  session: Session; spaceId: string; back: () => void; openApp: (id: string) => void;
+  openAppDesigner?: (id: string) => void;
+}) {
+  const { t } = useLanguage();
   const [detail, setDetail] = useState<SpaceDetail>();
   const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
@@ -524,9 +876,13 @@ export function SpacePage({ session, spaceId, back, openApp }: {
   const [draft, setDraft] = useState('');
   const [embeds, setEmbeds] = useState<TopicEmbed[]>([]);
   const [pendingFiles, setPendingFiles] = useState<{ id: string; name: string }[]>([]);
-  const [moveAppId, setMoveAppId] = useState('');
   const [myApps, setMyApps] = useState<(AppSummary & { spaceId?: string | null })[]>([]);
+  const [allSpaces, setAllSpaces] = useState<SpaceSummary[]>([]);
   const [embedApps, setEmbedApps] = useState<{ id: string; name: string }[]>([]);
+  const [view, setView] = useState<'workspace' | 'settings'>('workspace');
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
   const { token, profile } = session;
   async function load() {
     const next = await api<SpaceDetail>('/spaces/' + spaceId, token);
@@ -538,6 +894,7 @@ export function SpacePage({ session, spaceId, back, openApp }: {
     if (detail?.access.canManageMetadata) {
       void api<DirectoryData>('/spaces/directory', token).then(setDirectory).catch(() => undefined);
       void api<(AppSummary & { spaceId?: string | null })[]>('/apps', token).then(setMyApps).catch(() => undefined);
+      void api<SpaceSummary[]>('/spaces', token).then(setAllSpaces).catch(() => undefined);
     }
     if (detail?.access.canEnter) {
       void api<{ id: string; name: string }[]>('/apps', token).then(setEmbedApps).catch(() => undefined);
@@ -578,11 +935,11 @@ export function SpacePage({ session, spaceId, back, openApp }: {
       await reloadPosts();
     } catch (error) { setError(message(error)); }
   }
-  async function stageFiles(fileList: FileList | null) {
-    if (!topic || !fileList?.length) return;
+  async function stageFiles(files: File[]) {
+    if (!topic || !files.length) return;
     setError('');
     try {
-      for (const file of Array.from(fileList)) {
+      for (const file of files) {
         if (pendingFiles.length >= 10) break;
         const result = await response(
           '/spaces/' + spaceId + '/topics/' + topic.id + '/files?'
@@ -606,23 +963,30 @@ export function SpacePage({ session, spaceId, back, openApp }: {
       return value > index ? '[[suzubase-embed:' + (value - 1) + ']]' : whole;
     }));
   }
-  async function moveApp() {
-    const app = myApps.find((item) => item.id === moveAppId);
-    if (!app) return;
-    setError(''); setNotice('');
-    try {
-      if (await runMove(t, token, app.id, spaceId, app.spaceId ?? null)) {
-        setNotice(t('f1AppMovedToSpace'));
-        await load();
-      }
-    } catch (error) { setError(message(error)); }
-  }
   const ownMemberRow = detail.members.find((member) => member.subjectKind === 'user' && member.subjectId === profile.userId);
-  return <div className="stack">
-    <button type="button" onClick={back}>{t('f1BackToPortal')}</button>
+  /* R3 §2.3/§2.4: app creation follows the real server rule — space
+     admins only when the space restricts creation, otherwise the
+     tenant-level creation capability decides. */
+  const canCreateApp = access.canEnter && (space.onlyAdminsCreateApps
+    ? access.isSpaceAdmin
+    : (access.canManageMetadata || profile.isAdmin || profile.canCreateApps || profile.allowAppCreation));
+  if (wizardOpen) return <CreateAppWizard token={token} spaceId={spaceId}
+    onCancel={() => setWizardOpen(false)}
+    onDesign={(appId) => { setWizardOpen(false); (openAppDesigner ?? openApp)(appId); }}
+    onDone={() => { setWizardOpen(false); void load(); }} />;
+  if (view === 'settings') return <SpaceSettingsPage session={session} detail={detail}
+    directory={directory} myApps={myApps} allSpaces={allSpaces} run={run}
+    backToSpace={() => setView('workspace')} leaveSpace={back}
+    onCreateApp={() => setWizardOpen(true)} />;
+  return <div className="stack sb-space">
     <SpaceBanner spaceId={space.id} coverRef={space.coverRef} token={token} height={110} />
-    <div className="inline spread"><h1>{space.name}</h1>
-      <span className="muted">{t(space.visibility === 'members-only' ? 'f1MembersOnly' : 'f1Public')}{space.status === 'deleted' ? t('f1SpaceDeletedTag') : ''}</span></div>
+    <div className="sb-space-title">
+      <h1>{space.name}</h1>
+      <span className="muted">{t(space.visibility === 'members-only' ? 'f1MembersOnly' : 'f1Public')}{space.status === 'deleted' ? t('f1SpaceDeletedTag') : ''}</span>
+      <span className="sb-pubspacer" />
+      {access.canManageMetadata && <IconButton label={t('spSettings')}
+        onClick={() => setView('settings')}><IconSettings size={20} /></IconButton>}
+    </div>
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {!access.canEnter && <div className="panel stack">
@@ -636,8 +1000,20 @@ export function SpacePage({ session, spaceId, back, openApp }: {
         }, t('f1ElevationRevokedNotice'))}>{t('f1RevokeElevation')}</button>}
       </div>}
     </div>}
-    {access.canEnter && <div className="space-layout">
-      <section aria-label={t('f1Topics')} className="stack">
+    {access.canEnter && <>
+      <section className="stack" aria-label={t('f1Application')}>
+        <div className="sb-space-secthead"><h2>{t('f1Application')}</h2>
+          {canCreateApp && <Button variant="secondary" onClick={() => setWizardOpen(true)}>{t('spCreateApp')}</Button>}</div>
+        {detail.apps.length ? <ul className="plain sb-space-apps">{detail.apps.map((app) => <li key={app.id}>
+          <button type="button" className="sb-space-approw" onClick={() => openApp(app.id)}>
+            <AppIcon tone="neutral" size={30}>{app.name.slice(0, 1)}</AppIcon>
+            <span>{app.name}</span>
+          </button></li>)}</ul>
+          : <EmptyState kind="not-created" title={t('spNoAppsTitle')} description={t('spNoAppsHelp')}
+            action={canCreateApp ? { label: t('spCreateApp'), onClick: () => setWizardOpen(true) } : undefined} />}
+      </section>
+      <section className="stack" aria-label={t('f1Topics')}>
+        <div className="sb-space-secthead"><h2>{t('spPostsSection')}</h2></div>
         {space.portalMultiTopic && <div className="inline" role="tablist" aria-label={t('f1Topics')}>
           {detail.topics.map((item) => <button type="button" role="tab" key={item.id} aria-selected={topic?.id === item.id}
             onClick={() => setActiveTopic(item.id)}>{item.isDefault && item.title === 'General' ? t('f1GeneralTopic') : item.title}</button>)}
@@ -650,7 +1026,35 @@ export function SpacePage({ session, spaceId, back, openApp }: {
           }}><input name="title" required maxLength={200} placeholder={t('f1NewTopic')} /><button type="submit">{t('f1AddTopic')}</button></form>}
         </div>}
         {topic && <>
-          <ul className="plain stack">{posts.map((post) => <li className="panel stack" key={post.id}>
+          {!composerOpen ? <button type="button" className="sb-composer-entry" onClick={() => setComposerOpen(true)}>
+            <Avatar name={profile.displayName ?? profile.email} userId={profile.userId} size={28} />
+            <span>{t('spComposerEntry')}</span>
+          </button>
+          : <form className="panel stack" onSubmit={(event) => void postMessage(event)}>
+            <RichTextEditor id={'space-post-' + topic.id} html={draft} disabled={false} translate={t} onChange={setDraft} />
+            {embeds.length > 0 && <ul className="plain inline">
+              {embeds.map((embed, index) => <li key={index}>
+                <span className="badge">{t(embed.kind === 'chart' ? 'f1TabCharts' : 'viewRecords')} · {embed.appId.slice(0, 8)}…</span>
+                <button type="button" onClick={() => removeEmbed(index)}>{t('f1Delete')}</button></li>)}
+            </ul>}
+            <EmbedPicker token={token} apps={embedApps} onAdd={addEmbed} />
+            <div className="stack">
+              <span>{t('f1AttachmentsLimit', { count: pendingFiles.length, max: 10 })}</span>
+              <FileUpload buttonLabel={t('spFileSelect')} files={[]}
+                disabled={pendingFiles.length >= 10}
+                onSelectFiles={(files) => void stageFiles(files)} />
+              {pendingFiles.length > 0 && <ul className="plain inline">
+                {pendingFiles.map((file) => <li key={file.id}>
+                  <span className="badge">📎 {file.name}</span>
+                  <button type="button" onClick={() => setPendingFiles((current) =>
+                    current.filter((item) => item.id !== file.id))}>{t('f1Delete')}</button></li>)}
+              </ul>}
+            </div>
+            <div className="inline"><button className="primary" disabled={!draft.trim()}>{t('f1Post')}</button>
+              <NotifyPicker detail={detail} topicId={topic.id} token={token} />
+              <button type="button" onClick={() => setComposerOpen(false)}>{t('f1Cancel')}</button></div>
+          </form>}
+          {posts.length ? <ul className="plain sb-postlist">{posts.map((post) => <li className="sb-post" key={post.id}>
             <PostBody session={session} spaceId={spaceId} post={post} openApp={openApp} />
             <small className="muted">{post.authorName ?? post.authorEmail} · {formatMemberTimestamp(post.createdAt, profile)}</small>
             {post.attachments?.length > 0 && <ul className="plain inline">{post.attachments.map((file) => <li key={file.fileId}>
@@ -676,88 +1080,33 @@ export function SpacePage({ session, spaceId, back, openApp }: {
               })}>{t('f1Delete')}</button>}
             </div>
           </li>)}</ul>
-          {!posts.length && <p className="muted">{t('f1NoPosts')}</p>}
-          <form className="panel stack" onSubmit={(event) => void postMessage(event)}>
-            <RichTextEditor id={'space-post-' + topic.id} html={draft} disabled={false} translate={t} onChange={setDraft} />
-            {embeds.length > 0 && <ul className="plain inline">
-              {embeds.map((embed, index) => <li key={index}>
-                <span className="badge">{t(embed.kind === 'chart' ? 'f1TabCharts' : 'viewRecords')} · {embed.appId.slice(0, 8)}…</span>
-                <button type="button" onClick={() => removeEmbed(index)}>{t('f1Delete')}</button></li>)}
-            </ul>}
-            <EmbedPicker token={token} apps={embedApps} onAdd={addEmbed} />
-            <div className="stack">
-              <label>{t('f1AttachmentsLimit', { count: pendingFiles.length, max: 10 })}
-                <input type="file" multiple disabled={pendingFiles.length >= 10}
-                  onChange={(event) => { void stageFiles(event.target.files); event.target.value = ''; }} /></label>
-              {pendingFiles.length > 0 && <ul className="plain inline">
-                {pendingFiles.map((file) => <li key={file.id}>
-                  <span className="badge">📎 {file.name}</span>
-                  <button type="button" onClick={() => setPendingFiles((current) =>
-                    current.filter((item) => item.id !== file.id))}>{t('f1Delete')}</button></li>)}
-              </ul>}
-            </div>
-            <div className="inline"><button className="primary" disabled={!draft.trim()}>{t('f1Post')}</button>
-              <NotifyPicker detail={detail} topicId={topic.id} token={token} /></div>
-          </form>
-          <ThreadSummaryBox session={session} spaceId={spaceId} topicId={topic.id} />
+          : <EmptyState kind="not-created" title={t('spNoPostsTitle')} description={t('spNoPostsHelp')}
+            action={{ label: t('spComposerEntry'), onClick: () => setComposerOpen(true) }} />}
+          {posts.length > 0 && <ThreadSummaryBox session={session} spaceId={spaceId} topicId={topic.id} />}
         </>}
       </section>
-      <aside className="stack" aria-label={t('f1SpaceSidebar')}>
-        <section className="panel stack">
-          <h2>{t('f1Application')}</h2>
-          <ul className="plain stack">{detail.apps.map((app) => <li key={app.id}>
-            <button type="button" onClick={() => openApp(app.id)}>{app.name}</button></li>)}</ul>
-          {!detail.apps.length && <p className="muted">{t('f1NoSpaceApps')}</p>}
-          {access.canManageMetadata && <div className="stack">
-            <form className="stack" onSubmit={(event) => {
-              event.preventDefault();
-              const data = new FormData(event.currentTarget);
-              void run(async () => {
-                const created = await api<AppSummary>('/apps', token, json('POST', {
-                  name: data.get('name'), code: data.get('code'), spaceId,
-                }));
-                openApp(created.id);
-              });
-            }}>
-              <label>{t('f1NewAppName')} <input name="name" required /></label>
-              <label>{t('f1AppCodeInput')}<input name="code" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
-              <button type="submit">{t('f1CreateInSpace')}</button>
-            </form>
-            <label>{t('f1MoveExistingApp')}
-              <select value={moveAppId} onChange={(event) => setMoveAppId(event.target.value)}>
-                <option value="">{t('f1ChooseApp')}</option>
-                {myApps.filter((app) => app.spaceId !== spaceId)
-                  .map((app) => <option key={app.id} value={app.id}>{app.name}</option>)}
-              </select></label>
-            <button type="button" disabled={!moveAppId} onClick={() => void moveApp()}>{t('f1ReviewMove')}</button>
-          </div>}
-        </section>
-        <section className="panel stack">
-          <h2>{t('f1Members')}</h2>
-          <ul className="plain stack">{detail.members.map((member) => <li className="inline" key={member.id}>
-            <span>{member.label} <small className="muted">{member.subjectKind === 'user' ? '' : t(member.subjectKind === 'organization' ? 'f1Organization' : 'f1Group')}{member.role === 'admin' ? t('f1RoleAdminTag') : ''}{member.includeDescendants ? t('f1IncludeSuborgsTag') : ''}</small></span>
-            {access.isSpaceAdmin && <button type="button" onClick={() => void run(async () => {
-              await api('/spaces/' + spaceId + '/members/' + member.subjectKind + '/' + member.subjectId, token, json('DELETE'));
-            })}>{t('f1Delete')}</button>}
-          </li>)}</ul>
-          {access.isSpaceAdmin && directory && <AddMemberForm directory={directory} onAdd={async (body) => {
-            await run(async () => {
-              await api('/spaces/' + spaceId + '/members', token, json('POST', body));
-            }, t('f1MemberAddedNotice'));
-          }} />}
-          {space.visibility === 'public' && !ownMemberRow && !space.lockMembership &&
-            <button type="button" onClick={() => void run(async () => {
-              await api('/spaces/' + spaceId + '/join', token, json('POST', {}));
-            }, t('f1SpaceJoinedNotice'))}>{t('f1JoinSpace')}</button>}
-          {ownMemberRow && <button type="button" onClick={() => void run(async () => {
-            await api('/spaces/' + spaceId + '/leave', token, json('POST', {}));
-          }, t('f1SpaceLeftNotice'))}>{t('f1LeaveSpace')}</button>}
-        </section>
-        {access.canManageMetadata && <GuestsPanel spaceId={spaceId} token={token} run={run} />}
-        {access.canManageMetadata && <SpaceSettings detail={detail} token={token} run={run} back={back} />}
-      </aside>
-    </div>}
-    {!access.canEnter && access.canManageMetadata && <SpaceSettings detail={detail} token={token} run={run} back={back} />}
+      <section className="stack" aria-label={t('f1Members')}>
+        <div className="sb-space-secthead"><h2>{t('f1Members')}</h2>
+          <span className="muted">{t('spMemberCount', { count: detail.members.length })}</span></div>
+        <div className="sb-avatar-row">
+          {detail.members.slice(0, 8).map((member) => <span key={member.id} title={member.label}>
+            <Avatar name={member.label} userId={member.subjectId} size={30} /></span>)}
+          {detail.members.length > 8 && <span className="muted">+{detail.members.length - 8}</span>}
+        </div>
+        <div><button type="button" className="sb-textlink" aria-expanded={membersOpen}
+          onClick={() => setMembersOpen(!membersOpen)}>{membersOpen ? t('spMembersHide') : t('spMembersView')}</button></div>
+        {membersOpen && <ul className="plain stack">{detail.members.map((member) => <li className="inline" key={member.id}>
+          <span>{member.label} <small className="muted">{member.subjectKind === 'user' ? '' : t(member.subjectKind === 'organization' ? 'f1Organization' : 'f1Group')}{member.role === 'admin' ? t('f1RoleAdminTag') : ''}{member.includeDescendants ? t('f1IncludeSuborgsTag') : ''}</small></span>
+        </li>)}</ul>}
+        {space.visibility === 'public' && !ownMemberRow && !space.lockMembership &&
+          <div><button type="button" onClick={() => void run(async () => {
+            await api('/spaces/' + spaceId + '/join', token, json('POST', {}));
+          }, t('f1SpaceJoinedNotice'))}>{t('f1JoinSpace')}</button></div>}
+        {ownMemberRow && <div><button type="button" onClick={() => void run(async () => {
+          await api('/spaces/' + spaceId + '/leave', token, json('POST', {}));
+        }, t('f1SpaceLeftNotice'))}>{t('f1LeaveSpace')}</button></div>}
+      </section>
+    </>}
   </div>;
 }
 
@@ -873,91 +1222,6 @@ function NotifyPicker({ detail, topicId, token }: { detail: SpaceDetail; topicId
       {notice && <small role="status">{notice}</small>}
     </span>}
   </span>;
-}
-
-function SpaceSettings({ detail, token, run, back }: {
-  detail: SpaceDetail; token: string;
-  run: (action: () => Promise<void>, ok?: string) => Promise<void>; back: () => void;
-}) {
-  const { t } = useLanguage();
-  const { space } = detail;
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  async function uploadCover(file: File) {
-    const dataBase64 = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
-    await api('/spaces/' + space.id + '/cover', token, json('POST', { contentType: file.type, dataBase64 }));
-  }
-  return <section className="panel stack" aria-label={t('f1SpaceSettings')}>
-    <h2>{t('f1SpaceSettings')}</h2>
-    <form className="stack" onSubmit={(event) => {
-      event.preventDefault();
-      const data = new FormData(event.currentTarget);
-      void run(async () => {
-        const coverRef = data.get('coverRef');
-        await api('/spaces/' + space.id, token, json('PATCH', {
-          name: data.get('name'), visibility: data.get('visibility'),
-          category: String(data.get('category') ?? '').trim() || null,
-          portalMultiTopic: data.has('multiTopic'), onlyAdminsCreateApps: data.has('onlyAdmins'),
-          lockMembership: data.has('lockMembership'), searchExcluded: data.has('searchExcluded'),
-          ...(coverRef === 'upload' ? {} : { coverRef: coverRef === '' ? null : coverRef }),
-        }));
-      }, t('f1SpaceSettingsSaved'));
-    }}>
-      <label>{t('f1Name')}<input name="name" defaultValue={space.name} required maxLength={120} /></label>
-      <label>{t('b3cCategory')}<input name="category" defaultValue={space.category ?? ''} maxLength={60} /></label>
-      <label>{t('f1Visibility')}<select name="visibility" defaultValue={space.visibility}>
-        <option value="public">{t('f1Public')}</option>
-        <option value="members-only">{t('f1MembersOnly')}</option>
-      </select></label>
-      <label className="option"><input type="checkbox" name="multiTopic" defaultChecked={space.portalMultiTopic} /> {t('f1MultipleTopics')}</label>
-      <label className="option"><input type="checkbox" name="onlyAdmins" defaultChecked={space.onlyAdminsCreateApps} /> {t('f1OnlyAdminsCreateApps')}</label>
-      <label className="option"><input type="checkbox" name="lockMembership" defaultChecked={space.lockMembership} /> {t('f1LockMembers')}</label>
-      <label className="option"><input type="checkbox" name="searchExcluded" defaultChecked={space.searchExcluded} /> {t('n4SearchExcluded')}</label>
-      <label>{t('f1CoverImage')}<select name="coverRef" defaultValue={space.coverRef ?? ''}>
-        <option value="">{t('f1None')}</option>
-        {Object.keys(PRESET_COLORS).map((preset) => <option key={preset} value={'preset:' + preset}>{preset}</option>)}
-        {space.coverRef === 'upload' && <option value="upload">{t('f1CurrentCoverImage')}</option>}
-      </select></label>
-      <button className="primary">{t('f1SaveSettings')}</button>
-    </form>
-    <form className="stack" onSubmit={(event) => {
-      event.preventDefault();
-      const data = new FormData(event.currentTarget);
-      void run(async () => {
-        const result = await api<{ skippedApps: { name: string }[] }>('/space-templates', token,
-          json('POST', { spaceId: space.id, name: data.get('templateName') }));
-        if (result.skippedApps.length) {
-          throw new Error(t('f1TemplateSavedWithSkips', {
-            apps: result.skippedApps.map((entry) => entry.name).join(', '),
-          }));
-        }
-      }, t('f1SpaceTemplateSaved'));
-    }}>
-      <label>{t('f1SaveSpaceTemplate')} <input name="templateName" required maxLength={120} placeholder={t('f1TemplateName')} /></label>
-      <p className="muted">{t('f1SpaceTemplateHelp')}</p>
-      <button>{t('f1CreateTemplate')}</button>
-    </form>
-    <label>{t('f1UploadCoverImage')}
-      <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
-        const file = event.target.files?.[0];
-        if (file) void run(async () => { await uploadCover(file); }, t('f1CoverUpdated'));
-      }} /></label>
-    {space.status === 'active' && <div className="stack">
-      <h3>{t('f1DangerZone')}</h3>
-      {confirmDelete ? <div className="inline">
-        <button type="button" onClick={() => void run(async () => {
-          await api('/spaces/' + space.id, token, json('DELETE'));
-          back();
-        })}>{t('f1ConfirmDeleteSpace')}</button>
-        <button type="button" onClick={() => setConfirmDelete(false)}>{t('f1Cancel')}</button>
-      </div> : <button type="button" onClick={() => setConfirmDelete(true)}>{t('f1DeleteSpace')}</button>}
-      <small className="muted">{t('f1DeleteSpaceHelp')}</small>
-    </div>}
-  </section>;
 }
 
 export function AppSpaceSettings({ appId, token }: { appId: string; token: string }) {
