@@ -130,7 +130,7 @@
 }
 .sb-fileupload.sb-dragover { border-color: var(--sb-focus-ring); outline: 2px solid var(--sb-focus-ring); }
 .sb-fileupload-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
-.sb-fileupload input[type="file"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.sb-fileupload input[type="file"] { position: absolute; width: 1px; height: 1px; min-width: 0; min-height: 0; max-width: 1px; max-height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
 /* Card: 4px radius, hairline border, no default shadow (Contract C ch.6) */
 .sb-card { background: var(--sb-surface); border: 1px solid var(--sb-divider); border-radius: var(--sb-radius-sm); }
