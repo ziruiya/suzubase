@@ -219,7 +219,7 @@ export function AppShell(props: {
       case 'people': return [homeCrumb, { label: t('shMembers') }];
       case 'mail': return [homeCrumb, { label: t('j4Mail') }];
       case 'directory': return [homeCrumb, { label: t('f1UserDirectory') }];
-      case 'security': return [homeCrumb, { label: t('f1Settings') }];
+      case 'security': return [homeCrumb, { label: t('f1AccountSecurity') }];
       case 'portalAdmin': return [homeCrumb, { label: t('shAdmin') }];
       case 'notifyAdmin': return [homeCrumb, { label: t('f1NotificationSettings') }];
       case 'search': return [homeCrumb, { label: t('f1Search') }];

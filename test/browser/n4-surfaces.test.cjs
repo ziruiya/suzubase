@@ -40,8 +40,7 @@ test('N4 browser: locale time format, search-exclusion toggles, feature gates', 
     await signIn(page, owner);
 
     // --- N1-16: time-format control in the account locale section ---
-    await page.getByRole('button', { name: 'アカウントメニュー' }).click();
-    await page.getByRole('button', { name: '個人設定' }).click();
+    await page.getByRole('button', { name: 'アカウントセキュリティ', exact: true }).click();
     await page.getByRole('heading', { name: '表示言語・タイムゾーン' }).waitFor();
     const localeForm = page.locator('form').filter({ hasText: '表示言語・タイムゾーン' });
     const formatSelect = localeForm.locator('label', { hasText: '時刻形式' }).locator('select');
@@ -49,8 +48,7 @@ test('N4 browser: locale time format, search-exclusion toggles, feature gates', 
     await localeForm.getByRole('button', { name: '保存', exact: true }).click();
     await page.getByText('ユーザー・組織の設定を保存しました。', { exact: true }).waitFor();
     await page.getByRole('button', { name: '戻る', exact: true }).first().click();
-    await page.getByRole('button', { name: 'アカウントメニュー' }).click();
-    await page.getByRole('button', { name: '個人設定' }).click();
+    await page.getByRole('button', { name: 'アカウントセキュリティ', exact: true }).click();
     await page.getByRole('heading', { name: '表示言語・タイムゾーン' }).waitFor();
     // The section hydrates from an async /auth/profile fetch; poll the
     // select until the saved value lands instead of racing the fetch.
