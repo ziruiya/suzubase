@@ -299,13 +299,13 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     assert.equal(await page.getByLabel('Date', { exact: true }).inputValue(), '2026-02-28');
     assert.equal(await page.getByLabel('Time', { exact: true }).inputValue(), '09:30:00');
     await page.getByRole('button', { name: 'キャンセル' }).click();
-    await page.getByRole('button', { name: 'R2 Custom Browser', exact: true }).and(page.locator('.app-card')).click();
+    await page.locator('.sb-breadcrumb').getByRole('button', { name: 'R2 Custom Browser', exact: true }).click();
     await page.getByRole('button', { name: 'レコードを追加' }).waitFor();
     await page.waitForTimeout(250);
     assert.equal(await page.locator('.heading h1').evaluate((heading) => getComputedStyle(heading).color), 'rgb(1, 2, 3)');
     assert.equal(await page.locator('form.editor').count(), 0);
 
-    await page.getByRole('button', { name: 'アプリ', exact: true }).click();
+    await page.locator('.sb-breadcrumb').getByRole('button', { name: 'ホーム', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('style[data-suzubase-customization]').length === 0);
     await page.getByRole('button', { name: 'R2 Custom Other' }).and(page.locator('.app-card')).click();
     await page.getByTitle('SuzuBase カスタマイズの実行環境').waitFor({ state: 'attached' });
@@ -419,7 +419,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     assert.equal(await runningFrame.locator('body').evaluate((body) => body.dataset.customization ?? null), null);
     await page.getByRole('button', { name: 'レコードを追加' }).waitFor();
 
-    await page.getByRole('button', { name: 'アプリ', exact: true }).click();
+    await page.locator('.sb-breadcrumb').getByRole('button', { name: 'ホーム', exact: true }).click();
     await page.getByRole('button', { name: 'R2 Custom Hang' }).and(page.locator('.app-card')).click();
     const hangStarted = Date.now();
     await page.getByRole('alert').waitFor({ timeout: 20000 });
@@ -427,7 +427,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     assert.ok(hangDuration >= 7500, `timeout fired too early: ${hangDuration}ms`);
     assert.ok(hangDuration <= 12000, `8-second timeout took too long: ${hangDuration}ms`);
     await page.getByRole('button', { name: '設定', exact: true }).click();
-    await page.getByRole('button', { name: 'アプリ', exact: true }).waitFor();
+    await page.locator('.sb-breadcrumb').getByRole('button', { name: 'ホーム', exact: true }).waitFor();
   } finally {
     await browser.close();
   }
