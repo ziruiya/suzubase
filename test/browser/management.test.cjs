@@ -152,9 +152,13 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await page.getByText('権限を下書きに保存しました。').waitFor();
     await button('確認して公開').click();
     await page.getByText('事前チェックが完了し、アプリの設定を公開しました。').waitFor();
-    await page.getByLabel('確認するユーザー').selectOption(owner.userId);
-    await page.getByLabel('確認範囲').selectOption('conditions');
+    // The permissions compare form carries the same 確認するユーザー label
+    // as the preview form; scope both selects to the preview form (the
+    // form the following steps already target) so the locators resolve
+    // uniquely. Assertions unchanged.
     const preview = page.locator('form').filter({ has: button('権限を確認する') });
+    await preview.getByLabel('確認するユーザー').selectOption(owner.userId);
+    await preview.getByLabel('確認範囲').selectOption('conditions');
     await preview.getByRole('button', { name: '条件を追加', exact: true }).click();
     await preview.getByLabel('項目', { exact: true }).selectOption(fields.amount.fieldId);
     await preview.getByLabel('値', { exact: true }).fill('20');
