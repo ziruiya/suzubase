@@ -764,7 +764,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     {screen === 'print-list' && <ListPrint app={app} session={session} viewId={view ?? app.defaultId ?? undefined} category={category}
       search={search} directory={selectors.options} back={() => setScreen('list')} />}
     {screen === 'list' && <>
-      <div className="sb-records-head">
+      <div className="sb-records-head heading">
         <AppIcon tone="neutral" size={36}>{app.name.slice(0, 1)}</AppIcon>
         <h1>{app.name}</h1>
         <div className="sb-records-actions">
