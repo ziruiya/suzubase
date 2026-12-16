@@ -58,7 +58,7 @@ test('R3 spaces UI: portal lists spaces, space page shows topics/apps, non-membe
     await page.locator('button[aria-label="スペース設定"]').click();
     await page.getByRole('heading', { name: 'スペース設定' }).waitFor();
     await page.getByRole('button', { name: 'スペースに戻る', exact: true }).click();
-    await page.getByRole('button', { name: 'スペース', exact: true }).first().click();
+    await page.locator('.sb-topbar .sb-brandbtn').click();
     await page.getByRole('heading', { name: 'スペース' }).waitFor();
 
     const page2 = await browser.newPage({ viewport: { width: 1280, height: 900 } });

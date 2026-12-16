@@ -86,8 +86,8 @@ test('B3B browser: AI tools panel renders all sections and the finder answers', 
     await page.getByRole('heading', { name: 'スレッド要約' }).waitFor();
     await page.getByText('要約はまだありません', { exact: false }).waitFor();
     // B3: the workspace no longer carries a back-to-portal button;
-    // return through the shell spaces nav.
-    await page.getByRole('button', { name: 'スペース', exact: true }).first().click();
+    // return through the shell brand (home) button.
+    await page.locator('.sb-topbar .sb-brandbtn').click();
 
     await page.locator('.app-card').filter({ hasText: code }).click();
     await button('AI ツール').click();
