@@ -43,14 +43,20 @@ test('R3 spaces UI: portal lists spaces, space page shows topics/apps, non-membe
     await page.getByRole('heading', { name: 'Browser Den' }).waitFor();
     await page.getByRole('button', { name: 'Den App' }).waitFor();
     // Post to the default topic through the rich text editor.
+    // B3: the composer is collapsed by default; open it via its entry.
+    await page.locator('.sb-composer-entry').click();
     const editor = page.locator('div[contenteditable="true"]').first();
     await editor.click();
     await page.keyboard.type('Hello from the browser test');
     await page.getByRole('button', { name: '投稿する', exact: true }).click();
     await page.getByText('Hello from the browser test').waitFor();
     // Space settings are reachable for the space admin.
+    // B3: settings live on their own page behind the workspace gear;
+    // return via the settings page back button and the shell nav.
+    await page.locator('button[aria-label="スペース設定"]').click();
     await page.getByRole('heading', { name: 'スペース設定' }).waitFor();
-    await page.getByRole('button', { name: '← ポータル' }).click();
+    await page.getByRole('button', { name: 'スペースに戻る', exact: true }).click();
+    await page.getByRole('button', { name: 'スペース', exact: true }).first().click();
     await page.getByRole('heading', { name: 'スペース' }).waitFor();
 
     const page2 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
