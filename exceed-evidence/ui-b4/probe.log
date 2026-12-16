@@ -47,5 +47,5 @@ PASS  mobile: no table on narrow
 PASS  mobile: card title not repeated in field rows (M-42) — 顧客01/予算上限（万円）/100/予算下限（万円）/40/メール/user01@example.jp/12/17更新
 PASS  mobile: short add label
 PASS  mobile: no horizontal overflow
-FAIL  mobile: view switch lives in the menu with current marked — 一覧を印刷/CSV エクスポート/一括編集/グラフ/AI ツール/このアプリ内を全文検索/設定
-B4 PROBE: 48/49 checks passed
+PASS  mobile: view switch lives in the menu with current marked — 一覧を印刷/CSV エクスポート/一括編集/グラフ/AI ツール/このアプリ内を全文検索/設定/✓ すべてのレコード/集計ビュー
+B4 PROBE: 49/49 checks passed

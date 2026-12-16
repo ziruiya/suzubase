@@ -1,0 +1,20 @@
+✖ R6C-C1 planner fan-out caps at 5000 distinct recipients per event (11936.37996ms)
+✖ R6C-C3 fan-out cap counts authorized recipients only: unauthorized candidates never consume budget (GPT R6C P1-02) (12173.204568ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 24249.159796
+
+✖ failing tests:
+
+test at packages/db/test/r6c-worker-health.test.cjs:21:1
+✖ R6C-C1 planner fan-out caps at 5000 distinct recipients per event (11936.37996ms)
+  [TimeoutError: The operation was aborted due to timeout]
+
+test at packages/db/test/r6c-worker-health.test.cjs:81:1
+✖ R6C-C3 fan-out cap counts authorized recipients only: unauthorized candidates never consume budget (GPT R6C P1-02) (12173.204568ms)
+  [TimeoutError: The operation was aborted due to timeout]
