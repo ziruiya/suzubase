@@ -1,0 +1,36 @@
+candidate: 72e201edc64c6119ad7978441513909f5f2e5e8a | rerun: g1-08 | started: 2026-12-16T07:44:16Z
+▶ G1-08 versioned ACLs are enforced by record reads, aggregate, attachment and the preview
+  ✖ M1 ACL subjects: creator is record-scoped and Everyone excludes guests and other apps (3426.671699ms)
+✖ G1-08 versioned ACLs are enforced by record reads, aggregate, attachment and the preview (6025.089612ms)
+ℹ {"list":1,"aggregate":{"count":"1","fields":[{"fieldId":"737f5d6e-7f12-40ed-8ca6-d7d29430123e","sum":"20","average":"20.0000000000000000"}]},"visible":{"view":{"allowed":true,"matched":["19c74ed8-9588-422a-8b9b-fc25936206ac"]},"edit":{"allowed":true,"matched":["cc598201-88c9-4d4b-96b6-35f867f0f0f1"]},"delete":{"allowed":false,"matched":[]}},"hidden":{"view":{"allowed":false,"matched":[]},"edit":{"allowed":false,"matched":[]},"delete":{"allowed":false,"matched":[]}},"byCondition":{"view":{"allowed":true,"matched":["19c74ed8-9588-422a-8b9b-fc25936206ac"],"allowedRecords":"1"},"edit":{"allowed":true,"matched":["cc598201-88c9-4d4b-96b6-35f867f0f0f1"],"allowedRecords":"1"},"delete":{"allowed":false,"matched":[],"allowedRecords":"0"}},"excluded":{"view":{"allowed":false,"matched":[],"allowedRecords":"0"},"edit":{"allowed":false,"matched":[],"allowedRecords":"0"},"delete":{"allowed":false,"matched":[],"allowedRecords":"0"}}}
+ℹ tests 2
+ℹ suites 0
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6161.598892
+
+✖ failing tests:
+
+test at packages/db/test/gate1-acl.test.cjs:24:11
+✖ M1 ACL subjects: creator is record-scoped and Everyone excludes guests and other apps (3426.671699ms)
+  AssertionError [ERR_ASSERTION]: []
+  
+  200 !== 403
+  
+      at expectRequest (/root/dev/suzubase-uib0/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib0/packages/db/test/gate1-acl.test.cjs:135:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib0/packages/db/test/gate1-acl.test.cjs:24:3)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 200,
+    expected: 403,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

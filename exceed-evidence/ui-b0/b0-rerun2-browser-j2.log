@@ -1,0 +1,10 @@
+candidate: 72e201edc64c6119ad7978441513909f5f2e5e8a | browser rerun2: j2 | started: 2026-12-16T07:53:13Z
+✔ J2 browser: anonymous submit lands in the inbox; reviewer imports it (3935.134341ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4306.403676

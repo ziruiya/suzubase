@@ -1,0 +1,10 @@
+candidate: 72e201edc64c6119ad7978441513909f5f2e5e8a | browser rerun2: push | started: 2026-12-16T07:52:49Z
+✔ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (6091.571542ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6514.897228

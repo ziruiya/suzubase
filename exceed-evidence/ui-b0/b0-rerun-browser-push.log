@@ -1,0 +1,24 @@
+candidate: 72e201edc64c6119ad7978441513909f5f2e5e8a | browser rerun: push | started: 2026-12-16T07:48:48Z
+✖ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (31758.328892ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 32408.9991
+
+✖ failing tests:
+
+test at test/browser/b2g-push-ui.test.cjs:34:1
+✖ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (31758.328892ms)
+  locator.waitFor: Timeout 15000ms exceeded.
+  Call log:
+    - waiting for locator('section[aria-label="通知"]').getByRole('button', { name: 'プッシュ通知を有効にする' }) to be visible
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib0/test/browser/b2g-push-ui.test.cjs:95:20) {
+    name: 'TimeoutError',
+    log: [ `  - waiting for locator('section[aria-label="通知"]').getByRole('button', { name: 'プッシュ通知を有効にする' }) to be visible` ]
+  }
+/root/dev/uib0-rerun.sh: line 58: 2125076 Killed                  nohup taskset -c 0-3 nice -n 10 node apps/api/dist/worker.js > /root/dev/uib0-worker.log 2>&1

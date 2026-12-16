@@ -1,0 +1,17 @@
+candidate: 72e201edc64c6119ad7978441513909f5f2e5e8a | browser rerun: gate1 | started: 2026-12-16T07:50:12Z
+✔ G1-13 Chromium viewports, field ACL, date controls, upload retry and draft recovery (13574.043573ms)
+ℹ {"width":320,"list":"pass","detail":"pass","edit":"pass","wrap":"pass","nativeInputTypes":"pass","confirmation":"pass","focus":"pass","saveBar":"sticky"}
+ℹ {"width":375,"list":"pass","detail":"pass","edit":"pass","wrap":"pass","nativeInputTypes":"pass","confirmation":"pass","focus":"pass","saveBar":"sticky"}
+ℹ IndexedDB tuple, version warning, field merge on conflict and cleanup after server save passed
+ℹ {"width":390,"list":"pass","detail":"pass","edit":"pass","wrap":"pass","nativeInputTypes":"pass","confirmation":"pass","focus":"pass","saveBar":"sticky"}
+ℹ Upload interruption simulation, protected save, retry and readable attachment passed
+ℹ {"width":1280,"list":"pass","detail":"pass","edit":"pass","wrap":"pass","nativeInputTypes":"pass","confirmation":"pass","focus":"pass","saveBar":"sticky"}
+ℹ Mobile ordinary user saw no management entry, hidden field content, or permission-error details
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13896.877524

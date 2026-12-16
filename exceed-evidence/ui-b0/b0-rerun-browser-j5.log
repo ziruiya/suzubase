@@ -1,0 +1,10 @@
+candidate: 72e201edc64c6119ad7978441513909f5f2e5e8a | browser rerun: j5 | started: 2026-12-16T07:50:09Z
+✔ J5 browser: connectors tab creates a connection and starts authorization (2936.307628ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3240.703435

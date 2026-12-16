@@ -1,0 +1,10 @@
+SG-A-19 solo run from world-readable tree copy (/tmp/sga19-tree), candidate 72e201edc64c6119ad7978441513909f5f2e5e8a, 2026-12-16T07:57:31Z
+✔ SG-A-19 (CODE-05) CLI: non-root execution is refused in-process (44.471024ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 242.985016

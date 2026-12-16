@@ -1,0 +1,55 @@
+candidate: 72e201edc64c6119ad7978441513909f5f2e5e8a | rerun: r5b | started: 2026-12-16T07:46:38Z
+✔ R5B-01 pdf/docx/xlsx/pptx/txt bodies become searchable with file-name sources (3548.562928ms)
+✔ R5B-02 unsupported and corrupt files fail explicitly and never block other files (2555.394668ms)
+✔ R5B-03 field ACL hides attachment sources, hits and counts (2617.785496ms)
+✖ R5B-04 unlink hides instantly; content replacement swaps the searchable version (2616.276524ms)
+✔ R5B-05 pipeline size cap is explicit and attachments survive an index rebuild (2245.810484ms)
+✔ R5B-06 subtable attachment bodies are searchable through the table field (2204.184103ms)
+✔ R5B-07 claim generations: one winner per version, stale reclaim, late commit discarded (2776.036001ms)
+✖ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (5088.078555ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 6
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 23997.715715
+
+✖ failing tests:
+
+test at packages/db/test/r5b-attachments.test.cjs:285:1
+✖ R5B-04 unlink hides instantly; content replacement swaps the searchable version (2616.276524ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  '0' !== '1'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib0/packages/db/test/r5b-attachments.test.cjs:331:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '0',
+    expected: '1',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/r5b-attachments.test.cjs:471:1
+✖ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (5088.078555ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib0/packages/db/test/r5b-attachments.test.cjs:534:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

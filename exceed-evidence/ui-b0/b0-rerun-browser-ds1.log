@@ -1,0 +1,21 @@
+candidate: 72e201edc64c6119ad7978441513909f5f2e5e8a | browser rerun: ds1 | started: 2026-12-16T07:49:20Z
+✖ DS-1 edits a published grouped form, persists draft layout and edits formulas with localized tokens (16398.100672ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 16665.671442
+
+✖ failing tests:
+
+test at test/browser/designer-ds1.test.cjs:47:1
+✖ DS-1 edits a published grouped form, persists draft layout and edits formulas with localized tokens (16398.100672ms)
+  page.waitForResponse: Timeout 8000ms exceeded while waiting for event "response"
+      at layoutPut (/root/dev/suzubase-uib0/test/browser/designer-ds1.test.cjs:80:34)
+      at TestContext.<anonymous> (/root/dev/suzubase-uib0/test/browser/designer-ds1.test.cjs:117:11) {
+    name: 'TimeoutError',
+    log: []
+  }

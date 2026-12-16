@@ -1,0 +1,71 @@
+candidate: 72e201edc64c6119ad7978441513909f5f2e5e8a | rerun: sg-a-19 | started: 2026-12-16T07:48:13Z
+✔ SG-A-U1 IP literal / CIDR pure functions (unit table) (5.80701ms)
+✔ SG-A-U2 clientIp: untrusted peer cannot spoof forwarded headers (unit layer) (0.706136ms)
+✔ SG-A-01 policy off by default: zero regression + GET shape (1050.292358ms)
+✔ SG-A-02 enabling with zero rules is a 400 (909.031581ms)
+✔ SG-A-03 expectedVersion race is a 409; rule cap 200 is a 400 (1000.301507ms)
+✔ SG-A-04 lockout: 409 without acknowledgement, success with it, then 403 (918.277593ms)
+✔ SG-A-05 session entry: v4 hit allows, miss denies, change applies to the next request (1000.47159ms)
+✔ SG-A-06 session entry: IPv6 hit allows, miss denies (trusted proxy path) (834.229851ms)
+✔ SG-A-07 sb1_ API token entry is denied the same way (870.985877ms)
+✔ SG-A-08 sbm1_ migration token entry is denied the same way (871.297863ms)
+✔ SG-A-09 login from a restricted IP: generic 401 + login_events + audit (854.975854ms)
+✔ SG-A-10 system principal exists per tenant and can never authenticate (473.781422ms)
+✔ SG-A-11 CLI recovery: locked out -> CLI disable -> access restored, three records align (962.720921ms)
+✔ SG-A-12 non-admin members cannot read or write the policy (1135.379608ms)
+✔ SG-A-13 (CODE-01) snapshot consistency: admin commit between policy read and rules read never yields a mixed snapshot (756.985533ms)
+✔ SG-A-14 (CODE-02) rulesDigest binding: mismatch is 409, post-confirmation edit is 409, correct digest saves (685.225049ms)
+✔ SG-A-15 (CODE-03) duplicate CIDR is a 400: raw duplicate and normalized duplicate (726.823353ms)
+✔ SG-A-16 (CODE-04) system principal with erroneous credential + membership is rejected on every path (1046.191229ms)
+✔ SG-A-17 (CODE-04) JWT path: a session whose principal becomes system is rejected (606.250097ms)
+✔ SG-A-18 (CODE-05) CLI: result-log failure after COMMIT reports committed state with exit 3, never "NOT disabled" (423.124447ms)
+✖ SG-A-19 (CODE-05) CLI: non-root execution is refused in-process (35.312937ms)
+✔ SG-A-20 (CODE-05-R1) CLI: COMMIT ack lost + original connection dead -> fresh-connection audit confirms commit, exit 0 (783.777085ms)
+✔ SG-A-21 (CODE-05-R1) CLI: COMMIT ack lost + verification impossible -> COMMIT_UNKNOWN exit 4, neither state claimed (12856.521492ms)
+✔ SG-A-22 (CODE-05-R1-R1) CLI: COMMIT in flight + connection lost -> momentary absent is NOT reported as rolled back; late commit is confirmed (3753.528412ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 23
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33034.698371
+
+✖ failing tests:
+
+test at packages/db/test/r7-ip-policy.test.cjs:693:1
+✖ SG-A-19 (CODE-05) CLI: non-root execution is refused in-process (35.312937ms)
+  AssertionError [ERR_ASSERTION]: stdout= stderr=node:internal/modules/cjs/loader:1580
+    throw err;
+    ^
+  
+  Error: Cannot find module '/root/dev/suzubase-uib0/tools/ops/disable-ip-policy.mjs'
+      at Module._resolveFilename (node:internal/modules/cjs/loader:1576:15)
+      at wrapResolveFilename (node:internal/modules/cjs/loader:1118:27)
+      at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1142:10)
+      at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1169:12)
+      at Module._load (node:internal/modules/cjs/loader:1343:5)
+      at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+      at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+      at node:internal/main/run_main_module:33:47 {
+    code: 'MODULE_NOT_FOUND',
+    requireStack: []
+  }
+  
+  Node.js v24.24.0
+  
+  
+  1 !== 2
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib0/packages/db/test/r7-ip-policy.test.cjs:714:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

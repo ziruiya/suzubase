@@ -1,0 +1,71 @@
+candidate: 72e201edc64c6119ad7978441513909f5f2e5e8a | rerun3: r6c solo | started: 2026-12-16T07:54:36Z
+✖ R6C-C1 planner fan-out caps at 5000 distinct recipients per event (11005.491341ms)
+✖ R6C-C3 fan-out cap counts authorized recipients only: unauthorized candidates never consume budget (GPT R6C P1-02) (11977.233044ms)
+Applying Drizzle migrations to suzubase_health_r6c as postgres
+Drizzle migrations complete (128 applied in total)
+Search index {
+  tenantId: 'eba141b5-16ce-4b0b-b595-9faed4cac6a1',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Elevation sweep failed {
+  tenantId: 'eba141b5-16ce-4b0b-b595-9faed4cac6a1',
+  error: DrizzleQueryError: Failed query: delete from "space_members" where ("space_members"."tenant_id" = $1 and "space_members"."via_elevation" = $2 and "space_members"."elevation_expires_at" <= clock_timestamp()) returning "space_id", "subject_id", "elevation_expires_at"
+  params: eba141b5-16ce-4b0b-b595-9faed4cac6a1,true
+      at NodePgPreparedQuery.queryWithCache (/root/dev/suzubase-uib0/node_modules/.pnpm/drizzle-orm@0.44.7_@types+pg@8.23.1_pg@8.23.1/node_modules/drizzle-orm/pg-core/session.cjs:66:15)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async /root/dev/suzubase-uib0/node_modules/.pnpm/drizzle-orm@0.44.7_@types+pg@8.23.1_pg@8.23.1/node_modules/drizzle-orm/node-postgres/session.cjs:152:22
+      ... 2 lines matching cause stack trace ...
+      at async main (/root/dev/suzubase-uib0/apps/api/dist/worker.js:351:41) {
+    query: 'delete from "space_members" where ("space_members"."tenant_id" = $1 and "space_members"."via_elevation" = $2 and "space_members"."elevation_expires_at" <= clock_timestamp()) returning "space_id", "subject_id", "elevation_expires_at"',
+    params: [ 'eba141b5-16ce-4b0b-b595-9faed4cac6a1', true ],
+    cause: error: relation "space_members" does not exist
+        at /root/dev/suzubase-uib0/node_modules/.pnpm/pg@8.23.1/node_modules/pg/lib/client.js:694:17
+        at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+        at async /root/dev/suzubase-uib0/node_modules/.pnpm/drizzle-orm@0.44.7_@types+pg@8.23.1_pg@8.23.1/node_modules/drizzle-orm/node-postgres/session.cjs:159:18
+        at async NodePgPreparedQuery.queryWithCache (/root/dev/suzubase-uib0/node_modules/.pnpm/drizzle-orm@0.44.7_@types+pg@8.23.1_pg@8.23.1/node_modules/drizzle-orm/pg-core/session.cjs:64:16)
+        at async /root/dev/suzubase-uib0/node_modules/.pnpm/drizzle-orm@0.44.7_@types+pg@8.23.1_pg@8.23.1/node_modules/drizzle-orm/node-postgres/session.cjs:152:22
+        at async /root/dev/suzubase-uib0/apps/api/dist/spaces.js:517:26
+        at async NodePgSession.transaction (/root/dev/suzubase-uib0/node_modules/.pnpm/drizzle-orm@0.44.7_@types+pg@8.23.1_pg@8.23.1/node_modules/drizzle-orm/node-postgres/session.cjs:220:22)
+        at async main (/root/dev/suzubase-uib0/apps/api/dist/worker.js:351:41) {
+      length: 112,
+      severity: 'ERROR',
+      code: '42P01',
+      detail: undefined,
+      hint: undefined,
+      position: '13',
+      internalPosition: undefined,
+      internalQuery: undefined,
+      where: undefined,
+      schema: undefined,
+      table: undefined,
+      column: undefined,
+      dataType: undefined,
+      constraint: undefined,
+      file: 'parse_relation.c',
+      line: '1449',
+      routine: 'parserOpenTable'
+    }
+  }
+}
+✔ R6C-C2 worker failures are classified into worker_health and surfaced to tenant admins (10743.853369ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 1
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33806.687816
+
+✖ failing tests:
+
+test at packages/db/test/r6c-worker-health.test.cjs:21:1
+✖ R6C-C1 planner fan-out caps at 5000 distinct recipients per event (11005.491341ms)
+  [TimeoutError: The operation was aborted due to timeout]
+
+test at packages/db/test/r6c-worker-health.test.cjs:81:1
+✖ R6C-C3 fan-out cap counts authorized recipients only: unauthorized candidates never consume budget (GPT R6C P1-02) (11977.233044ms)
+  [TimeoutError: The operation was aborted due to timeout]
