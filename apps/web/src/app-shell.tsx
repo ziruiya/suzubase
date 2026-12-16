@@ -22,6 +22,8 @@ import {
   useEffect, useMemo, useRef, useState,
   type FormEvent, type ReactNode,
 } from 'react';
+import './design-system/tokens.css';
+import './design-system/design-system.css';
 import { api, json, message, type AppSummary, type Session } from './api';
 import { LanguageSwitcher, useLanguage } from './i18n';
 import { usePublicBranding } from './branding';
@@ -140,21 +142,30 @@ export function AppShell(props: {
     };
   }, [accountOpen, searchOpen]);
 
+  /* Recent apps live in localStorage (written by Root when an app
+     opens, i.e. after this component renders), so they are read into
+     state and refreshed whenever the surface or an overlay changes —
+     a render-time memo would always lag one navigation behind. */
+  const [recentIds, setRecentIds] = useState<string[]>([]);
+  useEffect(() => {
+    setRecentIds(readList(recentAppsKey(profile.tenantId, profile.userId)));
+  }, [profile.tenantId, profile.userId, props.currentAppId, props.surface, searchOpen, drawer]);
   const recentApps = useMemo(() => {
     const byId = new Map(apps.map((app) => [app.id, app]));
-    return readList(recentAppsKey(profile.tenantId, profile.userId))
-      .map((id) => byId.get(id)).filter((app): app is ShellApp => !!app).slice(0, 5);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apps, props.currentAppId, props.surface]);
+    return recentIds.map((id) => byId.get(id)).filter((app): app is ShellApp => !!app).slice(0, 5);
+  }, [apps, recentIds]);
   const recentSearches = useMemo(
     () => readRecentSearches(session),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [session, searchOpen, drawer],
   );
   const panelApps = useMemo(() => {
-    const recentIds = new Set(recentApps.map((app) => app.id));
-    const favorites = apps.filter((app) => app.isFavorite && !recentIds.has(app.id));
-    return [...recentApps, ...favorites].slice(0, 6);
+    const recentIdSet = new Set(recentApps.map((app) => app.id));
+    const favorites = apps.filter((app) => app.isFavorite && !recentIdSet.has(app.id));
+    const shortcuts = [...recentApps, ...favorites];
+    /* With no usage history yet, fall back to the app list itself so
+       the search surface never opens onto an empty app section. */
+    return (shortcuts.length ? shortcuts : apps).slice(0, 6);
   }, [apps, recentApps]);
 
   const canCreateSpace = !profile.guest && !profile.sampleGuest;
