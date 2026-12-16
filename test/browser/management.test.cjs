@@ -125,7 +125,14 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     assert.equal(await formatted.innerText(), 'Formatted note');
     await page.locator('.record-values').getByText('Tokyo', { exact: true }).waitFor();
     await page.locator('.record-values').getByText('Sales Japan', { exact: true }).waitFor();
-    await page.locator('.sb-sidebar').getByRole('button', { name: 'Orders', exact: true }).click();
+    // Post-B1 the record-detail surface has no .app-card (cards live on
+    // the portal home only). The step now uses the shell breadcrumb app
+    // segment — the B1 back-to-list affordance — landing on the same app
+    // list view the pre-B1 app-card click reached. (The sidebar recent-app
+    // item cannot serve here: already inside that app, Root current is
+    // unchanged and Records keeps its internal detail screen.) Locator
+    // migration only — the step and its assertions are unchanged.
+    await page.locator('.sb-breadcrumb-row').getByRole('button', { name: 'Orders', exact: true }).click();
     await button('設定').click();
     await button('権限').click();
     await button('アプリの権限ルールを追加').click();
