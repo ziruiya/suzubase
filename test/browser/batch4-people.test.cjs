@@ -29,7 +29,7 @@ async function loginUi(page, member) {
   await page.getByLabel('メールアドレス').fill(member.email);
   await page.getByLabel('パスワード').fill(member.password);
   await page.getByRole('button', { name: 'ログイン' }).click();
-  await page.getByRole('button', { name: 'ピープル' }).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'メンバー' }).waitFor({ timeout: 30000 });
 }
 
 test('B4-UI people surface: follow, message, notice round trip, post/comment/like, gate switch', { timeout: 240000 }, async () => {
@@ -47,7 +47,7 @@ test('B4-UI people surface: follow, message, notice round trip, post/comment/lik
     const contextA = await browser.newContext();
     const pageA = await contextA.newPage();
     await loginUi(pageA, admin);
-    await pageA.getByRole('button', { name: 'ピープル' }).click();
+    await pageA.getByRole('button', { name: 'メンバー' }).click();
     await pageA.getByRole('button', { name: /Ui Member/ }).click();
     await pageA.getByRole('button', { name: 'フォローする' }).click();
     await pageA.getByRole('button', { name: 'フォローを外す' }).waitFor({ timeout: 15000 });
@@ -115,7 +115,7 @@ test('B4-UI people surface: follow, message, notice round trip, post/comment/lik
     });
     await pageB.reload();
     await loginUiShell(pageB, member);
-    assert.equal(await pageB.getByRole('button', { name: 'ピープル' }).count(), 0,
+    assert.equal(await pageB.getByRole('button', { name: 'メンバー' }).count(), 0,
       'the People entry disappears when the tenant gate is off');
     await request('/tenant/feature-gates/xc-people-messages', {
       method: 'PUT', token: adminToken, body: { state: null },

@@ -33,7 +33,7 @@ async function loginUi(page, identity) {
   await page.getByLabel('メールアドレス').fill(identity.email);
   await page.getByLabel('パスワード', { exact: true }).fill(identity.password);
   await page.getByRole('button', { name: 'ログイン', exact: true }).click();
-  await page.getByText('ログアウト', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'アカウントメニュー' }).waitFor();
 }
 
 async function submissionStatus(tenantId) {

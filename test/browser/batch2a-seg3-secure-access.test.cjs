@@ -50,6 +50,7 @@ test('XS1-B1 Secure Access tab: register CA and device certificate, see parsed f
     await page.getByLabel('メールアドレス').fill(admin.email);
     await page.getByLabel('パスワード', { exact: true }).fill(admin.password);
     await button('ログイン').click();
+    await button('アカウントメニュー').click();
     await button('ユーザー・組織').click();
     await button('セキュアアクセス（クライアント証明書）').click();
     await page.getByRole('heading', { name: 'アクセスポリシー' }).waitFor();

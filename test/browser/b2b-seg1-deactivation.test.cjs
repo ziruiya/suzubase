@@ -36,8 +36,8 @@ test('B2B-S1-B1 directory drives disable -> pending -> exception handover -> ina
     await page.getByLabel('メールアドレス').fill(admin.email);
     await page.getByLabel('パスワード', { exact: true }).fill(admin.password);
     await button('ログイン').click();
+    await button('アカウントメニュー').click();
     await button('ユーザー・組織').click();
-
     const member = page.locator('details.panel').filter({ has: page.locator('summary', { hasText: names.leaver }) });
     const open = async () => { if (!await member.evaluate((element) => element.open)) await member.locator('summary').click(); };
     await open();

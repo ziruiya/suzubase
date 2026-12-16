@@ -73,7 +73,7 @@ test('B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link
     await page.getByLabel('メールアドレス').fill(owner.email);
     await page.getByLabel('パスワード').fill(owner.password);
     await page.getByRole('button', { name: 'ログイン' }).click();
-    await page.getByRole('button', { name: 'ログアウト' }).waitFor();
+    await page.getByRole('button', { name: 'アカウントメニュー' }).waitFor();
 
     // Open the notification center. A cold dev-server first paint can
     // swallow the first click (handler not yet attached), so retry the

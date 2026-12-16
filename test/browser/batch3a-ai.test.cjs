@@ -16,6 +16,7 @@ async function login(page, identity) {
   await page.getByLabel('メールアドレス').fill(identity.email);
   await page.getByLabel('パスワード', { exact: true }).fill(identity.password);
   await button('ログイン').click();
+  await button('アカウントメニュー').click();
   await button('ユーザー・組織').click();
   return button;
 }
@@ -53,7 +54,7 @@ test('B3A browser: AI tab renders the management plane for admins, nothing for m
     await page2.getByLabel('メールアドレス').fill(member.email);
     await page2.getByLabel('パスワード', { exact: true }).fill(member.password);
     await page2.getByRole('button', { name: 'ログイン', exact: true }).click();
-    await page2.getByText('ログアウト', { exact: true }).waitFor();
+    await page2.getByRole('button', { name: 'アカウントメニュー' }).waitFor();
     assert.equal(await page2.getByRole('button', { name: 'ユーザー・組織', exact: true }).count(), 0,
       'non-administrators never see the Directory, hence no AI management plane');
   } finally {

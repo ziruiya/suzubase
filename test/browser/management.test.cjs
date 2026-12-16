@@ -19,6 +19,7 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await page.getByLabel('パスワード', { exact: true }).fill(owner.password);
     await button('ログイン').click();
 
+    await button('アカウントメニュー').click();
     await button('ユーザー・組織').click();
     await button('組織').click();
     await page.getByLabel('新しい組織').fill('Tokyo');

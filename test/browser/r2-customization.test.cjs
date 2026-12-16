@@ -11,7 +11,7 @@ async function signIn(page, identity) {
   await page.getByLabel('メールアドレス').fill(identity.email);
   await page.getByLabel('パスワード').fill(identity.password);
   await page.getByRole('button', { name: 'ログイン' }).click();
-  await page.getByRole('button', { name: 'ログアウト' }).waitFor();
+  await page.getByRole('button', { name: 'アカウントメニュー' }).waitFor();
 }
 
 async function mutateBeforeNextPoll(page, appId, mutate) {
@@ -328,6 +328,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     await mobile.getByText('モバイル画面ではカスタマイズは無効です。').waitFor();
     await mobile.close();
 
+    await page.getByRole('button', { name: 'アカウントメニュー' }).click();
     await page.getByRole('button', { name: 'ログアウト' }).click();
     await signIn(page, sameTenantMember);
     await page.getByRole('button', { name: 'R2 Custom Browser' }).and(page.locator('.app-card')).click();
@@ -359,6 +360,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     });
     assert.equal(updatedScript.version, oldScript.version + 1);
     assert.notEqual(updatedScript.sha256, oldScript.sha256);
+    await page.getByRole('button', { name: 'アカウントメニュー' }).click();
     await page.getByRole('button', { name: 'ログアウト' }).click();
     await page.reload();
     await signIn(page, admin);

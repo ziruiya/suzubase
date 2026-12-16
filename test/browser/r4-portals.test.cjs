@@ -12,7 +12,7 @@ async function signIn(page, identity) {
   await page.getByLabel('メールアドレス').fill(identity.email);
   await page.getByLabel('パスワード').fill(identity.password);
   await page.getByRole('button', { name: 'ログイン' }).click();
-  await page.getByRole('button', { name: 'ログアウト' }).waitFor();
+  await page.getByRole('button', { name: 'アカウントメニュー' }).waitFor();
 }
 
 test('R4 portals UI: published widget renders for the owner, manager publishes, member sees neither', async () => {
@@ -56,6 +56,7 @@ test('R4 portals UI: published widget renders for the owner, manager publishes, 
     // The published record-list widget renders its data on the home portal.
     await page.getByText('browser-secret-row').waitFor();
     // Portal manager: create a portal, add a rich-text widget, publish it.
+    await page.getByRole('button', { name: 'アカウントメニュー' }).click();
     await page.getByRole('button', { name: 'ポータル' }).click();
     await page.getByRole('heading', { name: 'ポータル一覧' }).waitFor();
     await page.getByLabel('新しいポータル名').fill('Browser Portal');

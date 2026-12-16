@@ -83,7 +83,7 @@ test('B2F browser: diagram, hidden button, required comment, status chips, desig
     await page.getByText('ブラウザ確認コメント', { exact: true }).first().waitFor();
 
     // --- List status chips: filter by workflow state, toggle off ---
-    await page.locator('.breadcrumb').getByRole('button', { name: 'Orders', exact: true }).click();
+    await page.locator('.sb-breadcrumb').getByRole('button', { name: 'Orders', exact: true }).click();
     await button('レコード 1').waitFor();
     const chips = page.locator('.workflow-status-filter');
     await chips.getByRole('button', { name: 'Review', exact: true }).click();
@@ -99,7 +99,7 @@ test('B2F browser: diagram, hidden button, required comment, status chips, desig
     });
     await button('レコード 1').click();
     await diagram.locator('[data-current="true"]').waitFor();
-    await page.locator('.breadcrumb').getByRole('button', { name: 'Orders', exact: true }).click();
+    await page.locator('.sb-breadcrumb').getByRole('button', { name: 'Orders', exact: true }).click();
     const overview = page.locator('.workflow-overview');
     await overview.waitFor();
     assert.equal(await overview.locator('.workflow-legend li').count(), 6);

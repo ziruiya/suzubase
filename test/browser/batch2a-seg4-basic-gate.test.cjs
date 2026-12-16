@@ -26,6 +26,7 @@ test('XS2-B1 BASIC gate tab: issue the access password once, enable, rotate', as
     page.on('dialog', (dialog) => void dialog.accept());
     const button = (name) => page.getByRole('button', { name, exact: true });
     const openTab = async () => {
+      await button('アカウントメニュー').click();
       await button('ユーザー・組織').click();
       await button('BASIC 認証（アクセスパスワード）').click();
       await page.getByRole('heading', { name: '状態' }).waitFor();
