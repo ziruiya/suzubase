@@ -89,7 +89,7 @@ test('B3B browser: AI tools panel renders all sections and the finder answers', 
     // return through the shell brand (home) button.
     await page.locator('.sb-topbar .sb-brandbtn').click();
 
-    await page.locator('.app-card').filter({ hasText: code }).click();
+    await page.locator('.sb-approw').filter({ hasText: 'Orders' }).click();
     await button('その他').click();
     await page.getByRole('menuitem', { name: 'AI ツール', exact: true }).click();
     await page.getByRole('heading', { name: 'AI ツール' }).waitFor();

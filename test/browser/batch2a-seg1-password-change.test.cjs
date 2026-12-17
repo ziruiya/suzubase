@@ -29,12 +29,12 @@ test('XS3-B1 login with a must-change password is routed to the change screen, t
     await page.getByLabel('パスワード', { exact: true }).fill(temporary);
     await page.getByRole('button', { name: 'ログイン' }).click();
     await page.getByRole('heading', { name: 'パスワードの変更が必要です' }).waitFor();
-    assert.equal(await page.locator('.app-card').count(), 0, 'no business UI while restricted');
+    assert.equal(await page.locator('.sb-approw').count(), 0, 'no business UI while restricted');
     await page.getByLabel('現在のパスワード').fill(temporary);
     await page.getByLabel('新しいパスワード', { exact: true }).fill(own);
     await page.getByLabel('新しいパスワード（確認）').fill(own);
     await page.getByRole('button', { name: 'パスワードを変更' }).click();
-    await page.locator('.app-card').filter({ hasText: /Orders/ }).waitFor();
+    await page.locator('.sb-approw').filter({ hasText: /Orders/ }).waitFor();
     assert.equal(await page.getByRole('heading', { name: 'パスワードの変更が必要です' }).count(), 0);
     // The new password now yields a full session directly.
     const relogin = await expectRequest(200, '/auth/login', { method: 'POST', body: { email: member.email, password: own } });

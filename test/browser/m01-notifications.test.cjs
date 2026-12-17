@@ -185,8 +185,8 @@ test('M-01 regression: sourceType gates notice localization consistently across 
 
       // Toggle notification center closed to remount the Home Portal and verify the Portal notifications widget.
       await page.locator('.sb-topbar .sb-brandbtn').click();
-      const portalWidget = page.locator('section.portal-widget').filter({
-        has: page.getByRole('heading', { name: '通知' }),
+      const portalWidget = page.locator('.sb-auxblock').filter({
+        has: page.locator('.sb-auxlabel', { hasText: '通知' }),
       });
       await portalWidget.getByText('● Order approved', { exact: true }).waitFor();
       const portalText = await portalWidget.innerText();

@@ -60,7 +60,7 @@ test('XW10 browser: governance surfaces follow the role matrix', async () => {
     // Application administrator: the governance panel renders inside
     // the application settings customization tab.
     await adminPage.getByRole('button', { name: 'アプリ一覧に戻る' }).click();
-    await adminPage.locator('.app-card', { hasText: app.name }).click();
+    await adminPage.locator('.sb-approw', { hasText: app.name }).click();
     await adminPage.getByRole('heading', { name: app.name }).waitFor();
     await adminPage.getByRole('button', { name: 'その他', exact: true }).click();
     await adminPage.getByRole('menuitem', { name: '設定', exact: true }).click();
@@ -89,7 +89,7 @@ test('XW10 browser: governance surfaces follow the role matrix', async () => {
       await memberPage.getByRole('button', { name: 'アプリ一覧に戻る' }).click();
       await memberPage.getByRole('button', { name: 'アカウントメニュー' }).waitFor();
     }
-    const card = memberPage.locator('.app-card', { hasText: app.name });
+    const card = memberPage.locator('.sb-approw', { hasText: app.name });
     if (await card.count()) {
       await card.first().click();
       await memberPage.getByRole('button', { name: 'その他', exact: true }).click();

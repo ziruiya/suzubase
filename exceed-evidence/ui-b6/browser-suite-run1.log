@@ -1,0 +1,630 @@
+$ node --test --test-concurrency=1 test/browser/*.test.cjs
+✔ B2B-S1-B1 directory drives disable -> pending -> exception handover -> inactive -> reactivate (5379.644663ms)
+✖ B2-NBG03 UI: visible verified / unverified badges on fields, shadow records and app rules (17519.764133ms)
+✔ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (6121.190585ms)
+✖ B-UI P2-01 settings-tab publish: 409 unacknowledged items are listed one by one, confirmed, then published (16631.486094ms)
+✖ XS3-B1 login with a must-change password is routed to the change screen, then into the business surface (11232.680501ms)
+✔ XS1-B1 Secure Access tab: register CA and device certificate, see parsed fields, revoke (5123.826859ms)
+✔ XS2-B1 BASIC gate tab: issue the access password once, enable, rotate (7101.447749ms)
+✔ B2-E browser: Governance tab renders; SIEM tab manages destinations and pull tokens (3479.364334ms)
+✖ B2F browser: diagram, hidden button, required comment, status chips, designer preview (11951.6486ms)
+✔ B3A browser: AI tab renders the management plane for admins, nothing for members (5072.013119ms)
+✖ B3B browser: AI tools panel renders all sections and the finder answers (15387.688021ms)
+✔ B3C browser: performance tab, display-targets panel and Todo badge render (3923.265628ms)
+✔ B4-UI people surface: follow, message, notice round trip, post/comment/like, gate switch (11660.640765ms)
+✖ DS-1 edits a published grouped form, persists draft layout and edits formulas with localized tokens (11067.984098ms)
+✖ DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-tier properties, and bilingual zero-developer-term UI (10323.918723ms)
+✖ DS-2 verifies dual-path (click and drag) adding for all 31 components including lookup/related/group and captures bilingual DOM snapshots (11737.501145ms)
+✖ DS-3 bilingual entry, eight layouts, sample opt-in, and customer and invoice record entry (3399.065445ms)
+✖ DS-4 list designer and runtime (ja) (12503.245609ms)
+✖ DS-4 list designer and runtime (zh) (12221.552978ms)
+✖ QA-1 quick add: IME composition Enter never adds, empty name and double Enter are safe, suggestion picks the type, undo removes the field (17617.980064ms)
+✖ QA-2 bulk options append: pasted lines become options, duplicates and empty lines are explained, single-item editing stays (17109.75867ms)
+✖ QA-3 bulk options replace: removals are listed and confirmed before applying, and a published record keeps its old value (16764.513225ms)
+✖ G1-13 Chromium viewports, field ACL, date controls, upload retry and draft recovery (7422.213402ms)
+✖ G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen reference picker, workflow confirm, comments, notifications, tasks (10862.904044ms)
+✖ J1 browser: designer variant drives the tablet record form (C6) (19313.653161ms)
+✖ J2 browser: anonymous submit lands in the inbox; reviewer imports it (34090.912201ms)
+✔ J4 browser: mail surface opens, thread processes, compose is offered (5867.651202ms)
+✔ J5 browser: connectors tab creates a connection and starts authorization (3562.738838ms)
+✖ M-01 regression: sourceType gates notice localization consistently across desktop, portal widget, and notification center (15845.345532ms)
+✖ M-05 T03: undo during an in-flight autosave is not overridden by its echo (12099.307296ms)
+✖ M-05 T04: redo during an in-flight autosave stays consistent (11451.786987ms)
+✖ M-05 T05: consecutive edits A->B->C, the B echo must not override C (11825.604987ms)
+✖ M-05 T06: a genuine external layout update is adopted, not mistaken for an echo (11927.734399ms)
+✖ M-05 T07: a failed save keeps undo history and can be retried (11580.064434ms)
+✖ M-05 T08: after the final save, a page reload restores the last layout (12207.29738ms)
+✖ Gate 1 browser directory, layout drag and undo, saved views, rich text, and record restore (11489.763237ms)
+✖ N4 browser: locale time format, search-exclusion toggles, feature gates (18914.406439ms)
+✖ R2 charts UI: ad hoc aggregation renders, saved chart opens from the list, settings CRUD (12981.005208ms)
+✖ R2 customization: bridge, cache, session isolation, scope and emergency behavior (23505.254211ms)
+✖ R3 spaces UI: portal lists spaces, space page shows topics/apps, non-member sees the join panel (3552.718547ms)
+✔ R4 portals UI: published widget renders for the owner, manager publishes, member sees neither (5564.208209ms)
+✖ R5 search UI: header search, highlight, open record, in-app full-text search (13487.249395ms)
+✔ R5B browser: attachment bodies (PDF and docx) hit in the global search UI with file-name sources (4870.7952ms)
+✔ FGJ browser (L7 / FGJ-CODE-01-R1-R1): a stale preference response cannot resurrect a disabled state (81838.381878ms)
+✔ FGJ browser (L7 / FGJ-CODE-01): unread rise fires exactly one desktop notification across re-renders; preference toggles apply immediately (166535.511146ms)
+✔ R7-W2Q11 browser: bin surfaces space-orphaned apps to tenant admins only (CODE-06) (10565.679801ms)
+✖ R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse with subtable rows (33887.74586ms)
+✖ R7 wave 1 browser: search-mode list print traverses beyond the first 50 matches (34594.046505ms)
+✖ A-M01: a failed save is NOT cleared by a later successful save; publish is blocked until retry lands it (11541.647175ms)
+✖ A-M02: typing registers dirty immediately — instant field switch still saves; invalid name never shows saved and blocks publish (11851.546975ms)
+✖ A-M03: conflict overwrite is conditional — a third window write survives; load-latest resyncs and old tasks are not resent (12934.794022ms)
+✖ A-M04: canvas inline rename then property-panel required toggle must not resurrect the old name (12140.489613ms)
+✖ A-M05: sharing publish shows everyone as the audience, resets the share toggle, and a real member can open the app (12424.28412ms)
+✖ A-M02 race: publish clicked during an in-flight save cannot slip through with the older value while newer input is unconfirmed (11997.688395ms)
+✖ TC-A2 (B-M03): compare unknowns are warnings with object, reason and next step — never a success state (19387.929496ms)
+✖ B-M06 E2E: submit, switch role, approve, shadow automation, zero formal writes, exit and re-enter (17265.518196ms)
+✖ B-M07: preset on an app with existing rules needs a diff + confirmation and preserves them; cancel changes nothing (17793.362257ms)
+✖ B-M07: preset on a blank app initialises directly without a diff panel (17363.62065ms)
+✔ TRACK-S API: baseRevision is enforced, revision increments, stale write gets 409 DRAFT_CONFLICT (981.647112ms)
+✖ TRACK-S UI: rename autosaves without a save button, survives field switch and reload (11737.868328ms)
+✖ TRACK-S UI: offline edit keeps input, retry after recovery persists it (12188.755393ms)
+✖ TRACK-S UI: two tabs — stale tab is refused, A change survives, load-latest shows A change (14349.806099ms)
+✔ XS7-UI profile fields: admin panel, owner view/edit, peer privacy, non-admin surface absence (10648.290645ms)
+✖ XW10 browser: governance surfaces follow the role matrix (35085.780087ms)
+✔ XW10 browser: gate deferred shows the not-available note (2580.338113ms)
+✔ X-W5 browser: external apps tab end-to-end (4318.62851ms)
+ℹ tests 66
+ℹ suites 0
+ℹ pass 19
+ℹ fail 47
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1091166.994045
+
+✖ failing tests:
+
+test at test/browser/b2fix-nbg03-testrun.test.cjs:28:1
+✖ B2-NBG03 UI: visible verified / unverified badges on fields, shadow records and app rules (17519.764133ms)
+  locator.click: Timeout 15000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openTestrun (/root/dev/suzubase-b6/test/browser/b2fix-nbg03-testrun.test.cjs:20:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/b2fix-nbg03-testrun.test.cjs:45:5) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/batch1-publish-guard.test.cjs:12:1
+✖ B-UI P2-01 settings-tab publish: 409 unacknowledged items are listed one by one, confirmed, then published (16631.486094ms)
+  locator.click: Timeout 15000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: 'Orders' })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/batch1-publish-guard.test.cjs:39:67) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: 'Orders' })" ]
+  }
+
+test at test/browser/batch2a-seg1-password-change.test.cjs:14:1
+✖ XS3-B1 login with a must-change password is routed to the change screen, then into the business surface (11232.680501ms)
+  locator.waitFor: Timeout 8000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ }) to be visible
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/batch2a-seg1-password-change.test.cjs:37:67) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ }) to be visible" ]
+  }
+
+test at test/browser/batch2f-workflow-diagram.test.cjs:25:1
+✖ B2F browser: diagram, hidden button, required comment, status chips, designer preview (11951.6486ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: 'b2f-ui-f1d7d36e' })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/batch2f-workflow-diagram.test.cjs:62:63) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: 'b2f-ui-f1d7d36e' })" ]
+  }
+
+test at test/browser/batch3b-ai.test.cjs:47:1
+✖ B3B browser: AI tools panel renders all sections and the finder answers (15387.688021ms)
+  locator.click: Timeout 12000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: 'b3b-ui-0d119b68' })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/batch3b-ai.test.cjs:92:63) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: 'b3b-ui-0d119b68' })" ]
+  }
+
+test at test/browser/designer-ds1.test.cjs:47:1
+✖ DS-1 edits a published grouped form, persists draft layout and edits formulas with localized tokens (11067.984098ms)
+  locator.click: Timeout 8000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openSettings (/root/dev/suzubase-b6/test/browser/designer-ds1.test.cjs:61:69)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/designer-ds1.test.cjs:66:5) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/designer-ds2.test.cjs:76:1
+✖ DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-tier properties, and bilingual zero-developer-term UI (10323.918723ms)
+  locator.click: Timeout 8000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/designer-ds2.test.cjs:99:67) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/designer-ds2.test.cjs:323:1
+✖ DS-2 verifies dual-path (click and drag) adding for all 31 components including lookup/related/group and captures bilingual DOM snapshots (11737.501145ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/designer-ds2.test.cjs:360:67) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/designer-ds3.test.cjs:148:1
+✖ DS-3 bilingual entry, eight layouts, sample opt-in, and customer and invoice record entry (3399.065445ms)
+  locator.click: Error: strict mode violation: getByRole('button', { name: '新しいアプリ', exact: true }) resolved to 2 elements:
+      1) <button class="primary">新しいアプリ</button> aka getByRole('button', { name: '新しいアプリ' }).first()
+      2) <button class="sb-btn sb-btn-primary ">新しいアプリ</button> aka getByRole('button', { name: '新しいアプリ' }).nth(1)
+  
+  Call log:
+    - waiting for getByRole('button', { name: '新しいアプリ', exact: true })
+  
+      at openEntry (/root/dev/suzubase-b6/test/browser/designer-ds3.test.cjs:174:30)
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/designer-ds3.test.cjs:231:11) {
+    log: [ "  - waiting for getByRole('button', { name: '新しいアプリ', exact: true })" ]
+  }
+
+test at test/browser/designer-ds4.test.cjs:35:3
+✖ DS-4 list designer and runtime (ja) (12503.245609ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: 'Orders' })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/designer-ds4.test.cjs:82:69) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: 'Orders' })" ]
+  }
+
+test at test/browser/designer-ds4.test.cjs:35:3
+✖ DS-4 list designer and runtime (zh) (12221.552978ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: 'Orders' })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/designer-ds4.test.cjs:82:69) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: 'Orders' })" ]
+  }
+
+test at test/browser/designer-quickadd.test.cjs:44:1
+✖ QA-1 quick add: IME composition Enter never adds, empty name and double Enter are safe, suggestion picks the type, undo removes the field (17617.980064ms)
+  locator.click: Timeout 15000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: 'Orders' })
+  
+      at openDesigner (/root/dev/suzubase-b6/test/browser/designer-quickadd.test.cjs:14:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/designer-quickadd.test.cjs:52:22) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: 'Orders' })" ]
+  }
+
+test at test/browser/designer-quickadd.test.cjs:114:1
+✖ QA-2 bulk options append: pasted lines become options, duplicates and empty lines are explained, single-item editing stays (17109.75867ms)
+  locator.click: Timeout 15000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: 'Orders' })
+  
+      at openDesigner (/root/dev/suzubase-b6/test/browser/designer-quickadd.test.cjs:14:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/designer-quickadd.test.cjs:127:22) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: 'Orders' })" ]
+  }
+
+test at test/browser/designer-quickadd.test.cjs:148:1
+✖ QA-3 bulk options replace: removals are listed and confirmed before applying, and a published record keeps its old value (16764.513225ms)
+  locator.click: Timeout 15000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: 'Orders' })
+  
+      at openDesigner (/root/dev/suzubase-b6/test/browser/designer-quickadd.test.cjs:14:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/designer-quickadd.test.cjs:170:22) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: 'Orders' })" ]
+  }
+
+test at test/browser/gate1.test.cjs:43:1
+✖ G1-13 Chromium viewports, field ACL, date controls, upload retry and draft recovery (7422.213402ms)
+  locator.click: Timeout 5000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at enter (/root/dev/suzubase-b6/test/browser/gate1.test.cjs:14:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/gate1.test.cjs:55:9) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/gate2.test.cjs:28:1
+✖ G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen reference picker, workflow confirm, comments, notifications, tasks (10862.904044ms)
+  locator.click: Timeout 8000ms exceeded.
+  Call log:
+    - waiting for getByRole('button', { name: /Gate2 checks gate2-browser/ }).and(locator('.app-card'))
+  
+      at enter (/root/dev/suzubase-b6/test/browser/gate2.test.cjs:19:105)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/gate2.test.cjs:39:9) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByRole('button', { name: /Gate2 checks gate2-browser/ }).and(locator('.app-card'))" ]
+  }
+
+test at test/browser/j1-form-variants.test.cjs:29:1
+✖ J1 browser: designer variant drives the tablet record form (C6) (19313.653161ms)
+  locator.click: Timeout 15000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openApp (/root/dev/suzubase-b6/test/browser/j1-form-variants.test.cjs:26:65)
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/j1-form-variants.test.cjs:80:11) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/j2-public-forms.test.cjs:49:1
+✖ J2 browser: anonymous submit lands in the inbox; reviewer imports it (34090.912201ms)
+  locator.click: Timeout 30000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: 'Orders' })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/j2-public-forms.test.cjs:102:72) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: 'Orders' })" ]
+  }
+
+test at test/browser/m01-notifications.test.cjs:29:1
+✖ M-01 regression: sourceType gates notice localization consistently across desktop, portal widget, and notification center (15845.345532ms)
+  locator.waitFor: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('section.portal-widget').filter({ has: getByRole('heading', { name: '通知' }) }).getByText('● Order approved', { exact: true }) to be visible
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/m01-notifications.test.cjs:191:73) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('section.portal-widget').filter({ has: getByRole('heading', { name: '通知' }) }).getByText('● Order approved', { exact: true }) to be visible" ]
+  }
+
+test at test/browser/m05-canvas-races.test.cjs:119:1
+✖ M-05 T03: undo during an in-flight autosave is not overridden by its echo (12099.307296ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openDesigner (/root/dev/suzubase-b6/test/browser/m05-canvas-races.test.cjs:29:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/m05-canvas-races.test.cjs:120:13) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/m05-canvas-races.test.cjs:137:1
+✖ M-05 T04: redo during an in-flight autosave stays consistent (11451.786987ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openDesigner (/root/dev/suzubase-b6/test/browser/m05-canvas-races.test.cjs:29:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/m05-canvas-races.test.cjs:138:13) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/m05-canvas-races.test.cjs:158:1
+✖ M-05 T05: consecutive edits A->B->C, the B echo must not override C (11825.604987ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openDesigner (/root/dev/suzubase-b6/test/browser/m05-canvas-races.test.cjs:29:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/m05-canvas-races.test.cjs:159:13) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/m05-canvas-races.test.cjs:175:1
+✖ M-05 T06: a genuine external layout update is adopted, not mistaken for an echo (11927.734399ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openDesigner (/root/dev/suzubase-b6/test/browser/m05-canvas-races.test.cjs:29:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/m05-canvas-races.test.cjs:176:13) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/m05-canvas-races.test.cjs:198:1
+✖ M-05 T07: a failed save keeps undo history and can be retried (11580.064434ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openDesigner (/root/dev/suzubase-b6/test/browser/m05-canvas-races.test.cjs:29:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/m05-canvas-races.test.cjs:199:13) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/m05-canvas-races.test.cjs:215:1
+✖ M-05 T08: after the final save, a page reload restores the last layout (12207.29738ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openDesigner (/root/dev/suzubase-b6/test/browser/m05-canvas-races.test.cjs:29:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/m05-canvas-races.test.cjs:216:13) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/management.test.cjs:9:1
+✖ Gate 1 browser directory, layout drag and undo, saved views, rich text, and record restore (11489.763237ms)
+  locator.click: Timeout 7000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/management.test.cjs:36:67) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/n4-surfaces.test.cjs:24:1
+✖ N4 browser: locale time format, search-exclusion toggles, feature gates (18914.406439ms)
+  locator.click: Timeout 15000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: 'N4 Browser App' })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/n4-surfaces.test.cjs:88:75) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: 'N4 Browser App' })" ]
+  }
+
+test at test/browser/r2-charts.test.cjs:10:1
+✖ R2 charts UI: ad hoc aggregation renders, saved chart opens from the list, settings CRUD (12981.005208ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for getByRole('button', { name: /Orders r2-ui/ }).and(locator('.app-card'))
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/r2-charts.test.cjs:40:93) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByRole('button', { name: /Orders r2-ui/ }).and(locator('.app-card'))" ]
+  }
+
+test at test/browser/r2-customization.test.cjs:38:1
+✖ R2 customization: bridge, cache, session isolation, scope and emergency behavior (23505.254211ms)
+  locator.click: Timeout 20000ms exceeded.
+  Call log:
+    - waiting for getByRole('button', { name: 'R2 Custom Browser' }).and(locator('.app-card'))
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/r2-customization.test.cjs:183:98) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByRole('button', { name: 'R2 Custom Browser' }).and(locator('.app-card'))" ]
+  }
+
+test at test/browser/r3-spaces.test.cjs:18:1
+✖ R3 spaces UI: portal lists spaces, space page shows topics/apps, non-member sees the join panel (3552.718547ms)
+  locator.click: Error: strict mode violation: locator('main').getByRole('button', { name: /Browser Den/ }) resolved to 2 elements:
+      1) <button type="button" class="sb-approw">…</button> aka getByRole('button', { name: 'D Den App Browser Den 1 件' })
+      2) <button type="button" class="sb-spacecard">…</button> aka getByRole('button', { name: 'Browser Den メンバーのみ · アプリ 1 メンバー' })
+  
+  Call log:
+    - waiting for locator('main').getByRole('button', { name: /Browser Den/ })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/r3-spaces.test.cjs:42:77) {
+    log: [ "  - waiting for locator('main').getByRole('button', { name: /Browser Den/ })" ]
+  }
+
+test at test/browser/r5-search.test.cjs:18:1
+✖ R5 search UI: header search, highlight, open record, in-app full-text search (13487.249395ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for getByRole('button', { name: 'Search Browser App' }).and(locator('.app-card'))
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/r5-search.test.cjs:58:99) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByRole('button', { name: 'Search Browser App' }).and(locator('.app-card'))" ]
+  }
+
+test at test/browser/r7-wave1.test.cjs:20:1
+✖ R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse with subtable rows (33887.74586ms)
+  locator.click: Timeout 30000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Wave1 Browser App/ })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/r7-wave1.test.cjs:65:80) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Wave1 Browser App/ })" ]
+  }
+
+test at test/browser/r7-wave1.test.cjs:103:1
+✖ R7 wave 1 browser: search-mode list print traverses beyond the first 50 matches (34594.046505ms)
+  locator.click: Timeout 30000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Wave1 Search Print/ })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/r7-wave1.test.cjs:124:81) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Wave1 Search Print/ })" ]
+  }
+
+test at test/browser/track-a-r2.test.cjs:64:1
+✖ A-M01: a failed save is NOT cleared by a later successful save; publish is blocked until retry lands it (11541.647175ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openDesigner (/root/dev/suzubase-b6/test/browser/track-a-r2.test.cjs:32:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/track-a-r2.test.cjs:70:5) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/track-a-r2.test.cjs:104:1
+✖ A-M02: typing registers dirty immediately — instant field switch still saves; invalid name never shows saved and blocks publish (11851.546975ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openDesigner (/root/dev/suzubase-b6/test/browser/track-a-r2.test.cjs:32:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/track-a-r2.test.cjs:110:5) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/track-a-r2.test.cjs:134:1
+✖ A-M03: conflict overwrite is conditional — a third window write survives; load-latest resyncs and old tasks are not resent (12934.794022ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openDesigner (/root/dev/suzubase-b6/test/browser/track-a-r2.test.cjs:32:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/track-a-r2.test.cjs:144:5) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/track-a-r2.test.cjs:187:1
+✖ A-M04: canvas inline rename then property-panel required toggle must not resurrect the old name (12140.489613ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openDesigner (/root/dev/suzubase-b6/test/browser/track-a-r2.test.cjs:32:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/track-a-r2.test.cjs:193:5) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/track-a-r2.test.cjs:218:1
+✖ A-M05: sharing publish shows everyone as the audience, resets the share toggle, and a real member can open the app (12424.28412ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openDesigner (/root/dev/suzubase-b6/test/browser/track-a-r2.test.cjs:32:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/track-a-r2.test.cjs:225:5) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/track-a-r2.test.cjs:261:1
+✖ A-M02 race: publish clicked during an in-flight save cannot slip through with the older value while newer input is unconfirmed (11997.688395ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openDesigner (/root/dev/suzubase-b6/test/browser/track-a-r2.test.cjs:32:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/track-a-r2.test.cjs:267:5) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/track-b-r2.test.cjs:43:1
+✖ TC-A2 (B-M03): compare unknowns are warnings with object, reason and next step — never a success state (19387.929496ms)
+  locator.click: Timeout 15000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openSettings (/root/dev/suzubase-b6/test/browser/track-b-r2.test.cjs:28:65)
+      at async openPermissions (/root/dev/suzubase-b6/test/browser/track-b-r2.test.cjs:35:3)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/track-b-r2.test.cjs:69:5) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/track-b-r2.test.cjs:96:1
+✖ B-M06 E2E: submit, switch role, approve, shadow automation, zero formal writes, exit and re-enter (17265.518196ms)
+  locator.click: Timeout 15000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openSettings (/root/dev/suzubase-b6/test/browser/track-b-r2.test.cjs:28:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/track-b-r2.test.cjs:130:5) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/track-b-r2.test.cjs:170:1
+✖ B-M07: preset on an app with existing rules needs a diff + confirmation and preserves them; cancel changes nothing (17793.362257ms)
+  locator.click: Timeout 15000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openSettings (/root/dev/suzubase-b6/test/browser/track-b-r2.test.cjs:28:65)
+      at async openPermissions (/root/dev/suzubase-b6/test/browser/track-b-r2.test.cjs:35:3)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/track-b-r2.test.cjs:187:5) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/track-b-r2.test.cjs:221:1
+✖ B-M07: preset on a blank app initialises directly without a diff panel (17363.62065ms)
+  locator.click: Timeout 15000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openSettings (/root/dev/suzubase-b6/test/browser/track-b-r2.test.cjs:28:65)
+      at async openPermissions (/root/dev/suzubase-b6/test/browser/track-b-r2.test.cjs:35:3)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/track-b-r2.test.cjs:231:5) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/track-s-autosave.test.cjs:106:1
+✖ TRACK-S UI: rename autosaves without a save button, survives field switch and reload (11737.868328ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openDesigner (/root/dev/suzubase-b6/test/browser/track-s-autosave.test.cjs:33:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/track-s-autosave.test.cjs:112:5) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/track-s-autosave.test.cjs:136:1
+✖ TRACK-S UI: offline edit keeps input, retry after recovery persists it (12188.755393ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openDesigner (/root/dev/suzubase-b6/test/browser/track-s-autosave.test.cjs:33:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/track-s-autosave.test.cjs:142:5) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/track-s-autosave.test.cjs:165:1
+✖ TRACK-S UI: two tabs — stale tab is refused, A change survives, load-latest shows A change (14349.806099ms)
+  locator.click: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: /Orders/ })
+  
+      at openDesigner (/root/dev/suzubase-b6/test/browser/track-s-autosave.test.cjs:33:65)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/track-s-autosave.test.cjs:174:5) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: /Orders/ })" ]
+  }
+
+test at test/browser/xw10-governance.test.cjs:39:1
+✖ XW10 browser: governance surfaces follow the role matrix (35085.780087ms)
+  locator.click: Timeout 30000ms exceeded.
+  Call log:
+    - waiting for locator('.app-card').filter({ hasText: 'Orders' })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/test/browser/xw10-governance.test.cjs:63:65) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.app-card').filter({ hasText: 'Orders' })" ]
+  }
+[ELIFECYCLE] Command failed with exit code 1.

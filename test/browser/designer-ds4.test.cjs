@@ -79,7 +79,7 @@ for (const [language, text] of Object.entries(translations)) {
       await label('メールアドレス').fill(owner.email);
       await label('パスワード').fill(owner.password);
       await button('ログイン').click();
-      await page.locator('.app-card').filter({ hasText: 'Orders' }).click();
+      await page.locator('.sb-approw').filter({ hasText: 'Orders' }).click();
       await tableRows().first().waitFor();
       const legacyRows = await cellTexts();
       assert.equal(legacyRows.length, 6);

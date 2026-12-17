@@ -11,7 +11,7 @@ async function enter(page, identity) {
   await page.getByLabel('メールアドレス').fill(identity.email);
   await page.getByLabel('パスワード').fill(identity.password);
   await page.getByRole('button', { name: 'ログイン' }).click();
-  await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
+  await page.locator('.sb-approw').filter({ hasText: /Orders/ }).click();
   await page.locator('.sb-rtable tbody tr, .sb-sumcard-title').first().waitFor();
 }
 
@@ -90,7 +90,7 @@ test('G1-13 Chromium viewports, field ACL, date controls, upload retry and draft
           await backend(page, token, path + '/fields', 'POST', { name: 'Later', code: 'later', type: 'text' });
           await backend(page, token, path + '/publish', 'POST');
           await page.locator('.sb-breadcrumb').getByRole('button', { name: 'ホーム', exact: true }).click();
-          await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
+          await page.locator('.sb-approw').filter({ hasText: /Orders/ }).click();
           await page.locator('.sb-rtable tbody tr, .sb-sumcard-title').first().click();
           await page.getByRole('button', { name: '編集', exact: true }).click();
           await page.getByText(/フォームのバージョンが変わっています/).waitFor();

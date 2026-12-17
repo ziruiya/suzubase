@@ -180,7 +180,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(20000);
     await signIn(page, admin);
-    await page.getByRole('button', { name: 'R2 Custom Browser' }).and(page.locator('.app-card')).click();
+    await page.getByRole('button', { name: 'R2 Custom Browser' }).and(page.locator('.sb-approw')).click();
     await page.getByTitle('SuzuBase カスタマイズの実行環境').waitFor({ state: 'attached' });
     const frame = page.frameLocator('iframe[title="SuzuBase カスタマイズの実行環境"]');
     await frame.locator('body').waitFor({ state: 'attached' });
@@ -307,7 +307,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
 
     await page.locator('.sb-breadcrumb').getByRole('button', { name: 'ホーム', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('style[data-suzubase-customization]').length === 0);
-    await page.getByRole('button', { name: 'R2 Custom Other' }).and(page.locator('.app-card')).click();
+    await page.getByRole('button', { name: 'R2 Custom Other' }).and(page.locator('.sb-approw')).click();
     await page.getByTitle('SuzuBase カスタマイズの実行環境').waitFor({ state: 'attached' });
     await page.waitForTimeout(300);
     const otherFrame = page.frameLocator('iframe[title="SuzuBase カスタマイズの実行環境"]');
@@ -324,14 +324,14 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
 
     const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await signIn(mobile, admin);
-    await mobile.getByRole('button', { name: 'R2 Custom Browser' }).and(mobile.locator('.app-card')).click();
+    await mobile.getByRole('button', { name: 'R2 Custom Browser' }).and(mobile.locator('.sb-approw')).click();
     await mobile.getByText('モバイル画面ではカスタマイズは無効です。').waitFor();
     await mobile.close();
 
     await page.getByRole('button', { name: 'アカウントメニュー' }).click();
     await page.getByRole('button', { name: 'ログアウト' }).click();
     await signIn(page, sameTenantMember);
-    await page.getByRole('button', { name: 'R2 Custom Browser' }).and(page.locator('.app-card')).click();
+    await page.getByRole('button', { name: 'R2 Custom Browser' }).and(page.locator('.sb-approw')).click();
     const memberFrame = page.frameLocator('iframe[title="SuzuBase カスタマイズの実行環境"]');
     await memberFrame.locator('body').waitFor({ state: 'attached' });
     let memberSession = null;
@@ -364,7 +364,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     await page.getByRole('button', { name: 'ログアウト' }).click();
     await page.reload();
     await signIn(page, admin);
-    await page.getByRole('button', { name: 'R2 Custom Browser' }).and(page.locator('.app-card')).click();
+    await page.getByRole('button', { name: 'R2 Custom Browser' }).and(page.locator('.sb-approw')).click();
     const refreshedFrame = page.frameLocator('iframe[title="SuzuBase カスタマイズの実行環境"]');
     await refreshedFrame.locator('body').waitFor({ state: 'attached' });
     let refreshedVersion = null;
@@ -396,7 +396,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     assert.ok(cssRecreated.id);
     await page.reload();
     await signIn(page, admin);
-    await page.getByRole('button', { name: 'R2 Custom Browser' }).and(page.locator('.app-card')).click();
+    await page.getByRole('button', { name: 'R2 Custom Browser' }).and(page.locator('.sb-approw')).click();
     await page.waitForFunction(() => {
       const heading = document.querySelector('.heading h1');
       return heading && getComputedStyle(heading).color === 'rgb(1, 2, 3)';
@@ -420,7 +420,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     await page.getByRole('button', { name: 'レコードを追加' }).waitFor();
 
     await page.locator('.sb-breadcrumb').getByRole('button', { name: 'ホーム', exact: true }).click();
-    await page.getByRole('button', { name: 'R2 Custom Hang' }).and(page.locator('.app-card')).click();
+    await page.getByRole('button', { name: 'R2 Custom Hang' }).and(page.locator('.sb-approw')).click();
     const hangStarted = Date.now();
     await page.getByRole('alert').waitFor({ timeout: 20000 });
     const hangDuration = Date.now() - hangStarted;
