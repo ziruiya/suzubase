@@ -655,9 +655,7 @@ function PortalAppsSection({ session, widget, data, navigate, favorites, spaceNa
     {error && <p className="error" role="alert">{error}</p>}
     {importing && canCreate && <CreateFromFile token={token} navigate={navigate} />}
     {apps.length === 0
-      ? <EmptyState kind="not-created" title={t('phNoAppsTitle')} description={t('phNoAppsHelp')}
-          action={canCreate && widget.config.showCreate !== false
-            ? { label: t('entryCreate'), onClick: () => setCreating(true) } : undefined} />
+      ? <EmptyState kind="not-created" title={t('phNoAppsTitle')} description={t('phNoAppsHelp')} />
       : ordered.length === 0
         ? <p className="muted">{favoritesOnly ? t('f1NoFavoriteApps') : t('f1NoAvailableApps')}</p>
         : <div className="sb-applist">{ordered.map((app) => {
@@ -743,8 +741,7 @@ function PortalSpacesSection({ session, data, openSpace, reload }: {
       <button className="primary">{t('f1CreateSpace')}</button>
     </form>}
     {!spaces.length
-      ? <EmptyState kind="not-created" title={t('phNoSpacesTitle')} description={t('phNoSpacesHelp')}
-          action={canCreateSpace ? { label: t('f1NewSpace'), onClick: () => setCreating(true) } : undefined} />
+      ? <EmptyState kind="not-created" title={t('phNoSpacesTitle')} description={t('phNoSpacesHelp')} />
       : ordered.length <= 1 ? renderCards(spaces)
         : ordered.map(([category, list]) => <div className="stack" key={category || '__none'}>
           <h3>{category || t('b3cUncategorized')}</h3>
