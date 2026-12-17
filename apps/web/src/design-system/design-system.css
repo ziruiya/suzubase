@@ -850,7 +850,7 @@ h2.sb-form-section {
 .sb-notice-title { display: flex; align-items: center; gap: 8px; }
 .sb-unread-dot {
   flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--sb-brand-yellow);
+  background: var(--sb-danger-text);
 }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
