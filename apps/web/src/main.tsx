@@ -771,15 +771,15 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
               onClick={() => void goNextRecord()}>
               {t('d5NextRecord')}<IconChevronRight size={14} /></Button>
           </span>}
-          {!app.archivedAt && app.can.edit && form.can.edit && <Button
+          {!narrow && !app.archivedAt && app.can.edit && form.can.edit && <Button
             onClick={() => { setFeedback(''); setScreen('edit'); }}>{t('f1Edit')}</Button>}
-          <div className="sb-detail-menu-wrap" ref={detailMenuRef}>
+          {!narrow && <div className="sb-detail-menu-wrap" ref={detailMenuRef}>
             <IconButton label={t('d5OtherActions')} aria-haspopup="menu"
               aria-expanded={detailMenuAnchor === 'head'}
               onClick={() => setDetailMenuAnchor(detailMenuAnchor === 'head' ? undefined : 'head')}>
               <IconEllipsisVertical size={18} /></IconButton>
             {detailMenuAnchor === 'head' && <div className="sb-detail-menu"><MenuList items={detailMenuItems} /></div>}
-          </div>
+          </div>}
         </div>
       </div>
       {form.record.migration && <p className="notice">{t('f1MigratedRecord')} {form.record.migration.sourceRecordNo ?? '—'} {t('f1OriginalAuthor')} {form.record.migration.sourceActorName ?? form.record.migration.sourceActorId ?? t('f1Unknown')}</p>}
@@ -874,7 +874,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       </>}
       <RecordMailPanel session={session} appId={app.id} recordId={form.record.id}
         onOpenMail={onOpenMail} />
-      <div className="sb-detail-mobilebar">
+      {narrow && <div className="sb-detail-mobilebar">
         {!app.archivedAt && app.can.edit && form.can.edit && <Button
           onClick={() => { setFeedback(''); setScreen('edit'); }}>{t('f1Edit')}</Button>}
         <div className="sb-detail-menu-wrap" ref={detailBarMenuRef}>
@@ -884,7 +884,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
             <IconEllipsisVertical size={20} /></IconButton>
           {detailMenuAnchor === 'bar' && <div className="sb-detail-menu sb-detail-menu-up"><MenuList items={detailMenuItems} /></div>}
         </div>
-      </div>
+      </div>}
     </section>}
     {screen === 'print-record' && form && <RecordPrint app={app} session={session} record={form.record} fields={form.fields}
       layout={form.formLayout} directory={selectors.options} back={() => setScreen('detail')} />}
