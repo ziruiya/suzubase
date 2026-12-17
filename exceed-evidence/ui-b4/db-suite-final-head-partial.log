@@ -1,0 +1,1000 @@
+$ node --test --test-concurrency=1 packages/db/test/*.test.cjs
+✔ AI-TRS-A1 defaultAiTransport parses a >2KB provider response completely (75.104057ms)
+✔ AI-TRS-A2 defaultAiTransport parses a >1MB provider response completely (26.648628ms)
+✔ AI-TRS-B pinned transport: AI cap retains big bodies, explicit cap fails loudly, default keeps summary retention (1972.713964ms)
+✔ B1-A closing (1): 9 chart types + cross-app action round-trip to another tenant, item-by-item equal (3507.733088ms)
+✔ B1-A closing (2): a format 1.0 package names both components ABSENT, zero charts/actions read back (2974.318836ms)
+✔ B1-A: a format 1.1 package missing either component fails validation by name (3004.354809ms)
+✔ B1-A: an action whose target app is neither in the package nor in the instance fails preflight by name (2570.966774ms)
+✔ B1-A: charts over a deleted field / subtable column are refused with 409 (M-04), job does not move (1485.225201ms)
+✔ F-1: unmapped chart creator -> chart imported, schedule disabled and named in chartSchedulesDisabled, createdBy cleared (2369.861008ms)
+✔ B1-A: app_versions is inserted only inside the version-row channel (45.52727ms)
+✔ B2B-S1-01 deactivation revokes session, personal API token and OAuth at once (U-15 gap closed) (2639.110416ms)
+ℹ {"disabled":true,"status":"inactive","revoked":{"sessionVersion":1,"apiTokens":1,"oauthGrants":1,"oauthTokens":2,"oauthCodes":0,"directoryTokens":0,"scimTokens":0,"localLoginInvitations":0,"clientCertificates":0},"transfer":{"transferred":0,"queued":0}}
+✔ B2B-S1-02 no preset transferee: access revoked first, items queued, admins notified, no default recipient (3209.079104ms)
+ℹ {"disabled":true,"status":"deactivation_pending_transfer","revoked":{"sessionVersion":1,"apiTokens":0,"oauthGrants":0,"oauthTokens":0,"oauthCodes":0,"directoryTokens":0,"scimTokens":0,"localLoginInvitations":0,"clientCertificates":0},"transfer":{"transferred":0,"queued":1}}
+✔ B2B-S1-03 preset transferee receives the items automatically and the member becomes inactive (1741.098326ms)
+✔ B2B-S1-04 an unavailable preset transferee is never replaced by an administrator (1949.623037ms)
+✔ B2B-S1-05 an item handed over through the ordinary workflow path settles the state machine (2061.128372ms)
+✔ B2B-S1-06 reactivate restores access for new sign-ins only; revoked credentials stay revoked (4137.757753ms)
+✔ B2B-S1-07 the database keeps status and the access marker consistent (1849.714222ms)
+✔ B2B-S1b-01 exception queue redacts app name and record for items the administrator cannot view (2780.992099ms)
+ℹ [{"id":"92b642d9-a32f-404d-8c38-01d4560f0814","userId":"aa3d8dee-99c3-4a7b-9962-7583a13248a6","userName":"aa3d8dee-99c3-4a7b-9962-7583a13248a6@example.test","itemKind":"workflow_assignment","appId":"c9b9e2f4-88d3-46c6-8ac6-0bb7f936db58","appName":null,"recordId":null,"recordNo":null,"reason":"no_preset_transferee","status":"open","resolution":null,"resolvedBy":null,"resolvedToUserId":null,"createdAt":"2026-12-16 23:15:29.22963+00","resolvedAt":null,"restricted":true},{"id":"cec63477-4446-4cf6-874f-d6098be17e94","userId":"aa3d8dee-99c3-4a7b-9962-7583a13248a6","userName":"aa3d8dee-99c3-4a7b-9962-7583a13248a6@example.test","itemKind":"workflow_assignment","appId":"f6c6c61a-2506-44a6-8fa4-c3bab8e89150","appName":"Orders","recordId":"c3d66fa5-d3a7-42f6-a990-0fa327eb379f","recordNo":"1","reason":"no_preset_transferee","status":"open","resolution":null,"resolvedBy":null,"resolvedToUserId":null,"createdAt":"2026-12-16 23:15:29.22963+00","resolvedAt":null,"restricted":false}]
+✔ B2B-S2-01 directory token: separate credential, shown once, fixed scopes, closed route mapping (1305.900736ms)
+✔ B2B-S2-02 scope-escalation counter-examples: an application token can never act as a directory token (1567.537835ms)
+✔ B2B-S2-03 high-privilege isolation: no administrator elevation, administrators untouchable by directory tokens (2627.757482ms)
+✔ B2B-S2-04 internal id axis + code locators; dedicated code change with uniqueness, concurrency guard and audit (2325.532303ms)
+✔ B2B-S2-05 DELETE = deactivation (seg1 chain), deactivate / reactivate, OpenAPI states it (4199.777403ms)
+✔ B2B-S2-06 relationships: organization membership, role (group) assignment, service permissions, group members (2848.431001ms)
+✔ B2B-S2-07 CSV atomic default: a hard error in the middle rolls back the whole file and returns row errors (1615.876362ms)
+✔ B2B-S2-08 CSV partial mode is explicit; each row atomic; dependants of a failed row are not written (1096.599872ms)
+✔ B2B-S2-09 CSV preflight preview, duplicate-submission guard, idempotent retry, stale-preview protection (1896.978161ms)
+✔ B2B-S2-10 authentication order (U-06): token > password (not replicated) > session; SessionGuard merge point (3519.489947ms)
+✔ B2B-S3-01 discovery declares Users only; Groups / Bulk / .search answer an explicit SCIM "not supported" (1359.94048ms)
+✔ B2B-S3-02 SCIM token: provisioning permission, shown once, hash only, closed route mapping both ways (1749.643118ms)
+✔ B2B-S3-03 SCIM token lifecycle: rotation overlap, immediate rotation, revoke, expiry, disable, permission loss, issuer deactivation (2433.000986ms)
+✔ B2B-S3-04 create: no local password, never returns or accepts one; binding by immutable id + connector externalId; audited (1061.703866ms)
+✔ B2B-S3-05 conflicts are 409 uniqueness (audited as failures); repeated PUT / PATCH / DELETE are idempotent (2173.998526ms)
+✔ B2B-S3-06 query: filters (case rules, and/or/not, value paths), invalid filters, paging, sorting, connector isolation (1971.090139ms)
+✔ B2B-S3-07 PATCH: Entra-style ops, value paths, userName / e-mail change through the shared rules, admin targets reserved (1469.025288ms)
+✔ B2B-S3-08 deactivation through SCIM: access revoked first, preset transferee, exception queue, reactivate, DELETE keeps the member (3974.469465ms)
+✔ B2B-S3-09 local sign-in: explicit admin invitation, member sets own password, one-time, never via tokens (2246.893359ms)
+✔ B2B-S4-01 create pins baseline + creation-time zone; one active reservation per tenant (1283.645025ms)
+✔ B2B-S4-02 operation set validation: cycle and unknown targets rejected while DRAFT (1036.543833ms)
+✔ B2B-S4-03 schedule pins a UTC instant (future, one month, 30-minute granularity); tenant zone change never moves it (983.962937ms)
+✔ B2B-S4-04 manual apply executes the whole set atomically; duplicate execution rejected (1682.195864ms)
+✔ B2B-S4-05 baseline drift on a touched entity aborts everything and preserves live state (1706.359546ms)
+✔ B2B-S4-06 delete blocked by a member added after the baseline; earlier operations roll back too (2171.271611ms)
+✔ B2B-S4-07 maintenance due-scan applies a due reservation through the same path (2513.612876ms)
+✔ B2B-S4-08 out-of-scope operations and apply on a canceled reservation are rejected (1026.199751ms)
+✔ B2-NBG03 counter-example: formal unique / max-length refusals are indeterminate in the test run, never a pass (1691.923199ms)
+✔ B2-NBG03 always-applying formal rules (default value, calculation) make the record indeterminate; an explicit value skips the default (1262.902568ms)
+✔ B2-NBG03 counter-example: lookup local key (cross-record) and a malformed value are indeterminate, never a pass (995.676261ms)
+✔ B2-W4 restore-revision writes back recorded Lookup snapshot values; direct snapshot writes stay 400 (3209.827665ms)
+✔ B2-W5 related list on a pre-field (older schemaVersion) record returns 200; masked 404 kept (3722.193326ms)
+✔ B2G-S1 egress audit: CSV export, file download/thumbnail, delete/restore, history export, package export (+denied) (3809.793534ms)
+✔ B2G-S1 retention: both trails keep 1095 days (login_events aligned by the B2-G ruling) (499.156045ms)
+✔ B2G-S2 search token: issue, closed mapping, ACL re-derivation, N1-20 exclusion, revoke (4258.31856ms)
+✔ B2G-S3 web push: fan-out from both insert paths, encrypted delivery, cleanup, retry, unsubscribe (2126.907481ms)
+✔ B2G-P3-3 remainder: a persistently failing endpoint exhausts its attempts into the terminal dead state and is never retried (1077.218276ms)
+✔ B2G-P3-4: re-subscribing an endpoint under another member transfers it, drops queued deliveries, and audits the transfer (1889.081038ms)
+✔ B1-P2-01 guard omitted + low-risk unknowns + no ack -> 409 listing every unacknowledged item; nothing published (1094.746761ms)
+✔ B2-P2-01 partial ack -> 409 naming exactly the remaining items, with and without guard (937.046286ms)
+✔ B3-P2-01 full ack with the guard omitted -> published (extra ids ignored) (875.964451ms)
+✔ B4-P2-01 full ack with the full guard -> published (966.887874ms)
+✔ B5-NB-G02 stale: a supplied stale digest is refused even with a full ack, and stale wins over the ack gate (966.890739ms)
+✔ B6-NB-G02 degraded semantics: omitted guard does not detect the stale draft; only the supplied field is checked (2291.901899ms)
+✔ B7-NB-G02 blocking unknowns stay unconditional: guard omitted + every id acknowledged -> 409 blockingUnknowns (931.082604ms)
+✔ B8-NB-G02 the API document states the ruling verbatim and keeps the guard optional (105.802376ms)
+▶ Batch2-A seg1 X-S3 password policy
+  ✔ XS3-01 new-baseline defaults (15 / complexity off / history 5) apply to a new tenant (1283.720748ms)
+  ✔ XS3-02 an administrator policy weaker than the member policy is rejected field by field (539.536632ms)
+  ✔ XS3-03 setting a password rejects length, complexity (when on), login name and history reuse individually (6552.100602ms)
+  ✔ XS3-04 expired password -> restricted session (business refused, auth endpoints allowed) -> change restores a full session (3546.121337ms)
+  ✔ XS3-05 administrator reset marks must-change; login is restricted until the user changes it (4160.860819ms)
+  ✔ XS3-09 (seg1b) administrator-created initial password marks must-change; first login restricted until the user changes it (4081.542329ms)
+  ✔ XS3-06 shortening the validity period: preview counts, preview-gated save, grace window (9970.530917ms)
+  ✔ XS3-07 history keeps exactly N generations (older ones deleted) and has no query surface (11292.453831ms)
+  ✔ XS3-08 legacy /tenant/settings password fields set the member policy and never weaken the admin policy (1110.775552ms)
+✔ Batch2-A seg1 X-S3 password policy (42540.614792ms)
+▶ Batch2-A seg1 U-15 disable revocation
+  ✔ U15-01 disable revokes session, API token and OAuth grant; re-enable does not revive them; audit is written (3047.884833ms)
+✔ Batch2-A seg1 U-15 disable revocation (3048.431265ms)
+▶ Batch2-A seg2 W3 SAML SSO
+  ✔ SAML-01 SP metadata / login URLs come from tenant configuration, never from the request Host (1249.655317ms)
+  ✔ SAML-02 normal SAML sign-in (emailAddress NameID) yields a working session; handoff is one-time (1901.947239ms)
+  ✔ SAML-03 wrong Issuer is rejected (1552.414655ms)
+  ✔ SAML-04 wrong Audience is rejected (1504.97415ms)
+  ✔ SAML-05 wrong Destination is rejected (1502.589443ms)
+  ✔ SAML-06 wrong Recipient is rejected (1869.86392ms)
+  ✔ SAML-07 missing InResponseTo (unsolicited response) is rejected (1769.598769ms)
+  ✔ SAML-08 replayed response is rejected (same RelayState, and re-bound to a new request) (2034.942013ms)
+  ✔ SAML-09 expired assertion is rejected (library clock-skew convention: 0 ms) (1637.194543ms)
+  ✔ SAML-10 tampered RelayState is rejected (1824.057864ms)
+  ✔ SAML-11 malicious XML: XXE DOCTYPE refused; post-signature tampering fails signature verification (2141.789722ms)
+  ✔ SAML-12 persistent NameID maps only through the stored IdP identity <-> user_id binding (1611.859036ms)
+  ✔ SAML-13 unspecified NameID format maps by exact login name (email) (1539.233972ms)
+  ✔ SAML-14 no matching user fails, is audited, and creates no account (1676.629891ms)
+  ✔ SAML-15 enforce_saml_only refuses password login for ordinary users and ordinary administrators (3394.821556ms)
+  ▶ break-glass emergency administrator under enforce_saml_only
+    ✔ SAML-16 break-glass signs in with local TOTP from an allowed source network (audited high + notified) (2506.057624ms)
+    ✔ SAML-17 break-glass from outside the allowed source network is refused (audited + notified) (2443.610921ms)
+    ✔ SAML-18 break-glass without local TOTP is refused, and a wrong factor is refused (2321.743288ms)
+  ✔ break-glass emergency administrator under enforce_saml_only (7272.26862ms)
+  ✔ SAML-19 dual certificate slots: rotation slot verifies; a revoked slot is refused (1826.841338ms)
+  ✔ SAML-20 a TOTP-protected administrator still needs local TOTP after SAML before any session (1518.65664ms)
+  ✔ SAML-21 logout is a controlled redirect to the configured post-logout URL (no request-supplied target) (1952.593335ms)
+  ✔ SAML-22 configuration guards: enforce needs a usable certificate; non-admins cannot read or write (1941.62251ms)
+  ✔ SAML-23 login CSRF: a valid SAMLResponse + RelayState pair from another browser context (no binding cookie) is refused (1777.551472ms)
+✔ Batch2-A seg2 W3 SAML SSO (43507.249008ms)
+▶ Batch2-A seg3 X-S1 Secure Access
+  ✔ XS1-01 registration derives serial / fingerprint / validity from the certificate; nothing can be typed in (3070.590979ms)
+  ✔ XS1-02 per-user limit: default 5 valid certificates, tenant-adjustable, hard cap 20 (4576.536247ms)
+  ✔ XS1-03 revocation is authoritative and immediate; revoking one device leaves the others working (2340.029973ms)
+  ✔ XS1-04 a certificate registered in another tenant is refused (4069.934066ms)
+  ✔ XS1-05 a disabled user's certificates stop working (dynamic member check + U-15 revocation) (3283.430716ms)
+  ✔ XS1-06 a certificate of another user than the signed-in principal is refused with 403 (3654.045987ms)
+  ✔ XS1-07 the fingerprint header is believed only from a trusted proxy peer (4730.51389ms)
+  ✔ XS1-08 the no-certificate sentinel (SHA-256 of empty input) is "no certificate" and never looked up (2208.733881ms)
+  ✔ XS1-09 trusted IP passes without a certificate; outside without IP or certificate is 403 on human paths (3341.190144ms)
+  ✔ XS1-10 machine paths (API token, OAuth token exchange, inbound system webhook) are not behind the certificate gate (1522.122531ms)
+  ✔ XS1-11 browser sessions are refused on the machine ingress hostname; tokens are not (1473.711564ms)
+  ✔ XS1-12 validation errors fail closed (2581.162762ms)
+  ✔ XS1-13 last use is recorded on success and throttled (2652.087631ms)
+  ✔ XS1-14 dual trust anchors run in parallel; anchor revocation cuts its certificates; lockout guard (3246.189748ms)
+✔ Batch2-A seg3 X-S1 Secure Access (42754.796573ms)
+▶ Batch2-A seg4 X-S2 BASIC perimeter gate
+  ✔ XS2-01 gate on / off: off admits without credentials; on challenges; enabling needs a secret; all audited (6296.881621ms)
+  ✔ XS2-02 trusted IPs (the shared X-S1 CIDR list) are exempt from Basic, with or without X-S1 enabled (5573.984069ms)
+  ✔ XS2-03 outside the trusted IPs without Basic: 401 challenge on every gated entry; login refuses indistinguishably (4481.809198ms)
+  ✔ XS2-04 wrong secret: 401 challenge, then 429 after 10 failures per tenant + IP (even with the right secret); audited (5824.847638ms)
+  ✔ XS2-05 the right secret only opens the perimeter: Basic issues no session and sign-in is still required (3835.093083ms)
+  ✔ XS2-06 no mutual downgrade with X-S1: a certificate refusal stays 403 (never a Basic challenge, Basic does not rescue it); Basic does not waive X-S1 (5018.23893ms)
+  ✔ XS2-07 requests that carry a valid session are not challenged for Basic again (one credential per Authorization header) (3062.594272ms)
+  ✔ XS2-08 machine paths are outside the Basic gate (1530.842968ms)
+  ✔ XS2-09 rotation (routine and forced after a leak) invalidates the old secret immediately; audited without the secret (2223.662794ms)
+  ✔ XS2-10 revocation erases the secret and switches the gate off (2899.977318ms)
+  ✔ XS2-11 fail-closed: an unreadable gate state refuses (503), never admits (2796.363379ms)
+  ✔ XS2-12 the secret appears only in its one-time generation response: never in other responses, audits, storage or logs (3440.653334ms)
+✔ Batch2-A seg4 X-S2 BASIC perimeter gate (46990.90986ms)
+✔ B2C-XS4 branding: upload sniffing, public surface, link validation, delete (2414.395862ms)
+✔ B2C-XML-L locale: system language, member snapshot independence, self-service, error envelope (2527.216799ms)
+✔ B2C-XML-L X-S8 guard: tenant zone change never rewrites a pinned reservation (1143.061973ms)
+✔ B2C-XML-P mail: relay status, failure recording, one-month/last-10 window (2460.620249ms)
+✔ B2-D W2-01 analysis: snapshots carry fact metrics and scores; preset violations detected once (1557.039949ms)
+✔ B2-D W2-02 lifecycle: acknowledge holds, exemption suppresses, expiry reopens, fix resolves (1650.293309ms)
+✔ B2-D W2-03 custom code: unapproved code is flagged; an approval resolves it (1160.092176ms)
+✔ B2-D W2-04 rules API: overrides, custom DSL rules, validation, UNKNOWN never fires (1337.71482ms)
+✔ B2-D W2-05 result access: governance results are tenant-administrator only (2065.435643ms)
+✔ B2-D W2-06 manual trigger queues a run the worker path can claim exactly once (938.360891ms)
+✔ B2-D W8-01a app statistics: a tenant with no metering history reports unknown coverage (1126.908355ms)
+✔ B2-D W8-01 app statistics: shape, string counts, values (1244.498927ms)
+✔ B2-D W8-02 app statistics: CHANGED status, paging contract and validation (1249.375113ms)
+✔ B2-D W8-03 app statistics: only applications the caller manages are visible (2995.163407ms)
+✔ B2-D W8-04 metering: session and token requests attribute to the application; coverage turns partial (8632.577345ms)
+✔ B2-D W8-05 metering: pre-seeded coverage reports ok and exact daily counts (1128.14603ms)
+✔ B2-D W8-06 space statistics: visibility, member expansion, admin counts (2164.196183ms)
+✔ B2-D W8-07 statistics endpoints are registered in the OpenAPI document (1392.235988ms)
+✔ B2-D W8-08 statistics endpoints require a session (API tokens are refused) (1043.83296ms)
+✔ B2-E W7-01 destinations: admin CRUD, secret hygiene, endpoint gates (2295.08193ms)
+✔ B2-E W7-02 event model: derivation, filter axes, redaction invariants (4.281194ms)
+✔ B2-E W7-03 fan-out + HEC: enqueue, redacted delivery, ack to indexed, no duplicates (1286.613479ms)
+✔ B2-E W7-04 retry, dead letter, manual replay (1313.854059ms)
+✔ B2-E W7-05 uncertain outcomes: MANUAL_ON_UNCERTAIN holds, AUTO retries (1299.899381ms)
+✔ B2-E W7-06 Pull API: token lifecycle, keyset stability, closed mapping (1274.770599ms)
+✔ B2-E W7-07 Sentinel: Logs Ingestion contract against a fake DCE (1174.963028ms)
+✔ B2-E W7-08 HTTPS/JSON: SSRF gate blocks, then signed batch delivers as sent (1364.411155ms)
+✔ B2F-1 required comment is enforced and lands in the execute transaction (3763.940948ms)
+✔ B2F-2 disabled mode rejects comments; granularity is action name x pre-state (3207.777575ms)
+✔ B2F-3 comments are immutable: corrections append, redaction is manager-only (2943.993378ms)
+✔ B2F-4 records stay bound to their workflow version graph after a new publish (2993.240212ms)
+✔ B2F-5 batch execution applies the same comment contract per item (2981.467855ms)
+✔ B2F-6 countersign votes follow the same contract; partial-vote comments bind to the instance (4423.359069ms)
+✔ B3A-01 management plane: administrators only, defaults all off (2292.481625ms)
+✔ B3A-02 BYOK keys: gcm1 ciphertext at rest, keySet-only API surface (1076.884195ms)
+✔ B3A-03 gateway gate: master off and feature off refuse before any call (1125.608795ms)
+✔ B3A-04 BYOK full path against a local fake endpoint: call, metering, metadata-only audit (1888.588444ms)
+✔ B3A-05 per-feature restriction: selected mode refuses outsiders, admits listed users (1947.983803ms)
+✔ B3A-06 proposal framework: adopt lands drafts only, unchanged never adoptable, discard works (1355.434847ms)
+✔ B3B-01 C7: incremental proposal — server adds unchanged items, collisions rejected, landing touches the draft only (3064.170792ms)
+✔ B3B-02 X-AI5: rule conclusions authoritative, false assertions dropped and counted, confirm needs a real rule ref (3031.186589ms)
+✔ B3B-03 X-AI1: verified citations only, out-of-set markers stripped, no-evidence path never calls the model (3850.966693ms)
+✔ B3B-04 X-AI2: server-side aggregates, sample gate, draft conversion never enables a rule (2678.733957ms)
+✔ B3B-05 X-AI3: full-thread summary, anchors validated, stale is reported not overwritten, summaries stay out of global search (2275.916546ms)
+✔ B3B-06 X-AI4: clarification refusal creates nothing; valid proposal lands per-item subsets as workflow draft only (2834.889925ms)
+✔ B3B-07 N1-12: finder ranks inside the viewable candidate set only (K-4 separation from X-AI1) (3063.561351ms)
+✔ B3C W3-01 performance surface: admin only, honest empty shape for a fresh tenant (2497.920163ms)
+✔ B3C W3-02 metering: durations flush with the counters and agree exactly (X-W8 cross-check) (4796.607232ms)
+✔ B3C W3-03 performance surface: seeded aggregates, distribution and hints (1209.073389ms)
+✖ B3C W3-04 rollup: watermark build is exactly-once and reads never double-count (122667.940896ms)
+✔ B3C W3-05 platform host endpoint: fail-closed 404 while no ops token is configured (938.552756ms)
+✔ B3C W1-01 announcements: kind defaults to announcement, todo is stored and returned (2018.64252ms)
+✔ B3C W1-02 display targets: user targeting hides an announcement from members, admin keeps full view (2042.882055ms)
+✔ B3C W1-03 display targets: group and organization matching incl. descendants (2200.252067ms)
+✔ B3C W1-04 display targets: admin-only surface and validation (1822.692319ms)
+✔ B3C W1-05 spaces: category round-trips through create/patch/list (1989.864577ms)
+✔ B3C W1-06 widgets: app-grid and space-list filter targeted items for members only on the portal surface (2297.513285ms)
+✔ B4-01 member index and member pages are reachable; strangers and other tenants are not (5063.481735ms)
+✔ B4-02 post, mention, comment, like: full chain through the notification center (4304.185406ms)
+✔ B4-03 follows are free, idempotent, and refuse self-follow (3571.211476ms)
+✔ B4-04 direct messages round-trip with a staged attachment; third parties cannot read (4156.835048ms)
+✔ B4-05 single-sided delete hides only my side; a new message lifts the hide (4152.798738ms)
+✔ B4-06 deactivation freezes the X-C surface, retains data, reactivation restores (4654.122966ms)
+✔ B4-07 the shared gate hides both surfaces with data retained, and restores them (3925.336416ms)
+✔ customization v1 field matrix accepts only typed, normalized scalar assignments (8.419081ms)
+✔ customization v1 clears only optional fields and validates decimal and temporal shapes (0.848898ms)
+✔ customization history restores an immutable validated snapshot and audits rollback (1362.887024ms)
+✔ large integers keep every digit (no 2^53 precision loss) (2.810716ms)
+✔ high-precision fractions round on the decimal string (0.50571ms)
+✔ rounding is half-up at the second fraction digit (0.370732ms)
+✔ negative, zero, and plain values (0.310013ms)
+✔ fraction display trims trailing zeros, keeps significant digits (0.314394ms)
+✔ missing and non-decimal input (0.242207ms)
+✔ scientific notation expands exactly (0.256202ms)
+✔ DS-F functions and comparisons publish and persist exact scalar snapshots (3104.774585ms)
+✔ DS-F rejects invalid arguments and comparison types (2072.138676ms)
+✔ DS-F evaluates new functions and comparisons in each subtable row (1171.141172ms)
+▶ G1-08 versioned ACLs are enforced by record reads, aggregate, attachment and the preview
+  ✔ M1 ACL subjects: creator is record-scoped and Everyone excludes guests and other apps (3948.867857ms)
+✔ G1-08 versioned ACLs are enforced by record reads, aggregate, attachment and the preview (7122.041868ms)
+ℹ {"list":1,"aggregate":{"count":"1","fields":[{"fieldId":"e5951a47-c1af-4cee-a448-e944ddc5a202","sum":"20","average":"20.0000000000000000"}]},"visible":{"view":{"allowed":true,"matched":["32194366-80b4-471c-89fa-2e4280e7165c"]},"edit":{"allowed":true,"matched":["be914af1-e452-47a2-ae88-9d7895d3219e"]},"delete":{"allowed":false,"matched":[]}},"hidden":{"view":{"allowed":false,"matched":[]},"edit":{"allowed":false,"matched":[]},"delete":{"allowed":false,"matched":[]}},"byCondition":{"view":{"allowed":true,"matched":["32194366-80b4-471c-89fa-2e4280e7165c"],"allowedRecords":"1"},"edit":{"allowed":true,"matched":["be914af1-e452-47a2-ae88-9d7895d3219e"],"allowedRecords":"1"},"delete":{"allowed":false,"matched":[],"allowedRecords":"0"}},"excluded":{"view":{"allowed":false,"matched":[],"allowedRecords":"0"},"edit":{"allowed":false,"matched":[],"allowedRecords":"0"},"delete":{"allowed":false,"matched":[],"allowedRecords":"0"}}}
+✔ G1-02 app copy, archive and protected recycle bin preserve published identity (1997.514672ms)
+✔ G1-09 concurrent scoped sequences issue distinct immutable numbers and never reuse deleted numbers (2840.050798ms)
+ℹ {"attempts":20,"unique":20,"first":"G-0008","last":"G-0027","afterDelete":"G-0028"}
+✔ G1-11 CSV preflights, resumes atomic batches, reports lookup values, and preserves automatic numbers (1949.766412ms)
+ℹ {"preflight":{"id":"8ab9a2d8-4910-4d1c-a1c6-a498e55d8785","schemaVersion":2,"eligible":2,"failed":3,"imported":0,"remaining":2,"lookupColumns":["Customer"],"eligibleRows":2,"importedRows":0,"errorReport":[{"line":3,"issues":[{"error":"Bad Request","message":[{"field":"5ef9badd-59c5-4845-aee0-2eb151589887","message":"Invalid number value"},{"field":"5ef9badd-59c5-4845-aee0-2eb151589887","message":"Required field"}],"statusCode":400}]},{"line":4,"issues":[{"column":"Customer","message":"Lookup columns must be mapped to a configured lookup or its local key field"}]},{"line":5,"issues":[{"error":"Conflict","message":[{"field":"32f79a32-cbd6-4be5-aa45-da851e2ba6cc","message":"Automatic number has already been issued"}],"statusCode":409}]}]},"repaired":1,"nextNumber":"I-046","exported":"amount,number\n10,I-040\n15,I-045\n22,I-041\n100,I-046\n"}
+✔ G1-11 export shares visible row and field scope with list, aggregate, and search (2909.807369ms)
+ℹ {"list":1,"count":"1","search":"1","exported":"phone,visible\n090-1234-5678,yes\n"}
+✔ GF-10 ad hoc search ZIP contains only authorized hits and verifies attachment bytes and manifest (3479.73344ms)
+ℹ {"searchHits":"1","csvRows":1,"attachmentBytes":27,"sha256":"56062753162b285433dda21d16d54bf91f09965b95f16063d174490de586429b"}
+✔ F6 saved mappings are app-scoped, reusable by preflight, and deletable (2461.185417ms)
+✔ P5 CSV export options change bytes while defaults preserve the legacy output (1584.681124ms)
+✔ G1-07 local storage satisfies the storage adapter contract (21.948884ms)
+✔ G1-07 attachment authorization, rejected files and record-transaction compensation (3123.820961ms)
+ℹ {"failedSubmission":{"state":"READY","reference_count":0},"oversized":{"file":"too-big.pdf","message":"File exceeds the application size limit","statusCode":400,"code":"bad_request"},"denied":{"message":"无权限","error":"Not Found","statusCode":404,"code":"not_found"},"removed":{"state":"DELETED","reference_count":0}}
+✔ GF-04 retention removes expired deleted bytes and crash-left temporary artifacts (1376.295212ms)
+ℹ {"result":{"expiredTemporary":1,"purgedDeleted":1,"expiredGuestStaged":0,"failed":0},"rows":[{"name":"expired","state":"DELETED","purged":true},{"name":"fresh","state":"DELETED","purged":false},{"name":"ready","state":"READY","purged":false},{"name":"temporary","state":"DELETED","purged":true}]}
+✔ G1-01 directory enforces roles, password policy, tree integrity and session revocation (5591.703267ms)
+✔ GF-11 Gate 1 OpenAPI documents live request, query, and response contracts (224.533001ms)
+ℹ 666 live operations with response schemas
+✔ G1-04 soft deletes release normalized uniqueness and a conflicting restore rolls back (1737.099514ms)
+ℹ {"conflict":{"field":"8d551c2c-f823-461d-92e5-6a4f28c8dbdb","message":"Unique value is occupied","recordId":"e5140f3b-eff0-4849-a15c-838afab8eb3c","statusCode":409,"code":"conflict"},"restoredRevision":3,"history":["created","deleted","restored"]}
+✔ GF-09 batches a single field with independent revisions and validation per row (1072.265415ms)
+ℹ {"rowStatuses":[200,409],"clearingRequired":400}
+✖ GF-05 concurrent typed index preflights dirty rows, builds on retry, records use, and retires on deletion (2123.809243ms)
+✔ G1-03 preflight blocks incompatible required fields and preserves old record versions (1586.404997ms)
+ℹ {"blocked":{"appId":"0350b5cc-a142-4df9-b05d-903a0147000c","version":2,"message":"Existing records are incompatible","problems":[{"recordNo":"1","fieldId":"12da640b-3d4f-4fdb-b09a-b2d337dc7208","field":"Title","value":null,"reason":"required"}],"migrationRequired":false,"skippedDependencies":[],"statusCode":409,"code":"conflict"},"publishedVersion":2,"oldVersion":1}
+✔ G1-03 published scalar and choice types validate and round-trip by field UUID (1906.987703ms)
+ℹ {"fieldIds":{"text":"63ac6870-cf4f-47f8-a10b-fedb561eb007","multiline":"02da5cf7-46bb-49b3-8a97-de89af649c35","number":"ef39319b-46fd-4af6-8612-2e95ed852027","radio":"08a3000a-42d3-4ea3-826c-d3e1cd89245b","checkbox":"18c961c0-5a8b-49aa-974b-33a7fce7f5b7","select":"ca988d86-0281-4e87-923a-afca7963d0c6","multiselect":"693833ee-8f32-48b6-8ae6-4a56d9045595","date":"f8b19d67-273b-4514-8b40-789929d53d1e","time":"45f89525-3ccd-4efa-ac6a-8b27042a99bb","datetime":"b9e54bd9-30c1-4b37-8e21-8b33995861d0","url":"5c4f7939-5e4e-4107-b2f5-f22be9900e72","phone":"dc5be638-a549-44ee-88dd-cfa8a0e4b72a","email":"fb831dcf-fa50-4d51-adfd-7d5cafb3ab75","user":"5ade0421-5d1a-4e75-bb9d-c81c56c28732"},"actual":{"02da5cf7-46bb-49b3-8a97-de89af649c35":"First\nSecond","08a3000a-42d3-4ea3-826c-d3e1cd89245b":"a","18c961c0-5a8b-49aa-974b-33a7fce7f5b7":"[\"a\",\"b\"]","45f89525-3ccd-4efa-ac6a-8b27042a99bb":"11:30:00","5ade0421-5d1a-4e75-bb9d-c81c56c28732":"dbf10f4c-62fe-4077-b938-2a3564241e8e","5c4f7939-5e4e-4107-b2f5-f22be9900e72":"https://example.test/","63ac6870-cf4f-47f8-a10b-fedb561eb007":"One line","693833ee-8f32-48b6-8ae6-4a56d9045595":"[\"b\"]","b9e54bd9-30c1-4b37-8e21-8b33995861d0":"2026-11-21T02:30:00.000Z","ca988d86-0281-4e87-923a-afca7963d0c6":"b","dc5be638-a549-44ee-88dd-cfa8a0e4b72a":"０９０-１２３４-５６７８","ef39319b-46fd-4af6-8612-2e95ed852027":"1.25","f8b19d67-273b-4514-8b40-789929d53d1e":"2026-11-21","fb831dcf-fa50-4d51-adfd-7d5cafb3ab75":"Example@example.test"}}
+✔ GF-02 rich text, calculated results and layout definitions round-trip with read-only enforcement (1906.811851ms)
+ℹ {"layout":[{"fieldId":"13e83f08-2fce-4e53-b5a7-7d18acbffad0","layoutElement":{"kind":"label","text":"label"}},{"fieldId":"6b0132a0-0c47-4c97-8bdb-47440d65f022","layoutElement":{"kind":"separator","text":"separator"}},{"fieldId":"d9bd8a96-51a9-4688-bb08-85ed99f9485b","layoutElement":{"kind":"blank","text":"blank"}},{"fieldId":"2279871d-e478-4d42-90f2-98c9828b3a98","layoutElement":{"kind":"group","text":"group"}}],"values":{"0356f49b-64d6-41e6-834e-6a1bfe1ca5b3":"3.25","29a474ed-668b-4703-aebb-578f08960a77":"<p>First <b>paragraph</b></p><ul><li><a href=\"https://example.test\">Item</a></li></ul>","65411c12-49ca-488e-9078-b5f5d4472937":"6.5 items"}}
+✔ GF-03 publishes rename and layout, blocks formula dependency, and archives removed fields behind a special grant (3571.096948ms)
+ℹ {"typeBlocked":{"appId":"082c9e01-9e29-42c0-8b51-5383d138457d","version":6,"message":"Dependency check failed","problems":[{"fieldId":"3c6b8502-4507-47b0-8e3a-6e560135a0f8","reason":"Formula references a deleted field or changed field type f0d97ab7-98cb-47e5-8605-d103c73fb765","dependency":"formula"},{"fieldId":"f0d97ab7-98cb-47e5-8605-d103c73fb765","dependency":"view-aggregate","reason":"c684ef45-133c-408c-9727-6900e3b28366 references a removed or type-changed field"}],"migrationRequired":false,"skippedDependencies":[],"statusCode":409,"code":"conflict"},"blocked":{"appId":"082c9e01-9e29-42c0-8b51-5383d138457d","version":6,"message":"Dependency check failed","problems":[{"fieldId":"3c6b8502-4507-47b0-8e3a-6e560135a0f8","reason":"Formula references a deleted field or changed field type f0d97ab7-98cb-47e5-8605-d103c73fb765","dependency":"formula"},{"fieldId":"f0d97ab7-98cb-47e5-8605-d103c73fb765","dependency":"view-aggregate","reason":"c684ef45-133c-408c-9727-6900e3b28366 references a removed or type-changed field"}],"migrationRequired":false,"skippedDependencies":[],"statusCode":409,"code":"conflict"},"migrated":{"strategy":{"incompatible":"reject"},"actorId":"6ebf0491-9ca8-4776-a39c-cae692dd40ae","occurredAt":"2026-12-16T23:25:37.943Z","migrated":1,"failed":0,"incompatibleValues":[]},"archive":{"3c6b8502-4507-47b0-8e3a-6e560135a0f8":"8","f0d97ab7-98cb-47e5-8605-d103c73fb765":"4"}}
+✔ GF-03 explicitly repairs incompatible values during type migration and preserves deactivated options (2164.713208ms)
+ℹ {"blocked":{"appId":"c0a62803-5d4c-44f0-b34b-ccc62050244a","version":4,"message":"Existing records are incompatible","problems":[{"recordNo":"1","fieldId":"814eae98-b177-42a5-b39b-ec18b0953a98","field":"Cost","value":"bad","reason":"incompatible value"}],"migrationRequired":true,"skippedDependencies":[],"statusCode":409,"code":"conflict"},"migration":{"strategy":{"incompatible":"clear-optional"},"actorId":"9a10308d-3a67-4161-87bd-8275fb8ab4d2","occurredAt":"2026-12-16T23:25:40.579Z","migrated":1,"failed":0,"incompatibleValues":[{"recordNo":"1","fieldId":"814eae98-b177-42a5-b39b-ec18b0953a98","field":"Cost","value":"bad","reason":"incompatible value"}]}}
+✔ D5 scalar formula functions publish and save decimal snapshots (2040.870713ms)
+✔ D5 rejects invalid function names, arity, types and nested references (1311.239805ms)
+✔ D1 text formulas publish, persist read-only strings and recalculate existing records (1428.232079ms)
+✔ G1-14 P0 tenant isolation also applies to the SQL search projection with overlapping field IDs (2199.680251ms)
+ℹ Same app code and field UUID in two tenants. API returned one own match, and runtime RLS omitted both foreign projections.
+✔ G1-10 normalizes Japanese search projections and excludes unreadable records and fields (3062.17512ms)
+ℹ {"outcomes":[{"field":"phone","query":"090-1234-5678","mode":"exact","count":"2"},{"field":"phone","query":"５６７８","mode":"tail","count":"2"},{"field":"name","query":"山 田 太 郎","mode":"exact","count":"2"},{"field":"name","query":"ヤマダ タロウ","mode":"exact","count":"0"},{"field":"kana","query":"ﾔﾏﾀﾞﾀﾛｳ","mode":"exact","count":"2"},{"field":"customer","query":"C-11","mode":"prefix","count":"2"},{"field":"customer","query":"C-1%","mode":"prefix","count":"0"},{"field":"email","query":"contact@EXAMPLE.test","mode":"exact","count":"2"}],"authorizedTailHits":"1","hiddenField":"无权限"}
+✔ G1-12 app token scope separates actions, exposes the secret once and honors revocation (1486.301897ms)
+ℹ {"sign":201,"secret":"sb1_[redacted]","listedWithSecret":false,"afterRevocation":{"message":"无权限","error":"Unauthorized","statusCode":401,"code":"unauthorized"}}
+✔ administrator TOTP enrollment, login, recovery and disable revoke sessions and reject replays (6385.995841ms)
+✔ G1-05 views publish atomically, filter by current user, and paginate numeric order (2475.989191ms)
+ℹ {"aggregates":{"count":"2","fields":[{"fieldId":"3a75e11c-66ec-4f31-b050-b7276bbe0bc3","sum":"120","average":"60.0000000000000000"}]},"handChecked":{"count":2,"sum":120,"average":60}}
+ℹ {"amounts":["20","100"],"defaultView":"My records","excluded":"1"}
+✔ GF-10 organization and group selector UUIDs round-trip and current-user-group filters saved views (2418.924523ms)
+ℹ {"organization":"8be7f662-bf3d-4ff7-aab6-2076adf27dae","group":"c368000a-cb82-4c9d-a255-8bbb99e0282b","currentUserGroupMatches":1}
+✔ G2-12 six ACL paths agree on lookup snapshots and related records, preview predicts display, blind editor cannot re-fetch (6655.747357ms)
+ℹ Six paths agree for the restricted reader (list 2, count 2, snapshot masked, related 1/0, export clean, search masked); preview predicted both; blind editor re-fetch surfaces all 404 with snapshot untouched.
+✔ G2-08 comments are ACL-scoped, preserve structured mentions and retain a deletion event (4721.722502ms)
+ℹ {"created":{"id":"acc139d0-230e-43a1-a559-9764794b5288","createdAt":"2026-12-16 23:26:15.451559+00","eventId":"3cc1cb99-f98b-4604-9862-60ee5595a746","revision":2},"removed":{"deleted":true,"eventId":"1d131c7a-0fbf-4c9a-900a-33c5599e6ed4","revision":3},"deleted":{"id":"acc139d0-230e-43a1-a559-9764794b5288","authorId":"2c29d76d-85e9-4575-a94c-54d43bd0cf6b","createdAt":"2026-12-16 23:26:15.451559+00","parentId":null,"deleted":true,"author":"2c29d76d-85e9-4575-a94c-54d43bd0cf6b@example.test","importJobId":null,"sourceActorId":null,"sourceActorName":null,"sourceTimestamp":null,"parts":[],"canDelete":false},"structuredMention":{"kind":"mention","userId":"41f6ee8f-a32b-4d35-8c30-f96248a15c74","name":"41f6ee8f-a32b-4d35-8c30-f96248a15c74@example.test"}}
+✔ N1 replies share the record ACL and keep sanitized formatting alongside mentions (2704.840461ms)
+✔ G2-11 CSV import resolves lookup keys into snapshots and reports misses with the key value (1924.548177ms)
+ℹ Lookup CSV: 2 hits imported with snapshots + reference rows; miss NOPE listed with its key value; snapshot column mapping rejected.
+✔ G2-11 subtable CSV export format, grouped REPLACE import, missing-parent errors and round trip (1495.780355ms)
+ℹ Subtable CSV: export header/row format verified; grouped import replaced [OLD] with [A,B]; missing parent 999999 is a per-line error; re-import stayed [A,B].
+✔ G2-13 record history carries every event kind with workflow detail, filters and a compatible export (3822.859399ms)
+ℹ History kinds: created, updated, updated, updated, lookup-refetched, workflow-action, workflow-reassigned, WORKFLOW_REPAIR, comment-created, comment-deleted; revisions 1→2→3→4→5→6→7→8→9→10; filters kind/field verified; export shape preserved with workflow detail.
+✔ G2-01 lookup keeps typed snapshots until a revision-bound refresh is confirmed (3287.752791ms)
+ℹ Lookup key abc produced snapshot 1.25; unknown key failed with HTTP 400 and no record
+ℹ Refresh changes [{"fieldId":"bd723df9-844a-44da-ad9a-ed3ee7e924e7","name":"copy","current":"1.25","incoming":"3.75"}]
+✔ G2-02 reference search paginates configured numeric order and projects only visible configured columns (4181.042931ms)
+ℹ Reader saw 20 + 1 rows in descending numeric order. Record ACL, configured filter and field ACL hid excluded data.
+✔ G2-09 notification outbox captures authorized recipients and field projection, with CSV silence and live link checks (4679.888663ms)
+ℹ {"eventId":"55467b24-520b-4ad1-9739-ca9dd89f3ae7","authorized":2,"unauthorized":0,"ruleNotice":{"id":"414583c3-acc9-4a47-9762-c51296bb3772","appId":"2366b86e-364d-42f7-a363-9990802d1a5a","appName":"Orders","sourceType":"RECORD","ruleKey":"39dac6ad-da75-4a5b-9067-b079a5c6a2bc","title":"Visible approved title / hidden","body":"Visible approved title / hidden ","readAt":null,"readLaterAt":null,"createdAt":"2026-12-16 23:26:37.85629+00","sources":[{"ruleKey":"39dac6ad-da75-4a5b-9067-b079a5c6a2bc","kind":"condition"}]},"unreadAfterMark":1,"unreadAfterAll":0,"revoked":{"message":"无权限","error":"Not Found","statusCode":404,"code":"not_found"},"csvDelivered":0,"email":"skipped"}
+✔ P2-T2 system notifications are tenant-scoped, role-resolved, and deduplicated (2598.799059ms)
+ℹ {"sourceEventId":"b906d254-a4bf-425a-b3dc-b8c65842bb2a","firstDeliveryInserted":1,"replayInserted":0,"adminSystemNotifications":1,"adminUnread":"1","memberNotifications":0,"otherTenantAdminNotifications":0,"payload":{"operation":"create","status":"failed"}}
+✔ G2-10 preflight blocks outbound and inbound lookup and related-field dependencies without record instances (1754.306396ms)
+ℹ {"sourceReport":{"message":"Publish is blocked by unverified items","blockingUnknowns":[{"id":"cross-app:a2719348-e384-4af0-a995-9aee313c04ff:8018335c-f4e8-4c9a-84dc-ba51d02777c0","level":"blocking","category":"cross-app","object":"a2719348-e384-4af0-a995-9aee313c04ff","dependentAppId":"8018335c-f4e8-4c9a-84dc-ba51d02777c0","dependentFieldId":"d735af7c-05c4-48eb-84ff-9b1617483ca6","message":"Another application references the changed field source_label (Inbound reference uses this copy source); whether it would write back incorrectly cannot be verified from this application"},{"id":"cross-app:a2719348-e384-4af0-a995-9aee313c04ff:8018335c-f4e8-4c9a-84dc-ba51d02777c0","level":"blocking","category":"cross-app","object":"a2719348-e384-4af0-a995-9aee313c04ff","dependentAppId":"8018335c-f4e8-4c9a-84dc-ba51d02777c0","dependentFieldId":"cd3b217e-285b-44a1-bbf0-28162d958242","message":"Another application references the changed field source_label (Inbound reference uses this display field); whether it would write back incorrectly cannot be verified from this application"}],"impact":{"baseVersion":2,"draftVersion":3,"impactDigest":"69a7bee98ab1c37b1cb594c07e095436d8db74f4e67a68ba27b01094297c0758","hasDraft":true,"changes":[{"kind":"field-removed","fieldId":"a2719348-e384-4af0-a995-9aee313c04ff","name":"source_label"}],"permissionChanged":false,"affected":{"recordsTotal":0,"removedOptionUsage":[],"removedFieldValues":[],"referencedOnly":[],"losingAccessCount":0,"losingAccessUserIds":[],"dataMigration":false},"unchanged":["existing-records","charts","categories"],"unknowns":[{"id":"cross-app:a2719348-e384-4af0-a995-9aee313c04ff:8018335c-f4e8-4c9a-84dc-ba51d02777c0","level":"blocking","category":"cross-app","object":"a2719348-e384-4af0-a995-9aee313c04ff","dependentAppId":"8018335c-f4e8-4c9a-84dc-ba51d02777c0","dependentFieldId":"d735af7c-05c4-48eb-84ff-9b1617483ca6","message":"Another application references the changed field source_label (Inbound reference uses this copy source); whether it would write back incorrectly cannot be verified from this application"},{"id":"cross-app:a2719348-e384-4af0-a995-9aee313c04ff:8018335c-f4e8-4c9a-84dc-ba51d02777c0","level":"blocking","category":"cross-app","object":"a2719348-e384-4af0-a995-9aee313c04ff","dependentAppId":"8018335c-f4e8-4c9a-84dc-ba51d02777c0","dependentFieldId":"cd3b217e-285b-44a1-bbf0-28162d958242","message":"Another application references the changed field source_label (Inbound reference uses this display field); whether it would write back incorrectly cannot be verified from this application"}],"hasBlockingUnknowns":true,"noImpact":false},"problems":[{"fieldId":"a2719348-e384-4af0-a995-9aee313c04ff","dependency":"lookup","dependentAppId":"8018335c-f4e8-4c9a-84dc-ba51d02777c0","dependentFieldId":"d735af7c-05c4-48eb-84ff-9b1617483ca6","version":2,"reason":"Inbound reference uses this copy source"},{"fieldId":"a2719348-e384-4af0-a995-9aee313c04ff","dependency":"related","dependentAppId":"8018335c-f4e8-4c9a-84dc-ba51d02777c0","dependentFieldId":"cd3b217e-285b-44a1-bbf0-28162d958242","version":2,"reason":"Inbound reference uses this display field"}],"skippedDependencies":[],"statusCode":409,"code":"conflict"},"targetReport":{"appId":"8018335c-f4e8-4c9a-84dc-ba51d02777c0","version":3,"message":"Dependency check failed","problems":[{"fieldId":"414af87e-4dd8-4f87-866c-ceca8ba59026","reason":"Lookup local key is missing or incompatible","dependency":"lookup","dependentAppId":"8018335c-f4e8-4c9a-84dc-ba51d02777c0","dependentFieldId":"d735af7c-05c4-48eb-84ff-9b1617483ca6"},{"fieldId":"414af87e-4dd8-4f87-866c-ceca8ba59026","reason":"Related local matching field is missing or incompatible","dependency":"related","dependentAppId":"8018335c-f4e8-4c9a-84dc-ba51d02777c0","dependentFieldId":"cd3b217e-285b-44a1-bbf0-28162d958242"}],"migrationRequired":false,"skippedDependencies":[],"statusCode":409,"code":"conflict"}}
+✔ G2-10 published workflows protect conditions and require explicit administrator-pool routing (2160.751946ms)
+ℹ {"blocked":[{"fieldId":"e0c0e139-2146-4568-80a0-70c85611ec95","objectId":"150fd753-aa00-4dd8-8b79-e04f7967c9bb","version":1,"dependency":"workflow-assignee","recordCount":"1","reason":"Published assignee rule references a removed or changed user field","remedy":"Publish a compatible workflow or stop new workflow entry, then select the administrator pool"}],"resolved":[{"fieldId":"e0c0e139-2146-4568-80a0-70c85611ec95","objectId":"150fd753-aa00-4dd8-8b79-e04f7967c9bb","version":1,"dependency":"workflow-assignee","recordCount":"1","reason":"Published assignee rule references a removed or changed user field","remedy":"Move affected open records to the administrator pool with an assignee warning"}],"pool":{"eventId":"cfe1a58a-6e01-4e6f-af36-cf186b7f4989","recordRevision":3,"kind":"workflow-pool","occurredAt":"2026-12-16 23:26:44.865158+00","actor":"0f911343-479b-43a6-ac39-b4c7733aa0b1@example.test","action":null,"from":"Open","to":"Open","reason":"An assignee source changed during schema publication. Assign active users to resume.","assigneeIds":[],"comment":null}}
+✔ G2-03 related records query live matches, count only visible records and project configured fields (2999.480577ms)
+ℹ Owner saw records 100 and 20 across two pages. Reader saw record 20 and no secret column. Editing the source match reduced the owner count to one.
+✔ G2-04 subtables save ordered rows with scoped validation, calculation, row history and ACL (2636.143308ms)
+ℹ Created and reordered child rows, deleted one, edited Net 5 → 7 and recalculated Gross to 14. Field ACL removed rows and history values.
+✔ G2-05 workflow drafts validate dependencies and publish immutable independent versions (2565.449127ms)
+ℹ Publishing before the field schema returned 409. Workflow v1 and v2 published independently. Copy made a disabled draft and remapped field references.
+✔ G2-07 repair requires an independent permission, writes a reasoned event and suppresses approval outbox (2362.846646ms)
+ℹ {"eventId":"0c9a1eb9-5d74-40c9-a90c-326a3cad144b","recordRevision":2,"kind":"WORKFLOW_REPAIR","occurredAt":"2026-12-16 23:26:55.893738+00","actor":"37e7a58d-9e9f-473f-98e7-24c078bb12cb@example.test","action":null,"from":"Open","to":"Review","reason":"Recovered misrouted request","assigneeIds":["7c6a9da9-ef61-4a04-b94c-64dca8733e93"],"comment":null}
+✔ G2-06 expense workflow resolves branches, rejects stale claims and retains bound versions (4954.627188ms)
+ℹ {"action":"Create expense","request":{"data":{"e970e2f2-467a-49d3-9908-eed9e07f29a4":"20"}},"response":{"state":"applicant","revision":1,"version":1,"assigneeIds":["0a826963-17ba-4802-bd9e-de5bf713789a"],"eventId":"1fa694b1-0f47-41d7-b49a-f99a21cb0a0d"}}
+ℹ {"action":"Submit to supervisor","request":{"action_id":"4c91bf94-712c-4fc1-b7a5-d2f11c627ef1","revision":1},"response":{"eventId":"e6a360b2-4041-4272-8d0f-da4ee30b0dc8","revision":2,"version":1,"state":{"id":"87dbf59e-4967-49b7-af09-cd39c66c9d76","code":"supervisor","name":"Supervisor","terminal":false},"assigneeIds":["c38178ce-deee-4686-be2d-fb268d291bfd","fa4c0c83-863d-46ef-a7e2-85025a2894e9"]}}
+ℹ {"action":"Supervisor approval","request":{"action_id":"c7266869-f818-4bda-aa9e-ae63645d328f","revision":2},"responses":[{"status":201,"body":{"eventId":"2a1213bc-e19a-4809-b6df-021874d60179","revision":3,"version":1,"state":{"id":"6dca3aa0-79ea-47c9-8cd6-2793791cefbc","code":"manager","name":"Manager","terminal":false},"assigneeIds":["fa4c0c83-863d-46ef-a7e2-85025a2894e9"]},"headers":{}},{"status":409,"body":{"message":"Workflow state or record version changed. Refresh the record.","error":"Conflict","statusCode":409,"code":"conflict"},"headers":{}}]}
+ℹ {"action":"Return to applicant","request":{"action_id":"dae19ea9-458f-4beb-82be-46fd2cf9361a","revision":3},"response":{"eventId":"c17c51f8-6a8f-4b3a-b716-3e904e80493f","revision":4,"version":1,"state":{"id":"ce9dff8a-b96d-4ea6-8f27-dc1d5dfcb45a","code":"applicant","name":"Applicant","terminal":false},"assigneeIds":["0a826963-17ba-4802-bd9e-de5bf713789a"]}}
+ℹ {"action":"Edit returned expense","request":{"revision":4,"data":{"e970e2f2-467a-49d3-9908-eed9e07f29a4":"150"}},"response":{"state":"applicant","revision":5,"assigneeIds":["0a826963-17ba-4802-bd9e-de5bf713789a"],"eventId":"62f09e65-ab8f-4d0a-9cd4-3d165e671507"}}
+ℹ {"action":"Submit to manager","request":{"action_id":"5c28c2a3-eb47-4ed8-ae47-0890cc23afe2","revision":5},"response":{"eventId":"7949373d-ef8a-4308-be44-b4e25a0f78a6","revision":6,"version":1,"state":{"id":"6dca3aa0-79ea-47c9-8cd6-2793791cefbc","code":"manager","name":"Manager","terminal":false},"assigneeIds":["fa4c0c83-863d-46ef-a7e2-85025a2894e9"]}}
+ℹ {"action":"Final approval","request":{"action_id":"8ef40d66-85ad-4963-ad89-8c34236c9ad3","revision":6},"response":{"eventId":"686df402-f965-4596-a7d4-29aa15794832","revision":7,"version":1,"state":{"id":"c82ff851-e1cd-4a6c-b259-b7ef039b28f2","code":"done","name":"Complete","terminal":true},"assigneeIds":[]}}
+✔ G2-06 construction-confirmation workflow supports an overdue state-and-date saved view (2707.140557ms)
+ℹ {"action":"Set start date and confirmer","request":{"revision":1,"data":{"c9aacf98-d910-4fd7-9679-90bc636ef42a":"2001-01-01","d4a92f0b-2024-48db-9f8f-c809cf37c399":"66c5ae75-e3e8-44f7-934d-30f0f8e7e62c"}},"response":{"state":"introduced","revision":2,"eventId":"d69715a5-1ece-40ed-bf8f-fbe2b7eb5b59"}}
+ℹ {"action":"契約確認","request":{"action_id":"21d6de17-f456-46b7-8451-18a6c6a2325e","revision":2},"response":{"eventId":"f0c8578d-cbad-45fa-85ea-17cd57e74cb5","revision":3,"version":1,"state":{"id":"84f22453-83d6-4fca-9329-7213a972f3a5","code":"contract","name":"契約確認","terminal":false},"assigneeIds":["66c5ae75-e3e8-44f7-934d-30f0f8e7e62c"]}}
+ℹ {"action":"Set start date and confirmer","request":{"revision":3,"data":{"c9aacf98-d910-4fd7-9679-90bc636ef42a":"2001-01-02","d4a92f0b-2024-48db-9f8f-c809cf37c399":"66c5ae75-e3e8-44f7-934d-30f0f8e7e62c"}},"response":{"state":"contract","revision":4,"eventId":"70f26e1c-8944-4008-a620-2e7e1f2bc0fd"}}
+ℹ {"action":"着工待確認","request":{"action_id":"7c026a13-05d5-4627-97ad-fea9ec08352b","revision":4},"response":{"eventId":"57cfc45c-e2e3-4468-9984-6fb29d66bc10","revision":5,"version":1,"state":{"id":"ebbf70e8-347a-4034-a13e-7da29247b1eb","code":"waiting","name":"着工待確認","terminal":false},"assigneeIds":["66c5ae75-e3e8-44f7-934d-30f0f8e7e62c"]}}
+ℹ {"action":"Set start date and confirmer","request":{"revision":5,"data":{"c9aacf98-d910-4fd7-9679-90bc636ef42a":"2001-01-03","d4a92f0b-2024-48db-9f8f-c809cf37c399":"66c5ae75-e3e8-44f7-934d-30f0f8e7e62c"}},"response":{"state":"waiting","revision":6,"eventId":"6add9331-2a9f-4012-a62a-c8779819dfa0"}}
+ℹ {"action":"着工確認済","request":{"action_id":"18823e47-5760-4c2e-9b43-e50dd637c6ab","revision":6},"response":{"eventId":"9ff4b636-bdf7-4e18-b44c-77417bab7630","revision":7,"version":1,"state":{"id":"183763c5-410b-403a-acbe-68ff80a4e994","code":"confirmed","name":"着工確認済","terminal":true},"assigneeIds":[]}}
+✔ G2-06 disable wizard requires active assignments to be transferred with history (1938.792561ms)
+ℹ {"blockedRecordId":"fe307c60-1b95-4dae-99f4-62152ec7339a","transferredTo":"8bd3fa4e-18aa-473e-895d-286c1ab2bbea","eventId":"e58829cc-1845-4dfb-9dd8-ab5d69a5708a"}
+✔ G3-13 backup set verify passes on an intact set and fails on a tampered file (146.70082ms)
+✔ G3-13 restore refuses an unsupported application version with log + alert + non-zero exit (82.084176ms)
+✔ G3-13 list reports sets as sensitive data (84.946264ms)
+✔ P2-T2 backup failure retains a system alert and warns on local write failure (154.319428ms)
+✔ G3-01 seal refuses when expected counts do not match the payload (4.7601ms)
+✔ G3-01/G3-03 sealed package verifies: manifest counts, file hashes, attachment triples (47.189391ms)
+✔ G3-01..G3-05 export seals a complete package for a real application (4517.691056ms)
+ℹ {"apps":1,"appVersions":3,"fields":4,"fieldVersionSnapshots":3,"deletedFields":1,"views":0,"workflowVersions":1,"records":2,"tableRows":2,"references":0,"attachments":1,"attachmentVersions":1,"comments":2,"historyEvents":9,"workflowEvents":2,"aclEntries":1,"notificationRules":1,"apiTokenMetadata":1,"userReferences":2,"groupReferences":0,"organizationReferences":0,"automationRules":0,"automationRuleVersions":0,"automationWebhookEndpoints":0,"charts":0,"recordActions":0}
+✔ G3-01 failed export resumes to a sealed, valid package; unsealed download is refused (1382.765032ms)
+✔ G3-04 migration-sourced event chain is carried as-is by the history payload shape (0.474022ms)
+✔ G3-06 daily API rejects writes to every system field, item by item (1450.587019ms)
+✔ G3-06/G3-07/G3-09 full import: channel separation, provenance, zero side effects, activation (6762.22128ms)
+✔ G3-07 duplicate package warns and needs explicit confirmation; cancel cleans to zero (4197.404433ms)
+✔ G3-06 migration token expires after 24 hours and cannot be renewed silently (4036.14485ms)
+✔ G3-07 corrupt package fails validation with a downloadable object-level error report (4274.978296ms)
+✔ G3-07 staging failure cleans the half-written application to zero (1158.022246ms)
+✔ G3-07 concurrent re-runs of one job produce exactly one copy (4589.301109ms)
+✔ G3-08 unmapped ACL subjects stay default-deny and are listed as dropped (4131.379092ms)
+✔ G3-08 unmapped assignees pend, never default to the operator, and resolve explicitly (4857.704531ms)
+✔ G3-08 cross-app lookup dependency pends, maps to the restored app, then activates (3385.737113ms)
+✔ M-02 R2-A an imported row's post-birth dependency backfill is verified and recorded as a final-state proof distinct from the birth manifest (3118.248105ms)
+✔ M-02 R2-A a Related-carrying import package receives the same final-state proof for its post-birth dependency backfill (3556.094648ms)
+▶ G3-12 dual-tenant isolation matrix: list/detail/search/count/aggregate/export/attachment/tasks/import
+  ✔ list: each tenant sees only its own application (21.652054ms)
+  ✔ detail: cross-tenant app and record reads are 404 with no existence leak (41.886217ms)
+  ✔ list records + count + aggregation stay inside the tenant (59.82014ms)
+  ✔ search: cross-tenant app search is refused; own search finds only own records (26.687005ms)
+  ✔ export: tenant A admin cannot create or read export jobs for tenant B app (226.390915ms)
+  ✔ attachment download: cross-tenant file id is not downloadable (71.771062ms)
+  ✔ background tasks: export/import job rows are tenant-scoped and invisible across tenants (241.77908ms)
+  ✔ worker tenant context: a context-free runtime query sees no tenant rows (RLS floor) (33.645256ms)
+✔ G3-12 dual-tenant isolation matrix: list/detail/search/count/aggregate/export/attachment/tasks/import (2724.232072ms)
+✔ G3-12 P0 security group: RLS + dynamic SQL cannot be crossed by identifiers or tenant hints (2548.224625ms)
+✔ G3-12 same-instance cross-tenant import: importing A package into B is explicit, products belong only to B (2725.517286ms)
+✔ gap fix: import upload accepts a package larger than the 8 MB attachment cap; attachment route still refuses (2091.338263ms)
+✔ G3-11 format version above the supported window is rejected with reason and recourse (908.00852ms)
+✔ G3-11 package requiring a higher minimum program version is rejected with reason and recourse (757.398806ms)
+✔ gap fix: queue-run requires the migration token, flags the job and audits; worker drains it when present (2284.606609ms)
+ℹ WORKER_POLL not set: queue flag + audit asserted; worker drain covered by the compose-stack scenario run
+✔ gap fix: resume returns an interrupted staging run to validated and the run then completes (2028.18409ms)
+✔ G3-15 migration token cannot act on another job (cross-job / cross-app scope) (2143.378169ms)
+✔ G3-14 least privilege: app creator without tenant-admin rights cannot upload, view or token-issue import jobs (3443.639488ms)
+✔ G3-14 export action is gated by the app ACL export permission bit (1856.04289ms)
+✔ G3-11 storage portability: the same package restored under two tenants yields identical attachment bodies and hashes (3672.257744ms)
+✔ G3-15 second migration keeps the first migration provenance chain intact (3112.105826ms)
+✔ G3-11 golden package imports cleanly with current code (regression) (861.032443ms)
+✔ route 1a unrelated ACL edit + publish changes nothing but ACL (per-component hashes) (5094.105553ms)
+✔ route 1b published reads expose charts, categories and notification rules (API leg of the evidence trio) (4752.722609ms)
+✔ route 1c actively clearing all charts publishes successfully and lands empty (4068.657987ms)
+✔ route 1d a draft row written outside the builder (charts dropped) is rejected at publish; pointer and draft survive (3722.586846ms)
+✔ route 1e concurrent publishes: exactly one 201 and one 409, exactly one new version (3463.798053ms)
+✔ route 1f stale draft is rejected with the stale message (DB-constructed pointer advance) (3992.736086ms)
+✔ route 1g interleave cross-check: T-CONC-1/2 hold on this fixture (see hotfix-tclr-tconc.test.cjs) (3128.4317ms)
+ℹ route 1g full interleave assertions live in hotfix-tclr-tconc.test.cjs (T-CONC-1/2)
+✔ route 1h clear-authorisation counterexamples hold on this fixture (cross-check of T-CLR-1/2) (4467.151433ms)
+✔ route 1i per-component tamper is rejected at publish for every carried component (T-COL publish-side leg) (5367.778978ms)
+✔ route 2a rollback restores target display components, keeps current others, and preserves post-publish records (4558.549077ms)
+✔ route 2b rolled-back app reads: charts execute against live records (API leg) (5167.191866ms)
+✔ route 2c legacy target with empty charts blocks by default; keep-current disposition executes and is recorded (4887.904682ms)
+✔ route 2d incompatible rollback (target layout references a deleted field) conflicts; no row, no pointer move (4184.107507ms)
+✔ route 2e rollback interleave cross-check: T-CONC-3 holds (see hotfix-tclr-tconc.test.cjs) (5762.351493ms)
+ℹ route 2e full interleave assertions live in hotfix-tclr-tconc.test.cjs (T-CONC-3)
+✔ route 3a copy carries charts/categories remapped to fresh ids and a disabled workflow draft (6025.956524ms)
+✔ route 3b a record created in the copy is what the copy charts aggregate (5488.733044ms)
+✔ route 3c copy outcome lists notification transforms, kept cross-app actions and the ACL non-carry (5111.003975ms)
+✔ route 4a template build carries the full component set, remapped, with notifications disabled (4709.067842ms)
+✔ route 4b a Lookup record in the built repairs reads the NEW customers values (5308.06478ms)
+✔ route 4c the built repairs charts execute (5825.195972ms)
+✔ route 4d template outcome carries all five lists and the outside action lands in droppedActions (4819.631712ms)
+✔ M01-1 no birth event -> trigger rejects (1143.620159ms)
+✔ M01-2 birth event committed by a PREVIOUS transaction -> trigger rejects (1049.1673ms)
+✔ M01-3 current-transaction event without componentHashes -> rejects; declared birthTxid is ignored, the DB stamp binds (R3) (1211.384161ms)
+✔ M01-4 any one of the eight component hashes missing -> rejects (x8) (1474.678473ms)
+✔ M01-5 omitted non-empty chart silently filled by the DB default -> rejects (1039.52978ms)
+✔ M01-6 any component value mismatching the manifest -> rejects (x8) (1419.634419ms)
+✔ M01-7 complete legal proof in the current transaction -> accepted (1075.77ms)
+✔ M01-8 deliberately empty components with a matching proof -> accepted (1018.471586ms)
+✔ M01-X cross-layer canonical spec v2: TS canonicalJson == SQL suzubase_canonical_json (28.800824ms)
+✔ M02-1 buildImportedVersionRow rejects a missing component (L1) (1.521214ms)
+✔ M02-2 plain import through the dedicated channel lands, certifies at L3, stays legacy-unverifiable (1004.757224ms)
+✔ M02-3 import carrying a source migration report stores it as source evidence (1034.331946ms)
+✔ M02-4 insertImportedVersionRow rejects a row object missing a component key (990.638014ms)
+✔ M02-5 a failed import transaction rolls back row and birth event together (1134.779941ms)
+✔ M03-T01 rollback target is the last PUBLISHED version (v2), not the abandoned draft (v3) (1387.883458ms)
+✔ M03-T02 a second rollback walks the lineage back to v4 (1406.636883ms)
+✔ M03-T03 an abandoned draft with a complete birth proof is still not a target (publish evidence is separate) (1373.507666ms)
+✔ M03-T04 unconfirmable lineage -> preflight and execute both refuse safely (1047.910068ms)
+✔ M03-T05 records created after the last publish survive the rollback untouched (1856.425771ms)
+✔ M04-T01 a disposition without sourceVersion is rejected (1289.504932ms)
+✔ M04-T02 stale confirmations are rejected (binding + per-entry sourceVersion) (1155.743996ms)
+✔ M04-T03 duplicate / conflicting dispositions for one component are rejected (948.981742ms)
+✔ M04-T04 a legal keep-current is actually executed (final row keeps the current component) (974.522905ms)
+✔ M04-T05 a target chart referencing a deleted field blocks the rollback; nothing is committed (1146.275518ms)
+✔ M04-T06 a category rollback that would orphan record assignments blocks; nothing is committed (1156.246981ms)
+✔ M04-T07 an incompatible target component kept current is judged on the FINAL snapshot and passes (1244.617557ms)
+✔ M-05 dual-transaction concurrent beginDraft: one draft row, no collision, no lost edit, unique birth + revision chain, pinned-baseline publish (7653.737423ms)
+✔ M-05 abandoned draft retained: concurrent reopening allocates exactly one new row above max, both edits land, publish succeeds (7979.362807ms)
+✔ M-06 template instantiation: zero notifications / outbox / webhook / action-execution rows for built apps, rules carried disabled (4552.858153ms)
+✔ M07-1 pre-hotfix snapshot format (no sourceVersion/charts/notifications) builds without TypeError and discloses all three as missing (4784.909892ms)
+✔ M07-2 snapshot missing only charts: charts built empty and disclosed, notifications still carried (4041.081267ms)
+✔ M07-3 snapshot missing only notifications: notifications built empty and disclosed, charts still carried (3993.622156ms)
+✔ M07-4 snapshot missing only sourceVersion: build completes, baseline unknown and undisguised (4332.832343ms)
+✔ M07-5 explicit empty charts and notifications are read as explicit empty, never marked missing (4304.872728ms)
+✔ M07-6 complete new-format snapshot carries charts, notifications and workflow references remapped, with no legacy disclosure (4753.486578ms)
+✔ M07-7 (R2-A) charts recorded as null: disclosed as INVALID, never as missing or explicit empty (4255.600952ms)
+✔ M07-8 (R2-A) notifications recorded as a non-array: disclosed as INVALID, never as missing (5233.812535ms)
+✔ M07-9 (R2-A) charts recorded with a non-array charts member: disclosed as INVALID (5022.403615ms)
+✔ M07-10 (R2-A) sourceVersion recorded as 0: unknown + INVALID, no fabricated baseline (4234.712476ms)
+✔ M07-11 (R2-A) sourceVersion recorded as a fraction: unknown + INVALID, no fabricated baseline (4290.404725ms)
+✔ M01-R3-A a birth event forged with another transaction's txid is re-stamped by the DB and cannot certify the victim insert (1145.856397ms)
+✔ M01-R3-B canonical JSON key order is UTF-8 byte order and agrees across TS, SQL and the test fixture on mixed Unicode keys (21.99929ms)
+✔ M03-R3-A lineage unconfirmable at current v2: preflight and execute with legal input both refuse 409 in the service layer (1126.656991ms)
+✔ M04-R3-A a target chart whose SUM field was re-typed (and a date bucket on a text field) blocks the rollback on the FINAL candidate (1293.408263ms)
+✔ M04-R3-B the same incompatible target chart kept current is judged on the FINAL snapshot and passes (1290.506058ms)
+✔ M04-R3-C a target chart over subtable columns (group + SUM) is runtime-legal and must not block the rollback (1114.229865ms)
+✔ M04-R3-D a target chart mixing a subtable column with a top-level value measure blocks the rollback as chart-measure (942.82901ms)
+✔ T-CLR-1 a clear recorded in an old draft must not authorise a leaked empty chart in a new draft (4617.045739ms)
+✔ T-CLR-2 clear-then-refill: a later leak to empty is rejected; keeping the refilled chart publishes (4937.522194ms)
+✔ T-CONC-1 publish cannot complete while the draft row is locked; published hashes equal the locked draft hashes (6359.945766ms)
+✔ T-CONC-1 variant: a component save blocked by the row lock lands only after release, never inside the locked draft (6532.957782ms)
+✔ T-CONC-2 a save that resolved the draft before publish reopens on the new baseline; the published row is untouched (4952.299119ms)
+✔ T-CONC-3 rollback blocks on the tenant lock and then builds from the re-read current row, never a stale read (6417.869043ms)
+✔ T-COL-1 missing aclConfiguration is rejected by L1 (builder source + row assertion) and no row lands (947.062146ms)
+✔ T-COL-2 missing fieldEdits is rejected by L1 (builder source + row assertion) and no row lands (34.13059ms)
+✔ T-COL-3 missing formLayout is rejected by L1 (builder source + row assertion) and no row lands (29.395055ms)
+✔ T-COL-4 missing viewConfiguration is rejected by L1 (builder source + row assertion) and no row lands (30.649387ms)
+✔ T-COL-5 missing chartConfiguration is rejected by L1 (builder source + row assertion) and no row lands (29.71442ms)
+✔ T-COL-6 missing categoryConfiguration is rejected by L1 (builder source + row assertion) and no row lands (29.352449ms)
+✔ T-COL-7 missing notificationRules is rejected by L1 (builder source + row assertion) and no row lands (47.049946ms)
+✔ T-COL-8 missing actions is rejected by L1 (builder source + row assertion) and no row lands (31.323058ms)
+✔ T-COL-9a explicit migrationReport:null initial row certifies (SQL NULL + built manifest state none) (1354.891371ms)
+✔ T-COL-9b(i) publish with migration plan writes the report object; validated event hashes match the final row (1375.94458ms)
+✔ T-COL-9b(ii) publish without a plan keeps SQL NULL and never inherits a previous report (1454.564022ms)
+✔ T-COL-9b failure atomicity: failed publish commits neither report, validated event, nor pointer move (1192.82169ms)
+✔ T-COL-9c a row without the migrationReport key is rejected by L1 (0.767184ms)
+✔ T-COL-9c raw SQL insert without a birth event is rejected by the 0088 trigger (992.0909ms)
+✔ T-COL-9d(1) a non-null migrationReport is rejected at L1 (row leg + builder-input leg) (21.242892ms)
+✔ T-COL-9d(2) draft from a reported version publishes (no plan) to a NULL report row (1359.927723ms)
+✔ T-COL-9d(3) raw insert with an object report but a built event declaring 'none' is rejected (1128.694201ms)
+✔ T-COL-9d(4) imported event declaring 'none' while the row carries a source report is rejected (1099.194978ms)
+✔ 0088 birth-certificate trigger exists on app_versions (16.468476ms)
+✔ 0088 jsonb 'null' migration_report is rejected under any declared state (1028.095621ms)
+✔ 0088 imported 'source' state requires the declared md5 hash of the report text (1079.165277ms)
+✔ HYG-B2D-1 counters rollup: repeated runs never double-count (move semantics) (57376.321911ms)
+✔ HYG-B2D-2 counters rollup: the daily step splits at the tenant time zone day boundary (21860.118996ms)
+✔ HYG-B3C-1 duration rollup: a minute row flushed after its hour closed is folded in by the rescan, exactly once (28788.91633ms)
+✔ email and password authenticate independent tenant accounts and reject a supplied tenant ID (3512.48764ms)
+▶ two tenants with the same app code remain isolated on all three requested paths
+  ✔ API denies tenant A access to tenant B’s record (90.185158ms)
+  ℹ A → own record 200. B → own record 200. A → B app/record 404, including with supplied tenant hints.
+  ✔ tenant-scoped DB query sees A’s row only, even without a tenant predicate (24.211965ms)
+  ℹ A-scoped SELECT id FROM records (no WHERE clause) → one row for A, zero rows for B.
+  ✔ composite foreign key rejects a cross-tenant record reference (18.63767ms)
+  ℹ A → B reference rejected by record_references_target_fk (SQLSTATE 23503). A → A reference committed.
+✔ two tenants with the same app code remain isolated on all three requested paths (1443.579433ms)
+✔ J1 gate: deferred hides the definition API and leaves runtime untouched (C7) (3348.186293ms)
+✔ J1 definitions: save-time validation refuses unknown fields and missing required fields (C2, C3) (3538.497539ms)
+✔ J1 lifecycle: draft variants are inert until publish; resolution, priority and fallback (C1, C4, C10) (4692.721452ms)
+✔ J1 group subjects resolve through membership (C4) (3537.785844ms)
+✔ J1 enforcement: writes outside the resolved variant are refused, stored values preserved (C5) (3545.620967ms)
+✔ J1 gate round-trip: deferred hides variants without deleting them (C7) (3537.760516ms)
+✔ J1 regression: an app without variants keeps the exact standard payload (C8) (3541.673385ms)
+node:internal/test_runner/harness:117
+      throw err;
+      ^
+
+Error: listen EADDRINUSE: address already in use 127.0.0.1:18777
+    at Server.setupListenHandle [as _listen2] (node:net:2390:16)
+    at listenInCluster (node:net:2504:12)
+    at node:net:2733:7
+    at process.processTicksAndRejections (node:internal/process/task_queues:90:21)
+Emitted 'error' event on Server instance at:
+    at emitErrorNT (node:net:2483:8)
+    at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {
+  code: 'EADDRINUSE',
+  errno: -98,
+  syscall: 'listen',
+  address: '127.0.0.1',
+  port: 18777
+}
+
+Node.js v24.24.0
+✖ packages/db/test/j2-public-forms.test.cjs (139.160327ms)
+▶ J3-P3-3 MCP gateway: issuer invalidation negatives
+  ✔ both issuer credentials work while the member is active (control) (133.253266ms)
+  ✔ disabling the issuer invalidates both the sb1_ token and the OAuth token (39.89568ms)
+  ✔ an sb1_ token issued by a guest is refused, and a guest cannot mint one over REST (1020.213621ms)
+✔ J3-P3-3 MCP gateway: issuer invalidation negatives (5462.217192ms)
+▶ J3 seg1 MCP gateway: protocol, read tools, credential matrix, gate
+  ✔ refuses unauthenticated and wrong-family credentials at the HTTP layer (32.465799ms)
+  ✔ FeatureGate: factory deferred hides the surface (404), available opens it (106.49988ms)
+  ✔ initialize negotiates and tools/list carries the read tools with official annotations (41.8114ms)
+  ✔ read tools agree with their REST equivalents (796.739865ms)
+  ✔ get-apps is grant-filtered for OAuth and refused for sb1_ (61.65196ms)
+  ✔ search works via sbg1_ and via in-grant OAuth appId, and only there (178.475337ms)
+  ✔ grading negatives: family, binding, action and scope are enforced at call time (144.820422ms)
+  ✔ FeatureGate preview: tenant administrators only (65.085034ms)
+  ✔ download-file returns the attachment content as an embedded resource (322.451373ms)
+  ✔ every call lands in the tenant audit trail, denials included (40.627867ms)
+✔ J3 seg1 MCP gateway: protocol, read tools, credential matrix, gate (6114.375239ms)
+▶ J3 seg1 MCP gateway: per-credential rate limit
+  ✔ the fourth call inside a minute is refused and audited as denied (239.366493ms)
+✔ J3 seg1 MCP gateway: per-credential rate limit (2333.677017ms)
+▶ J3 seg2 MCP record write tools
+  ✔ tools/list now carries all 29 tools (103.403425ms)
+  ✔ add-records creates through the service layer on both credential axes (278.068579ms)
+  ✔ add-records is refused without the create grade on either axis (96.049744ms)
+  ✔ update-records applies with revision and rejects a stale revision with per-item detail (305.438867ms)
+  ✔ add-record-comment lands through the comment service and is graded (132.630783ms)
+  ✔ update-statuses runs the workflow action and refuses a repeat (364.129542ms)
+  ✔ delete-records soft-deletes with revision and the record leaves the list (203.65249ms)
+  ✔ write calls are audited with ok and denied outcomes (34.892755ms)
+✔ J3 seg2 MCP record write tools (4340.744441ms)
+▶ J3 seg3 MCP schema and space write tools
+  ✔ add-form-fields writes the DRAFT only; the published surface is unchanged until deploy (238.456718ms)
+  ✔ schema writes refuse OAuth (no schema:write) and sb1_ without manage (110.446517ms)
+  ✔ update-form-fields patches the draft field (73.207333ms)
+  ✔ update-form-layout replaces the draft layout and patch-form-layout edits it row-wise (350.746494ms)
+  ✔ deploy-app publishes the draft through the service publish gate (161.802028ms)
+  ✔ delete-form-fields removes a draft field (125.589843ms)
+  ✔ update-general-settings patches settings on the token axis only (84.229157ms)
+  ✔ add-app creates a tenant application for OAuth but never for sb1_ (58.769162ms)
+  ✔ space tools: create from template, patch, delete (165.90038ms)
+✔ J3 seg3 MCP schema and space write tools (3508.523391ms)
+✔ J4 gate: factory deferred answers 404 until the tenant gate opens (C1) (2004.153653ms)
+✔ J4 accounts: gcm1-only storage, passwords never returned (C2/C3) (220.408794ms)
+✔ J4 pull: worker pulls by UID, threads by References, idempotent (C4) (181283.979466ms)
+✔ J4 sort rules apply at pull time (C6) (149879.208017ms)
+✔ J4 levels: 4-bit grants enforced server-side (C5) (477.685901ms)
+✔ J4 processing: patch notifies assignee; bulk; trash/restore (C6/C13) (162.161503ms)
+✔ J4 compose/send: account SMTP only; failures recorded with account (C8) (327.477526ms)
+✔ J4 transfer: manual transfer creates records with source mail; failure + retry (C9) (1025.876187ms)
+✔ J4 address book + CSV + pull failure classification (C10/C12/C2) (83923.80935ms)
+✔ J4 maintenance: storage cap stops pulling + notifies admins (C2) (138251.840655ms)
+✔ J4 extras: bulk, confirmer notice, audit trail (C7/C12/C14) (119.950387ms)
+✔ J4 extras: third consecutive pull failure notifies admins (C2) (73237.307305ms)
+
+Interrupted while running:
+
+⚠ packages/db/test/j4-mail-sharing.test.cjs (packages/db/test/j4-mail-sharing.test.cjs:1:1)
+✖ packages/db/test/j4-mail-sharing.test.cjs (722618.451507ms)
+✖ packages/db/test/j5-connectors.test.cjs
+✖ packages/db/test/kintone-import.test.cjs
+✖ packages/db/test/kintone-m3-run.test.cjs
+✖ packages/db/test/m01-notifications.test.cjs
+✖ packages/db/test/m05-layout-signature.test.cjs
+✖ packages/db/test/merge-g1b-rollback-category.test.cjs
+✖ packages/db/test/migration.test.cjs
+✖ packages/db/test/n4-features.test.cjs
+✖ packages/db/test/n4-graceful-shutdown.test.cjs
+✖ packages/db/test/nb-g01-composite-save.test.cjs
+✖ packages/db/test/p3-a-automation.test.cjs
+✖ packages/db/test/p3-b-actions.test.cjs
+✖ packages/db/test/p3-b-runtime-guardrails.test.cjs
+✖ packages/db/test/p3-c-admission.test.cjs
+✖ packages/db/test/p3-c-date-relative.test.cjs
+✖ packages/db/test/p3-c-schedules.test.cjs
+✖ packages/db/test/p3-c-session-secret.test.cjs
+✖ packages/db/test/p3-c-system-actor.test.cjs
+✖ packages/db/test/p3-closure.test.cjs
+✖ packages/db/test/p3-d-automation-m1.test.cjs
+✖ packages/db/test/p3-d-wave3.test.cjs
+✖ packages/db/test/p3-d-webhook-ipv6.test.cjs
+✖ packages/db/test/p3-d-webhooks.test.cjs
+✖ packages/db/test/p4-fix-audit-strata.test.cjs
+✖ packages/db/test/p4-fix-category-contract.test.cjs
+✖ packages/db/test/p4-fix-choice-options.test.cjs
+✖ packages/db/test/p4-fix-csv-subtable.test.cjs
+✖ packages/db/test/p4-fix-upgrade-purge.test.cjs
+✖ packages/db/test/p4-merge-version.test.cjs
+✖ packages/db/test/p4-t1-categories.test.cjs
+✖ packages/db/test/p4-t2-table-files.test.cjs
+✖ packages/db/test/p4-t3a-kintone-resolution.test.cjs
+✖ packages/db/test/p4-t4-backup-version.test.cjs
+✖ packages/db/test/p4-t5-package-binding.test.cjs
+✖ packages/db/test/r1-features.test.cjs
+✖ packages/db/test/r2-charts.test.cjs
+✖ packages/db/test/r3-spaces.test.cjs
+✖ packages/db/test/r4-portals.test.cjs
+✖ packages/db/test/r5-search.test.cjs
+✖ packages/db/test/r5b-attachments.test.cjs
+✖ packages/db/test/r6a-notifications.test.cjs
+✖ packages/db/test/r6b.test.cjs
+✖ packages/db/test/r6c-hardening.test.cjs
+✖ packages/db/test/r6c-ratelimit.test.cjs
+✖ packages/db/test/r6c-restore-stress.test.cjs
+✖ packages/db/test/r6c-takeover.test.cjs
+✖ packages/db/test/r6c-worker-health.test.cjs
+✖ packages/db/test/r7-calendar-truncation.test.cjs
+✖ packages/db/test/r7-guests.test.cjs
+✖ packages/db/test/r7-ip-policy.test.cjs
+✖ packages/db/test/r7-t7.test.cjs
+✖ packages/db/test/r7-w2b.test.cjs
+✖ packages/db/test/r7-w2c.test.cjs
+✖ packages/db/test/r7-w2d.test.cjs
+✖ packages/db/test/r7-w2e.test.cjs
+✖ packages/db/test/r7-w2fgj.test.cjs
+✖ packages/db/test/r7-w2o4.test.cjs
+✖ packages/db/test/r7-w2q11.test.cjs
+✖ packages/db/test/r7-w2spa.test.cjs
+✖ packages/db/test/r7-wave1.test.cjs
+✖ packages/db/test/records.test.cjs
+✖ packages/db/test/sample-guest.test.cjs
+✖ packages/db/test/searchfix-search-cast-guard.test.cjs
+✖ packages/db/test/selector-candidates.test.cjs
+✖ packages/db/test/tenant.test.cjs
+✖ packages/db/test/testrun.test.cjs
+✖ packages/db/test/track-a-r2.test.cjs
+✖ packages/db/test/track-b-r2.test.cjs
+✖ packages/db/test/track-c-publish-impact.test.cjs
+✖ packages/db/test/transactions.test.cjs
+✖ packages/db/test/xm1s.test.cjs
+✖ packages/db/test/xs7-profile-fields.test.cjs
+✖ packages/db/test/xw10-governance.test.cjs
+✖ packages/db/test/xw10-workflow-overview.test.cjs
+✖ packages/db/test/xw5-external-apps.test.cjs
+ℹ tests 523
+ℹ suites 11
+ℹ pass 444
+ℹ fail 3
+ℹ cancelled 76
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1977321.382781
+
+✖ failing tests:
+
+test at packages/db/test/batch3c-performance.test.cjs:108:1
+✖ B3C W3-04 rollup: watermark build is exactly-once and reads never double-count (122667.940896ms)
+  AssertionError [ERR_ASSERTION]: the closed hour was aggregated into the hourly table
+  
+  0 !== 10
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b4/packages/db/test/batch3c-performance.test.cjs:141:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 10,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/gate1-runtime-index.test.cjs:6:1
+✖ GF-05 concurrent typed index preflights dirty rows, builds on retry, records use, and retires on deletion (2123.809243ms)
+  error: password authentication failed for user "suzubase_migration"
+      at parseErrorMessage (/root/dev/suzubase-b4/node_modules/.pnpm/pg-protocol@1.16.1/node_modules/pg-protocol/dist/parser.js:306:11)
+      at Parser.handlePacket (/root/dev/suzubase-b4/node_modules/.pnpm/pg-protocol@1.16.1/node_modules/pg-protocol/dist/parser.js:143:27)
+      at Parser.parse (/root/dev/suzubase-b4/node_modules/.pnpm/pg-protocol@1.16.1/node_modules/pg-protocol/dist/parser.js:37:38)
+      at Socket.<anonymous> (/root/dev/suzubase-b4/node_modules/.pnpm/pg-protocol@1.16.1/node_modules/pg-protocol/dist/index.js:12:42)
+      at Socket.emit (node:events:514:28)
+      at addChunk (node:internal/streams/readable:575:12)
+      at readableAddChunkPushByteMode (node:internal/streams/readable:526:3)
+      at Readable.push (node:internal/streams/readable:406:5)
+      at TCP.onStreamRead (node:internal/stream_base_commons:194:23) {
+    length: 114,
+    severity: 'FATAL',
+    code: '28P01',
+    detail: undefined,
+    hint: undefined,
+    position: undefined,
+    internalPosition: undefined,
+    internalQuery: undefined,
+    where: undefined,
+    schema: undefined,
+    table: undefined,
+    column: undefined,
+    dataType: undefined,
+    constraint: undefined,
+    file: 'auth.c',
+    line: '331',
+    routine: 'auth_failed'
+  }
+
+test at packages/db/test/j2-public-forms.test.cjs:1:1
+✖ packages/db/test/j2-public-forms.test.cjs (139.160327ms)
+  'test failed'
+
+test at packages/db/test/j4-mail-sharing.test.cjs:1:1
+✖ packages/db/test/j4-mail-sharing.test.cjs (722618.451507ms)
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/j5-connectors.test.cjs:1:1
+✖ packages/db/test/j5-connectors.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/kintone-import.test.cjs:1:1
+✖ packages/db/test/kintone-import.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/kintone-m3-run.test.cjs:1:1
+✖ packages/db/test/kintone-m3-run.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/m01-notifications.test.cjs:1:1
+✖ packages/db/test/m01-notifications.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/m05-layout-signature.test.cjs:1:1
+✖ packages/db/test/m05-layout-signature.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/merge-g1b-rollback-category.test.cjs:1:1
+✖ packages/db/test/merge-g1b-rollback-category.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/migration.test.cjs:1:1
+✖ packages/db/test/migration.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/n4-features.test.cjs:1:1
+✖ packages/db/test/n4-features.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/n4-graceful-shutdown.test.cjs:1:1
+✖ packages/db/test/n4-graceful-shutdown.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/nb-g01-composite-save.test.cjs:1:1
+✖ packages/db/test/nb-g01-composite-save.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p3-a-automation.test.cjs:1:1
+✖ packages/db/test/p3-a-automation.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p3-b-actions.test.cjs:1:1
+✖ packages/db/test/p3-b-actions.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p3-b-runtime-guardrails.test.cjs:1:1
+✖ packages/db/test/p3-b-runtime-guardrails.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p3-c-admission.test.cjs:1:1
+✖ packages/db/test/p3-c-admission.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p3-c-date-relative.test.cjs:1:1
+✖ packages/db/test/p3-c-date-relative.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p3-c-schedules.test.cjs:1:1
+✖ packages/db/test/p3-c-schedules.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p3-c-session-secret.test.cjs:1:1
+✖ packages/db/test/p3-c-session-secret.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p3-c-system-actor.test.cjs:1:1
+✖ packages/db/test/p3-c-system-actor.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p3-closure.test.cjs:1:1
+✖ packages/db/test/p3-closure.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p3-d-automation-m1.test.cjs:1:1
+✖ packages/db/test/p3-d-automation-m1.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p3-d-wave3.test.cjs:1:1
+✖ packages/db/test/p3-d-wave3.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p3-d-webhook-ipv6.test.cjs:1:1
+✖ packages/db/test/p3-d-webhook-ipv6.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p3-d-webhooks.test.cjs:1:1
+✖ packages/db/test/p3-d-webhooks.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p4-fix-audit-strata.test.cjs:1:1
+✖ packages/db/test/p4-fix-audit-strata.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p4-fix-category-contract.test.cjs:1:1
+✖ packages/db/test/p4-fix-category-contract.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p4-fix-choice-options.test.cjs:1:1
+✖ packages/db/test/p4-fix-choice-options.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p4-fix-csv-subtable.test.cjs:1:1
+✖ packages/db/test/p4-fix-csv-subtable.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p4-fix-upgrade-purge.test.cjs:1:1
+✖ packages/db/test/p4-fix-upgrade-purge.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p4-merge-version.test.cjs:1:1
+✖ packages/db/test/p4-merge-version.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p4-t1-categories.test.cjs:1:1
+✖ packages/db/test/p4-t1-categories.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p4-t2-table-files.test.cjs:1:1
+✖ packages/db/test/p4-t2-table-files.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p4-t3a-kintone-resolution.test.cjs:1:1
+✖ packages/db/test/p4-t3a-kintone-resolution.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p4-t4-backup-version.test.cjs:1:1
+✖ packages/db/test/p4-t4-backup-version.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/p4-t5-package-binding.test.cjs:1:1
+✖ packages/db/test/p4-t5-package-binding.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r1-features.test.cjs:1:1
+✖ packages/db/test/r1-features.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r2-charts.test.cjs:1:1
+✖ packages/db/test/r2-charts.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r3-spaces.test.cjs:1:1
+✖ packages/db/test/r3-spaces.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r4-portals.test.cjs:1:1
+✖ packages/db/test/r4-portals.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r5-search.test.cjs:1:1
+✖ packages/db/test/r5-search.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r5b-attachments.test.cjs:1:1
+✖ packages/db/test/r5b-attachments.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r6a-notifications.test.cjs:1:1
+✖ packages/db/test/r6a-notifications.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r6b.test.cjs:1:1
+✖ packages/db/test/r6b.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r6c-hardening.test.cjs:1:1
+✖ packages/db/test/r6c-hardening.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r6c-ratelimit.test.cjs:1:1
+✖ packages/db/test/r6c-ratelimit.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r6c-restore-stress.test.cjs:1:1
+✖ packages/db/test/r6c-restore-stress.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r6c-takeover.test.cjs:1:1
+✖ packages/db/test/r6c-takeover.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r6c-worker-health.test.cjs:1:1
+✖ packages/db/test/r6c-worker-health.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r7-calendar-truncation.test.cjs:1:1
+✖ packages/db/test/r7-calendar-truncation.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r7-guests.test.cjs:1:1
+✖ packages/db/test/r7-guests.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r7-ip-policy.test.cjs:1:1
+✖ packages/db/test/r7-ip-policy.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r7-t7.test.cjs:1:1
+✖ packages/db/test/r7-t7.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r7-w2b.test.cjs:1:1
+✖ packages/db/test/r7-w2b.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r7-w2c.test.cjs:1:1
+✖ packages/db/test/r7-w2c.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r7-w2d.test.cjs:1:1
+✖ packages/db/test/r7-w2d.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r7-w2e.test.cjs:1:1
+✖ packages/db/test/r7-w2e.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r7-w2fgj.test.cjs:1:1
+✖ packages/db/test/r7-w2fgj.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r7-w2o4.test.cjs:1:1
+✖ packages/db/test/r7-w2o4.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r7-w2q11.test.cjs:1:1
+✖ packages/db/test/r7-w2q11.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r7-w2spa.test.cjs:1:1
+✖ packages/db/test/r7-w2spa.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/r7-wave1.test.cjs:1:1
+✖ packages/db/test/r7-wave1.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/records.test.cjs:1:1
+✖ packages/db/test/records.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/sample-guest.test.cjs:1:1
+✖ packages/db/test/sample-guest.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/searchfix-search-cast-guard.test.cjs:1:1
+✖ packages/db/test/searchfix-search-cast-guard.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/selector-candidates.test.cjs:1:1
+✖ packages/db/test/selector-candidates.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/tenant.test.cjs:1:1
+✖ packages/db/test/tenant.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/testrun.test.cjs:1:1
+✖ packages/db/test/testrun.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/track-a-r2.test.cjs:1:1
+✖ packages/db/test/track-a-r2.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/track-b-r2.test.cjs:1:1
+✖ packages/db/test/track-b-r2.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/track-c-publish-impact.test.cjs:1:1
+✖ packages/db/test/track-c-publish-impact.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/transactions.test.cjs:1:1
+✖ packages/db/test/transactions.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/xm1s.test.cjs:1:1
+✖ packages/db/test/xm1s.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/xs7-profile-fields.test.cjs:1:1
+✖ packages/db/test/xs7-profile-fields.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/xw10-governance.test.cjs:1:1
+✖ packages/db/test/xw10-governance.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/xw10-workflow-overview.test.cjs:1:1
+✖ packages/db/test/xw10-workflow-overview.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'
+
+test at packages/db/test/xw5-external-apps.test.cjs:1:1
+✖ packages/db/test/xw5-external-apps.test.cjs
+  'Promise resolution is still pending but the event loop has already resolved'

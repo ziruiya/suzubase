@@ -1,587 +1,104 @@
 $ node --test --test-concurrency=1 test/browser/*.test.cjs
-✔ B2B-S1-B1 directory drives disable -> pending -> exception handover -> inactive -> reactivate (6011.981265ms)
-✖ B2-NBG03 UI: visible verified / unverified badges on fields, shadow records and app rules (17756.379491ms)
-✔ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (7139.166658ms)
-✖ B-UI P2-01 settings-tab publish: 409 unacknowledged items are listed one by one, confirmed, then published (18788.980105ms)
-✔ XS3-B1 login with a must-change password is routed to the change screen, then into the business surface (6633.304544ms)
-✔ XS1-B1 Secure Access tab: register CA and device certificate, see parsed fields, revoke (5886.234321ms)
-✔ XS2-B1 BASIC gate tab: issue the access password once, enable, rotate (5450.17062ms)
-✔ B2-E browser: Governance tab renders; SIEM tab manages destinations and pull tokens (3656.598967ms)
-✖ B2F browser: diagram, hidden button, required comment, status chips, designer preview (13912.671249ms)
-✔ B3A browser: AI tab renders the management plane for admins, nothing for members (6884.213477ms)
-✖ B3B browser: AI tools panel renders all sections and the finder answers (17645.50408ms)
-✔ B3C browser: performance tab, display-targets panel and Todo badge render (5286.178444ms)
-✔ B4-UI people surface: follow, message, notice round trip, post/comment/like, gate switch (12994.484269ms)
-✖ DS-1 edits a published grouped form, persists draft layout and edits formulas with localized tokens (12336.890904ms)
-✖ DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-tier properties, and bilingual zero-developer-term UI (12130.908639ms)
-✖ DS-2 verifies dual-path (click and drag) adding for all 31 components including lookup/related/group and captures bilingual DOM snapshots (13037.77142ms)
-✔ DS-3 bilingual entry, eight layouts, sample opt-in, and customer and invoice record entry (18742.702273ms)
-✖ DS-4 list designer and runtime (ja) (14067.824111ms)
-✖ DS-4 list designer and runtime (zh) (14041.740005ms)
-✖ QA-1 quick add: IME composition Enter never adds, empty name and double Enter are safe, suggestion picks the type, undo removes the field (18341.39864ms)
-✖ QA-2 bulk options append: pasted lines become options, duplicates and empty lines are explained, single-item editing stays (17957.136353ms)
-✖ QA-3 bulk options replace: removals are listed and confirmed before applying, and a published record keeps its old value (18030.619427ms)
-✖ G1-13 Chromium viewports, field ACL, date controls, upload retry and draft recovery (21530.38287ms)
+✔ B2B-S1-B1 directory drives disable -> pending -> exception handover -> inactive -> reactivate (6903.035691ms)
+✔ B2-NBG03 UI: visible verified / unverified badges on fields, shadow records and app rules (6087.794063ms)
+✔ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (21059.741326ms)
+✔ B-UI P2-01 settings-tab publish: 409 unacknowledged items are listed one by one, confirmed, then published (6401.26754ms)
+✔ XS3-B1 login with a must-change password is routed to the change screen, then into the business surface (7855.778287ms)
+✔ XS1-B1 Secure Access tab: register CA and device certificate, see parsed fields, revoke (6988.852251ms)
+✔ XS2-B1 BASIC gate tab: issue the access password once, enable, rotate (8622.158623ms)
+✔ B2-E browser: Governance tab renders; SIEM tab manages destinations and pull tokens (4410.194995ms)
+✔ B2F browser: diagram, hidden button, required comment, status chips, designer preview (8967.731904ms)
+✔ B3A browser: AI tab renders the management plane for admins, nothing for members (6503.491981ms)
+✔ B3B browser: AI tools panel renders all sections and the finder answers (6115.139824ms)
+✔ B3C browser: performance tab, display-targets panel and Todo badge render (5016.717714ms)
+✔ B4-UI people surface: follow, message, notice round trip, post/comment/like, gate switch (12176.076617ms)
+✔ DS-1 edits a published grouped form, persists draft layout and edits formulas with localized tokens (16277.434225ms)
+✖ DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-tier properties, and bilingual zero-developer-term UI (11411.761895ms)
+✔ DS-2 verifies dual-path (click and drag) adding for all 31 components including lookup/related/group and captures bilingual DOM snapshots (82439.738253ms)
+ℹ {"jaTopbarAndEntry":["フォーム設計","Orders","公開中の内容と一致しています","保存済み","言語","日本語","中文","前回の画面配置に戻す","試してみる","場面別フォーム","レコード一覧に戻る","パーツ一覧"],"jaProps":["項目の設定","基本設定","項目名","入力を必須にする","一覧に表示する","詳細設定","管理番号（自動）","システムが自動で割り当てた識別番号です（変更不可）。","フォーム上で項目名を隠す","他のレコードと重複を許さない","初期値","最小文字数","最大文字数","検索での扱い","指定なし","名前・名称として使う","フリガナとして使う","顧客番号として使う"],"jaFormula":["関数","数値","数字を合計する","数字の平均","件数","件数を数える","文字列","文字をつなげる"],"zhTopbarAndEntry":["表单设计","Orders","有尚未发布的修改","已保存","语言","日本語","中文","发布应用","試してみる","场景表单","返回记录列表","组件面板"],"zhProps":["属性设置","基本设置","字段名称","设为必填","在列表中显示","高级设置","管理编号（自动）","由系统自动分配的内部识别编号（不可修改）。","在表单中隐藏字段名","不允许与其他记录重复","默认值","最少字数","最多字数","搜索用途","不指定","作为名称/标题","作为拼音/假名","作为客户编号"],"zhFormula":["函数","数值","把几个数字加起来","求几个数字的平均值","计数","数一共有几个","按指定位数四舍五入","去掉负号，变成正数"]}
+✔ DS-3 bilingual entry, eight layouts, sample opt-in, and customer and invoice record entry (20815.776276ms)
+✔ DS-4 list designer and runtime (ja) (12990.15931ms)
+✔ DS-4 list designer and runtime (zh) (11654.113235ms)
+✔ QA-1 quick add: IME composition Enter never adds, empty name and double Enter are safe, suggestion picks the type, undo removes the field (8432.092004ms)
+✔ QA-2 bulk options append: pasted lines become options, duplicates and empty lines are explained, single-item editing stays (5163.34815ms)
+✔ QA-3 bulk options replace: removals are listed and confirmed before applying, and a published record keeps its old value (6374.338523ms)
+✔ G1-13 Chromium viewports, field ACL, date controls, upload retry and draft recovery (21112.109052ms)
 ℹ {"width":320,"list":"pass","detail":"pass","edit":"pass","wrap":"pass","nativeInputTypes":"pass","confirmation":"pass","focus":"pass","saveBar":"sticky"}
 ℹ {"width":375,"list":"pass","detail":"pass","edit":"pass","wrap":"pass","nativeInputTypes":"pass","confirmation":"pass","focus":"pass","saveBar":"sticky"}
 ℹ IndexedDB tuple, version warning, field merge on conflict and cleanup after server save passed
 ℹ {"width":390,"list":"pass","detail":"pass","edit":"pass","wrap":"pass","nativeInputTypes":"pass","confirmation":"pass","focus":"pass","saveBar":"sticky"}
 ℹ Upload interruption simulation, protected save, retry and readable attachment passed
-✔ G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen reference picker, workflow confirm, comments, notifications, tasks (16832.499109ms)
+ℹ {"width":1280,"list":"pass","detail":"pass","edit":"pass","wrap":"pass","nativeInputTypes":"pass","confirmation":"pass","focus":"pass","saveBar":"sticky"}
+ℹ Mobile ordinary user saw no management entry, hidden field content, or permission-error details
+✔ G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen reference picker, workflow confirm, comments, notifications, tasks (17506.829322ms)
 ℹ {"width":320,"subtableCard":"pass","referencePicker":"full-screen pass"}
 ℹ 320px workflow sticky bar + confirm dialog (Record 1 · Open → Review) passed
 ℹ {"width":375,"subtableCard":"pass","referencePicker":"full-screen pass"}
 ℹ 375px comment post + delete placeholder passed
 ℹ {"width":390,"subtableCard":"pass","referencePicker":"full-screen pass"}
 ℹ 390px notification centre open + portal work inbox navigation passed
-✖ J1 browser: designer variant drives the tablet record form (C6) (20801.179508ms)
-✖ J2 browser: anonymous submit lands in the inbox; reviewer imports it (34447.039763ms)
-✔ J4 browser: mail surface opens, thread processes, compose is offered (4760.922606ms)
-✔ J5 browser: connectors tab creates a connection and starts authorization (2939.207651ms)
-✔ M-01 regression: sourceType gates notice localization consistently across desktop, portal widget, and notification center (5993.64437ms)
-✖ M-05 T03: undo during an in-flight autosave is not overridden by its echo (13956.284629ms)
-✖ M-05 T04: redo during an in-flight autosave stays consistent (15605.530474ms)
-✖ M-05 T05: consecutive edits A->B->C, the B echo must not override C (14776.60803ms)
-✖ M-05 T06: a genuine external layout update is adopted, not mistaken for an echo (14944.727055ms)
-✖ M-05 T07: a failed save keeps undo history and can be retried (13424.731972ms)
-✖ M-05 T08: after the final save, a page reload restores the last layout (13713.187214ms)
-✖ Gate 1 browser directory, layout drag and undo, saved views, rich text, and record restore (12988.686402ms)
-✖ N4 browser: locale time format, search-exclusion toggles, feature gates (19949.882315ms)
-✖ R2 charts UI: ad hoc aggregation renders, saved chart opens from the list, settings CRUD (13229.975122ms)
-✖ R2 customization: bridge, cache, session isolation, scope and emergency behavior (4786.618748ms)
-✔ R3 spaces UI: portal lists spaces, space page shows topics/apps, non-member sees the join panel (9111.973737ms)
-✔ R4 portals UI: published widget renders for the owner, manager publishes, member sees neither (7755.175173ms)
-✖ R5 search UI: header search, highlight, open record, in-app full-text search (16099.127505ms)
-✔ R5B browser: attachment bodies (PDF and docx) hit in the global search UI with file-name sources (6929.766994ms)
-✔ FGJ browser (L7 / FGJ-CODE-01-R1-R1): a stale preference response cannot resurrect a disabled state (82915.288155ms)
-✔ FGJ browser (L7 / FGJ-CODE-01): unread rise fires exactly one desktop notification across re-renders; preference toggles apply immediately (166494.155882ms)
-✔ R7-W2Q11 browser: bin surfaces space-orphaned apps to tenant admins only (CODE-06) (8166.106292ms)
-✖ R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse with subtable rows (33844.069331ms)
-✖ R7 wave 1 browser: search-mode list print traverses beyond the first 50 matches (36526.395138ms)
-✖ A-M01: a failed save is NOT cleared by a later successful save; publish is blocked until retry lands it (12405.234563ms)
-✖ A-M02: typing registers dirty immediately — instant field switch still saves; invalid name never shows saved and blocks publish (13219.354541ms)
-✖ A-M03: conflict overwrite is conditional — a third window write survives; load-latest resyncs and old tasks are not resent (15189.377597ms)
-✖ A-M04: canvas inline rename then property-panel required toggle must not resurrect the old name (13674.63946ms)
-✖ A-M05: sharing publish shows everyone as the audience, resets the share toggle, and a real member can open the app (14105.631338ms)
-✖ A-M02 race: publish clicked during an in-flight save cannot slip through with the older value while newer input is unconfirmed (14472.59987ms)
-✖ TC-A2 (B-M03): compare unknowns are warnings with object, reason and next step — never a success state (19465.254843ms)
-✖ B-M06 E2E: submit, switch role, approve, shadow automation, zero formal writes, exit and re-enter (19985.846214ms)
-✖ B-M07: preset on an app with existing rules needs a diff + confirmation and preserves them; cancel changes nothing (18901.869356ms)
-✖ B-M07: preset on a blank app initialises directly without a diff panel (17545.55085ms)
-✔ TRACK-S API: baseRevision is enforced, revision increments, stale write gets 409 DRAFT_CONFLICT (1087.039569ms)
-✖ TRACK-S UI: rename autosaves without a save button, survives field switch and reload (13369.792915ms)
-✖ TRACK-S UI: offline edit keeps input, retry after recovery persists it (13262.653173ms)
-✖ TRACK-S UI: two tabs — stale tab is refused, A change survives, load-latest shows A change (17667.261867ms)
-✔ XS7-UI profile fields: admin panel, owner view/edit, peer privacy, non-admin surface absence (10934.130223ms)
-✖ XW10 browser: governance surfaces follow the role matrix (35548.594754ms)
-✔ XW10 browser: gate deferred shows the not-available note (3788.457659ms)
-✔ X-W5 browser: external apps tab end-to-end (5924.143483ms)
+✔ J1 browser: designer variant drives the tablet record form (C6) (19091.183427ms)
+✔ J2 browser: anonymous submit lands in the inbox; reviewer imports it (7911.654503ms)
+✔ J4 browser: mail surface opens, thread processes, compose is offered (7764.81352ms)
+✔ J5 browser: connectors tab creates a connection and starts authorization (5844.645429ms)
+✔ M-01 regression: sourceType gates notice localization consistently across desktop, portal widget, and notification center (8148.942058ms)
+✔ M-05 T03: undo during an in-flight autosave is not overridden by its echo (7527.43508ms)
+✔ M-05 T04: redo during an in-flight autosave stays consistent (9505.454654ms)
+✔ M-05 T05: consecutive edits A->B->C, the B echo must not override C (8767.608285ms)
+✔ M-05 T06: a genuine external layout update is adopted, not mistaken for an echo (7798.583809ms)
+✔ M-05 T07: a failed save keeps undo history and can be retried (8861.604ms)
+✔ M-05 T08: after the final save, a page reload restores the last layout (12759.877069ms)
+✔ Gate 1 browser directory, layout drag and undo, saved views, rich text, and record restore (18138.356009ms)
+ℹ Directory, pointer drag and undo, desktop and mobile previews, saved views, restore, rich text, all ACL layers and conditional preview passed.
+✔ N4 browser: locale time format, search-exclusion toggles, feature gates (15584.893863ms)
+✔ R2 charts UI: ad hoc aggregation renders, saved chart opens from the list, settings CRUD (6204.04125ms)
+✔ R2 customization: bridge, cache, session isolation, scope and emergency behavior (47149.777009ms)
+✔ R3 spaces UI: portal lists spaces, space page shows topics/apps, non-member sees the join panel (9243.092214ms)
+✔ R4 portals UI: published widget renders for the owner, manager publishes, member sees neither (8038.70048ms)
+✔ R5 search UI: header search, highlight, open record, in-app full-text search (6090.092103ms)
+✔ R5B browser: attachment bodies (PDF and docx) hit in the global search UI with file-name sources (4822.140558ms)
+✔ FGJ browser (L7 / FGJ-CODE-01-R1-R1): a stale preference response cannot resurrect a disabled state (82882.464655ms)
+✔ FGJ browser (L7 / FGJ-CODE-01): unread rise fires exactly one desktop notification across re-renders; preference toggles apply immediately (168018.342206ms)
+✔ R7-W2Q11 browser: bin surfaces space-orphaned apps to tenant admins only (CODE-06) (10181.396455ms)
+✔ R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse with subtable rows (7678.502997ms)
+✔ R7 wave 1 browser: search-mode list print traverses beyond the first 50 matches (8646.367406ms)
+✔ A-M01: a failed save is NOT cleared by a later successful save; publish is blocked until retry lands it (8639.964945ms)
+✔ A-M02: typing registers dirty immediately — instant field switch still saves; invalid name never shows saved and blocks publish (8115.163501ms)
+✔ A-M03: conflict overwrite is conditional — a third window write survives; load-latest resyncs and old tasks are not resent (23478.280093ms)
+✔ A-M04: canvas inline rename then property-panel required toggle must not resurrect the old name (7400.524575ms)
+✔ A-M05: sharing publish shows everyone as the audience, resets the share toggle, and a real member can open the app (13034.008904ms)
+✔ A-M02 race: publish clicked during an in-flight save cannot slip through with the older value while newer input is unconfirmed (28614.805864ms)
+✔ TC-A2 (B-M03): compare unknowns are warnings with object, reason and next step — never a success state (5177.673298ms)
+✔ B-M06 E2E: submit, switch role, approve, shadow automation, zero formal writes, exit and re-enter (5294.455833ms)
+✔ B-M07: preset on an app with existing rules needs a diff + confirmation and preserves them; cancel changes nothing (5714.486499ms)
+✔ B-M07: preset on a blank app initialises directly without a diff panel (4947.814527ms)
+✔ TRACK-S API: baseRevision is enforced, revision increments, stale write gets 409 DRAFT_CONFLICT (1086.432344ms)
+✔ TRACK-S UI: rename autosaves without a save button, survives field switch and reload (7402.624748ms)
+✔ TRACK-S UI: offline edit keeps input, retry after recovery persists it (6641.194643ms)
+✔ TRACK-S UI: two tabs — stale tab is refused, A change survives, load-latest shows A change (17288.618642ms)
+✔ XS7-UI profile fields: admin panel, owner view/edit, peer privacy, non-admin surface absence (13533.832777ms)
+✔ XW10 browser: governance surfaces follow the role matrix (11318.83571ms)
+✔ XW10 browser: gate deferred shows the not-available note (4387.300444ms)
+✔ X-W5 browser: external apps tab end-to-end (7575.910765ms)
 ℹ tests 66
 ℹ suites 0
-ℹ pass 24
-ℹ fail 42
+ℹ pass 65
+ℹ fail 1
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 1172770.842364
+ℹ duration_ms 1032319.016239
 
 ✖ failing tests:
 
-test at test/browser/b2fix-nbg03-testrun.test.cjs:27:1
-✖ B2-NBG03 UI: visible verified / unverified badges on fields, shadow records and app rules (17756.379491ms)
-  locator.click: Timeout 15000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openTestrun (/root/dev/suzubase-b4/test/browser/b2fix-nbg03-testrun.test.cjs:21:63)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/b2fix-nbg03-testrun.test.cjs:44:5) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/batch1-publish-guard.test.cjs:12:1
-✖ B-UI P2-01 settings-tab publish: 409 unacknowledged items are listed one by one, confirmed, then published (18788.980105ms)
-  locator.click: Timeout 15000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/batch1-publish-guard.test.cjs:40:24) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/batch2f-workflow-diagram.test.cjs:25:1
-✖ B2F browser: diagram, hidden button, required comment, status chips, designer preview (13912.671249ms)
-  locator.waitFor: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: 'レコード 1', exact: true }) to be visible
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/batch2f-workflow-diagram.test.cjs:63:28) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: 'レコード 1', exact: true }) to be visible" ]
-  }
-
-test at test/browser/batch3b-ai.test.cjs:47:1
-✖ B3B browser: AI tools panel renders all sections and the finder answers (17645.50408ms)
-  locator.click: Timeout 12000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: 'AI ツール', exact: true })
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/batch3b-ai.test.cjs:93:28) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: 'AI ツール', exact: true })" ]
-  }
-
-test at test/browser/designer-ds1.test.cjs:47:1
-✖ DS-1 edits a published grouped form, persists draft layout and edits formulas with localized tokens (12336.890904ms)
-  locator.click: Timeout 8000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openSettings (/root/dev/suzubase-b4/test/browser/designer-ds1.test.cjs:62:37)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/designer-ds1.test.cjs:65:5) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
 test at test/browser/designer-ds2.test.cjs:76:1
-✖ DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-tier properties, and bilingual zero-developer-term UI (12130.908639ms)
-  locator.click: Timeout 8000ms exceeded.
+✖ DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-tier properties, and bilingual zero-developer-term UI (11411.761895ms)
+  locator.waitFor: Timeout 8000ms exceeded.
   Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
+    - waiting for locator('.form-designer').locator('.property-panel').getByText('Orders', { exact: true }) to be visible
   
-      at TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/designer-ds2.test.cjs:100:24) {
+      at TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/designer-ds2.test.cjs:109:54) {
     name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/designer-ds2.test.cjs:322:1
-✖ DS-2 verifies dual-path (click and drag) adding for all 31 components including lookup/related/group and captures bilingual DOM snapshots (13037.77142ms)
-  locator.click: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/designer-ds2.test.cjs:360:24) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/designer-ds4.test.cjs:35:3
-✖ DS-4 list designer and runtime (ja) (14067.824111ms)
-  locator.waitFor: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: 'レコード 6', exact: true }) to be visible
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/designer-ds4.test.cjs:74:30) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: 'レコード 6', exact: true }) to be visible" ]
-  }
-
-test at test/browser/designer-ds4.test.cjs:35:3
-✖ DS-4 list designer and runtime (zh) (14041.740005ms)
-  locator.waitFor: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: 'レコード 6', exact: true }) to be visible
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/designer-ds4.test.cjs:74:30) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: 'レコード 6', exact: true }) to be visible" ]
-  }
-
-test at test/browser/designer-quickadd.test.cjs:43:1
-✖ QA-1 quick add: IME composition Enter never adds, empty name and double Enter are safe, suggestion picks the type, undo removes the field (18341.39864ms)
-  locator.click: Timeout 15000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openDesigner (/root/dev/suzubase-b4/test/browser/designer-quickadd.test.cjs:15:22)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/designer-quickadd.test.cjs:51:22) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/designer-quickadd.test.cjs:113:1
-✖ QA-2 bulk options append: pasted lines become options, duplicates and empty lines are explained, single-item editing stays (17957.136353ms)
-  locator.click: Timeout 15000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openDesigner (/root/dev/suzubase-b4/test/browser/designer-quickadd.test.cjs:15:22)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/designer-quickadd.test.cjs:126:22) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/designer-quickadd.test.cjs:147:1
-✖ QA-3 bulk options replace: removals are listed and confirmed before applying, and a published record keeps its old value (18030.619427ms)
-  locator.click: Timeout 15000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openDesigner (/root/dev/suzubase-b4/test/browser/designer-quickadd.test.cjs:15:22)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/designer-quickadd.test.cjs:169:22) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/gate1.test.cjs:43:1
-✖ G1-13 Chromium viewports, field ACL, date controls, upload retry and draft recovery (21530.38287ms)
-  locator.waitFor: Timeout 5000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: 'レコード 1', exact: true }) to be visible
-  
-      at enter (/root/dev/suzubase-b4/test/browser/gate1.test.cjs:15:67)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/gate1.test.cjs:55:9) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: 'レコード 1', exact: true }) to be visible" ]
-  }
-
-test at test/browser/j1-form-variants.test.cjs:29:1
-✖ J1 browser: designer variant drives the tablet record form (C6) (20801.179508ms)
-  locator.click: Timeout 15000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/j1-form-variants.test.cjs:81:70) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/j2-public-forms.test.cjs:49:1
-✖ J2 browser: anonymous submit lands in the inbox; reviewer imports it (34447.039763ms)
-  locator.click: Timeout 30000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/j2-public-forms.test.cjs:103:70) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/m05-canvas-races.test.cjs:118:1
-✖ M-05 T03: undo during an in-flight autosave is not overridden by its echo (13956.284629ms)
-  locator.click: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openDesigner (/root/dev/suzubase-b4/test/browser/m05-canvas-races.test.cjs:30:22)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/m05-canvas-races.test.cjs:119:13) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/m05-canvas-races.test.cjs:136:1
-✖ M-05 T04: redo during an in-flight autosave stays consistent (15605.530474ms)
-  locator.click: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openDesigner (/root/dev/suzubase-b4/test/browser/m05-canvas-races.test.cjs:30:22)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/m05-canvas-races.test.cjs:137:13) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/m05-canvas-races.test.cjs:157:1
-✖ M-05 T05: consecutive edits A->B->C, the B echo must not override C (14776.60803ms)
-  locator.click: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openDesigner (/root/dev/suzubase-b4/test/browser/m05-canvas-races.test.cjs:30:22)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/m05-canvas-races.test.cjs:158:13) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/m05-canvas-races.test.cjs:174:1
-✖ M-05 T06: a genuine external layout update is adopted, not mistaken for an echo (14944.727055ms)
-  locator.click: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openDesigner (/root/dev/suzubase-b4/test/browser/m05-canvas-races.test.cjs:30:22)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/m05-canvas-races.test.cjs:175:13) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/m05-canvas-races.test.cjs:197:1
-✖ M-05 T07: a failed save keeps undo history and can be retried (13424.731972ms)
-  locator.click: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openDesigner (/root/dev/suzubase-b4/test/browser/m05-canvas-races.test.cjs:30:22)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/m05-canvas-races.test.cjs:198:13) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/m05-canvas-races.test.cjs:214:1
-✖ M-05 T08: after the final save, a page reload restores the last layout (13713.187214ms)
-  locator.click: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openDesigner (/root/dev/suzubase-b4/test/browser/m05-canvas-races.test.cjs:30:22)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/m05-canvas-races.test.cjs:215:13) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/management.test.cjs:9:1
-✖ Gate 1 browser directory, layout drag and undo, saved views, rich text, and record restore (12988.686402ms)
-  locator.click: Timeout 7000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/management.test.cjs:38:24) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/n4-surfaces.test.cjs:24:1
-✖ N4 browser: locale time format, search-exclusion toggles, feature gates (19949.882315ms)
-  locator.click: Timeout 15000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/n4-surfaces.test.cjs:90:65) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/r2-charts.test.cjs:10:1
-✖ R2 charts UI: ad hoc aggregation renders, saved chart opens from the list, settings CRUD (13229.975122ms)
-  locator.waitFor: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: 'レコード 1', exact: true }) to be visible
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/r2-charts.test.cjs:41:69) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: 'レコード 1', exact: true }) to be visible" ]
-  }
-
-test at test/browser/r2-customization.test.cjs:38:1
-✖ R2 customization: bridge, cache, session isolation, scope and emergency behavior (4786.618748ms)
-  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
-  + actual - expected
-  
-  + null
-  - 'rgb(1, 2, 3)'
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/r2-customization.test.cjs:217:12)
-      at async Test.run (node:internal/test_runner/test:1439:7)
-      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
-    generatedMessage: true,
-    code: 'ERR_ASSERTION',
-    actual: null,
-    expected: 'rgb(1, 2, 3)',
-    operator: 'strictEqual',
-    diff: 'simple'
-  }
-
-test at test/browser/r5-search.test.cjs:18:1
-✖ R5 search UI: header search, highlight, open record, in-app full-text search (16099.127505ms)
-  locator.click: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: 'このアプリ内を全文検索' })
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/r5-search.test.cjs:59:61) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: 'このアプリ内を全文検索' })" ]
-  }
-
-test at test/browser/r7-wave1.test.cjs:20:1
-✖ R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse with subtable rows (33844.069331ms)
-  locator.waitFor: Timeout 30000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: 'レコード 1', exact: true }) to be visible
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/r7-wave1.test.cjs:66:71) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: 'レコード 1', exact: true }) to be visible" ]
-  }
-
-test at test/browser/r7-wave1.test.cjs:102:1
-✖ R7 wave 1 browser: search-mode list print traverses beyond the first 50 matches (36526.395138ms)
-  locator.waitFor: Timeout 30000ms exceeded.
-  Call log:
-    - waiting for getByLabel('検索値') to be visible
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/r7-wave1.test.cjs:124:36) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByLabel('検索値') to be visible" ]
-  }
-
-test at test/browser/track-a-r2.test.cjs:63:1
-✖ A-M01: a failed save is NOT cleared by a later successful save; publish is blocked until retry lands it (12405.234563ms)
-  locator.click: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openDesigner (/root/dev/suzubase-b4/test/browser/track-a-r2.test.cjs:33:63)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/track-a-r2.test.cjs:69:5) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/track-a-r2.test.cjs:103:1
-✖ A-M02: typing registers dirty immediately — instant field switch still saves; invalid name never shows saved and blocks publish (13219.354541ms)
-  locator.click: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openDesigner (/root/dev/suzubase-b4/test/browser/track-a-r2.test.cjs:33:63)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/track-a-r2.test.cjs:109:5) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/track-a-r2.test.cjs:133:1
-✖ A-M03: conflict overwrite is conditional — a third window write survives; load-latest resyncs and old tasks are not resent (15189.377597ms)
-  locator.click: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openDesigner (/root/dev/suzubase-b4/test/browser/track-a-r2.test.cjs:33:63)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/track-a-r2.test.cjs:143:5) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/track-a-r2.test.cjs:186:1
-✖ A-M04: canvas inline rename then property-panel required toggle must not resurrect the old name (13674.63946ms)
-  locator.click: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openDesigner (/root/dev/suzubase-b4/test/browser/track-a-r2.test.cjs:33:63)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/track-a-r2.test.cjs:192:5) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/track-a-r2.test.cjs:217:1
-✖ A-M05: sharing publish shows everyone as the audience, resets the share toggle, and a real member can open the app (14105.631338ms)
-  locator.click: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openDesigner (/root/dev/suzubase-b4/test/browser/track-a-r2.test.cjs:33:63)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/track-a-r2.test.cjs:224:5) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/track-a-r2.test.cjs:260:1
-✖ A-M02 race: publish clicked during an in-flight save cannot slip through with the older value while newer input is unconfirmed (14472.59987ms)
-  locator.click: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openDesigner (/root/dev/suzubase-b4/test/browser/track-a-r2.test.cjs:33:63)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/track-a-r2.test.cjs:266:5) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/track-b-r2.test.cjs:42:1
-✖ TC-A2 (B-M03): compare unknowns are warnings with object, reason and next step — never a success state (19465.254843ms)
-  locator.click: Timeout 15000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openSettings (/root/dev/suzubase-b4/test/browser/track-b-r2.test.cjs:29:63)
-      at async openPermissions (/root/dev/suzubase-b4/test/browser/track-b-r2.test.cjs:34:3)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/track-b-r2.test.cjs:68:5) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/track-b-r2.test.cjs:95:1
-✖ B-M06 E2E: submit, switch role, approve, shadow automation, zero formal writes, exit and re-enter (19985.846214ms)
-  locator.click: Timeout 15000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openSettings (/root/dev/suzubase-b4/test/browser/track-b-r2.test.cjs:29:63)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/track-b-r2.test.cjs:129:5) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/track-b-r2.test.cjs:169:1
-✖ B-M07: preset on an app with existing rules needs a diff + confirmation and preserves them; cancel changes nothing (18901.869356ms)
-  locator.click: Timeout 15000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openSettings (/root/dev/suzubase-b4/test/browser/track-b-r2.test.cjs:29:63)
-      at async openPermissions (/root/dev/suzubase-b4/test/browser/track-b-r2.test.cjs:34:3)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/track-b-r2.test.cjs:186:5) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/track-b-r2.test.cjs:220:1
-✖ B-M07: preset on a blank app initialises directly without a diff panel (17545.55085ms)
-  locator.click: Timeout 15000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openSettings (/root/dev/suzubase-b4/test/browser/track-b-r2.test.cjs:29:63)
-      at async openPermissions (/root/dev/suzubase-b4/test/browser/track-b-r2.test.cjs:34:3)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/track-b-r2.test.cjs:230:5) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/track-s-autosave.test.cjs:105:1
-✖ TRACK-S UI: rename autosaves without a save button, survives field switch and reload (13369.792915ms)
-  locator.click: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openDesigner (/root/dev/suzubase-b4/test/browser/track-s-autosave.test.cjs:34:63)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/track-s-autosave.test.cjs:111:5) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/track-s-autosave.test.cjs:135:1
-✖ TRACK-S UI: offline edit keeps input, retry after recovery persists it (13262.653173ms)
-  locator.click: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openDesigner (/root/dev/suzubase-b4/test/browser/track-s-autosave.test.cjs:34:63)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/track-s-autosave.test.cjs:141:5) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/track-s-autosave.test.cjs:164:1
-✖ TRACK-S UI: two tabs — stale tab is refused, A change survives, load-latest shows A change (17667.261867ms)
-  locator.click: Timeout 10000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at openDesigner (/root/dev/suzubase-b4/test/browser/track-s-autosave.test.cjs:34:63)
-      at async TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/track-s-autosave.test.cjs:173:5) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
-  }
-
-test at test/browser/xw10-governance.test.cjs:39:1
-✖ XW10 browser: governance surfaces follow the role matrix (35548.594754ms)
-  locator.click: Timeout 30000ms exceeded.
-  Call log:
-    - waiting for getByRole('button', { name: '設定', exact: true })
-  
-      at TestContext.<anonymous> (/root/dev/suzubase-b4/test/browser/xw10-governance.test.cjs:65:70) {
-    name: 'TimeoutError',
-    log: [ "  - waiting for getByRole('button', { name: '設定', exact: true })" ]
+    log: [ "  - waiting for locator('.form-designer').locator('.property-panel').getByText('Orders', { exact: true }) to be visible" ]
   }
 [ELIFECYCLE] Command failed with exit code 1.

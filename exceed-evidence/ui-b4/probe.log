@@ -49,3 +49,4 @@ PASS  mobile: short add label
 PASS  mobile: no horizontal overflow
 PASS  mobile: view switch lives in the menu with current marked — 一覧を印刷/CSV エクスポート/一括編集/グラフ/AI ツール/このアプリ内を全文検索/設定/✓ すべてのレコード/集計ビュー
 B4 PROBE: 49/49 checks passed
+probe-exit=0
