@@ -1,0 +1,45 @@
+PASS  home: default composition renders (not the widget grid)
+PASS  tour: card visible on first visit with the three steps
+PASS  yellow: tour state within 2% — 0.555%
+PASS  tour: skip persists the dismissal per tenant+user — done
+PASS  tour: stays dismissed after skip + re-login
+PASS  apps: three rows render — count 3
+PASS  apps: row shows owning space + real record count — "顧\n顧客管理\n営業部\n3 件\n☆"
+PASS  apps: zero-record app still shows its count — "物\n物件管理\n営業部\n0 件\n☆"
+PASS  apps: members-only space app row — "契\n契約管理\n管理部\n1 件\n☆"
+PASS  apps: no english code caption on rows (M-27) — ["契\n契約管理\n管理部\n1 件\n☆","物\n物件管理\n営業部\n0 件\n☆","顧\n顧客管理\n営業部\n3 件\n☆"]
+PASS  apps: most recently opened app leads the list — "物\n物件管理\n営業部\n0 件\n☆"
+PASS  spaces: two cards render — count 2
+PASS  spaces: card shows app/member counts — "営業部\nアプリ 2　メンバー 2"
+PASS  spaces: members-only card is labelled — "管理部\nメンバーのみ · アプリ 1　メンバー 1"
+PASS  spaces: admin sees the create entry
+PASS  spaces: card opens the space workspace
+PASS  aux: announcements empty guidance is one line
+PASS  aux: tasks empty line
+PASS  aux: notifications empty line
+PASS  aux: admin keeps the announcement post form while empty — auxbody count 1
+PASS  yellow: portal home within 2% — 0.555%
+PASS  member: tour card shows for a first-time member
+PASS  aux: member sees nothing expanded while all three are empty
+PASS  member: create-space entry present (members may create)
+PASS  aux: announcement line shows the latest title
+PASS  aux: announcement block expanded with the post form for admin
+PASS  member: announcement visible after round-trip
+PASS  member: no announcement post form
+PASS  D-05: seed-identical republish still renders the default composition
+PASS  D-05: customized portal renders the widget grid with its records
+PASS  D-05: customized portal has no default-composition rows
+PASS  guest: demo session lands on the default composition
+PASS  guest: no tour card
+PASS  guest: no space-creation entry
+PASS  guest: no app-creation entry
+PASS  guest: no favorite stars
+PASS  guest: app section shows the empty state (baseline payload) — rows 0
+PASS  guest: space card opens the space and its posts region is readable
+PASS  matrix: sample session issued
+PASS  matrix: guest POST /spaces denied — status 403
+PASS  matrix: guest POST /announcements denied — status 403
+PASS  matrix: guest app-grid payload is empty by server design (pre-B6 grid rendered the same) — state ok len 0
+PASS  mobile: no horizontal overflow — overflow 0
+PASS  yellow: mobile portal within 2% — 0.318%
+B6 PROBE: 44/44 checks passed
