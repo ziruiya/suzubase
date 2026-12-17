@@ -20,8 +20,8 @@ import { PublicFormPage } from './public-forms';
 import { SampleWatermark } from './watermark';
 import { AppShell, recordRecentApp, type ShellSurface } from './app-shell';
 import { Landing, LoginHelp } from './landing';
-import { AppIcon, Button, EmptyState, FilterChip, IconButton, MenuList, Select, Tabs, TextInput } from './design-system/components';
-import { IconArrowLeft, IconBell, IconChart, IconChevronDown, IconChevronRight, IconClose, IconDownload, IconEllipsisVertical, IconGrid, IconList, IconPencil, IconPlus, IconPrinter, IconSearch, IconSettings, IconTrash, SuzuWordmark } from './design-system/icons';
+import { AppIcon, Button, EmptyState, FilterChip, IconButton, MenuList, Select, Skeleton, StatusChip, Tabs, TextInput } from './design-system/components';
+import { IconArrowLeft, IconBell, IconChart, IconChevronDown, IconChevronLeft, IconChevronRight, IconClose, IconDownload, IconEllipsisVertical, IconGrid, IconList, IconPencil, IconPlus, IconPrinter, IconSearch, IconSettings, IconTrash, SuzuWordmark } from './design-system/icons';
 import { CustomizationRuntime } from './customization-runtime';
 import { WorkflowOverviewPanel } from './workflow-overview';
 import './style.css';
@@ -230,6 +230,14 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   const [overviewFilter, setOverviewFilter] = useState<string>();
   const [overviewRefresh, setOverviewRefresh] = useState(0);
   const [items, setItems] = useState<Item[]>([]);
+  // B5 (R3 §2.6 / D-13): the loaded list is the trusted context for
+  // prev/next record navigation on the detail surface. itemsRef mirrors
+  // items synchronously so navigation can await a page load and then
+  // read the extended list without waiting for a re-render.
+  const itemsRef = useRef<Item[]>([]);
+  const replaceItems = (next: Item[]) => { itemsRef.current = next; setItems(next); };
+  const appendItems = (next: Item[]) => { replaceItems([...itemsRef.current, ...next]); };
+  const [navIds, setNavIds] = useState<string[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [total, setTotal] = useState<string>();
   const [viewTotals, setViewTotals] = useState<ListTotals>();
@@ -339,7 +347,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
         if (after) chipParams.set('after', after);
         const result = await api<ListPage>(root + '?' + chipParams, token, { signal });
         if (signal.aborted) return;
-        setItems((previous) => after ? [...previous, ...result.items] : result.items);
+        if (after) appendItems(result.items); else replaceItems(result.items);
         setCursor(result.nextCursor);
         setSummary([]);
         if (!result.nextCursor) {
@@ -353,7 +361,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
           ...(overviewFilter && { workflowState: overviewFilter }),
         }), token, { signal });
         if (signal.aborted) return;
-        setItems(output.items); setTotal(output.count); setViewTotals(output.totals); setSummary([]); setCursor(null);
+        replaceItems(output.items); setTotal(output.count); setViewTotals(output.totals); setSummary([]); setCursor(null);
         return;
       }
       const all = new URLSearchParams(params);
@@ -363,7 +371,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       if (after) params.set('after', after);
       const result = await api<ListPage>(root + '?' + params, token, { signal });
       if (signal.aborted) return;
-      setItems((previous) => after ? [...previous, ...result.items] : result.items);
+      if (after) appendItems(result.items); else replaceItems(result.items);
       setCursor(result.nextCursor);
       if (overviewFilter) {
         if (!after) {
@@ -396,7 +404,11 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     return () => listRequest.current?.abort();
   }, [app, screen, view, search, category, statusFilter, overviewFilter]);
 
-  async function open(id: string, where: 'detail' | 'edit' = 'detail') {
+  async function open(id: string, where: 'detail' | 'edit' = 'detail', keepNav = false) {
+    // B5: entering a record from anywhere but the list (notifications,
+    // tasks, search, deep link) drops the list context — R3 §2.6 hides
+    // prev/next navigation when no trusted list context exists.
+    if (!keepNav) setNavIds(null);
     setError(''); setHistory(undefined); setArchive(undefined);
     try {
       setForm(await api<RecordForm>(root + '/' + id + '/form', token));
@@ -405,6 +417,55 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       setError(message(error));
     }
   }
+  function openListed(id: string) {
+    setNavIds(itemsRef.current.map((item) => item.id));
+    void open(id, 'detail', true);
+  }
+  // B5: prev/next bound to the list context (view / filters / sort /
+  // permissions as loaded). At the edge of the loaded pages, "next"
+  // first extends the list through the existing cursor, then advances.
+  const navIndex = navIds && form ? navIds.indexOf(form.record.id) : -1;
+  const prevRecordId = navIndex > 0 && navIds ? navIds[navIndex - 1] : undefined;
+  const nextRecordId = navIndex >= 0 && navIds && navIndex < navIds.length - 1 ? navIds[navIndex + 1] : undefined;
+  const canLoadNext = navIndex >= 0 && navIds !== null && navIndex === navIds.length - 1 && !!cursor;
+  async function goNextRecord() {
+    if (nextRecordId) { void open(nextRecordId, 'detail', true); return; }
+    if (!canLoadNext || !cursor || !form) return;
+    const currentId = form.record.id;
+    await load(cursor);
+    const ids = itemsRef.current.map((item) => item.id);
+    setNavIds(ids);
+    const index = ids.indexOf(currentId);
+    if (index >= 0 && index < ids.length - 1) void open(ids[index + 1], 'detail', true);
+  }
+  // B5: detail context tabs (R3 §2.6) and the header action menu.
+  const [detailTab, setDetailTab] = useState<string>();
+  const [detailMenuAnchor, setDetailMenuAnchor] = useState<'head' | 'bar'>();
+  const detailMenuRef = useRef<HTMLDivElement>(null);
+  const detailBarMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { setDetailTab(undefined); setDetailMenuAnchor(undefined); }, [form?.record.id]);
+  useEffect(() => {
+    if (!detailMenuAnchor) return;
+    const onDown = (event: PointerEvent) => {
+      if (!detailMenuRef.current?.contains(event.target as Node)
+        && !detailBarMenuRef.current?.contains(event.target as Node)) setDetailMenuAnchor(undefined);
+    };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setDetailMenuAnchor(undefined); };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [detailMenuAnchor]);
+  // B5: editor unsaved-changes guard, registered by RecordEditor.
+  const editorGuardRef = useRef<(() => boolean) | null>(null);
+  const guardBypassRef = useRef(false);
+  const [leaveSignal, setLeaveSignal] = useState(0);
+  // B5: when 変更履歴 is the only context tab (no comments, no
+  // workflow) it is active by default — load it without a click.
+  useEffect(() => {
+    if (screen === 'detail' && form && detailTab === undefined && !app?.commentsEnabled
+      && !(app?.workflowStates.length) && !history) loadHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen, detailTab, form?.record.id, app?.commentsEnabled, app?.workflowStates.length, history]);
   useEffect(() => { if (initialRecord) void open(initialRecord); }, [initialRecord]);
   // B1: the app shell owns the breadcrumb row (R3 §1.2/§1.5); report
   // this surface's trail (app name + sub-screen tail) and the
@@ -424,6 +485,15 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   useEffect(() => { if (prefill && !initialRecord) setScreen('new'); }, []);
 
   function back() {
+    // B5: leaving the editor with unsaved changes asks the editor to
+    // confirm first (R3 §2.6); the editor's own discard confirmation
+    // sets the bypass before calling back in.
+    if (!guardBypassRef.current && (screen === 'edit' || screen === 'new')
+      && editorGuardRef.current && !editorGuardRef.current()) {
+      setLeaveSignal((value) => value + 1);
+      return;
+    }
+    guardBypassRef.current = false;
     setScreen('list'); setError(''); setForm(undefined); setConfirm(false);
   }
 
@@ -620,6 +690,24 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     </div>
   );
 
+  // B5 (R3 §2.6): detail header derivations — workflow status chip,
+  // the ︙ action menu (印刷／複製／削除) and the context tab set
+  // (コメント／活動履歴／変更履歴). Tabs without a backing capability
+  // are omitted rather than shown empty.
+  const detailState = form ? app.workflowStates.find(({ code }) => code === form.record.status) : undefined;
+  const detailMenuItems: ({ label: string; icon?: ReactNode; danger?: boolean; onClick?: () => void } | 'sep')[] = form ? [
+    { label: t('f1Print'), icon: <IconPrinter size={16} />, onClick: () => { setDetailMenuAnchor(undefined); setScreen('print-record'); } },
+    ...(canCreate ? [{ label: t('f1ReuseRecord'), onClick: () => { setDetailMenuAnchor(undefined); reuseAsNew(); } }] : []),
+    ...(!app.archivedAt && app.can.delete && form.can.delete ? ['sep' as const,
+      { label: t('f1MoveToTrash'), icon: <IconTrash size={16} />, danger: true, onClick: () => { setDetailMenuAnchor(undefined); setConfirm(true); } }] : []),
+  ] : [];
+  const detailTabs = form ? [
+    ...(app.commentsEnabled ? [{ id: 'comments', label: t('d5Comments') }] : []),
+    ...(app.workflowStates.length > 0 ? [{ id: 'activity', label: t('d5Activity') }] : []),
+    { id: 'history', label: t('d5History') },
+  ] : [];
+  const activeDetailTab = detailTabs.some(({ id }) => id === detailTab) ? detailTab! : detailTabs[0]?.id;
+
   return <div className="stack">
     <CustomizationRuntime
       appId={app.id}
@@ -661,16 +749,37 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       desktopSupported={!narrow}
       record={screen === 'edit' ? form!.record : undefined}
       initialData={screen === 'new' ? (localPrefill ?? prefill) : undefined}
-      onCancel={() => screen === 'edit' ? setScreen('detail') : back()}
+      leaveSignal={leaveSignal}
+      onRegisterGuard={(guard) => { editorGuardRef.current = guard; }}
+      onCancel={() => {
+        if (screen === 'edit') setScreen('detail');
+        else { guardBypassRef.current = true; back(); }
+      }}
       onSaved={(saved) => { setFeedback(t('f1Saved')); void open(saved.id); }} />}
-    {screen === 'detail' && form && <section className="panel stack">
-      <div className="inline spread">
-        <h1>{recordTitle(form.fields, form.record.data) ?? t('f1RecordNumber', { number: form.record.recordNo })}</h1>
-        <div className="inline">
-          <button onClick={() => setScreen('print-record')}>{t('f1Print')}</button>
-          {canCreate && <button onClick={reuseAsNew}>{t('f1ReuseRecord')}</button>}
-          {!app.archivedAt && app.can.edit && form.can.edit && <button className="primary" onClick={() => { setFeedback(''); setScreen('edit'); }}>{t('f1Edit')}</button>}
-          {!app.archivedAt && app.can.delete && form.can.delete && <button onClick={() => setConfirm(true)}>{t('f1MoveToTrash')}</button>}
+    {screen === 'detail' && form && <section className="panel stack sb-detail">
+      <div className="sb-detail-head">
+        <div className="sb-detail-title">
+          <h1>{recordTitle(form.fields, form.record.data) ?? t('f1RecordNumber', { number: form.record.recordNo })}</h1>
+          {detailState && <StatusChip tone="neutral">{detailState.name}</StatusChip>}
+        </div>
+        <div className="sb-detail-actions">
+          {navIndex >= 0 && <span className="sb-detail-nav">
+            <Button variant="secondary" disabled={!prevRecordId}
+              onClick={() => { if (prevRecordId) void open(prevRecordId, 'detail', true); }}>
+              <IconChevronLeft size={14} />{t('d5PrevRecord')}</Button>
+            <Button variant="secondary" disabled={!nextRecordId && !canLoadNext}
+              onClick={() => void goNextRecord()}>
+              {t('d5NextRecord')}<IconChevronRight size={14} /></Button>
+          </span>}
+          {!app.archivedAt && app.can.edit && form.can.edit && <Button
+            onClick={() => { setFeedback(''); setScreen('edit'); }}>{t('f1Edit')}</Button>}
+          <div className="sb-detail-menu-wrap" ref={detailMenuRef}>
+            <IconButton label={t('d5OtherActions')} aria-haspopup="menu"
+              aria-expanded={detailMenuAnchor === 'head'}
+              onClick={() => setDetailMenuAnchor(detailMenuAnchor === 'head' ? undefined : 'head')}>
+              <IconEllipsisVertical size={18} /></IconButton>
+            {detailMenuAnchor === 'head' && <div className="sb-detail-menu"><MenuList items={detailMenuItems} /></div>}
+          </div>
         </div>
       </div>
       {form.record.migration && <p className="notice">{t('f1MigratedRecord')} {form.record.migration.sourceRecordNo ?? '—'} {t('f1OriginalAuthor')} {form.record.migration.sourceActorName ?? form.record.migration.sourceActorId ?? t('f1Unknown')}</p>}
@@ -688,16 +797,19 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
             json('DELETE', { revision: form.record.revision })).then(() => { back(); setFeedback(t('f1RecordMoved')); })
             .catch((error) => setError(message(error))); }}>{t('f1ConfirmMove')}</button></div>
       </section>}
-      {app.workflowStates.length > 0 && <WorkflowDetail key={form.record.id + ':' + form.record.revision}
-        record={form.record} session={session} refresh={() => void open(form.record.id)} />}
       <RecordValues fields={form.fields} layout={form.formLayout} record={form.record} session={session} app={app} directory={selectors.options}
-        onRefresh={!app.archivedAt && app.can.edit && form.can.edit ? (record) => void open(record.id) : undefined} />
-      {app.commentsEnabled && <Comments key={form.record.id} appId={app.id} recordId={form.record.id} session={session}
-        archived={!!app.archivedAt} refresh={() => void open(form.record.id)} />}
-      <RecordMailPanel session={session} appId={app.id} recordId={form.record.id}
-        onOpenMail={onOpenMail} />
+        onRefresh={!app.archivedAt && app.can.edit && form.can.edit ? (record) => void open(record.id, 'detail', true) : undefined} />
+      <Tabs label={t('d5ContextTabs')} items={detailTabs} current={activeDetailTab ?? 'history'}
+        onSelect={(id) => {
+          setDetailTab(id);
+          if (id === 'history' && !history) loadHistory();
+        }} />
+      {activeDetailTab === 'comments' && app.commentsEnabled && <Comments key={form.record.id} appId={app.id} recordId={form.record.id} session={session}
+        archived={!!app.archivedAt} refresh={() => void open(form.record.id, 'detail', true)} />}
+      {activeDetailTab === 'activity' && app.workflowStates.length > 0 && <WorkflowDetail key={form.record.id + ':' + form.record.revision}
+        record={form.record} session={session} refresh={() => void open(form.record.id, 'detail', true)} />}
+      {activeDetailTab === 'history' && <>
       <div className="inline">
-        <button onClick={() => loadHistory()}>{t('f1ShowHistory')}</button>
         {app.can.export && <button onClick={() => void download(root + '/' + form.record.id + '/history/export', token, 'history.json')
           .catch((error) => setError(message(error)))}>{t('f1ExportHistory')}</button>}
         {session.profile.canReadArchivedFields && <>
@@ -707,6 +819,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
             token, 'history-with-archived-fields.json').catch((error) => setError(message(error)))}>{t('f1ExportHistoryArchived')}</button>}
         </>}
       </div>
+      {!history && <Skeleton rows={3} />}
       {history && <section aria-label={t('f1RecordHistory')}><h2>{t('f1RecordHistory')}</h2>
         <div className="inline">
           <label>{t('f1HistoryEventType')}<select aria-label={t('f1HistoryEventType')} value={historyFilter.kind}
@@ -758,6 +871,20 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
           <dd>{archive.definitions[id] ? displayValue(archive.definitions[id], value, session.profile.timeZone, undefined, session.profile.timeFormat) : value}</dd>
         </div>)}</dl> : <p>{t('f1NoArchivedValues')}</p>}
       </section>}
+      </>}
+      <RecordMailPanel session={session} appId={app.id} recordId={form.record.id}
+        onOpenMail={onOpenMail} />
+      <div className="sb-detail-mobilebar">
+        {!app.archivedAt && app.can.edit && form.can.edit && <Button
+          onClick={() => { setFeedback(''); setScreen('edit'); }}>{t('f1Edit')}</Button>}
+        <div className="sb-detail-menu-wrap" ref={detailBarMenuRef}>
+          <IconButton label={t('d5OtherActions')} aria-haspopup="menu"
+            aria-expanded={detailMenuAnchor === 'bar'}
+            onClick={() => setDetailMenuAnchor(detailMenuAnchor === 'bar' ? undefined : 'bar')}>
+            <IconEllipsisVertical size={20} /></IconButton>
+          {detailMenuAnchor === 'bar' && <div className="sb-detail-menu sb-detail-menu-up"><MenuList items={detailMenuItems} /></div>}
+        </div>
+      </div>
     </section>}
     {screen === 'print-record' && form && <RecordPrint app={app} session={session} record={form.record} fields={form.fields}
       layout={form.formLayout} directory={selectors.options} back={() => setScreen('detail')} />}
@@ -890,7 +1017,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
           {Array.from({ length: calendarDays }, (_, index) => index + 1).map((day) => <div key={day} className="calendar-cell">
             <button type="button" className="calendar-day" disabled={!canCreate} onClick={() => createOnDay(day)}>{day}</button>
             {(calendarByDay.get(day) ?? []).map((record) => <button type="button" key={record.id} className="calendar-entry"
-              onClick={() => { setFeedback(''); void open(record.id); }}>
+              onClick={() => { setFeedback(''); openListed(record.id); }}>
               {calendarTitleField && record.data[calendarTitleField.fieldId]
                 ? displayValue(calendarTitleField, record.data[calendarTitleField.fieldId], session.profile.timeZone, selectors.options, session.profile.timeFormat)
                 : t('f1RecordNumber', { number: record.recordNo })}
@@ -901,10 +1028,10 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       </section> : items.length > 0 ? (
         narrow && !selectedView?.list ? <RecordSummaryCards
           app={app} session={session} view={selectedView} items={items} directory={selectors.options}
-          onOpen={(record) => { setFeedback(''); void open(record.id); }} />
+          onOpen={(record) => { setFeedback(''); openListed(record.id); }} />
         : !narrow && effectiveMode === 'table' ? <RecordTable
           app={app} session={session} view={selectedView} items={items} directory={selectors.options}
-          onOpen={(record) => { setFeedback(''); void open(record.id); }}
+          onOpen={(record) => { setFeedback(''); openListed(record.id); }}
           renderValue={inlineRenderValue}
           selection={app.can.edit && !app.archivedAt ? {
             selected: selectedIds,
@@ -913,7 +1040,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
           } : undefined} />
         : <RecordList
           app={app} session={session} view={selectedView} items={items} directory={selectors.options}
-          onOpen={(record) => { setFeedback(''); void open(record.id); }}
+          onOpen={(record) => { setFeedback(''); openListed(record.id); }}
           renderValue={inlineRenderValue} />
       ) : !busy && <EmptyState
           kind={search || statusFilter || overviewFilter || category ? 'no-results' : 'not-created'}
