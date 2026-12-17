@@ -14,9 +14,9 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
-  AREA, CONTRACT_ACTIONS, CONTRACT_STATES, CUSTOMERS, CUSTOMER_STATUS, DEALS, DEAL_ACTIONS,
+  ANNOUNCEMENTS, AREA, CONTRACT_ACTIONS, CONTRACT_STATES, CUSTOMERS, CUSTOMER_STATUS, DEALS, DEAL_ACTIONS,
   DEAL_STATES, FAMILY, LAYOUT, NEXT_ACTION, PAYMENTS, PAY_KIND, PAY_STATUS, PAY_TERMS,
-  PROPERTIES, PROPERTY_KIND, PROPERTY_STATE, CONTRACTS,
+  PROPERTIES, PROPERTY_KIND, PROPERTY_STATE, CONTRACTS, SPACES,
 } from './sample-data.mjs';
 
 const API = process.env.SUZUBASE_API_URL ?? 'http://127.0.0.1:3000';
@@ -133,6 +133,11 @@ const APPS = [
       { name: '期限あり', columns: ['customer_name', 'next_action', 'next_date', 'staff'], conditions: [{ field: 'next_date', operator: 'nonempty' }] },
     ],
     workflow: { states: DEAL_STATES, actions: DEAL_ACTIONS },
+    // B7 (R3 §2.9/D-25): the sample guest is an assignee of the initial
+    // state only, so the three deals seeded in 初回相談 appear as real
+    // pending items in the guest's process inbox (and can be advanced
+    // from there). No other state gains the guest as an assignee.
+    guestAssigneeStates: ['shosodan'],
     records: DEALS,
   },
   {
@@ -340,7 +345,10 @@ async function ensureAppSchema(app) {
     await call('PUT', `/apps/${appId}/workflow/draft`, {
       states: app.workflow.states.map((state) => ({
         id: stateIds.get(state.code), code: state.code, name: state.name,
-        initial: state.initial, terminal: state.terminal, assignees,
+        initial: state.initial, terminal: state.terminal,
+        assignees: (app.guestAssigneeStates ?? []).includes(state.code)
+          ? [...assignees, { kind: 'user', id: STATE.guestUserId }]
+          : assignees,
       })),
       actions: app.workflow.actions.map(([name, from, to]) => ({
         id: randomUUID(), name, fromStateId: stateIds.get(from), toStateId: stateIds.get(to),
@@ -373,6 +381,70 @@ async function ensureRelated() {
       await call('POST', `/apps/${appId}/publish`, {});
     }
   }
+}
+
+// ------------------------------------------------- spaces & announcements
+// B7 (R3 §2.9): business-named spaces holding the five apps, the whole
+// fictional staff plus the guest as members, a welcome post carrying
+// each space's one-line explanation, and the two pre-seeded
+// announcements. Idempotent: safe on the daily records-only reset
+// (spaces/memberships/moves converge; announcements are refreshed;
+// welcome posts are written once, in schema mode only).
+async function softCall(method, path, body, expected = [200, 201, 204]) {
+  try { return await call(method, path, body, expected); }
+  catch { return undefined; }
+}
+
+async function ensureSpaces() {
+  const existing = await call('GET', '/spaces');
+  const byName = new Map((existing ?? []).map((space) => [space.name, space.id]));
+  const subjects = [STATE.adminUserId, STATE.guestUserId, ...Object.values(STATE.staff)];
+  for (const def of SPACES) {
+    let spaceId = byName.get(def.name);
+    if (!spaceId) {
+      const created = await call('POST', '/spaces', { name: def.name, visibility: 'public' });
+      spaceId = created.id;
+      byName.set(def.name, spaceId);
+    }
+    for (const subjectId of subjects) {
+      await softCall('POST', `/spaces/${spaceId}/members`, { subjectKind: 'user', subjectId, role: 'member' });
+    }
+    const detail = await call('GET', `/spaces/${spaceId}`);
+    if (!RECORDS_ONLY) {
+      const topic = (detail.topics ?? []).find((entry) => entry.isDefault) ?? (detail.topics ?? [])[0];
+      if (topic) {
+        const posts = await call('GET', `/spaces/${spaceId}/topics/${topic.id}/posts`);
+        const items = Array.isArray(posts) ? posts : (posts.items ?? []);
+        if (!items.length) {
+          await softCall('POST', `/spaces/${spaceId}/topics/${topic.id}/posts`, { body: def.welcome });
+        }
+      }
+    }
+    const placed = new Set((detail.apps ?? []).map((app) => app.id));
+    for (const appCode of def.apps) {
+      const appId = appIds.get(appCode);
+      if (!appId || placed.has(appId)) continue;
+      const appDetail = await call('GET', `/apps/${appId}`);
+      await softCall('POST', `/apps/${appId}/move-space`, {
+        targetSpaceId: spaceId, expectedSpaceId: appDetail.spaceId ?? null, moveId: randomUUID(),
+      });
+    }
+    console.log(`space ${def.name}: ensured`);
+  }
+}
+
+async function ensureAnnouncements() {
+  const existing = await call('GET', '/announcements');
+  for (const item of existing ?? []) {
+    // The API rejects an empty body on a JSON content type (400), so
+    // the delete carries an explicit empty object; a failed delete
+    // must surface here, not silently duplicate the set on reset.
+    await call('DELETE', `/announcements/${item.id}`, {}, [200, 204]);
+  }
+  for (const item of ANNOUNCEMENTS) {
+    await call('POST', '/announcements', item);
+  }
+  console.log(`announcements: seeded (${ANNOUNCEMENTS.length})`);
 }
 
 // -------------------------------------------------------------- records phase
@@ -459,9 +531,13 @@ async function main() {
       }
       console.log(`${app.code}: re-seeded`);
     }
+    await ensureSpaces();
+    await ensureAnnouncements();
     return;
   }
   for (const app of APPS) await seedRecords(app);
+  await ensureSpaces();
+  await ensureAnnouncements();
   console.log('sample seed complete');
 }
 

@@ -1,0 +1,219 @@
+✔ R6C-A1 elevation carries provenance + ~24h expiry and grants access (2878.39661ms)
+Search index {
+  tenantId: 'cb4c155b-5008-4f36-8d19-bec5a85239b4',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '01da382a-ef29-403f-abf7-d2c8fcf19fec',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Mail pull failed {
+  tenantId: 'b1d5f89d-43d7-421d-a7aa-f0b82755fe17',
+  error: Error: Stored webhook secret has an unknown format
+      at decryptWebhookSecret (/root/dev/suzubase-uib7/apps/api/dist/automation-webhook.js:207:15)
+      at pullAccount (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:219:86)
+      at processMailPull (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:502:34)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async main (/root/dev/suzubase-uib7/apps/api/dist/worker.js:419:32)
+}
+Automation outbox {
+  tenantId: '6f1d056d-6a54-454e-9766-5cb1e62a2656',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '015681c6-d72e-4b19-8ef5-507c8f367f3a',
+  events: 2,
+  createdRuns: 0
+}
+Mail pull failed {
+  tenantId: '8536d9dc-5235-40cb-a66b-998964f3da1a',
+  error: Error: Stored webhook secret has an unknown format
+      at decryptWebhookSecret (/root/dev/suzubase-uib7/apps/api/dist/automation-webhook.js:207:15)
+      at pullAccount (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:219:86)
+      at processMailPull (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:502:34)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async main (/root/dev/suzubase-uib7/apps/api/dist/worker.js:419:32)
+}
+Automation outbox {
+  tenantId: 'e4c8f2e4-b110-49f5-87b5-614f786e2b21',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '0df127e1-b005-484c-9095-fc8a4f2bd89e',
+  events: 2,
+  createdRuns: 0
+}
+(node:3159663) [DEP0123] DeprecationWarning: Setting the TLS ServerName to an IP address is not permitted by RFC 6066. This will be ignored in a future version.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Automation webhook deliveries {
+  tenantId: '9f113ca6-1c4e-4a48-a781-c7a6ba0d672b',
+  claimed: 1,
+  attempted: 1,
+  succeeded: 0,
+  retryScheduled: 0,
+  uncertain: 1,
+  manualReview: 0,
+  permanentFailed: 0
+}
+Automation outbox {
+  tenantId: '4066ad9f-96ab-4f93-81ed-810feaad3cc3',
+  events: 100,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'ad2e0ffd-b0dd-40f1-89df-2a33ad0e37ea',
+  events: 100,
+  createdRuns: 0
+}
+Mail pull failed {
+  tenantId: '190347ba-dfc3-4371-adbf-86b7591ee02b',
+  error: Error: Stored webhook secret has an unknown format
+      at decryptWebhookSecret (/root/dev/suzubase-uib7/apps/api/dist/automation-webhook.js:207:15)
+      at pullAccount (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:219:86)
+      at processMailPull (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:502:34)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async main (/root/dev/suzubase-uib7/apps/api/dist/worker.js:419:32)
+}
+Automation outbox {
+  tenantId: '4691d394-cdeb-4da3-a122-9a874f3f2ed6',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '768e0243-2ed6-4144-9044-04f33b3b8bd2',
+  events: 1,
+  createdRuns: 0
+}
+Elevation sweep { tenantId: '01da382a-ef29-403f-abf7-d2c8fcf19fec', expired: 1 }
+✖ R6C-A2 expired elevation stops matching at once; the worker sweep removes it and audits the expiry (179059.921234ms)
+✔ R6C-A3 revoke removes only elevation rows, never a regular membership (2014.502166ms)
+✔ R6C-A5 re-elevation after expiry renews the unswept row atomically (GPT R6C P1-01) (1541.405726ms)
+Search index {
+  tenantId: '4a24fcc3-54c6-4975-a6cf-08f32dec73c3',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9990d5bb-04d2-451d-be47-4d0969fdbbb5',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7c7964d8-2918-4d4d-aa9e-d0efcc21a1b4',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Mail pull failed {
+  tenantId: 'b1d5f89d-43d7-421d-a7aa-f0b82755fe17',
+  error: Error: Stored webhook secret has an unknown format
+      at decryptWebhookSecret (/root/dev/suzubase-uib7/apps/api/dist/automation-webhook.js:207:15)
+      at pullAccount (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:219:86)
+      at processMailPull (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:502:34)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async main (/root/dev/suzubase-uib7/apps/api/dist/worker.js:419:32)
+}
+Automation outbox {
+  tenantId: '6f1d056d-6a54-454e-9766-5cb1e62a2656',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '015681c6-d72e-4b19-8ef5-507c8f367f3a',
+  events: 2,
+  createdRuns: 0
+}
+Mail pull failed {
+  tenantId: '8536d9dc-5235-40cb-a66b-998964f3da1a',
+  error: Error: Stored webhook secret has an unknown format
+      at decryptWebhookSecret (/root/dev/suzubase-uib7/apps/api/dist/automation-webhook.js:207:15)
+      at pullAccount (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:219:86)
+      at processMailPull (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:502:34)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async main (/root/dev/suzubase-uib7/apps/api/dist/worker.js:419:32)
+}
+Automation outbox {
+  tenantId: 'e4c8f2e4-b110-49f5-87b5-614f786e2b21',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '0df127e1-b005-484c-9095-fc8a4f2bd89e',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'ad2e0ffd-b0dd-40f1-89df-2a33ad0e37ea',
+  events: 100,
+  createdRuns: 0
+}
+Mail pull failed {
+  tenantId: '190347ba-dfc3-4371-adbf-86b7591ee02b',
+  error: Error: Stored webhook secret has an unknown format
+      at decryptWebhookSecret (/root/dev/suzubase-uib7/apps/api/dist/automation-webhook.js:207:15)
+      at pullAccount (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:219:86)
+      at processMailPull (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:502:34)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async main (/root/dev/suzubase-uib7/apps/api/dist/worker.js:419:32)
+}
+✖ R6C-A6 elevation converted to a formal membership clears provenance + expiry and survives the sweep (GPT R6C P1-01) (151989.073524ms)
+✔ R6C-A4 organization recursion cap is 32 hops on both engines: 32 edges visible, 33 edges cut (6525.950557ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 4
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 344254.360333
+
+✖ failing tests:
+
+test at packages/db/test/r6c-hardening.test.cjs:52:1
+✖ R6C-A2 expired elevation stops matching at once; the worker sweep removes it and audits the expiry (179059.921234ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib7/packages/db/test/r6c-hardening.test.cjs:72:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/r6c-hardening.test.cjs:139:1
+✖ R6C-A6 elevation converted to a formal membership clears provenance + expiry and survives the sweep (GPT R6C P1-01) (151989.073524ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib7/packages/db/test/r6c-hardening.test.cjs:165:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

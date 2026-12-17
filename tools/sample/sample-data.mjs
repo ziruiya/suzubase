@@ -213,3 +213,38 @@ export const PAYMENTS = PAYMENT_ROWS.map(([code, contract, kind, amount, status,
   code: String(code), contract_key: String(contract), kind, amount: String(amount),
   pay_status: status, due_date: due, paid_date: paid, staff: `staff:${staff}`, note: '',
 }));
+
+// ------------------------------------------------- spaces & announcements
+// B7 (R3 §2.9 demo data standard): the demo tenant is laid out like a
+// real company. Two business-named spaces split the five-app chain
+// (front office / back office); each space carries a one-line
+// explanation as the first post of its default topic (space rows have
+// no description field -- the post is the reachable, real-data form).
+// Announcements are pre-seeded through the announcement mechanism
+// itself (never hard-coded in the front end, D-25); pending demo tasks
+// come from the workflow mechanism (the guest is an assignee of the
+// deals initial state only -- see seed-sample.mjs), which yields
+// exactly the three 初回相談 deals below as pending inbox items.
+export const SPACES = [
+  {
+    key: 'sales', name: '営業部', apps: ['customers', 'properties', 'deals'],
+    welcome: '営業部のスペースです。顧客管理・物件管理・商談・案内管理で、問い合わせから商談までの営業活動を扱います。',
+  },
+  {
+    key: 'admin', name: '管理部', apps: ['contracts', 'payments'],
+    welcome: '管理部のスペースです。契約管理・売上・入金管理で、契約締結後の手続きと入金確認を扱います。',
+  },
+];
+
+export const ANNOUNCEMENTS = [
+  {
+    kind: 'announcement', pinned: true,
+    title: '公開デモへようこそ',
+    body: 'ひだまり不動産株式会社（架空）の業務システムをそのまま公開しています。顧客管理から物件・商談・契約・売上まで、実際の業務の流れを試せます。データは毎日 04:00 にリセットされます。',
+  },
+  {
+    kind: 'announcement', pinned: false,
+    title: '今週の商談・内見の予定について',
+    body: '商談・案内管理では、期限の近い次回アクションを確認できます。初回相談のままの商談が 3 件あります。担当者は次回期限までに連絡してください。（このお知らせ自体もデモ用の架空データです）',
+  },
+];

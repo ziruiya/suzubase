@@ -1,0 +1,9 @@
+customers: seeded (first page size 1)
+properties: seeded (first page size 1)
+deals: seeded (first page size 1)
+contracts: seeded (first page size 1)
+payments: seeded (first page size 1)
+space 営業部: ensured
+space 管理部: ensured
+announcements: seeded (2)
+sample seed complete

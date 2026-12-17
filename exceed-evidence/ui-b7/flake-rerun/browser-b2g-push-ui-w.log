@@ -1,0 +1,22 @@
+✖ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (51210.702545ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 51998.432689
+
+✖ failing tests:
+
+test at test/browser/b2g-push-ui.test.cjs:34:1
+✖ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (51210.702545ms)
+  locator.click: Timeout 30000ms exceeded.
+  Call log:
+    - waiting for getByRole('button', { name: '通知センターを開く' })
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib7/test/browser/b2g-push-ui.test.cjs:94:61) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByRole('button', { name: '通知センターを開く' })" ]
+  }

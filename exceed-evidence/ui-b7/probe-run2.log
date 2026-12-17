@@ -1,0 +1,24 @@
+PASS  fixture: sample designation visible
+PASS  seeder: full run exit 0
+PASS  seeder: spaces ensured
+PASS  seeder: announcements seeded
+PASS  seeder: records-only reset exit 0 (idempotent)
+PASS  guest: sample session issued
+PASS  guest API: two business spaces visible -- spaces=営業部,管理部
+PASS  guest API: space app counts 3 / 2 -- sales=3 kanri=2
+PASS  guest API: exactly 2 announcements after reset -- n=2
+PASS  guest API: pinned welcome announcement first
+AssertionError [ERR_ASSERTION]: POST /portals/5dbaaf68-2503-403e-81eb-632ad60f3bb4/widgets/home-process-inbox/data -> 201: {"state":"ok","data":{"pending":[{"appId":"fc0af988-af70-437e-8cd4-685d6f719fd6","appName":"商談・案内管理","recordId":"8ad7b492-bedd-45d2-bc43-9dab65ffb32f","recordNo":"29","state":"shosodan","stateName":"初
+
+201 !== 200
+
+    at api (/root/dev/suzubase-uib7/b7-verify.cjs:61:10)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async /root/dev/suzubase-uib7/b7-verify.cjs:132:24 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 201,
+  expected: 200,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
