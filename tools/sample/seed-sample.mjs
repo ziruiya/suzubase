@@ -436,7 +436,10 @@ async function ensureSpaces() {
 async function ensureAnnouncements() {
   const existing = await call('GET', '/announcements');
   for (const item of existing ?? []) {
-    await softCall('DELETE', `/announcements/${item.id}`);
+    // The API rejects an empty body on a JSON content type (400), so
+    // the delete carries an explicit empty object; a failed delete
+    // must surface here, not silently duplicate the set on reset.
+    await call('DELETE', `/announcements/${item.id}`, {}, [200, 204]);
   }
   for (const item of ANNOUNCEMENTS) {
     await call('POST', '/announcements', item);
