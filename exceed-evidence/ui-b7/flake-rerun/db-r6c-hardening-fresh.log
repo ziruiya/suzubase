@@ -1,0 +1,50 @@
+✔ R6C-A1 elevation carries provenance + ~24h expiry and grants access (1966.514967ms)
+Search index {
+  tenantId: 'ca31fdcf-c4dd-4dbc-ac27-64a6de1923f0',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '083ca1eb-87de-4fdb-844b-823f540db6b7',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Elevation sweep { tenantId: '083ca1eb-87de-4fdb-844b-823f540db6b7', expired: 1 }
+✔ R6C-A2 expired elevation stops matching at once; the worker sweep removes it and audits the expiry (3869.431777ms)
+✔ R6C-A3 revoke removes only elevation rows, never a regular membership (1906.249247ms)
+✔ R6C-A5 re-elevation after expiry renews the unswept row atomically (GPT R6C P1-01) (2363.136812ms)
+Search index {
+  tenantId: '3c4aeeab-9ad2-495d-8217-448377b9c4d6',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '4b01161b-3c1b-4d52-8920-213a0b4994f8',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a97ba669-7e8e-4ec5-88f9-8f6c8455e830',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+✔ R6C-A6 elevation converted to a formal membership clears provenance + expiry and survives the sweep (GPT R6C P1-01) (4640.828088ms)
+✔ R6C-A4 organization recursion cap is 32 hops on both engines: 32 edges visible, 33 edges cut (8085.850939ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 22996.824575

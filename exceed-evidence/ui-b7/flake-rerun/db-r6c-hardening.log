@@ -1,0 +1,3162 @@
+✔ R6C-A1 elevation carries provenance + ~24h expiry and grants access (1722.844411ms)
+Search index {
+  tenantId: '9c3afb91-abc0-4b51-b314-3cc0730981ca',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '2afd24f1-7289-4357-972f-bfc84949ebea',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '98e3b816-912f-4c83-b19f-7095bdbc05d1',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '279bf6f5-5eac-4c93-a76b-4f2fa4c13356',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '68842ea8-bbc3-4191-9a62-6fd0db856d5c',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: '892939dd-8e42-4f80-a6e4-f1a69a35fbcb',
+  processed: 5,
+  done: 0,
+  failed: 5,
+  unsupported: 0
+}
+Search index {
+  tenantId: '892939dd-8e42-4f80-a6e4-f1a69a35fbcb',
+  built: 1,
+  applied: 9,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: 'ab8b69b0-28dd-48fe-b9a3-4fb254c6c19d',
+  processed: 5,
+  done: 0,
+  failed: 5,
+  unsupported: 0
+}
+Search index {
+  tenantId: 'ab8b69b0-28dd-48fe-b9a3-4fb254c6c19d',
+  built: 1,
+  applied: 9,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: '69902812-8838-414f-a1b0-48b8189201d1',
+  processed: 5,
+  done: 0,
+  failed: 5,
+  unsupported: 0
+}
+Search index {
+  tenantId: '69902812-8838-414f-a1b0-48b8189201d1',
+  built: 1,
+  applied: 9,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'da9193c5-d2a4-4750-8907-1ab9a908b723',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '2a0fb5ff-b304-4ebc-ad60-f5b69620d8dd',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7806c183-af0e-4162-b8b9-29e427b97426',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '82d42aab-406d-4d9f-824b-6a9267ba21df',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '83ed858e-c3bf-41bd-9b99-db1c343af6e2',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9cbaef87-fc67-498e-982f-4b9ebc126ecc',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ad2e0ffd-b0dd-40f1-89df-2a33ad0e37ea',
+  built: 1,
+  applied: 1012,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '87084174-4e55-413c-aac8-400e8ab6ef17',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a7618bac-eac8-4f6b-bc74-7b43dd42b60e',
+  built: 1,
+  applied: 6,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '545e58a5-e72b-489f-91d8-4f1cbbfdc084',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8bafdc2e-3fba-4348-9bef-7db91705dd8a',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7f973c7a-111b-4451-a8e3-a9c7ea2f0795',
+  built: 1,
+  applied: 6,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'cecf5b2f-3fc9-491c-a772-09c8177a10ea',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '0d2b5fcd-b7a1-4fa9-a6db-91ae7735e866',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '3e3fc8fa-ac79-442d-9c94-67cca0aa17a5',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7d2306ef-1ae1-4bd6-a6fe-fbd0c8436d73',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b639901d-8d0d-43c1-bd39-a621ce39323c',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '12340259-e7c0-4be5-afe7-1b5c6370c22b',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '81201966-1294-40a2-af7a-ab1b7fa1f17c',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: '033d7101-28de-4bf1-b6a6-50114d319760',
+  processed: 1,
+  done: 0,
+  failed: 0,
+  unsupported: 1
+}
+Search index {
+  tenantId: '033d7101-28de-4bf1-b6a6-50114d319760',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: 'a81dafbd-98d6-4cdb-9eb3-1cf35f230397',
+  processed: 1,
+  done: 0,
+  failed: 0,
+  unsupported: 1
+}
+Search index {
+  tenantId: 'a81dafbd-98d6-4cdb-9eb3-1cf35f230397',
+  built: 1,
+  applied: 7,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '856d9a3b-28d6-42fb-baec-099d25d1f881',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '6967c7b1-f5d0-45f9-bf1f-5938bf7027e7',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9b5753e3-6430-4bcf-a4f7-1305517bdae2',
+  built: 0,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9adf9073-27e3-40b8-a904-80b5b30c457c',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '2bf93ba5-02b1-4cb1-9d90-a2a575368bbf',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: '2d2f4c27-2e7f-4689-9110-98947cf48a42',
+  processed: 2,
+  done: 0,
+  failed: 0,
+  unsupported: 2
+}
+Search index {
+  tenantId: '2d2f4c27-2e7f-4689-9110-98947cf48a42',
+  built: 1,
+  applied: 10,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '408309ef-ce2c-4e9c-a5aa-40e8d079fe54',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '2c373849-94a1-4f11-b9cd-5004f8204134',
+  built: 1,
+  applied: 6,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c03dfa79-5df2-4fe5-99f8-52c0efa5c7d2',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '87b1601d-106c-45e4-acd3-1235fb307aa5',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '16839cce-0850-4e04-a78e-d3bdd07e40d7',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '3914ebd8-e4dd-462e-89d3-0e045b3d16d7',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '60173712-0e52-488f-ac3b-8eef60b751a9',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a3026cb6-224e-45f8-9b2a-55a323eb4619',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'dca8f0fe-618a-404a-953f-2d01c4f6ceaf',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'dd76190a-634a-4ba6-955f-293639276868',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'fb6c6130-4f79-492e-97bd-9fef29267467',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '91f74ddf-fc10-47ef-877b-828334b7bdd4',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '2dfa803b-1ffb-4c08-953c-d3f028f5b896',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '60d272ca-a718-420f-b528-95922bbafd78',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'f3fb74b8-025d-4e7e-aaff-95e0c383d306',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c2f5b1df-12b8-4348-95ac-bc6e941beffd',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a8379439-9358-4866-aaf6-308879cc94a1',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '4e4c1cba-244e-4319-8686-c3210e14fd60',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'f2f0fa53-5e02-484d-94c1-54ca762f952f',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '3367ef7b-867d-4629-9e43-49bcf25dae08',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '5a8eb050-af34-4bae-8cd3-c6286c285b50',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '514718ec-6022-42fb-9a74-19de756561c4',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '2016b80b-75e8-4d40-990c-be153a8607d2',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '66583107-d5b3-4ae0-b985-f2878ca6fbc2',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ea574dbb-884b-4f1a-bf56-13f0069aa894',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'fa713be6-595b-49a6-b524-8f76a5fa129c',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c2adf43f-f419-4cc5-ab52-7b7d4efb2644',
+  built: 1,
+  applied: 8,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8aa0afc5-cd55-4e04-a0bd-0887dc236ae3',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ef39ce3f-1ff7-4c22-b6fa-54a68b04b01c',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '4bc9db33-6d90-483c-b839-7e8c9b3bf7d5',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '23bdb570-bcd5-4dca-bc25-bddb27e46882',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '758134cf-84fa-4674-a3a9-5a2c6837649c',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '50a06b7b-007d-4f28-ab03-c874ada70ff3',
+  built: 1,
+  applied: 6,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '4b979cbc-e1dd-4309-991a-bb1b6aed8ae0',
+  built: 0,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '6027ed8d-bd52-48be-81d9-64f053e9b9b6',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '5863679e-621f-4e45-92dc-48b16f7b09a7',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a540c270-09a6-4ee4-b98d-ecfaa71ee7e5',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '42429c4b-b1e1-419c-b63c-b948b42d5fbf',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '28639dcc-e91b-4869-916f-974ce961a53f',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '804d02cd-0be4-423f-9fb9-e42063de6259',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8dcaeeda-2b64-416c-a453-bc6554d2724c',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ac221aa4-d42c-4157-9d89-75662e85bffb',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '10d9db09-5a95-4181-a484-691a7f53e223',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'cff9f3d0-1029-47a0-ab72-ca299f5ddffc',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b5ccd5ad-3a65-4179-b94e-dfa1291bfc61',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ab2fbc58-adce-4015-be63-a2f6cabf5320',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '40cc9a0f-3718-4a02-a8d8-74b667562342',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a4ee21e5-7ef6-431e-8167-5410e60dcac0',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e4af42b3-6bc7-48e4-970a-f4016dee536f',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '5b9db372-cb1f-4d71-832d-7699f5fc38a5',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a92f24dc-615e-4872-8215-ad40e7ee7667',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c87b844a-327b-49c7-8fc8-10fe9a1379bf',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e4ce4154-db7c-4733-a4c3-0bcd37ec47a8',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '994851f6-a12f-4995-8136-6569a1412867',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'fa782c36-e8cc-41bb-8993-69877c0bdd9a',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '6e8d0d76-81d3-46cb-ba12-596e9edd577b',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '1dbf7e91-bb47-4b4f-8000-d82b2a4978ad',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'bacc6731-c012-4e5e-821e-e9aad484a0df',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8de2e3b4-a3b3-4b8f-a75d-750d714cb0e3',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7b44772b-404e-4076-863e-2dcefd80422e',
+  built: 1,
+  applied: 6,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '035d1ea1-133e-4caa-a3a7-d7f324ec4e23',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7b369c82-5f71-4fe1-91ca-d4d177f38e93',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'fbe42703-9610-40c5-803c-3579878af125',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'fb998280-58ac-4373-9e43-2a9fed0e8ecf',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e8b2eb21-271d-4043-a110-da04884f5f39',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c309ee9c-eae3-482b-8ed7-b9539ca667f8',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '3d4b78e4-d1e3-4851-b05a-f2368b12a98e',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '49b2c538-5754-4f0c-b96b-81b9d834d008',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '51cc29cb-ab96-4d4b-9727-7a331e57f358',
+  built: 1,
+  applied: 6,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9cfaf40c-6b13-471d-9002-1732afcf3442',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c2137e4e-efdc-4e87-9e0f-1ce2186d5ff2',
+  built: 1,
+  applied: 9,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '82dc8e57-3028-434f-9d34-1800d8e56718',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '1e869ac3-fd61-4935-9293-d99d202c7ab4',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '137ca6f5-5e64-440d-85da-87dcf94dbbd1',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '96426284-62f0-4161-a49a-41ac6c5173e6',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '4214b71c-9559-4e77-83e0-bba4d102f9dd',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ca07450d-e602-4ffb-a985-c19335608e0b',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '185662a8-c8bf-4e0c-a6a2-c438e016e4a0',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '23454ea0-9349-4c09-a34a-294dbe91b58b',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ad93e90e-ddec-4243-b87c-009502b83255',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '96187c11-606d-407c-9749-fbe46029a209',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c323d253-18d7-4840-be12-1267e889994c',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '73d6be92-f4a2-4c4a-b510-be3a32be31b7',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9ed724d3-6b67-4650-9a3c-a209af0473bf',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '1d668266-04a8-4820-8163-4d02598d1dba',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '5b6e66de-7ad6-4634-b4b0-8cc6a9738907',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '23e9b5e1-822e-49b9-a560-64dc8b24ca3b',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8a9c5a37-6ce8-41d0-80ed-9a1ba7a32cd5',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '21ec34dd-0659-495c-8547-59aff87073c8',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '896c069f-2657-4e84-b528-b59f029fa77c',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9773e1e1-14fd-41a2-a973-4a5026e23d2e',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '4723aa06-3481-4683-8447-8a8a8dfcb846',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: '62f00bfc-68a1-446b-86c5-9b88d52ea6f6',
+  processed: 1,
+  done: 0,
+  failed: 0,
+  unsupported: 1
+}
+Search index {
+  tenantId: '62f00bfc-68a1-446b-86c5-9b88d52ea6f6',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: '90c13c8d-8359-432d-9b35-4382ea0d143d',
+  processed: 1,
+  done: 0,
+  failed: 0,
+  unsupported: 1
+}
+Search index {
+  tenantId: '90c13c8d-8359-432d-9b35-4382ea0d143d',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: 'b6236d64-1074-439d-81b5-8a881e3ae661',
+  processed: 2,
+  done: 0,
+  failed: 1,
+  unsupported: 1
+}
+Search index {
+  tenantId: 'b6236d64-1074-439d-81b5-8a881e3ae661',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: '2cb3cbf9-ec79-487c-a731-72b39a2940e6',
+  processed: 1,
+  done: 0,
+  failed: 0,
+  unsupported: 1
+}
+Search index {
+  tenantId: '2cb3cbf9-ec79-487c-a731-72b39a2940e6',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: '5d5a4e70-87cf-4443-a0d9-c04167f8acc2',
+  processed: 3,
+  done: 0,
+  failed: 0,
+  unsupported: 3
+}
+Search index {
+  tenantId: '5d5a4e70-87cf-4443-a0d9-c04167f8acc2',
+  built: 1,
+  applied: 7,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '27c0fd46-fee1-4901-8ffc-42643f3bf884',
+  built: 1,
+  applied: 122,
+  backlog: 0,
+  lagSeconds: 0
+}
+Mail pull failed {
+  tenantId: 'b1d5f89d-43d7-421d-a7aa-f0b82755fe17',
+  error: Error: Stored webhook secret has an unknown format
+      at decryptWebhookSecret (/root/dev/suzubase-uib7/apps/api/dist/automation-webhook.js:207:15)
+      at pullAccount (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:219:86)
+      at processMailPull (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:502:34)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async main (/root/dev/suzubase-uib7/apps/api/dist/worker.js:419:32)
+}
+Mail pull {
+  tenantId: '71359181-21cc-4660-b4f8-536ba9ad859e',
+  pulled: 0,
+  failedAccounts: 8,
+  purgedTrash: 0,
+  capped: false
+}
+Mail pull {
+  tenantId: '41adb9ec-8480-4906-810a-de7322ba0c1b',
+  pulled: 0,
+  failedAccounts: 1,
+  purgedTrash: 0,
+  capped: false
+}
+Mail pull {
+  tenantId: '4e41f7d8-3fed-4bbf-bbe5-b0385012c0e8',
+  pulled: 0,
+  failedAccounts: 5,
+  purgedTrash: 0,
+  capped: false
+}
+Mail pull {
+  tenantId: '8285f59a-4546-48a4-b3b0-5a33680b70d0',
+  pulled: 0,
+  failedAccounts: 1,
+  purgedTrash: 0,
+  capped: false
+}
+Mail pull {
+  tenantId: 'd27c73e8-aebb-4f12-9b2a-99ad3c90c388',
+  pulled: 0,
+  failedAccounts: 1,
+  purgedTrash: 0,
+  capped: false
+}
+Mail pull {
+  tenantId: 'eb01c399-3a85-46c5-9271-accb7bd215b3',
+  pulled: 0,
+  failedAccounts: 1,
+  purgedTrash: 0,
+  capped: false
+}
+Automation outbox {
+  tenantId: '6f1d056d-6a54-454e-9766-5cb1e62a2656',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '015681c6-d72e-4b19-8ef5-507c8f367f3a',
+  events: 2,
+  createdRuns: 0
+}
+Mail pull failed {
+  tenantId: '8536d9dc-5235-40cb-a66b-998964f3da1a',
+  error: Error: Stored webhook secret has an unknown format
+      at decryptWebhookSecret (/root/dev/suzubase-uib7/apps/api/dist/automation-webhook.js:207:15)
+      at pullAccount (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:219:86)
+      at processMailPull (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:502:34)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async main (/root/dev/suzubase-uib7/apps/api/dist/worker.js:419:32)
+}
+Mail pull {
+  tenantId: 'e861adcf-0b31-420a-a3fe-b68e2acd9717',
+  pulled: 0,
+  failedAccounts: 8,
+  purgedTrash: 0,
+  capped: false
+}
+Mail pull {
+  tenantId: 'f2208ddd-ffd5-4ee4-9bd2-6be7350bfaed',
+  pulled: 0,
+  failedAccounts: 1,
+  purgedTrash: 0,
+  capped: false
+}
+Mail pull {
+  tenantId: '33e4b8bf-25e7-4836-a184-dba5c9f94a24',
+  pulled: 0,
+  failedAccounts: 5,
+  purgedTrash: 0,
+  capped: false
+}
+Mail pull {
+  tenantId: '34109c11-357d-4a44-8244-af5c85e1491c',
+  pulled: 0,
+  failedAccounts: 1,
+  purgedTrash: 0,
+  capped: false
+}
+Mail pull {
+  tenantId: 'a6b3ae82-9173-4a92-8002-257cadd31107',
+  pulled: 0,
+  failedAccounts: 1,
+  purgedTrash: 0,
+  capped: false
+}
+Mail pull {
+  tenantId: '09a44308-69ef-4ebb-a177-c1d4188bb59c',
+  pulled: 0,
+  failedAccounts: 1,
+  purgedTrash: 0,
+  capped: false
+}
+Automation outbox {
+  tenantId: 'e4c8f2e4-b110-49f5-87b5-614f786e2b21',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '0df127e1-b005-484c-9095-fc8a4f2bd89e',
+  events: 2,
+  createdRuns: 0
+}
+(node:3077527) [DEP0123] DeprecationWarning: Setting the TLS ServerName to an IP address is not permitted by RFC 6066. This will be ignored in a future version.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Automation webhook deliveries {
+  tenantId: '9f113ca6-1c4e-4a48-a781-c7a6ba0d672b',
+  claimed: 1,
+  attempted: 1,
+  succeeded: 0,
+  retryScheduled: 0,
+  uncertain: 1,
+  manualReview: 0,
+  permanentFailed: 0
+}
+Search index {
+  tenantId: 'c9f0324e-9537-48f8-bdb9-eca687142273',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e48d4bf0-18c5-45af-9af5-2940280a3ce8',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '62f85816-858a-4998-ab9e-35014ac8b873',
+  built: 1,
+  applied: 8,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '93c7917f-741f-4d89-bd76-d4ba5947922b',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'fd70aaef-5862-4baf-91dc-48b56cda0cca',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '3e833635-7b25-41b8-b970-93516598450a',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'f75db71f-43e5-491f-b06b-2c73ac5b51f5',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9a88dbd2-ed11-4f95-8179-c2a34ea5420d',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '66ea11fa-2724-48ac-9826-3d681a8d32f3',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '72bac4bc-0ac3-4802-9883-959d084917dd',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9c1888d5-298c-4e8b-8d3f-559f7776c697',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'dc4c2d6d-a91f-4dc6-820b-17c561c3d6db',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '3cacdb2a-8a97-4756-a28f-feb1f572953b',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '0b8e60e0-4452-4a22-a5d5-29db7a9f769d',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '49630107-5746-4d74-a858-9a2718c39560',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '3f15dd9b-e558-4bee-9015-f0922a8ab415',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '46bac503-1b2a-4346-8a8d-b32b46c52762',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '77e797e3-de58-410c-8707-cc8b373178e6',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '5ded8fc5-d13d-4ef6-b25b-001d0e4e7c1b',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '15b99ed6-3da7-424c-9065-26df0dd59e6a',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9c4ff4f1-9886-46b8-9da3-b4a81a4dd15a',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '44f9e2bd-e1e3-40b5-8513-6231bed5b313',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e79786c7-0b85-45a6-9d2e-22bbe0bd9656',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9b873aab-b7b5-4fc6-a3f1-aa039181137c',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a59233dc-6dde-43bb-979b-9942ac3efa4d',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'f7e6a54e-7f33-48f2-a6ad-50f09f60198e',
+  built: 1,
+  applied: 8,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'eaf571b4-7666-43c3-8b5e-0fb4e82a6db4',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'fa8514aa-e56c-4ab4-ac0e-673e333d5223',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c145edf0-2390-43f7-b015-b2fd9ba17159',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '52fcec84-e9c4-4470-b253-976bc47ea47d',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7e75448b-5f48-4b64-9da2-274cf26f8129',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c210ed53-aafb-4422-9054-add2dd410923',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '08b262cc-4e43-4674-8162-1309bab7d530',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ab465321-d175-474b-8a59-c8eef2972b40',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '81210512-2c88-4e88-a9d9-7b1b11d559bb',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9f453171-a1de-452b-982f-65c8903eca32',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '4da3582c-0b5b-4570-985f-16b91eb16127',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '62169764-0176-47e0-b457-a3b61467a87c',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e805c55c-d521-47a3-a28d-38f0135f8670',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8c594db5-cf92-45e1-9870-50b70b16f183',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '2eb7b937-bf6d-4526-91a3-c3b5c42bc5e5',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '0c5809da-8018-4bd4-9993-41a6c6e50fef',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'd94a989a-8768-422d-87d6-a0950d5e6ff3',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a435e368-c612-4707-b9d9-f90494cdb2e2',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'fcd60e87-2454-48c9-b7c7-f18e1b0d0847',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '15f61dcf-9f5c-43ed-9bf1-175c3d7e78f3',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c549b92d-532c-42dd-963c-e5f28bde9714',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '803955c5-660a-4331-9598-f645114b3e20',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8db376c4-d064-4b81-b05f-8459b0f70bc1',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '87961c40-57a7-452c-9ea3-9fb09ff57f8f',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8721e5ea-321a-457e-9b69-64ded3cff66b',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '45e8538b-b4cb-40bf-a097-fe62de2dbe1e',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '84f147c5-86ac-43c3-8a52-1617a3c368dc',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'd5918ce8-8a1f-4a04-861a-a745da9425e7',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '91b6392e-af8e-43ec-9355-ce656f6da5b9',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '5343c61a-3137-4753-9403-121092ab3fd4',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '0684b502-366b-4d96-ba24-b733f998ef43',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '6aeef28b-5875-4c80-a084-2326f18b797f',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '6f908793-4c23-4929-ac43-468d0dc16ed0',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '2250e320-6f8c-4720-9492-cc95af61f9ae',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9100856e-d1d8-4889-b99c-53318b7e6bf7',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e2bfe39f-82b6-4724-bbda-7a17a824bbb5',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '506312bd-9536-424c-b418-cbb36d46e76d',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '54d2a235-1a2d-4732-b342-b309219b2b98',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e1ccf434-f205-48ce-9cfc-6676dcc5b650',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '4785316f-c8b8-42cb-8aa6-2520cadda33e',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '5465292e-e02b-4960-8cba-74e5e39b9d58',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '52ef0721-2654-4fe0-acb7-947b42a8ac8b',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7c711f80-68d2-4997-a826-e2b78b3b2dc7',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'd1244512-4af2-42ee-8698-e187915b727a',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '854f1dfa-9b6b-4799-8d15-3ef7d22440f8',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a56be4a2-d9e5-46b2-a721-61516d4e51bc',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '884cc24c-b457-4346-aa1e-6c294b26f7cf',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'eac053f5-f980-4958-acf7-81b0eddcfe42',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'fb8c6424-582d-43dd-a728-b45c207ac002',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'fe4774f2-8675-458d-a5ae-7da46f64a592',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b1110d1e-854c-4c37-915a-209d45beae94',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a5c4cd6c-6bfe-4daf-aeb1-b1452de67d6e',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '1639fcc7-439c-4d10-9abd-a4e83653a460',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'f6f31c57-4385-4e17-92f7-798674cd578f',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '64c584a6-f08d-4148-afb2-ab2c951523af',
+  built: 1,
+  applied: 6,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'd3679f37-60ec-42eb-9082-284aefa09585',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '0910aad1-cf23-48fd-ba37-f3baf6023bfe',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '3b6f285c-bd90-4e58-8dd9-123f2f4fed5e',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '343f82f3-f2a3-4170-86e9-4f58148abc64',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8d145ae4-1987-45a5-8abe-6c6b978b2344',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '17d36e34-16e4-42ab-ba91-9b15a1ddefeb',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '5d07be5c-e037-4002-a7d9-dd53091048c3',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'cc6816f1-aace-48ce-8a9a-312c20ed1edb',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ee451139-0a98-415c-bbab-bb6551ad3eb4',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '431ccb1e-5d89-48b9-9c61-5ec7009b5dd2',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '43e00891-0297-406e-a7d1-3d6ca5043c16',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e418dc17-e1d6-4504-9125-c331ca1b37e8',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8f89ff78-d891-4886-852a-6226a8655b53',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '72e42bef-5ff9-43e7-a108-61551436af68',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '23234314-76fd-480a-bd93-0b87db705d01',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '214f0e60-1823-4d37-8ccb-50eeed19ff5e',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '939cd84f-d432-43e4-bf0b-2a97b85cfa9f',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8b9ccbec-ab37-4106-a113-51cf98ad5156',
+  built: 1,
+  applied: 33,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'f109bf47-9415-4089-a656-ff347a04603a',
+  built: 1,
+  applied: 8,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '84e80970-3a01-407e-8eb4-6caf882bd496',
+  built: 1,
+  applied: 8,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7f17b136-edde-443c-9882-eecae1b60b12',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '556133e1-9dda-4723-914d-8ec75d893b39',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '4d48be7d-111c-4c0b-8d9d-3f0bcc7fa8fc',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: 'c7c45981-dd8d-43c9-a02f-0966934d6c9f',
+  processed: 1,
+  done: 0,
+  failed: 1,
+  unsupported: 0
+}
+Search index {
+  tenantId: 'c7c45981-dd8d-43c9-a02f-0966934d6c9f',
+  built: 1,
+  applied: 8,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ca2ccd8b-9c3e-498a-9b83-1290f3858fb0',
+  built: 1,
+  applied: 10,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: '2df118c2-d736-4dab-96be-e25b233f1f48',
+  processed: 1,
+  done: 0,
+  failed: 0,
+  unsupported: 1
+}
+Search index {
+  tenantId: '2df118c2-d736-4dab-96be-e25b233f1f48',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e4876bf1-e795-4d65-8657-ba069a268dc7',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '190347ba-dfc3-4371-adbf-86b7591ee02b',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b28241c9-e331-4c36-a415-bff724e09402',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'aaa4edfc-57d3-4f96-a270-2e9bc3c63a29',
+  built: 1,
+  applied: 6,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '45122813-779f-4cda-9537-421448fef167',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '677d9113-5895-47a0-b68f-94bf37b5a5c2',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '20410a7b-3145-48cf-aae2-c218827c087c',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '6e7357a2-56ac-4f50-aa61-64927a7eb316',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '44b3fd03-1cb9-4771-9929-2625953a9580',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9b635f77-f334-43cc-983e-efe841e9d619',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a9136b2a-9006-4146-b14a-7b9adaa82aee',
+  built: 1,
+  applied: 10,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ec3f69f2-abf0-4d15-a680-af01571e89dd',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'd723557a-fbe3-46b7-8112-da489ce4b2d4',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '41d347ed-b0fb-43c8-b69d-565b75397974',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '94931bd1-feb3-4066-9094-f17dd44d203d',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '49f25b3a-8051-4868-a892-233ee8355502',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '165f0f7d-205e-44e4-9d69-6e223f481891',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c108487c-6a48-4726-8276-6e0df27c5770',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '50fb9795-75a6-451b-b88d-3f660bb594ad',
+  built: 1,
+  applied: 7,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'd396ca1a-ca31-4d27-9d00-ddab84f7fc13',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: 'e3510213-ed9f-4a82-b60f-ec8237934eda',
+  processed: 1,
+  done: 0,
+  failed: 0,
+  unsupported: 1
+}
+Search index {
+  tenantId: 'e3510213-ed9f-4a82-b60f-ec8237934eda',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7318c652-2bec-41d0-8986-3082b2cc0f69',
+  built: 1,
+  applied: 61,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'eb81476a-27f6-437b-8b8e-aefe829d5d0e',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '16088792-c8f2-46d6-b008-3ae35469b179',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '28039c02-f610-4f68-aac8-2be2b321cea5',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'cea3d9f1-4a7a-4703-9d4f-e758c2b5d43e',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '3a8f8491-518d-4598-9fbb-29ba869bbf80',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9b6cdcca-4210-420a-9a50-880c8a32f7cc',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'eaeecbb0-5541-4cd9-9b23-a9216c24d0b7',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '3b1bdc60-c46f-4181-8ccf-13ffe22b1b15',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '90effbd0-6af6-4100-9b41-2fd23a31b4ae',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '954808b8-106c-4d10-91ef-99625d3366d3',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e770db02-8a9b-4e1a-ad6a-8e9034745bd0',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ce21a9c9-8fee-497e-a4da-cada73b11ae8',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ea53f4ad-4e28-4bea-8daa-7641ef9100d8',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '750b747c-25f5-4d4f-aee9-c0d48f4847f0',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '2e824bae-fb40-45a8-82a9-638227571f39',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'd859a123-3300-45bf-bf33-6670f7e73768',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '3ac72f23-f508-4190-bf5f-ecb43ed34d03',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b98765cd-44bb-4c59-949a-f36e1b714324',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'f668cbbd-14f6-4f9b-b83b-3ab7e0ec1f7d',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'f5ba26da-b706-474b-8828-218c730580b4',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '1e04bdcf-c607-4907-a06e-098feb0e3b68',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '1a24fa53-7197-40cf-8864-0d3c143f6270',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '1c30d323-db30-452f-8352-cd801e1a6736',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'cf0d23fd-bcbd-4eac-9f85-2a4f22edf924',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7d352eab-3d49-47d2-b7af-d9d660fe02af',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'cda6f24a-6ac5-4fc1-a1bc-be5d089c5172',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7cdc62dd-a786-4275-b363-7f9093576d21',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'f45702e4-b510-46fa-b184-2334253817d0',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9030a063-8734-4077-9536-3ef11000776c',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e3552c7d-93e2-4e93-a81a-7110990e1028',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Automation webhook deliveries {
+  tenantId: '44fbbe18-2482-4a96-a0d5-1bf6ab9017e5',
+  claimed: 1,
+  attempted: 1,
+  succeeded: 0,
+  retryScheduled: 0,
+  uncertain: 1,
+  manualReview: 0,
+  permanentFailed: 0
+}
+Search index {
+  tenantId: 'e3dec15d-7305-4131-98b0-62d11d3282ae',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '689595f0-6db1-4ac4-a0e6-3aa5d83f7794',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '3f528d9b-79d5-47a6-a350-791bdf8f6e7e',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '24092bc2-be6c-4472-bb10-f927a3cba00f',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c1a1987f-3a81-409e-8ae1-a859180e7e51',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '38bbaf7a-f5ee-4808-8300-5c582b5cf607',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a5243ada-36a7-492a-a338-22509136afed',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b20893ff-b5e7-4d26-916e-8e158a4270f2',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ee0ec838-f8a1-422b-89b4-708fc67db9db',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Automation outbox {
+  tenantId: 'c89fd275-4492-4460-be43-96c4a49d8c2e',
+  events: 40,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '4066ad9f-96ab-4f93-81ed-810feaad3cc3',
+  events: 100,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '9c3afb91-abc0-4b51-b314-3cc0730981ca',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '2afd24f1-7289-4357-972f-bfc84949ebea',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '892939dd-8e42-4f80-a6e4-f1a69a35fbcb',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'ab8b69b0-28dd-48fe-b9a3-4fb254c6c19d',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '69902812-8838-414f-a1b0-48b8189201d1',
+  events: 3,
+  createdRuns: 0
+}
+Chart snapshots {
+  tenantId: 'da9193c5-d2a4-4750-8907-1ab9a908b723',
+  created: 0,
+  skipped: 1,
+  failed: 0,
+  due: 1
+}
+Automation outbox {
+  tenantId: 'ad2e0ffd-b0dd-40f1-89df-2a33ad0e37ea',
+  events: 100,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '7f973c7a-111b-4451-a8e3-a9c7ea2f0795',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '033d7101-28de-4bf1-b6a6-50114d319760',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'a81dafbd-98d6-4cdb-9eb3-1cf35f230397',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '9b5753e3-6430-4bcf-a4f7-1305517bdae2',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '2d2f4c27-2e7f-4689-9110-98947cf48a42',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '2c373849-94a1-4f11-b9cd-5004f8204134',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'c03dfa79-5df2-4fe5-99f8-52c0efa5c7d2',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'fa713be6-595b-49a6-b524-8f76a5fa129c',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'c2adf43f-f419-4cc5-ab52-7b7d4efb2644',
+  events: 7,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '8aa0afc5-cd55-4e04-a0bd-0887dc236ae3',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'ef39ce3f-1ff7-4c22-b6fa-54a68b04b01c',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '4bc9db33-6d90-483c-b839-7e8c9b3bf7d5',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '23bdb570-bcd5-4dca-bc25-bddb27e46882',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '50a06b7b-007d-4f28-ab03-c874ada70ff3',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '4b979cbc-e1dd-4309-991a-bb1b6aed8ae0',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '42429c4b-b1e1-419c-b63c-b948b42d5fbf',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '28639dcc-e91b-4869-916f-974ce961a53f',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '804d02cd-0be4-423f-9fb9-e42063de6259',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '8dcaeeda-2b64-416c-a453-bc6554d2724c',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'ac221aa4-d42c-4157-9d89-75662e85bffb',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '10d9db09-5a95-4181-a484-691a7f53e223',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'ab2fbc58-adce-4015-be63-a2f6cabf5320',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'a4ee21e5-7ef6-431e-8167-5410e60dcac0',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '5b9db372-cb1f-4d71-832d-7699f5fc38a5',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'a92f24dc-615e-4872-8215-ad40e7ee7667',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'c87b844a-327b-49c7-8fc8-10fe9a1379bf',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'e4ce4154-db7c-4733-a4c3-0bcd37ec47a8',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '994851f6-a12f-4995-8136-6569a1412867',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '7b44772b-404e-4076-863e-2dcefd80422e',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '035d1ea1-133e-4caa-a3a7-d7f324ec4e23',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '7b369c82-5f71-4fe1-91ca-d4d177f38e93',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'fb998280-58ac-4373-9e43-2a9fed0e8ecf',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'e8b2eb21-271d-4043-a110-da04884f5f39',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'd4f6f62a-f912-40d6-92da-82fd4a1c9f76',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '7c746d7e-fb68-42bc-a737-4d58ea23d001',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'd43a14f2-1284-495f-88b9-11ea6239204e',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '311529e9-79e3-4b76-a6dd-c85700a1d7db',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'a4dd8c24-d540-4a6a-80b6-d8c180cea950',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'edfa1956-f1b5-47af-a611-daba9fa578e3',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '5d079f02-12a3-4b67-bcdc-5a059d2fa324',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '98891a62-b8f5-4f92-a335-3c6edec5994b',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '0e467615-5bfc-45e4-ab01-f79396b49c77',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '45d344c6-3f03-4f01-91e0-08dd25efe9b6',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '94421909-382c-44fd-9555-ac0602df5ecf',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'c2137e4e-efdc-4e87-9e0f-1ce2186d5ff2',
+  events: 2,
+  createdRuns: 0
+}
+Application purge { tenantId: '96426284-62f0-4161-a49a-41ac6c5173e6', processed: 1 }
+Application purge { tenantId: 'ad93e90e-ddec-4243-b87c-009502b83255', processed: 1 }
+Automation outbox {
+  tenantId: '62f00bfc-68a1-446b-86c5-9b88d52ea6f6',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '90c13c8d-8359-432d-9b35-4382ea0d143d',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'b6236d64-1074-439d-81b5-8a881e3ae661',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '2cb3cbf9-ec79-487c-a731-72b39a2940e6',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '5d5a4e70-87cf-4443-a0d9-c04167f8acc2',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '27c0fd46-fee1-4901-8ffc-42643f3bf884',
+  events: 100,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'e48d4bf0-18c5-45af-9af5-2940280a3ce8',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'f0300aa0-55ca-4c2b-afcc-a0af643ce6af',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '62f85816-858a-4998-ab9e-35014ac8b873',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'fd70aaef-5862-4baf-91dc-48b56cda0cca',
+  events: 2,
+  createdRuns: 1
+}
+Automation webhook deliveries {
+  tenantId: 'fd70aaef-5862-4baf-91dc-48b56cda0cca',
+  claimed: 1,
+  attempted: 1,
+  succeeded: 0,
+  retryScheduled: 0,
+  uncertain: 0,
+  manualReview: 0,
+  permanentFailed: 1
+}
+Automation outbox {
+  tenantId: '72bac4bc-0ac3-4802-9883-959d084917dd',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '3cacdb2a-8a97-4756-a28f-feb1f572953b',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '49630107-5746-4d74-a858-9a2718c39560',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '46bac503-1b2a-4346-8a8d-b32b46c52762',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'e79786c7-0b85-45a6-9d2e-22bbe0bd9656',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '9b873aab-b7b5-4fc6-a3f1-aa039181137c',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'a59233dc-6dde-43bb-979b-9942ac3efa4d',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'f7e6a54e-7f33-48f2-a6ad-50f09f60198e',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '08b262cc-4e43-4674-8162-1309bab7d530',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '9f453171-a1de-452b-982f-65c8903eca32',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '4da3582c-0b5b-4570-985f-16b91eb16127',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'e805c55c-d521-47a3-a28d-38f0135f8670',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '0c5809da-8018-4bd4-9993-41a6c6e50fef',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'd94a989a-8768-422d-87d6-a0950d5e6ff3',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'a435e368-c612-4707-b9d9-f90494cdb2e2',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'fcd60e87-2454-48c9-b7c7-f18e1b0d0847',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '15f61dcf-9f5c-43ed-9bf1-175c3d7e78f3',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'f6f31c57-4385-4e17-92f7-798674cd578f',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '64c584a6-f08d-4148-afb2-ab2c951523af',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '0910aad1-cf23-48fd-ba37-f3baf6023bfe',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '431ccb1e-5d89-48b9-9c61-5ec7009b5dd2',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '214f0e60-1823-4d37-8ccb-50eeed19ff5e',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '8b9ccbec-ab37-4106-a113-51cf98ad5156',
+  events: 23,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'f109bf47-9415-4089-a656-ff347a04603a',
+  events: 6,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '84e80970-3a01-407e-8eb4-6caf882bd496',
+  events: 6,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '4d48be7d-111c-4c0b-8d9d-3f0bcc7fa8fc',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'c7c45981-dd8d-43c9-a02f-0966934d6c9f',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'ca2ccd8b-9c3e-498a-9b83-1290f3858fb0',
+  events: 8,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '2df118c2-d736-4dab-96be-e25b233f1f48',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'e4876bf1-e795-4d65-8657-ba069a268dc7',
+  events: 1,
+  createdRuns: 0
+}
+Mail pull failed {
+  tenantId: '190347ba-dfc3-4371-adbf-86b7591ee02b',
+  error: Error: Stored webhook secret has an unknown format
+      at decryptWebhookSecret (/root/dev/suzubase-uib7/apps/api/dist/automation-webhook.js:207:15)
+      at pullAccount (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:219:86)
+      at processMailPull (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:502:34)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async main (/root/dev/suzubase-uib7/apps/api/dist/worker.js:419:32)
+}
+Automation outbox {
+  tenantId: 'aaa4edfc-57d3-4f96-a270-2e9bc3c63a29',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '45122813-779f-4cda-9537-421448fef167',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '677d9113-5895-47a0-b68f-94bf37b5a5c2',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '20410a7b-3145-48cf-aae2-c218827c087c',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '6e7357a2-56ac-4f50-aa61-64927a7eb316',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '44b3fd03-1cb9-4771-9929-2625953a9580',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '9b635f77-f334-43cc-983e-efe841e9d619',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'a9136b2a-9006-4146-b14a-7b9adaa82aee',
+  events: 6,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'd723557a-fbe3-46b7-8112-da489ce4b2d4',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '41d347ed-b0fb-43c8-b69d-565b75397974',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '49f25b3a-8051-4868-a892-233ee8355502',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '165f0f7d-205e-44e4-9d69-6e223f481891',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'c5e0fd16-882c-4de3-94ff-15f66d540359',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '6a532f09-1d64-43ee-aebd-c5266218f0c1',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'c108487c-6a48-4726-8276-6e0df27c5770',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '50fb9795-75a6-451b-b88d-3f660bb594ad',
+  events: 5,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'e3510213-ed9f-4a82-b60f-ec8237934eda',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '7318c652-2bec-41d0-8986-3082b2cc0f69',
+  events: 60,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'eaeecbb0-5541-4cd9-9b23-a9216c24d0b7',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'cf0d23fd-bcbd-4eac-9f85-2a4f22edf924',
+  events: 1,
+  createdRuns: 2
+}
+Automation outbox {
+  tenantId: '7d352eab-3d49-47d2-b7af-d9d660fe02af',
+  events: 1,
+  createdRuns: 1
+}
+Automation outbox {
+  tenantId: 'cda6f24a-6ac5-4fc1-a1bc-be5d089c5172',
+  events: 1,
+  createdRuns: 1
+}
+Automation outbox {
+  tenantId: '7cdc62dd-a786-4275-b363-7f9093576d21',
+  events: 1,
+  createdRuns: 1
+}
+Automation outbox {
+  tenantId: 'f45702e4-b510-46fa-b184-2334253817d0',
+  events: 1,
+  createdRuns: 1
+}
+Automation outbox {
+  tenantId: '9030a063-8734-4077-9536-3ef11000776c',
+  events: 1,
+  createdRuns: 1
+}
+Automation outbox {
+  tenantId: 'e3552c7d-93e2-4e93-a81a-7110990e1028',
+  events: 1,
+  createdRuns: 1
+}
+Elevation sweep { tenantId: 'ee0ec838-f8a1-422b-89b4-708fc67db9db', expired: 1 }
+✖ R6C-A2 expired elevation stops matching at once; the worker sweep removes it and audits the expiry (157941.08157ms)
+✔ R6C-A3 revoke removes only elevation rows, never a regular membership (1442.226358ms)
+✔ R6C-A5 re-elevation after expiry renews the unswept row atomically (GPT R6C P1-01) (1500.972858ms)
+Attachment extraction {
+  tenantId: '892939dd-8e42-4f80-a6e4-f1a69a35fbcb',
+  processed: 5,
+  done: 0,
+  failed: 5,
+  unsupported: 0
+}
+Search index {
+  tenantId: '892939dd-8e42-4f80-a6e4-f1a69a35fbcb',
+  built: 0,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: 'ab8b69b0-28dd-48fe-b9a3-4fb254c6c19d',
+  processed: 5,
+  done: 0,
+  failed: 5,
+  unsupported: 0
+}
+Search index {
+  tenantId: 'ab8b69b0-28dd-48fe-b9a3-4fb254c6c19d',
+  built: 0,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: '69902812-8838-414f-a1b0-48b8189201d1',
+  processed: 5,
+  done: 0,
+  failed: 5,
+  unsupported: 0
+}
+Search index {
+  tenantId: '69902812-8838-414f-a1b0-48b8189201d1',
+  built: 0,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'fd70aaef-5862-4baf-91dc-48b56cda0cca',
+  built: 0,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '525ca71d-75d7-4a22-bb82-63e2cc784379',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '0974d6bb-742e-4469-9dcd-a128b679e0f5',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b4303675-7e4a-447c-900a-f2c525fee60a',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Mail pull failed {
+  tenantId: 'b1d5f89d-43d7-421d-a7aa-f0b82755fe17',
+  error: Error: Stored webhook secret has an unknown format
+      at decryptWebhookSecret (/root/dev/suzubase-uib7/apps/api/dist/automation-webhook.js:207:15)
+      at pullAccount (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:219:86)
+      at processMailPull (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:502:34)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async main (/root/dev/suzubase-uib7/apps/api/dist/worker.js:419:32)
+}
+Automation outbox {
+  tenantId: '6f1d056d-6a54-454e-9766-5cb1e62a2656',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '015681c6-d72e-4b19-8ef5-507c8f367f3a',
+  events: 2,
+  createdRuns: 0
+}
+Mail pull failed {
+  tenantId: '8536d9dc-5235-40cb-a66b-998964f3da1a',
+  error: Error: Stored webhook secret has an unknown format
+      at decryptWebhookSecret (/root/dev/suzubase-uib7/apps/api/dist/automation-webhook.js:207:15)
+      at pullAccount (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:219:86)
+      at processMailPull (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:502:34)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async main (/root/dev/suzubase-uib7/apps/api/dist/worker.js:419:32)
+}
+Automation outbox {
+  tenantId: 'e4c8f2e4-b110-49f5-87b5-614f786e2b21',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '0df127e1-b005-484c-9095-fc8a4f2bd89e',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '4066ad9f-96ab-4f93-81ed-810feaad3cc3',
+  events: 100,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'ad2e0ffd-b0dd-40f1-89df-2a33ad0e37ea',
+  events: 100,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '27c0fd46-fee1-4901-8ffc-42643f3bf884',
+  events: 20,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'fd70aaef-5862-4baf-91dc-48b56cda0cca',
+  events: 1,
+  createdRuns: 0
+}
+Mail pull failed {
+  tenantId: '190347ba-dfc3-4371-adbf-86b7591ee02b',
+  error: Error: Stored webhook secret has an unknown format
+      at decryptWebhookSecret (/root/dev/suzubase-uib7/apps/api/dist/automation-webhook.js:207:15)
+      at pullAccount (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:219:86)
+      at processMailPull (/root/dev/suzubase-uib7/apps/api/dist/mail-pull.js:502:34)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async main (/root/dev/suzubase-uib7/apps/api/dist/worker.js:419:32)
+}
+✖ R6C-A6 elevation converted to a formal membership clears provenance + expiry and survives the sweep (GPT R6C P1-01) (93355.602002ms)
+✔ R6C-A4 organization recursion cap is 32 hops on both engines: 32 edges visible, 33 edges cut (4345.28966ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 4
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 260425.92114
+
+✖ failing tests:
+
+test at packages/db/test/r6c-hardening.test.cjs:52:1
+✖ R6C-A2 expired elevation stops matching at once; the worker sweep removes it and audits the expiry (157941.08157ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib7/packages/db/test/r6c-hardening.test.cjs:72:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/r6c-hardening.test.cjs:139:1
+✖ R6C-A6 elevation converted to a formal membership clears provenance + expiry and survives the sweep (GPT R6C P1-01) (93355.602002ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib7/packages/db/test/r6c-hardening.test.cjs:165:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
