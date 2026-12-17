@@ -1,0 +1,25 @@
+HEAD=84d20475d3abf513e8d904e74947d92160c9df5a date=2026-12-17 14:06:42 JST
+✖ M-05 T08: after the final save, a page reload restores the last layout (13921.118441ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14663.2955
+
+✖ failing tests:
+
+test at test/browser/m05-canvas-races.test.cjs:215:1
+✖ M-05 T08: after the final save, a page reload restores the last layout (13921.118441ms)
+  locator.waitFor: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.form-canvas') to be visible
+  
+      at openDesigner (/root/dev/suzubase-b6base/test/browser/m05-canvas-races.test.cjs:32:38)
+      at async TestContext.<anonymous> (/root/dev/suzubase-b6base/test/browser/m05-canvas-races.test.cjs:216:13) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.form-canvas') to be visible" ]
+  }
+EXIT=1

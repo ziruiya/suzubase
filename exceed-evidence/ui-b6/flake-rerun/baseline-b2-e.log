@@ -1,0 +1,11 @@
+HEAD=84d20475d3abf513e8d904e74947d92160c9df5a date=2026-12-17 14:06:38 JST
+✔ B2-E browser: Governance tab renders; SIEM tab manages destinations and pull tokens (3729.292014ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4265.897316
+EXIT=0
