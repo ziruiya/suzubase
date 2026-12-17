@@ -1,0 +1,141 @@
+$ node --test --test-concurrency=1 test/browser/*.test.cjs
+✔ B2B-S1-B1 directory drives disable -> pending -> exception handover -> inactive -> reactivate (9659.023074ms)
+✔ B2-NBG03 UI: visible verified / unverified badges on fields, shadow records and app rules (7759.561998ms)
+✔ B2G-W6 push switch: explicit opt-in subscribes, opt-out removes, deep link opens the center (9170.851268ms)
+✔ B-UI P2-01 settings-tab publish: 409 unacknowledged items are listed one by one, confirmed, then published (7514.408638ms)
+✔ XS3-B1 login with a must-change password is routed to the change screen, then into the business surface (10244.316695ms)
+✔ XS1-B1 Secure Access tab: register CA and device certificate, see parsed fields, revoke (8079.282119ms)
+✔ XS2-B1 BASIC gate tab: issue the access password once, enable, rotate (9741.143019ms)
+✔ B2-E browser: Governance tab renders; SIEM tab manages destinations and pull tokens (6650.653976ms)
+✔ B2F browser: diagram, hidden button, required comment, status chips, designer preview (15149.397071ms)
+✔ B3A browser: AI tab renders the management plane for admins, nothing for members (8323.878695ms)
+✔ B3B browser: AI tools panel renders all sections and the finder answers (7073.747985ms)
+✔ B3C browser: performance tab, display-targets panel and Todo badge render (5740.399157ms)
+✔ B4-UI people surface: follow, message, notice round trip, post/comment/like, gate switch (15567.689769ms)
+✔ DS-1 edits a published grouped form, persists draft layout and edits formulas with localized tokens (19770.336787ms)
+✔ DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-tier properties, and bilingual zero-developer-term UI (14747.619217ms)
+✔ DS-2 verifies dual-path (click and drag) adding for all 31 components including lookup/related/group and captures bilingual DOM snapshots (122588.678202ms)
+ℹ {"jaTopbarAndEntry":["フォーム設計","Orders","公開中の内容と一致しています","保存済み","言語","日本語","中文","前回の画面配置に戻す","試してみる","場面別フォーム","レコード一覧に戻る","パーツ一覧"],"jaProps":["項目の設定","基本設定","項目名","入力を必須にする","一覧に表示する","詳細設定","管理番号（自動）","システムが自動で割り当てた識別番号です（変更不可）。","フォーム上で項目名を隠す","他のレコードと重複を許さない","初期値","最小文字数","最大文字数","検索での扱い","指定なし","名前・名称として使う","フリガナとして使う","顧客番号として使う"],"jaFormula":["関数","数値","数字を合計する","数字の平均","件数","件数を数える","文字列","文字をつなげる"],"zhTopbarAndEntry":["表单设计","Orders","有尚未发布的修改","已保存","语言","日本語","中文","发布应用","試してみる","场景表单","返回记录列表","组件面板"],"zhProps":["属性设置","基本设置","字段名称","设为必填","在列表中显示","高级设置","管理编号（自动）","由系统自动分配的内部识别编号（不可修改）。","在表单中隐藏字段名","不允许与其他记录重复","默认值","最少字数","最多字数","搜索用途","不指定","作为名称/标题","作为拼音/假名","作为客户编号"],"zhFormula":["函数","数值","把几个数字加起来","求几个数字的平均值","计数","数一共有几个","按指定位数四舍五入","去掉负号，变成正数"]}
+✔ DS-3 bilingual entry, eight layouts, sample opt-in, and customer and invoice record entry (29130.414266ms)
+✔ DS-4 list designer and runtime (ja) (13606.580723ms)
+✔ DS-4 list designer and runtime (zh) (13668.049247ms)
+✔ QA-1 quick add: IME composition Enter never adds, empty name and double Enter are safe, suggestion picks the type, undo removes the field (9397.46752ms)
+✔ QA-2 bulk options append: pasted lines become options, duplicates and empty lines are explained, single-item editing stays (6346.003188ms)
+✖ QA-3 bulk options replace: removals are listed and confirmed before applying, and a published record keeps its old value (20356.190265ms)
+✔ G1-13 Chromium viewports, field ACL, date controls, upload retry and draft recovery (26957.846405ms)
+ℹ {"width":320,"list":"pass","detail":"pass","edit":"pass","wrap":"pass","nativeInputTypes":"pass","confirmation":"pass","focus":"pass","saveBar":"sticky"}
+ℹ {"width":375,"list":"pass","detail":"pass","edit":"pass","wrap":"pass","nativeInputTypes":"pass","confirmation":"pass","focus":"pass","saveBar":"sticky"}
+ℹ IndexedDB tuple, version warning, field merge on conflict and cleanup after server save passed
+ℹ {"width":390,"list":"pass","detail":"pass","edit":"pass","wrap":"pass","nativeInputTypes":"pass","confirmation":"pass","focus":"pass","saveBar":"sticky"}
+ℹ Upload interruption simulation, protected save, retry and readable attachment passed
+ℹ {"width":1280,"list":"pass","detail":"pass","edit":"pass","wrap":"pass","nativeInputTypes":"pass","confirmation":"pass","focus":"pass","saveBar":"sticky"}
+ℹ Mobile ordinary user saw no management entry, hidden field content, or permission-error details
+✔ G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen reference picker, workflow confirm, comments, notifications, tasks (24618.246017ms)
+ℹ {"width":320,"subtableCard":"pass","referencePicker":"full-screen pass"}
+ℹ 320px workflow sticky bar + confirm dialog (Record 1 · Open → Review) passed
+ℹ {"width":375,"subtableCard":"pass","referencePicker":"full-screen pass"}
+ℹ 375px comment post + delete placeholder passed
+ℹ {"width":390,"subtableCard":"pass","referencePicker":"full-screen pass"}
+ℹ 390px notification centre open + portal work inbox navigation passed
+✔ J1 browser: designer variant drives the tablet record form (C6) (25537.468923ms)
+✔ J2 browser: anonymous submit lands in the inbox; reviewer imports it (9274.490946ms)
+✔ J4 browser: mail surface opens, thread processes, compose is offered (8375.08135ms)
+✔ J5 browser: connectors tab creates a connection and starts authorization (6418.166493ms)
+✔ M-01 regression: sourceType gates notice localization consistently across desktop, portal widget, and notification center (9443.868431ms)
+✔ M-05 T03: undo during an in-flight autosave is not overridden by its echo (11455.994172ms)
+✖ M-05 T04: redo during an in-flight autosave stays consistent (18155.922412ms)
+✔ M-05 T05: consecutive edits A->B->C, the B echo must not override C (13781.220744ms)
+✖ M-05 T06: a genuine external layout update is adopted, not mistaken for an echo (18199.38045ms)
+✖ M-05 T07: a failed save keeps undo history and can be retried (16078.365772ms)
+✔ M-05 T08: after the final save, a page reload restores the last layout (13380.839932ms)
+✔ Gate 1 browser directory, layout drag and undo, saved views, rich text, and record restore (16910.476321ms)
+ℹ Directory, pointer drag and undo, desktop and mobile previews, saved views, restore, rich text, all ACL layers and conditional preview passed.
+✔ N4 browser: locale time format, search-exclusion toggles, feature gates (14884.264658ms)
+✔ R2 charts UI: ad hoc aggregation renders, saved chart opens from the list, settings CRUD (6334.358811ms)
+✔ R2 customization: bridge, cache, session isolation, scope and emergency behavior (49406.162457ms)
+✔ R3 spaces UI: portal lists spaces, space page shows topics/apps, non-member sees the join panel (12801.634974ms)
+✔ R4 portals UI: published widget renders for the owner, manager publishes, member sees neither (9739.066294ms)
+✔ R5 search UI: header search, highlight, open record, in-app full-text search (7761.446702ms)
+✔ R5B browser: attachment bodies (PDF and docx) hit in the global search UI with file-name sources (6598.795243ms)
+✔ FGJ browser (L7 / FGJ-CODE-01-R1-R1): a stale preference response cannot resurrect a disabled state (84276.435894ms)
+✔ FGJ browser (L7 / FGJ-CODE-01): unread rise fires exactly one desktop notification across re-renders; preference toggles apply immediately (169015.450951ms)
+✔ R7-W2Q11 browser: bin surfaces space-orphaned apps to tenant admins only (CODE-06) (11616.336333ms)
+✔ R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse with subtable rows (8317.575596ms)
+✔ R7 wave 1 browser: search-mode list print traverses beyond the first 50 matches (8192.979514ms)
+✔ A-M01: a failed save is NOT cleared by a later successful save; publish is blocked until retry lands it (8593.966695ms)
+✔ A-M02: typing registers dirty immediately — instant field switch still saves; invalid name never shows saved and blocks publish (6920.824372ms)
+✔ A-M03: conflict overwrite is conditional — a third window write survives; load-latest resyncs and old tasks are not resent (22925.260498ms)
+✔ A-M04: canvas inline rename then property-panel required toggle must not resurrect the old name (6881.890692ms)
+✔ A-M05: sharing publish shows everyone as the audience, resets the share toggle, and a real member can open the app (12135.855029ms)
+✔ A-M02 race: publish clicked during an in-flight save cannot slip through with the older value while newer input is unconfirmed (28836.81597ms)
+✔ TC-A2 (B-M03): compare unknowns are warnings with object, reason and next step — never a success state (7946.880851ms)
+✔ B-M06 E2E: submit, switch role, approve, shadow automation, zero formal writes, exit and re-enter (9106.235968ms)
+✔ B-M07: preset on an app with existing rules needs a diff + confirmation and preserves them; cancel changes nothing (8263.126832ms)
+✔ B-M07: preset on a blank app initialises directly without a diff panel (7351.855833ms)
+✔ TRACK-S API: baseRevision is enforced, revision increments, stale write gets 409 DRAFT_CONFLICT (2233.493554ms)
+✔ TRACK-S UI: rename autosaves without a save button, survives field switch and reload (11424.164262ms)
+✔ TRACK-S UI: offline edit keeps input, retry after recovery persists it (7604.220184ms)
+✔ TRACK-S UI: two tabs — stale tab is refused, A change survives, load-latest shows A change (20265.27509ms)
+✔ XS7-UI profile fields: admin panel, owner view/edit, peer privacy, non-admin surface absence (12612.093205ms)
+✔ XW10 browser: governance surfaces follow the role matrix (9936.170919ms)
+✔ XW10 browser: gate deferred shows the not-available note (4274.088848ms)
+✔ X-W5 browser: external apps tab end-to-end (6644.186123ms)
+ℹ tests 66
+ℹ suites 0
+ℹ pass 62
+ℹ fail 4
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1213849.551441
+
+✖ failing tests:
+
+test at test/browser/designer-quickadd.test.cjs:148:1
+✖ QA-3 bulk options replace: removals are listed and confirmed before applying, and a published record keeps its old value (20356.190265ms)
+  locator.waitFor: Timeout 15000ms exceeded.
+  Call log:
+    - waiting for locator('.form-designer') to be visible
+  
+      at openDesigner (/root/dev/suzubase-uib5/test/browser/designer-quickadd.test.cjs:18:18)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib5/test/browser/designer-quickadd.test.cjs:170:22) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.form-designer') to be visible" ]
+  }
+
+test at test/browser/m05-canvas-races.test.cjs:137:1
+✖ M-05 T04: redo during an in-flight autosave stays consistent (18155.922412ms)
+  locator.waitFor: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.form-canvas') to be visible
+  
+      at openDesigner (/root/dev/suzubase-uib5/test/browser/m05-canvas-races.test.cjs:32:38)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib5/test/browser/m05-canvas-races.test.cjs:138:13) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.form-canvas') to be visible" ]
+  }
+
+test at test/browser/m05-canvas-races.test.cjs:175:1
+✖ M-05 T06: a genuine external layout update is adopted, not mistaken for an echo (18199.38045ms)
+  locator.waitFor: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.form-canvas') to be visible
+  
+      at openDesigner (/root/dev/suzubase-uib5/test/browser/m05-canvas-races.test.cjs:32:38)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib5/test/browser/m05-canvas-races.test.cjs:176:13) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.form-canvas') to be visible" ]
+  }
+
+test at test/browser/m05-canvas-races.test.cjs:198:1
+✖ M-05 T07: a failed save keeps undo history and can be retried (16078.365772ms)
+  locator.waitFor: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.form-canvas') to be visible
+  
+      at openDesigner (/root/dev/suzubase-uib5/test/browser/m05-canvas-races.test.cjs:32:38)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib5/test/browser/m05-canvas-races.test.cjs:199:13) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.form-canvas') to be visible" ]
+  }
+[ELIFECYCLE] Command failed with exit code 1.

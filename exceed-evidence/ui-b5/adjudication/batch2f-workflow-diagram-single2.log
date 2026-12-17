@@ -1,0 +1,22 @@
+✖ B2F browser: diagram, hidden button, required comment, status chips, designer preview (15808.842561ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 16974.564126
+
+✖ failing tests:
+
+test at test/browser/batch2f-workflow-diagram.test.cjs:25:1
+✖ B2F browser: diagram, hidden button, required comment, status chips, designer preview (15808.842561ms)
+  locator.waitFor: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('svg[data-testid="workflow-diagram"]') to be visible
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib5/test/browser/batch2f-workflow-diagram.test.cjs:70:19) {
+    name: 'TimeoutError',
+    log: [ `  - waiting for locator('svg[data-testid="workflow-diagram"]') to be visible` ]
+  }

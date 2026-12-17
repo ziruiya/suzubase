@@ -1,0 +1,17 @@
+✔ J2 layers: gate, tenant switch, allowed apps, definition refusals (5586.06726ms)
+✔ J2 public surface: definition minimal set, token regeneration, not-accepting (5191.284196ms)
+✔ J2 submissions: turnstile fail-closed, strict subset, verbatim pending row (4670.830468ms)
+✔ J2 limits: submission cap, acceptance window, per-form rate limit (5173.497966ms)
+✔ J2 attachments: staged upload, provenance, approve attaches to the record (5442.662638ms)
+✔ J2 drift + discard: approve 422 keeps pending; discard purges payload (5489.873142ms)
+✔ J2 retention: pending expires at 180d, metadata deleted at 90d, staged files purged (6221.578451ms)
+✔ J2 inbox pagination: after cursor walks older pages, unknown cursor 404 (4564.287128ms)
+✔ J2-P3-3 gate states: preview keeps the public surface closed, deferred retraction closes a live form (4224.300417ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 46821.906022

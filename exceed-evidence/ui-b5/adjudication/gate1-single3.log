@@ -1,0 +1,23 @@
+✖ G1-13 Chromium viewports, field ACL, date controls, upload retry and draft recovery (11905.856249ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13280.558039
+
+✖ failing tests:
+
+test at test/browser/gate1.test.cjs:43:1
+✖ G1-13 Chromium viewports, field ACL, date controls, upload retry and draft recovery (11905.856249ms)
+  locator.fill: Timeout 5000ms exceeded.
+  Call log:
+    - waiting for getByLabel('メールアドレス')
+  
+      at enter (/root/dev/suzubase-uib5/test/browser/gate1.test.cjs:11:36)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib5/test/browser/gate1.test.cjs:55:9) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByLabel('メールアドレス')" ]
+  }

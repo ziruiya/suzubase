@@ -1,0 +1,52 @@
+✖ M-05 T03: undo during an in-flight autosave is not overridden by its echo (14848.224639ms)
+✖ M-05 T04: redo during an in-flight autosave stays consistent (15422.610202ms)
+✔ M-05 T05: consecutive edits A->B->C, the B echo must not override C (9085.521121ms)
+✖ M-05 T06: a genuine external layout update is adopted, not mistaken for an echo (15204.246358ms)
+✔ M-05 T07: a failed save keeps undo history and can be retried (8826.75392ms)
+✔ M-05 T08: after the final save, a page reload restores the last layout (12385.990726ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 3
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 76479.448236
+
+✖ failing tests:
+
+test at test/browser/m05-canvas-races.test.cjs:119:1
+✖ M-05 T03: undo during an in-flight autosave is not overridden by its echo (14848.224639ms)
+  locator.waitFor: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.form-canvas') to be visible
+  
+      at openDesigner (/root/dev/suzubase-uib5/test/browser/m05-canvas-races.test.cjs:32:38)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib5/test/browser/m05-canvas-races.test.cjs:120:13) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.form-canvas') to be visible" ]
+  }
+
+test at test/browser/m05-canvas-races.test.cjs:137:1
+✖ M-05 T04: redo during an in-flight autosave stays consistent (15422.610202ms)
+  locator.waitFor: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.form-canvas') to be visible
+  
+      at openDesigner (/root/dev/suzubase-uib5/test/browser/m05-canvas-races.test.cjs:32:38)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib5/test/browser/m05-canvas-races.test.cjs:138:13) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.form-canvas') to be visible" ]
+  }
+
+test at test/browser/m05-canvas-races.test.cjs:175:1
+✖ M-05 T06: a genuine external layout update is adopted, not mistaken for an echo (15204.246358ms)
+  locator.waitFor: Timeout 10000ms exceeded.
+  Call log:
+    - waiting for locator('.form-canvas') to be visible
+  
+      at openDesigner (/root/dev/suzubase-uib5/test/browser/m05-canvas-races.test.cjs:32:38)
+      at async TestContext.<anonymous> (/root/dev/suzubase-uib5/test/browser/m05-canvas-races.test.cjs:176:13) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for locator('.form-canvas') to be visible" ]
+  }
