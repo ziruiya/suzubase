@@ -58,7 +58,7 @@ test('G1-13 Chromium viewports, field ACL, date controls, upload retry and draft
         await page.getByRole('heading', { name: 'レコード 1', exact: true }).waitFor();
         assert.match(await page.locator('.record-values').innerText(), /Second line/);
         await checkWidth(page);
-        await page.locator('.sb-detail-head').getByRole('button', { name: 'その他の操作' }).click();
+        await page.locator('.sb-detail-head, .sb-detail-mobilebar').getByRole('button', { name: 'その他の操作' }).click();
         await page.getByRole('menuitem', { name: 'ごみ箱へ移動' }).click();
         await page.getByText('レコード 1 をごみ箱へ移動しますか？', { exact: true }).waitFor();
         await page.getByRole('button', { name: 'キャンセル' }).click();

@@ -854,5 +854,9 @@ h2.sb-form-section {
   flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%;
   background: var(--sb-brand-yellow);
 }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
 .sb-member-search input { width: 100%; }
 .sb-member-sub { display: block; }

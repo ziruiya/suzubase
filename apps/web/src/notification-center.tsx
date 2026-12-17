@@ -252,7 +252,7 @@ export function NotificationCenter({ session, appId, onOpen, onRead, onOpenPeopl
         return <li className="sb-notice-item" key={item.id}>
           <span className="sb-notice-icon">{typeIcon(item.sourceType.toLowerCase())}</span>
           <div className="sb-notice-main">
-          <div className="sb-notice-title"><strong>{display.title}</strong>{!item.readAt && <span className="sb-unread-dot" role="img" aria-label={t('f1Unread')} />}</div>
+          <div className="sb-notice-title"><strong>{display.title}</strong>{!item.readAt && <span className="sb-unread-dot"><span className="sr-only">{t('f1Unread')}</span></span>}</div>
           <small className="muted">{item.appName ? item.appName + ' · ' : ''}{relativeTime(item.createdAt)}</small>
           {display.body && <p className="comment-body">{display.body}</p>}
         <div className="inline">
