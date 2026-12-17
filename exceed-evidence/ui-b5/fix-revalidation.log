@@ -1,0 +1,22 @@
+B5 fix revalidation — 2026-12-17 (post-fix HEAD, probe stack API 3131 / web 5194)
+
+== probe (b5-verify.cjs, full run) ==
+log: probe-fix-run.log — 52/52 PASS, exit 0
+PASS  fixture: mention produced an unread notification for admin — unread 1
+PASS  yellow: record detail within 2% — 0.701%
+PASS  yellow: search results within 2% — 0.005%
+PASS  notifications: row carries a type icon and relative time — You were mentioned
+PASS  notifications: unread dots match the bell badge (same source) — dots 1 badge 1
+PASS  notifications: mark-all-read clears the dots
+PASS  notifications: bell badge clears after mark-all-read
+
+== served CSS (vite, at screenshot time) ==
+.sb-unread-dot { background: var(--sb-danger-text); }  (source design-system.css:853; token --sb-danger-text=#B42318)
+
+== yellow ratio recalc (reviewer method: #EFCA42, dist<=26, step=2) ==
+notifications-desktop: 0.533%
+detail-desktop: 0.705%
+search-desktop: 0.005%
+people-desktop: 0.555%
+edit-desktop: 0.525%
+pre-fix reviewer values: notifications 0.536%, detail 0.705%, search 0.005%, people 0.555%, edit 0.525% (all <=2%)
