@@ -53,13 +53,14 @@ test('DS-1 edits a published grouped form, persists draft layout and edits formu
     const button = (name) => page.getByRole('button', { name, exact: true });
     const openSettings = async (language = 'ja') => {
       const labels = language === 'zh'
-        ? { email: '邮箱地址', password: '密码', login: '登录', settings: '设置' }
-        : { email: 'メールアドレス', password: 'パスワード', login: 'ログイン', settings: '設定' };
+        ? { email: '邮箱地址', password: '密码', login: '登录', settings: '设置', other: '其他' }
+        : { email: 'メールアドレス', password: 'パスワード', login: 'ログイン', settings: '設定', other: 'その他' };
       await page.getByLabel(labels.email).fill(owner.email);
       await page.getByLabel(labels.password, { exact: true }).fill(owner.password);
       await button(labels.login).click();
       await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
-      await button(labels.settings).click();
+      await button(labels.other).click();
+      await page.getByRole('menuitem', { name: labels.settings, exact: true }).click();
     };
     await page.goto(origin);
     await openSettings('ja');

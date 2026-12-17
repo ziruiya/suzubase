@@ -87,7 +87,8 @@ test('N4 browser: locale time format, search-exclusion toggles, feature gates', 
     // --- N1-20: app General settings toggle ---
     await page.locator('.app-card').filter({ hasText: 'N4 Browser App' }).click();
     await page.getByRole('heading', { name: 'N4 Browser App' }).waitFor();
-    await page.getByRole('button', { name: '設定', exact: true }).click();
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    await page.getByRole('menuitem', { name: '設定', exact: true }).click();
     await page.getByRole('button', { name: '基本設定', exact: true }).click();
     const appForm = page.locator('form').filter({ hasText: '全体検索の対象外にする' });
     await appForm.getByLabel('全体検索の対象外にする', { exact: true }).check();
@@ -97,7 +98,8 @@ test('N4 browser: locale time format, search-exclusion toggles, feature gates', 
     // page reload drops the in-memory session in this app, so the
     // read-back stays inside the SPA).
     await page.getByRole('button', { name: 'レコード一覧に戻る', exact: true }).click();
-    await page.getByRole('button', { name: '設定', exact: true }).click();
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    await page.getByRole('menuitem', { name: '設定', exact: true }).click();
     await page.getByRole('button', { name: '基本設定', exact: true }).click();
     assert.equal(await page.getByLabel('全体検索の対象外にする', { exact: true }).isChecked(), true,
       'the app search-exclusion toggle persists');

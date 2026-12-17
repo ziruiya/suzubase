@@ -1,4 +1,4 @@
-import { RecordList, recordTitle, type ListPage, type ListTotals } from './record-list';
+import { formatAggregateValue, RecordList, RecordSummaryCards, RecordTable, recordTitle, type ListPage, type ListTotals } from './record-list';
 import { AiToolsPanel } from './ai-tools';
 import { LanguageProvider, LanguageSwitcher, localizedField, useLanguage } from './i18n';
 import { TenantBrand, usePublicBranding } from './branding';
@@ -20,8 +20,8 @@ import { PublicFormPage } from './public-forms';
 import { SampleWatermark } from './watermark';
 import { AppShell, recordRecentApp, type ShellSurface } from './app-shell';
 import { Landing, LoginHelp } from './landing';
-import { Button } from './design-system/components';
-import { IconArrowLeft, SuzuWordmark } from './design-system/icons';
+import { AppIcon, Button, EmptyState, FilterChip, IconButton, MenuList, Select, Tabs, TextInput } from './design-system/components';
+import { IconArrowLeft, IconBell, IconChart, IconChevronDown, IconChevronRight, IconClose, IconDownload, IconEllipsisVertical, IconGrid, IconList, IconPencil, IconPlus, IconPrinter, IconSearch, IconSettings, IconTrash, SuzuWordmark } from './design-system/icons';
 import { CustomizationRuntime } from './customization-runtime';
 import { WorkflowOverviewPanel } from './workflow-overview';
 import './style.css';
@@ -290,6 +290,25 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   const [workflowBatch, setWorkflowBatch] = useState(false);
   const [chartsOpen, setChartsOpen] = useState(false);
   const [maintenance, setMaintenance] = useState(false);
+  // B4 (R3 §2.5): list-surface state — overflow menu, detail-search
+  // expansion, CSV export panel, table/card display mode, row selection.
+  const [listMenuOpen, setListMenuOpen] = useState(false);
+  const [detailSearchOpen, setDetailSearchOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [displayMode, setDisplayMode] = useState<'table' | 'cards'>();
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
+  const listMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!listMenuOpen) return;
+    const onDown = (event: PointerEvent) => {
+      if (!listMenuRef.current?.contains(event.target as Node)) setListMenuOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setListMenuOpen(false); };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [listMenuOpen]);
+  useEffect(() => { setSelectedIds(new Set()); }, [appId, view, search, category, statusFilter, overviewFilter]);
   const token = session.token;
   const base = appPath(appId);
   const root = base + '/records';
@@ -506,6 +525,100 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   const searchable = app.fields.filter(({ searchMode, type }) => searchMode || ['phone', 'email'].includes(type));
   const currentSearchField = searchable.find(({ fieldId }) => fieldId === searchField) ?? searchable[0];
   const customizationActive = ['list', 'detail'].includes(screen);
+  // B4 (R3 §2.5): quick search targets the title (searchMode 'name')
+  // field when the app has one, else the first searchable field. The
+  // verified API semantics are per-field exact / prefix (customer-id
+  // only) / tail (phone only) — D-07; partial-match keyword search does
+  // not exist in the API and is NOT simulated here. The detail-search
+  // panel carries the full field/method/value editor.
+  const quickField = app.fields.find(({ searchMode }) => searchMode === 'name') ?? searchable[0];
+  const effectiveMode = displayMode ?? 'table';
+  const bulkRows = selectedIds.size > 0 ? items.filter((item) => selectedIds.has(item.id)) : items;
+  const toggleSelected = (id: string, next: boolean) => setSelectedIds((previous) => {
+    const copy = new Set(previous);
+    if (next) copy.add(id); else copy.delete(id);
+    return copy;
+  });
+  const inlineRenderValue = (record: Item, field: Field, value: ReactNode) => inlineEdit?.recordId === record.id && inlineEdit.fieldId === field.fieldId
+    ? <span className="inline"><RuntimeField field={field} value={inlineEdit.value} session={session} app={app}
+        directory={selectors.options} disabled={false} translate={t} onPending={() => undefined}
+        onChange={(value) => setInlineEdit({ recordId: record.id, fieldId: field.fieldId, value })} />
+      <button type="button" onClick={() => void saveInlineEdit(record, field)}>{t('f1Save')}</button>
+      <button type="button" onClick={() => setInlineEdit(undefined)}>{t('f1Cancel')}</button></span>
+    : <span className="inline-value" data-inline-armed={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? 'true' : undefined}
+      onDoubleClick={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? () =>
+        setInlineEdit({ recordId: record.id, fieldId: field.fieldId, value: record.data[field.fieldId] ?? '' }) : undefined}
+      title={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? t('f1DoubleClickToEdit') : undefined}>
+      {value}</span>;
+  // Aggregate band (D-08): both totals sources aggregate over the whole
+  // current view scope (verified against the API), never just the page.
+  const aggregateGroups: { key: string; name: string; parts: string[] }[] = [];
+  if (selectedView?.list && viewTotals) {
+    for (const summary of viewTotals.summaries) {
+      const field = app.fields.find(({ fieldId }) => fieldId === summary.fieldId);
+      const group = aggregateGroups.find(({ key }) => key === summary.fieldId);
+      const part = t(summary.method) + ' ' + formatAggregateValue(field, summary.value);
+      if (group) group.parts.push(part);
+      else aggregateGroups.push({ key: summary.fieldId, name: field?.name ?? summary.fieldId, parts: [part] });
+    }
+  } else if (!selectedView?.list) {
+    for (const entry of summary) {
+      const field = app.fields.find(({ fieldId }) => fieldId === entry.fieldId);
+      if (!field) continue;
+      aggregateGroups.push({ key: entry.fieldId, name: field.name, parts: [
+        t('sum') + ' ' + formatAggregateValue(field, entry.sum),
+        t('average') + ' ' + formatAggregateValue(field, entry.average),
+      ] });
+    }
+  }
+  const aggregateCount = selectedView?.list ? viewTotals?.count : total;
+  const listMenuItems: ({ label: string; icon?: ReactNode; onClick?: () => void } | 'sep')[] = [];
+  if (items.length > 0) listMenuItems.push({ label: t('f1PrintList'), icon: <IconPrinter size={17} />, onClick: () => setScreen('print-list') });
+  if (app.can.export) listMenuItems.push({ label: t('rlExportPanel'), icon: <IconDownload size={17} />, onClick: () => setExportOpen((open) => !open) });
+  if (listMenuItems.length > 0) listMenuItems.push('sep');
+  if (app.can.edit && !app.archivedAt && items.length > 0) listMenuItems.push({ label: t('f1BulkEdit'), icon: <IconPencil size={17} />, onClick: () => setBulkEdit((open) => !open) });
+  if (app.can.edit && !app.archivedAt && items.length > 0 && app.workflowStates.length > 0) {
+    listMenuItems.push({ label: t('f1BulkProcess'), onClick: () => setWorkflowBatch((open) => !open) });
+  }
+  listMenuItems.push({ label: t('f1TabCharts'), icon: <IconChart size={17} />, onClick: () => setChartsOpen((open) => !open) });
+  listMenuItems.push('sep');
+  listMenuItems.push({ label: t('b3bToolsButton'), onClick: () => setScreen('ai') });
+  if (onFullTextSearch) listMenuItems.push({ label: t('f1SearchWithinApp'), icon: <IconSearch size={17} />, onClick: onFullTextSearch });
+  if (app.workflowStates.length > 0) {
+    listMenuItems.push('sep');
+    listMenuItems.push({ label: t('f1MyTasks'), onClick: () => setScreen('tasks') });
+    if (app.can.manage) listMenuItems.push({ label: t('f1UnassignedRecords'), onClick: () => setScreen('unassigned') });
+  }
+  if (app.can.manage && (!narrow || session.profile.isAdmin)) {
+    listMenuItems.push('sep');
+    listMenuItems.push({ label: t('f1Settings'), icon: <IconSettings size={17} />, onClick: () => setScreen('settings') });
+  }
+  if (session.profile.canManageRecycleBin && app.can.delete) {
+    listMenuItems.push({ label: t('f1Trash'), icon: <IconTrash size={17} />, onClick: () => setScreen('recycle') });
+  }
+  if (narrow) {
+    // Mirror the desktop tabs: the all-records pseudo entry (when the app
+    // has no explicit default view) plus every saved view.
+    const viewEntries = [...(!app.defaultId ? [{ id: '', label: t('viewAllRecords') }] : []),
+      ...app.views.map((entry) => ({ id: entry.id, label: entry.name }))];
+    if (viewEntries.length > 1) {
+      listMenuItems.push('sep');
+      for (const entry of viewEntries) {
+        listMenuItems.push({ label: (entry.id === (view ?? app.defaultId ?? '') ? '✓ ' : '') + entry.label, onClick: () => setView(entry.id || undefined) });
+      }
+    }
+  }
+  const renderListMenu = () => (
+    <div className="sb-listmenu-wrap" ref={listMenuRef}>
+      <Button variant="secondary" aria-haspopup="menu" aria-expanded={listMenuOpen}
+        onClick={() => setListMenuOpen((open) => !open)}>
+        <IconEllipsisVertical size={16} />{t('rlOther')}
+      </Button>
+      {listMenuOpen && <div className="sb-listmenu" onClick={() => setListMenuOpen(false)}>
+        <MenuList items={listMenuItems} />
+      </div>}
+    </div>
+  );
 
   return <div className="stack">
     <CustomizationRuntime
@@ -651,10 +764,103 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     {screen === 'print-list' && <ListPrint app={app} session={session} viewId={view ?? app.defaultId ?? undefined} category={category}
       search={search} directory={selectors.options} back={() => setScreen('list')} />}
     {screen === 'list' && <>
-      <button type="button" onClick={() => setScreen('notifications')}>{t('f1AppNotifications')}</button>
-      {app.workflowStates.length > 0 && <div className="inline">
-        <button type="button" onClick={() => setScreen('tasks')}>{t('f1MyTasks')}</button>
-        {app.can.manage && <button type="button" onClick={() => setScreen('unassigned')}>{t('f1UnassignedRecords')}</button>}
+      <div className="sb-records-head heading">
+        <AppIcon tone="neutral" size={36}>{app.name.slice(0, 1)}</AppIcon>
+        <h1>{app.name}</h1>
+        <div className="sb-records-actions">
+          <IconButton label={t('rlAppNotificationSettings')} variant="plain" onClick={() => setScreen('notifications')}>
+            <IconBell size={20} />
+          </IconButton>
+          {narrow && renderListMenu()}
+          {canCreate && <Button onClick={() => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); setFeedback(''); }}>
+            <IconPlus size={16} />{narrow ? t('rlAddShort') : t('f1AddRecord')}
+          </Button>}
+        </div>
+        {app.description && <p className="muted sb-records-desc">{app.description}</p>}
+      </div>
+      {app.views.length > 0 && !narrow && <Tabs label={t('viewsTab')}
+        items={[...(!app.defaultId ? [{ id: '', label: t('viewAllRecords') }] : []),
+          ...app.views.map((entry) => ({ id: entry.id, label: entry.name }))]}
+        current={view ?? app.defaultId ?? ''}
+        onSelect={(id) => setView(id || undefined)} />}
+      <div className="sb-records-toolbar">
+        <span className="sb-records-count" role="status">{busy ? t('entryLoading') : total === undefined ? '' : total + ' ' + t('viewRecordsCount')}</span>
+        {search && <FilterChip onRemove={() => setSearch(undefined)} removeLabel={t('rlClearSearch')}>
+          {(app.fields.find(({ fieldId }) => fieldId === search.field)?.name ?? '') + '：' + search.query}
+        </FilterChip>}
+        {statusFilter && <FilterChip onRemove={() => setStatusFilter(undefined)} removeLabel={t('f1ClearFilter')}>
+          {app.workflowStates.find(({ code }) => code === statusFilter)?.name ?? statusFilter}
+        </FilterChip>}
+        {overviewFilter && <FilterChip onRemove={() => setOverviewFilter(undefined)} removeLabel={t('f1ClearFilter')}>
+          {app.workflowStates.find(({ code }) => code === overviewFilter)?.name ?? overviewFilter}
+        </FilterChip>}
+        {category && <FilterChip onRemove={() => setCategory(undefined)} removeLabel={t('f1ClearFilter')}>
+          {categoryPath(app.categories, category).join(' / ')}
+        </FilterChip>}
+        {selectedIds.size > 0 && <span className="sb-caption">{t('rlSelectedCount', { count: selectedIds.size })}</span>}
+        {app.categories?.enabled && app.categories.nodes.length > 0 && <label>{t('f1Category')}<select value={category ?? ''}
+          onChange={(event) => setCategory(event.target.value || undefined)}>
+          <option value="">{t('f1AllCategories')}</option>
+          {app.categories.nodes.map((node) => <option key={node.id} value={node.id}>
+            {categoryPath(app.categories, node.id).join(' / ') || node.name}</option>)}
+        </select></label>}
+        <span className="sb-records-right">
+          {!narrow && !calendar && <span className="sb-seg" role="group" aria-label={t('rlDisplaySwitch')}>
+            <button type="button" aria-pressed={effectiveMode === 'table'} onClick={() => setDisplayMode('table')}><IconList size={15} />{t('rlTableView')}</button>
+            <button type="button" aria-pressed={effectiveMode === 'cards'} onClick={() => setDisplayMode('cards')}><IconGrid size={15} />{t('rlCardView')}</button>
+          </span>}
+          {!narrow && renderListMenu()}
+        </span>
+      </div>
+      {searchable.length > 0 && <>
+        <div className="sb-records-searchrow">
+          <form className="sb-records-keyword" onSubmit={(event) => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            const query = String(data.get('keyword') ?? '').trim();
+            if (query && quickField) setSearch({ field: quickField.fieldId, query, mode: 'exact' });
+          }}>
+            <TextInput name="keyword" type="search" placeholder={t('rlKeywordPlaceholder')} aria-label={t('rlKeywordSearchLabel')} />
+            <Button variant="secondary" type="submit">{t('f1Search')}</Button>
+          </form>
+          <Button variant="text" aria-expanded={detailSearchOpen} onClick={() => setDetailSearchOpen((open) => !open)}>
+            {t('rlDetailSearch')}<IconChevronDown size={14} style={detailSearchOpen ? { transform: 'rotate(180deg)' } : undefined} />
+          </Button>
+        </div>
+        {detailSearchOpen && currentSearchField && <div className="sb-records-detailsearch">
+          <form className="sb-records-dsrow" onSubmit={(event) => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+            setSearch({ field: currentSearchField.fieldId, query: String(form.get('query')), mode: String(form.get('mode')) });
+          }}>
+            <label>{t('f1SearchField')}<Select value={currentSearchField.fieldId} onChange={(event) => setSearchField(event.target.value)}>
+              {searchable.map((field) => <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}</Select></label>
+            <label>{t('rlSearchMethod')}<Select name="mode" key={currentSearchField.fieldId}>
+              <option value="exact">{t('f1ExactMatch')}</option>{currentSearchField.type === 'phone' && <option value="tail">{t('f1PhoneSuffix')}</option>}
+              {currentSearchField.searchMode === 'customer-id' && <option value="prefix">{t('f1PrefixMatch')}</option>}</Select></label>
+            <label>{t('f1SearchValue')}<TextInput name="query" type="search" required /></label>
+            <Button type="submit">{t('f1Search')}</Button>
+          </form>
+          <p className="sb-field-help" style={{ margin: 0 }}>{t('rlDetailSearchHelp')}</p>
+        </div>}
+      </>}
+      {bulkEdit && app.can.edit && <BulkEdit app={app} directory={selectors.options} path={root} rows={bulkRows} session={session} done={() => load()}
+        close={() => setBulkEdit(false)} />}
+      {workflowBatch && app.can.edit && <WorkflowBatch app={app} rows={bulkRows} session={session} close={() => setWorkflowBatch(false)} />}
+      {chartsOpen && <ChartsPanel app={app} token={token} viewId={view ?? app.defaultId ?? undefined}
+        timeZone={session.profile.timeZone} timeFormat={session.profile.timeFormat} directory={selectors.options} close={() => setChartsOpen(false)} />}
+      {exportOpen && app.can.export && <div className="sb-records-detailsearch">
+        <div className="sb-records-dsrow"><strong>{t('rlExportPanel')}</strong>
+          <span style={{ marginLeft: 'auto' }}><IconButton label={t('f1Cancel')} variant="plain" onClick={() => setExportOpen(false)}><IconClose size={16} /></IconButton></span></div>
+        <CsvExport path={base + '/csv/export'} token={token} onError={setError}
+          filters={{ ...(view && { view }), ...(search && { field: search.field, query: search.query, mode: search.mode }) }}
+          csvLabel={search ? t('f1ExportResults') : t('f1ExportCsv')} zipLabel={t('f1ExportCsvAttachments')} />
+      </div>}
+      {app.archivedAt && <p className="notice">{t('f1ArchivedApp')}</p>}
+      {aggregateGroups.length > 0 && <div className="sb-records-agg"
+        title={aggregateCount !== undefined ? t('rlAggregateScope', { count: aggregateCount }) : undefined}>
+        {aggregateGroups.map((group) => <span key={group.key}><strong>{group.name}</strong> {group.parts.join('　')}</span>)}
+        {aggregateCount !== undefined && <span className="sb-records-agg-note">{t('rlAggregateScope', { count: aggregateCount })}</span>}
       </div>}
       {app.workflowStates.length > 0 && <div className="inline workflow-status-filter" role="group" aria-label={t('f1WorkflowStatusFilter')}>
         <span>{t('viewWorkflow')}</span>
@@ -672,62 +878,6 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       </div>}
       <WorkflowOverviewPanel base={base} token={token} refresh={overviewRefresh}
         statusFilter={overviewFilter} setStatusFilter={setOverviewFilter} />
-      <div className="heading inline spread">
-        <div><h1>{app.name}</h1>{app.description && <p className="muted">{app.description}</p>}</div>
-        <div className="inline">
-          {app.can.manage && (!narrow || session.profile.isAdmin) && <button onClick={() => setScreen('settings')}>{t('f1Settings')}</button>}
-          <button type="button" onClick={() => setScreen('ai')}>{t('b3bToolsButton')}</button>
-          {app.can.edit && !app.archivedAt && items.length > 0 && <button onClick={() => setBulkEdit(!bulkEdit)}>{t('f1BulkEdit')}</button>}
-          {app.can.edit && !app.archivedAt && items.length > 0 && app.workflowStates.length > 0 &&
-            <button onClick={() => setWorkflowBatch(!workflowBatch)}>{t('f1BulkProcess')}</button>}
-          <button onClick={() => setChartsOpen(!chartsOpen)}>{t('f1TabCharts')}</button>
-          {onFullTextSearch && <button type="button" onClick={onFullTextSearch}>{t('f1SearchWithinApp')}</button>}
-          {session.profile.canManageRecycleBin && app.can.delete && <button onClick={() => setScreen('recycle')}>{t('f1Trash')}</button>}
-          {canCreate && <button className="primary" onClick={() => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); setFeedback(''); }}>{t('f1AddRecord')}</button>}
-        </div>
-      </div>
-      {bulkEdit && app.can.edit && <BulkEdit app={app} directory={selectors.options} path={root} rows={items} session={session} done={() => load()}
-        close={() => setBulkEdit(false)} />}
-      {workflowBatch && app.can.edit && <WorkflowBatch app={app} rows={items} session={session} close={() => setWorkflowBatch(false)} />}
-      {chartsOpen && <ChartsPanel app={app} token={token} viewId={view ?? app.defaultId ?? undefined}
-        timeZone={session.profile.timeZone} timeFormat={session.profile.timeFormat} directory={selectors.options} close={() => setChartsOpen(false)} />}
-      {app.archivedAt && <p className="notice">{t('f1ArchivedApp')}</p>}
-      <div className="toolbar">
-        {app.views.length > 0 && <label>{app.views.some((entry) => entry.list) ? t('viewsTab') : t('f1ViewLabel')}<select aria-label={app.views.some((entry) => entry.list) ? t('viewsTab') : undefined} value={view ?? app.defaultId ?? ''}
-          onChange={(event) => setView(event.target.value || undefined)}>
-          {!app.defaultId && <option value="">{t('viewAllRecords')}</option>}
-          {app.views.map((view) => <option key={view.id} value={view.id}>{view.name}</option>)}
-        </select></label>}
-        {app.categories?.enabled && app.categories.nodes.length > 0 && <label>{t('f1Category')}<select value={category ?? ''}
-          onChange={(event) => setCategory(event.target.value || undefined)}>
-          <option value="">{t('f1AllCategories')}</option>
-          {app.categories.nodes.map((node) => <option key={node.id} value={node.id}>
-            {categoryPath(app.categories, node.id).join(' / ') || node.name}</option>)}
-        </select></label>}
-        {currentSearchField && <form className="search-form" onSubmit={(event) => {
-          event.preventDefault();
-          const form = new FormData(event.currentTarget);
-          setSearch({ field: currentSearchField.fieldId, query: String(form.get('query')), mode: String(form.get('mode')) });
-        }}>
-          <label>{t('f1SearchField')}<select value={currentSearchField.fieldId} onChange={(event) => setSearchField(event.target.value)}>
-            {searchable.map((field) => <option key={field.fieldId} value={field.fieldId}>{field.name}</option>)}</select></label>
-          <label>{t('f1Match')}<select name="mode" key={currentSearchField.fieldId}>
-            <option value="exact">{t('f1ExactMatch')}</option>{currentSearchField.type === 'phone' && <option value="tail">{t('f1PhoneSuffix')}</option>}
-            {currentSearchField.searchMode === 'customer-id' && <option value="prefix">{t('f1PrefixMatch')}</option>}</select></label>
-          <label>{t('f1SearchValue')}<input name="query" type="search" required /></label>
-          <button type="submit">{t('f1Search')}</button>
-        </form>}
-      </div>
-      <div className="inline spread">
-        <p role="status">{busy ? selectedView?.list ? t('entryLoading') : t('f1Loading') : total === undefined ? '' : total + ' ' + t('viewRecordsCount')}</p>
-        {items.length > 0 && <button onClick={() => setScreen('print-list')}>{t('f1PrintList')}</button>}
-        {app.can.export && <CsvExport path={base + '/csv/export'} token={token} onError={setError}
-          filters={{ ...(view && { view }), ...(search && { field: search.field, query: search.query, mode: search.mode }) }}
-          csvLabel={search ? t('f1ExportResults') : t('f1ExportCsv')} zipLabel={t('f1ExportCsvAttachments')} />}
-      </div>
-      {!selectedView?.list && summary.length > 0 && <div className="inline summaries">{summary.map((entry) =>
-        <span key={entry.fieldId}><strong>{app.fields.find(({ fieldId }) => fieldId === entry.fieldId)?.name}</strong> ·
-          {t('sum')} {formatAggregate(entry.sum)} · {t('average')} {formatAggregate(entry.average)}</span>)}</div>}
       {calendar ? <section aria-label={t('legacyViewCalendar')} className="stack">
         <div className="inline spread">
           <button type="button" onClick={() => setCalendarMonth(calendarMonth - 1)}>{t('f1PreviousMonth')}</button>
@@ -748,28 +898,40 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
           </div>)}
         </div>
         {calendarTruncated && <p className="muted">{t('f1CalendarLimit')}</p>}
-      </section> : (items.length > 0 || (selectedView?.list && !!viewTotals?.summaries.length)) ? <RecordList
-        app={app} session={session} view={selectedView} items={items} directory={selectors.options}
-        totals={viewTotals} onOpen={(record) => { setFeedback(''); void open(record.id); }}
-        renderValue={(record, field, value) => inlineEdit?.recordId === record.id && inlineEdit.fieldId === field.fieldId
-              ? <span className="inline"><RuntimeField field={field} value={inlineEdit.value} session={session} app={app}
-                  directory={selectors.options} disabled={false} translate={t} onPending={() => undefined}
-                  onChange={(value) => setInlineEdit({ recordId: record.id, fieldId: field.fieldId, value })} />
-                <button type="button" onClick={() => void saveInlineEdit(record, field)}>{t('f1Save')}</button>
-                <button type="button" onClick={() => setInlineEdit(undefined)}>{t('f1Cancel')}</button></span>
-              : <span onDoubleClick={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? () =>
-                  setInlineEdit({ recordId: record.id, fieldId: field.fieldId, value: record.data[field.fieldId] ?? '' }) : undefined}
-                title={inlineAllowed && field.editable && !inlineExcluded.includes(field.type) ? t('f1DoubleClickToEdit') : undefined}>
-                {value}</span>}
-      /> : !busy && <section className="panel stack">
-          <h2>{selectedView?.list ? t('viewEmpty') : t('f1NoRecordsFound')}</h2>
-          <div className="inline">
-            {search && <button onClick={() => setSearch(undefined)}>{t('f1ClearFilter')}</button>}
-            {canCreate && <button className="primary" onClick={() => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); }}>{t('f1AddRecord')}</button>}
-          </div>
-        </section>}
-      {search && items.length > 0 && <div><button onClick={() => setSearch(undefined)}>{t('f1ClearFilter')}</button></div>}
-      {cursor && <div><button onClick={() => void load(cursor!)} disabled={busy}>{t(selectedView?.list ? 'viewMore' : 'f1LoadMore')}</button></div>}
+      </section> : items.length > 0 ? (
+        narrow && !selectedView?.list ? <RecordSummaryCards
+          app={app} session={session} view={selectedView} items={items} directory={selectors.options}
+          onOpen={(record) => { setFeedback(''); void open(record.id); }} />
+        : !narrow && effectiveMode === 'table' ? <RecordTable
+          app={app} session={session} view={selectedView} items={items} directory={selectors.options}
+          onOpen={(record) => { setFeedback(''); void open(record.id); }}
+          renderValue={inlineRenderValue}
+          selection={app.can.edit && !app.archivedAt ? {
+            selected: selectedIds,
+            onToggle: toggleSelected,
+            onToggleAll: (next) => setSelectedIds(next ? new Set(items.map((item) => item.id)) : new Set()),
+          } : undefined} />
+        : <RecordList
+          app={app} session={session} view={selectedView} items={items} directory={selectors.options}
+          onOpen={(record) => { setFeedback(''); void open(record.id); }}
+          renderValue={inlineRenderValue} />
+      ) : !busy && <EmptyState
+          kind={search || statusFilter || overviewFilter || category ? 'no-results' : 'not-created'}
+          title={search ? t('rlNoMatching', { query: search.query })
+            : (statusFilter || overviewFilter || category) ? t('viewEmpty')
+            : t('rlNoRecords')}
+          action={search ? { label: t('rlClearSearch'), onClick: () => setSearch(undefined) }
+            : (statusFilter || overviewFilter || category) ? { label: t('f1ClearFilter'), onClick: () => { setStatusFilter(undefined); setOverviewFilter(undefined); setCategory(undefined); } }
+            : canCreate ? { label: t('f1AddRecord'), onClick: () => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); } }
+            : undefined} />}
+      {!calendar && items.length > 0 && <div className="sb-records-pager">
+        <span className="sb-records-pager-range">{total !== undefined
+          ? t('rlPagerRange', { from: 1, to: items.length, total })
+          : items.length + ' ' + t('viewRecordsCount')}</span>
+        {search && <Button variant="text" onClick={() => setSearch(undefined)}>{t('rlClearSearch')}</Button>}
+        {cursor && <span className="sb-records-pager-next"><Button variant="secondary" disabled={busy}
+          onClick={() => void load(cursor)}>{t('rlNext')}<IconChevronRight size={14} /></Button></span>}
+      </div>}
     </>}
     </div>
   </div>;

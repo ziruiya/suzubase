@@ -1,0 +1,48 @@
+✖ R5B-04 unlink hides instantly; content replacement swaps the searchable version (3188.164587ms)
+✖ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (5835.605429ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9467.538221
+
+✖ failing tests:
+
+test at packages/db/test/r5b-attachments.test.cjs:285:1
+✖ R5B-04 unlink hides instantly; content replacement swaps the searchable version (3188.164587ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  '0' !== '1'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b4/packages/db/test/r5b-attachments.test.cjs:331:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '0',
+    expected: '1',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/r5b-attachments.test.cjs:471:1
+✖ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (5835.605429ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b4/packages/db/test/r5b-attachments.test.cjs:534:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

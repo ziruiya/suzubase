@@ -78,7 +78,8 @@ test('J1 browser: designer variant drives the tablet record form (C6)', { timeou
     adminPage.setDefaultTimeout(15000);
     await loginUi(adminPage, admin);
     await openApp(adminPage);
-    await adminPage.getByRole('button', { name: '設定', exact: true }).click();
+    await adminPage.getByRole('button', { name: 'その他', exact: true }).click();
+    await adminPage.getByRole('menuitem', { name: '設定', exact: true }).click();
     await adminPage.locator('.form-canvas').waitFor();
     await adminPage.getByRole('button', { name: '場面別フォーム' }).click();
     await adminPage.getByText('この機能はテナントで有効化されていません').waitFor();
@@ -93,7 +94,8 @@ test('J1 browser: designer variant drives the tablet record form (C6)', { timeou
     adminPage2.setDefaultTimeout(15000);
     await loginUi(adminPage2, admin);
     await openApp(adminPage2);
-    await adminPage2.getByRole('button', { name: '設定', exact: true }).click();
+    await adminPage2.getByRole('button', { name: 'その他', exact: true }).click();
+    await adminPage2.getByRole('menuitem', { name: '設定', exact: true }).click();
     await adminPage2.locator('.form-canvas').waitFor();
     await adminPage2.getByRole('button', { name: '場面別フォーム' }).click();
     const panel = adminPage2.locator('.variant-panel');

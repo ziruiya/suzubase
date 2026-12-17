@@ -97,7 +97,8 @@ test('DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-t
     await page.getByLabel('パスワード', { exact: true }).fill(owner.password);
     await button('ログイン').click();
     await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
-    await button('設定').click();
+    await button('その他').click();
+  await page.getByRole('menuitem', { name: '設定', exact: true }).click();
 
     const designer = page.locator('.form-designer');
     const panel = designer.locator('.component-panel');
@@ -357,7 +358,8 @@ test('DS-2 verifies dual-path (click and drag) adding for all 31 components incl
     await page.getByLabel('パスワード', { exact: true }).fill(owner.password);
     await button('ログイン').click();
     await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
-    await button('設定').click();
+    await button('その他').click();
+  await page.getByRole('menuitem', { name: '設定', exact: true }).click();
 
     const designer = page.locator('.form-designer');
     const panel = designer.locator('.component-panel');

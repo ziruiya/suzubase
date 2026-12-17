@@ -1,0 +1,47 @@
+✖ SG-A-19 (CODE-05) CLI: non-root execution is refused in-process (70.378685ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 661.192779
+
+✖ failing tests:
+
+test at packages/db/test/r7-ip-policy.test.cjs:693:1
+✖ SG-A-19 (CODE-05) CLI: non-root execution is refused in-process (70.378685ms)
+  AssertionError [ERR_ASSERTION]: stdout= stderr=node:internal/modules/cjs/loader:1580
+    throw err;
+    ^
+  
+  Error: Cannot find module '/root/dev/suzubase-b4/tools/ops/disable-ip-policy.mjs'
+      at Module._resolveFilename (node:internal/modules/cjs/loader:1576:15)
+      at wrapResolveFilename (node:internal/modules/cjs/loader:1118:27)
+      at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1142:10)
+      at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1169:12)
+      at Module._load (node:internal/modules/cjs/loader:1343:5)
+      at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+      at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+      at node:internal/main/run_main_module:33:47 {
+    code: 'MODULE_NOT_FOUND',
+    requireStack: []
+  }
+  
+  Node.js v24.24.0
+  
+  
+  1 !== 2
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b4/packages/db/test/r7-ip-policy.test.cjs:714:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

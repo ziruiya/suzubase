@@ -60,11 +60,11 @@ test('B2F browser: diagram, hidden button, required comment, status chips, desig
     await page.getByLabel('パスワード', { exact: true }).fill(owner.password);
     await button('ログイン').click();
     await page.locator('.app-card').filter({ hasText: code }).click();
-    await button('レコード 1').waitFor();
+    await page.locator('.sb-rtable tbody tr').first().waitFor();
     assert.equal(await page.locator('.workflow-overview').count(), 0);
 
     // --- Record detail: diagram + hidden button + required comment ---
-    await button('レコード 1').click();
+    await page.locator('.sb-rtable tbody tr').first().locator('td').nth(1).click();
     await page.getByRole('heading', { name: 'レコード 1', exact: true }).waitFor();
     const diagram = page.locator('svg[data-testid="workflow-diagram"]');
     await diagram.waitFor();
@@ -84,20 +84,20 @@ test('B2F browser: diagram, hidden button, required comment, status chips, desig
 
     // --- List status chips: filter by workflow state, toggle off ---
     await page.locator('.sb-breadcrumb').getByRole('button', { name: 'Orders', exact: true }).click();
-    await button('レコード 1').waitFor();
+    await page.locator('.sb-rtable tbody tr').first().waitFor();
     const chips = page.locator('.workflow-status-filter');
     await chips.getByRole('button', { name: 'Review', exact: true }).click();
-    await button('レコード 2').waitFor({ state: 'detached' });
-    assert.equal(await button('レコード 2').count(), 0);
+    await page.locator('.sb-rtable tbody tr').filter({ hasText: 'Included' }).waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.sb-rtable tbody tr').filter({ hasText: 'Included' }).count(), 0);
     await chips.getByRole('button', { name: 'Review', exact: true }).click();
-    await button('レコード 2').waitFor();
+    await page.locator('.sb-rtable tbody tr').filter({ hasText: 'Included' }).waitFor();
 
     // X-W10: re-enter the list after enabling the overview, then intersect
     // the selected view with the clicked state.
     await expectRequest(200, '/tenant/feature-gates/xw10-workflow-diagram-states', {
       token, method: 'PUT', body: { state: 'available' },
     });
-    await button('レコード 1').click();
+    await page.locator('.sb-rtable tbody tr').first().locator('td').nth(1).click();
     await diagram.locator('[data-current="true"]').waitFor();
     await page.locator('.sb-breadcrumb').getByRole('button', { name: 'Orders', exact: true }).click();
     const overview = page.locator('.workflow-overview');
@@ -105,9 +105,9 @@ test('B2F browser: diagram, hidden button, required comment, status chips, desig
     assert.equal(await overview.locator('.workflow-legend li').count(), 6);
     assert.equal(await overview.locator('[data-state-id="' + done.id + '"]').getAttribute('data-count'), '0');
 
-    const viewPicker = page.locator('.toolbar select').filter({ has: page.getByRole('option', { name: filteredView.name }) });
-    const included = button('レコード 2');
-    await viewPicker.selectOption(filteredView.id);
+    const viewTab = page.getByRole('tab', { name: filteredView.name, exact: true });
+    const included = page.locator('.sb-rtable tbody tr').filter({ hasText: 'Included' });
+    await viewTab.click();
     await included.waitFor();
     const reviewNode = overview.getByRole('button', { name: /^Review/ });
     const filtered = page.waitForResponse((response) => {
@@ -119,7 +119,7 @@ test('B2F browser: diagram, hidden button, required comment, status chips, desig
     await filtered;
     await included.waitFor({ state: 'detached' });
     assert.equal(await reviewNode.getAttribute('aria-pressed'), 'true');
-    assert.equal(await viewPicker.inputValue(), filteredView.id);
+    assert.equal(await viewTab.getAttribute('aria-selected'), 'true');
     await reviewNode.press('Space');
     await included.waitFor();
     await reviewNode.tap();
@@ -128,7 +128,8 @@ test('B2F browser: diagram, hidden button, required comment, status chips, desig
     await included.waitFor();
 
     // --- Designer settings: the same diagram renders as draft preview ---
-    await button('設定').click();
+    await button('その他').click();
+  await page.getByRole('menuitem', { name: '設定', exact: true }).click();
     await button('ワークフロー').click();
     await button('公開中のバージョンを表示 1').click();
     await button('新しい下書きとして使う').click();

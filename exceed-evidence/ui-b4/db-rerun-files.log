@@ -1,0 +1,68 @@
+node:internal/test_runner/harness:117
+      throw err;
+      ^
+
+Error: listen EADDRINUSE: address already in use 127.0.0.1:18777
+    at Server.setupListenHandle [as _listen2] (node:net:2390:16)
+    at listenInCluster (node:net:2504:12)
+    at node:net:2733:7
+    at process.processTicksAndRejections (node:internal/process/task_queues:90:21)
+Emitted 'error' event on Server instance at:
+    at emitErrorNT (node:net:2483:8)
+    at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {
+  code: 'EADDRINUSE',
+  errno: -98,
+  syscall: 'listen',
+  address: '127.0.0.1',
+  port: 18777
+}
+
+Node.js v24.24.0
+✖ packages/db/test/j2-public-forms.test.cjs (162.899788ms)
+✔ J5-1 gate three states; every endpoint is tenant-admin only (2550.835692ms)
+✔ J5-2 connection CRUD, OAuth happy path, credentials never leave the API (2455.266819ms)
+✔ J5-3 consent-missing is its own category; refresh expiry is detected and visible (1534.057041ms)
+✔ J5-4 target enumeration stays inside the authorized account and tenant (2356.704909ms)
+✔ J5-5 scenario execution: Teams post + Outlook event + Outlook mail; usage cap stops the next step (1918.404492ms)
+✔ J5-6 six directed failure categories land as run errors plus notifications (9482.086553ms)
+✔ J5-7 preflight blocks unknown and mismatched connections; config validation is strict (1532.819685ms)
+✔ J5-8 referenced connections cannot be deleted until the reference is released (J5W1-P2-1) (1600.656738ms)
+node:internal/test_runner/harness:117
+      throw err;
+      ^
+
+Error: listen EADDRINUSE: address already in use 127.0.0.1:18777
+    at Server.setupListenHandle [as _listen2] (node:net:2390:16)
+    at listenInCluster (node:net:2504:12)
+    at node:net:2733:7
+    at process.processTicksAndRejections (node:internal/process/task_queues:90:21)
+Emitted 'error' event on Server instance at:
+    at emitErrorNT (node:net:2483:8)
+    at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {
+  code: 'EADDRINUSE',
+  errno: -98,
+  syscall: 'listen',
+  address: '127.0.0.1',
+  port: 18777
+}
+
+Node.js v24.24.0
+✖ packages/db/test/sample-guest.test.cjs (93.095452ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 8
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 23858.641147
+
+✖ failing tests:
+
+test at packages/db/test/j2-public-forms.test.cjs:1:1
+✖ packages/db/test/j2-public-forms.test.cjs (162.899788ms)
+  'test failed'
+
+test at packages/db/test/sample-guest.test.cjs:1:1
+✖ packages/db/test/sample-guest.test.cjs (93.095452ms)
+  'test failed'
