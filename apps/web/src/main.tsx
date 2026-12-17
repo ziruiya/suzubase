@@ -17,7 +17,7 @@ import { MailPage, RecordMailPanel, type MailTarget } from './mail';
 import { AttachmentThumbs } from './thumbs';
 import { sampleInfo, type SampleInfo } from './turnstile';
 import { PublicFormPage } from './public-forms';
-import { SampleWatermark } from './watermark';
+import { SampleBanner } from './demo-banner';
 import { AppShell, recordRecentApp, type ShellSurface } from './app-shell';
 import { Landing, LoginHelp } from './landing';
 import { AppIcon, Button, EmptyState, FilterChip, IconButton, MenuList, Select, Skeleton, StatusChip, Tabs, TextInput } from './design-system/components';
@@ -1256,13 +1256,12 @@ function Root() {
     setPeopleTarget(undefined); setMailTarget(undefined);
   };
   return session ? <>
-    {session.profile.sampleGuest && <SampleWatermark />}
     <AppShell session={session} surface={surface} recordTrail={recordTrail}
       onBackToList={() => recordsBackRef.current?.()}
       unreadCount={Number.parseInt(unread.count, 10) || 0}
       peopleUsable={peopleUsable} mailUsable={mailUsable}
       currentSpaceId={spaceId} currentAppId={current?.appId}
-      banner={session.profile.sampleGuest ? <div className="sample-banner" role="note">{t('f1SampleBanner')}</div> : undefined}
+      banner={session.profile.sampleGuest ? <SampleBanner /> : undefined}
       onHome={goHome}
       onOpenNotifications={() => { closeOverlays(); setNotificationOpen(true); }}
       onOpenPeople={() => { closeOverlays(); setPeopleOpen(true); setPeopleTarget(undefined); }}
