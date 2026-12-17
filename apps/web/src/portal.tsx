@@ -1,13 +1,14 @@
 import { DesignerEntry } from './designer-entry';
 import { useLanguage, type MessageKey } from './i18n';
 import type { AggregateResult, ChartDefinition } from '@suzubase/shared-types';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { formatMemberTimestamp, api, appPath, json, memberHourCycle, message, type AppSummary, type Field, type Session } from './api';
 import { ChartRenderer, type CrosstabBundle } from './charts';
 import { displayValue } from './forms';
 import { localizeNoticeText } from './notification-center';
 import { RichTextEditor, RichTextValue } from './rich-text';
 import type { SpaceSummary } from './spaces';
+import { AppIcon, Button, EmptyState } from './design-system/components';
 
 export interface PortalWidgetInstance {
   instanceId: string;
@@ -370,6 +371,7 @@ interface AppGridItem extends AppSummary {
   groupId: string | null;
   groupName: string | null;
   isFavorite: boolean;
+  spaceId: string | null;
 }
 interface AppFavorites {
   values: Record<string, boolean>;
@@ -460,17 +462,7 @@ function WidgetBlock({ session, portalId, widget, navigate, openSpace, onOpenNot
 }) {
   const { t } = useLanguage();
   const { token } = session;
-  const [outcome, setOutcome] = useState<WidgetOutcome>();
-  const [generation, setGeneration] = useState(0);
-  useEffect(() => {
-    let live = true;
-    setOutcome(undefined);
-    void api<WidgetOutcome>('/portals/' + portalId + '/widgets/' + widget.instanceId + '/data', token,
-      json('POST', { source: 'published' }))
-      .then((result) => { if (live) setOutcome(result); })
-      .catch(() => { if (live) setOutcome({ state: 'error' }); });
-    return () => { live = false; };
-  }, [portalId, widget.instanceId, generation]);
+  const { outcome, reload } = useWidgetData(portalId, widget.instanceId, token);
   const label = WIDGET_LABELS[widget.typeId];
   const title = typeof widget.config.title === 'string' && widget.config.title
     ? widget.config.title : label && widget.typeId !== 'rich-text' ? t(label) : '';
@@ -478,18 +470,378 @@ function WidgetBlock({ session, portalId, widget, navigate, openSpace, onOpenNot
     style={{ gridColumn: `${widget.layout.x + 1} / span ${widget.layout.w}`, gridRow: `${widget.layout.y + 1} / span ${widget.layout.h}` }}>
     {title && <h2>{title}</h2>}
     {!outcome ? <p className="muted">{t('f1Loading')}</p>
-      : outcome.state === 'timeout' ? <p className="muted">{t('f1WidgetTimeout')} <button type="button" onClick={() => setGeneration((value) => value + 1)}>{t('f1Retry')}</button></p>
-      : outcome.state === 'busy' ? <p className="muted">{t('f1WidgetBusy')} <button type="button" onClick={() => setGeneration((value) => value + 1)}>{t('f1Retry')}</button></p>
-      : outcome.state === 'error' ? <p className="muted">{t('f1WidgetFailed')} <button type="button" onClick={() => setGeneration((value) => value + 1)}>{t('f1Retry')}</button></p>
+      : outcome.state === 'timeout' ? <p className="muted">{t('f1WidgetTimeout')} <button type="button" onClick={reload}>{t('f1Retry')}</button></p>
+      : outcome.state === 'busy' ? <p className="muted">{t('f1WidgetBusy')} <button type="button" onClick={reload}>{t('f1Retry')}</button></p>
+      : outcome.state === 'error' ? <p className="muted">{t('f1WidgetFailed')} <button type="button" onClick={reload}>{t('f1Retry')}</button></p>
       : outcome.state !== 'ok' ? <p className="muted">{t('f1WidgetUnavailable')}</p>
       : widget.typeId === 'app-grid' ? <AppGridView session={session} widget={widget} data={outcome.data} navigate={navigate} favorites={favorites} />
       : widget.typeId === 'record-list' ? <RecordListView session={session} data={outcome.data}
           openRecord={(recordId) => navigate(String(widget.config.appId), recordId)} />
       : <WidgetDataView session={session} typeId={widget.typeId} data={outcome.data} navigate={navigate}
           openSpace={openSpace} onOpenNotifications={onOpenNotifications}
-          reload={() => setGeneration((value) => value + 1)} />}
+          reload={reload} />}
   </section>;
 }
+
+function useWidgetData(portalId: string, instanceId: string, token: string) {
+  const [outcome, setOutcome] = useState<WidgetOutcome>();
+  const [generation, setGeneration] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setOutcome(undefined);
+    void api<WidgetOutcome>('/portals/' + portalId + '/widgets/' + instanceId + '/data', token,
+      json('POST', { source: 'published' }))
+      .then((result) => { if (live) setOutcome(result); })
+      .catch(() => { if (live) setOutcome({ state: 'error' }); });
+    return () => { live = false; };
+  }, [portalId, instanceId, generation]);
+  return { outcome, reload: () => setGeneration((value) => value + 1) };
+}
+
+function WidgetStateLine({ outcome, reload }: { outcome: WidgetOutcome | undefined; reload: () => void }) {
+  const { t } = useLanguage();
+  if (!outcome) return <p className="muted">{t('f1Loading')}</p>;
+  if (outcome.state === 'timeout') return <p className="muted">{t('f1WidgetTimeout')} <button type="button" onClick={reload}>{t('f1Retry')}</button></p>;
+  if (outcome.state === 'busy') return <p className="muted">{t('f1WidgetBusy')} <button type="button" onClick={reload}>{t('f1Retry')}</button></p>;
+  if (outcome.state === 'error') return <p className="muted">{t('f1WidgetFailed')} <button type="button" onClick={reload}>{t('f1Retry')}</button></p>;
+  return <p className="muted">{t('f1WidgetUnavailable')}</p>;
+}
+
+/* ================= B6: default portal home (R3 §2.2, Contract C C-P03) ====
+   The API seeds every tenant's home portal with one fixed document
+   (HOME_PORTAL_PAGES in apps/api/src/portal-widgets.ts, mirroring
+   migration 0059). A published home layout that still equals that seed is
+   "not customized" (D-05) and renders as the new default composition:
+   tour card, app rows (recent first), space cards, then one-line aux
+   strips for announcements / tasks / notifications that expand only when
+   they have content. Any deviation from the seed is a customized portal
+   and keeps the widget-grid rendering, untouched. */
+
+const DEFAULT_HOME_WIDGETS: {
+  instanceId: string; typeId: string;
+  config: Record<string, unknown>;
+  layout: { x: number; y: number; w: number; h: number };
+}[] = [
+  { instanceId: 'home-announcements', typeId: 'announcements', config: { limit: 10 }, layout: { x: 0, y: 0, w: 12, h: 4 } },
+  { instanceId: 'home-process-inbox', typeId: 'process-inbox', config: { limit: 20 }, layout: { x: 0, y: 4, w: 6, h: 5 } },
+  { instanceId: 'home-notifications', typeId: 'notifications', config: { limit: 10 }, layout: { x: 6, y: 4, w: 6, h: 5 } },
+  { instanceId: 'home-space-list', typeId: 'space-list', config: {}, layout: { x: 0, y: 9, w: 12, h: 4 } },
+  { instanceId: 'home-app-grid', typeId: 'app-grid', config: { showCreate: true }, layout: { x: 0, y: 13, w: 12, h: 6 } },
+];
+
+function flatConfigEquals(a: Record<string, unknown>, b: Record<string, unknown>) {
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  return aKeys.length === bKeys.length && aKeys.every((key) => a[key] === b[key]);
+}
+
+function isDefaultHomeLayout(model: PortalViewModel) {
+  if (model.portal.kind !== 'home' || model.pages.length !== 1) return false;
+  const page = model.pages[0];
+  if (!page || page.id !== 'home' || page.widgets.length !== DEFAULT_HOME_WIDGETS.length) return false;
+  return DEFAULT_HOME_WIDGETS.every((seed) => {
+    const widget = page.widgets.find((item) => item.instanceId === seed.instanceId);
+    return Boolean(widget) && widget!.typeId === seed.typeId
+      && flatConfigEquals(widget!.config, seed.config)
+      && widget!.layout.x === seed.layout.x && widget!.layout.y === seed.layout.y
+      && widget!.layout.w === seed.layout.w && widget!.layout.h === seed.layout.h;
+  });
+}
+
+const portalTourKey = (tenantId: string, userId: string) => `suzubase.portalTour.${tenantId}.${userId}`;
+
+function PortalTourCard({ session }: { session: Session }) {
+  const { t } = useLanguage();
+  const { profile } = session;
+  const [dismissed, setDismissed] = useState(() => {
+    try { return localStorage.getItem(portalTourKey(profile.tenantId, profile.userId)) === 'done'; }
+    catch { return false; }
+  });
+  /* The demo-side tour is B7's batch (R3 §2.9 reuses this component);
+     guests do not see the card in B6. */
+  if (dismissed || profile.guest || profile.sampleGuest) return null;
+  return <div className="sb-guide">
+    <span className="sb-guide-title">{t('phTourTitle')}</span>
+    <span className="sb-guide-steps">{t('phTourSteps')}</span>
+    <Button variant="text" className="sb-guide-skip" onClick={() => {
+      try { localStorage.setItem(portalTourKey(profile.tenantId, profile.userId), 'done'); } catch { /* Storage may be unavailable. */ }
+      setDismissed(true);
+    }}>{t('phTourSkip')}</Button>
+  </div>;
+}
+
+function readRecentAppIds(session: Session): string[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(
+      `suzubase.recentApps.${session.profile.tenantId}.${session.profile.userId}`) ?? '[]');
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+  } catch { return []; }
+}
+
+function PortalAppsSection({ session, widget, data, navigate, favorites, spaceNames }: {
+  session: Session; widget: PortalWidgetInstance; data: unknown; navigate: Navigate;
+  favorites: AppFavorites; spaceNames: Map<string, string>;
+}) {
+  const { token, profile } = session;
+  const { t } = useLanguage();
+  const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [error, setError] = useState('');
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [selectedGroup, setSelectedGroup] = useState('');
+  const [counts, setCounts] = useState<Map<string, string>>();
+  const apps = (data as AppGridItem[]).map((app) => ({
+    ...app, isFavorite: favorites.values[app.id] ?? app.isFavorite,
+  }));
+  const groups = new Map<string, string>();
+  for (const app of apps) {
+    if (app.groupId && app.groupName) groups.set(app.groupId, app.groupName);
+  }
+  const groupId = groups.has(selectedGroup) ? selectedGroup : '';
+  const visible = apps.filter((app) =>
+    (!favoritesOnly || app.isFavorite) && (!groupId || app.groupId === groupId));
+  const recentIds = useMemo(() => readRecentAppIds(session), [session]);
+  const ordered = [...visible].sort((a, b) => {
+    const ai = recentIds.indexOf(a.id);
+    const bi = recentIds.indexOf(b.id);
+    if (ai === -1 && bi === -1) return 0;
+    if (ai === -1) return 1;
+    if (bi === -1) return -1;
+    return ai - bi;
+  });
+  /* Record counts come from the existing per-app aggregates endpoint
+     (the same source the record list falls back to). A failed fetch just
+     leaves the count off that row; nothing is estimated. */
+  const appIds = apps.map((app) => app.id).join(',');
+  useEffect(() => {
+    let live = true;
+    const ids = appIds ? appIds.split(',') : [];
+    if (!ids.length) { setCounts(new Map()); return; }
+    void Promise.allSettled(ids.map(async (appId) => {
+      const result = await api<{ count: string }>(appPath(appId) + '/records/aggregates', token);
+      return [appId, result.count] as const;
+    })).then((settled) => {
+      if (!live) return;
+      const next = new Map<string, string>();
+      for (const entry of settled) {
+        if (entry.status === 'fulfilled') next.set(entry.value[0], entry.value[1]);
+      }
+      setCounts(next);
+    });
+    return () => { live = false; };
+  }, [appIds, token]);
+  const canFavorite = !profile.guest && !profile.sampleGuest;
+  const canCreate = profile.isAdmin || profile.canCreateApps || profile.allowAppCreation;
+  if (creating && canCreate) return <section aria-label={t('f1Applications')}>
+    <DesignerEntry token={token} onCancel={() => setCreating(false)}
+      onCreate={(appId) => navigate(appId, undefined, 'Form')} /></section>;
+  return <section aria-label={t('f1Applications')}>
+    <div className="sb-portal-sec-head"><h2>{t('phApps')}</h2>
+      <span className="sb-portal-sec-note">{t('shRecentApps')}</span></div>
+    <div className="toolbar">
+      {canFavorite && <label className="option"><input type="checkbox" checked={favoritesOnly}
+        onChange={(event) => setFavoritesOnly(event.target.checked)} /> {t('f1FavoritesOnly')}</label>}
+      {!widget.config.groupId && groups.size > 0 && <label>{t('f1ApplicationGroup')} <select value={groupId}
+        onChange={(event) => setSelectedGroup(event.target.value)}>
+        <option value="">{t('f1AllGroups')}</option>
+        {[...groups].sort(([, a], [, b]) => a.localeCompare(b)).map(([id, name]) =>
+          <option key={id} value={id}>{name}</option>)}
+      </select></label>}
+      {widget.config.showCreate !== false && canCreate && <>
+        <button className="primary" onClick={() => setCreating(true)}>{t('entryCreate')}</button>
+        <button type="button" aria-expanded={importing} onClick={() => setImporting(!importing)}>{t('entryImport')}</button>
+      </>}
+    </div>
+    {error && <p className="error" role="alert">{error}</p>}
+    {importing && canCreate && <CreateFromFile token={token} navigate={navigate} />}
+    {apps.length === 0
+      ? <EmptyState kind="not-created" title={t('phNoAppsTitle')} description={t('phNoAppsHelp')}
+          action={canCreate && widget.config.showCreate !== false
+            ? { label: t('entryCreate'), onClick: () => setCreating(true) } : undefined} />
+      : ordered.length === 0
+        ? <p className="muted">{favoritesOnly ? t('f1NoFavoriteApps') : t('f1NoAvailableApps')}</p>
+        : <div className="sb-applist">{ordered.map((app) => {
+          const spaceName = app.spaceId ? spaceNames.get(app.spaceId) : undefined;
+          const count = counts?.get(app.id);
+          return <div className="sb-approw-wrap" key={app.id}>
+            <button type="button" className="sb-approw" onClick={() => navigate(app.id)}>
+              <AppIcon tone="neutral" size={36}>{app.name.slice(0, 1)}</AppIcon>
+              <span className="sb-approw-main">
+                <span className="sb-approw-name">{app.name}</span>
+                {spaceName && <span className="sb-approw-space">{spaceName}</span>}
+                {app.archivedAt && <span className="sb-approw-space">{t('f1Archived')}</span>}
+              </span>
+              <span className="sb-approw-meta">
+                {count !== undefined && <span className="sb-approw-count">{t('phRecordCount', { count })}</span>}
+              </span>
+            </button>
+            {canFavorite && <button type="button" className="app-favorite sb-approw-fav"
+              aria-label={t('f1cFavoriteApp', { name: app.name })} aria-pressed={app.isFavorite} disabled={favorites.pending[app.id]}
+              onClick={() => {
+                setError('');
+                void favorites.set(app.id, !app.isFavorite).catch((error) => setError(message(error)));
+              }}>{app.isFavorite ? '★' : '☆'}</button>}
+          </div>;
+        })}</div>}
+  </section>;
+}
+
+function PortalSpacesSection({ session, data, openSpace, reload }: {
+  session: Session; data: unknown; openSpace: (id: string) => void; reload: () => void;
+}) {
+  const { t } = useLanguage();
+  const { token, profile } = session;
+  /* Same rule as SpaceListView (B3): space creation is server-denied for
+     guests and the sample guest (2.2.1 rules); the entry is not presented
+     to them at all. */
+  const canCreateSpace = !profile.guest && !profile.sampleGuest;
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState('');
+  const spaces = data as SpaceSummary[];
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    try {
+      const created = await api<SpaceSummary>('/spaces', token, json('POST', {
+        name: formData.get('name'), visibility: formData.get('visibility'),
+      }));
+      setCreating(false);
+      reload();
+      openSpace(created.id);
+    } catch (error) { setError(message(error)); }
+  }
+  const categories = new Map<string, SpaceSummary[]>();
+  for (const space of spaces) {
+    const key = space.category?.trim() ? space.category.trim() : '';
+    const list = categories.get(key) ?? [];
+    list.push(space);
+    categories.set(key, list);
+  }
+  const ordered = [...categories.entries()].sort(([a], [b]) =>
+    (a === '' ? 1 : 0) - (b === '' ? 1 : 0) || a.localeCompare(b));
+  const renderCards = (list: SpaceSummary[]) => <div className="sb-spacecards">{list.map((space) => (
+    <button type="button" className="sb-spacecard" key={space.id} onClick={() => openSpace(space.id)}>
+      <span className="sb-spacecard-name">{space.name}</span>
+      <span className="sb-spacecard-meta">
+        {space.visibility === 'members-only' && <>{t('f1MembersOnly')} · </>}
+        {t('phSpaceCounts', { apps: space.appCount, members: space.memberSubjects })}
+      </span>
+    </button>))}</div>;
+  return <section aria-label={t('f1Spaces')}>
+    <div className="sb-portal-sec-head"><h2>{t('f1Spaces')}</h2>
+      {canCreateSpace && <span className="sb-portal-sec-action">
+        <button type="button" className="primary" onClick={() => setCreating(!creating)}>
+          {creating ? t('f1Cancel') : t('f1NewSpace')}</button></span>}
+    </div>
+    {error && <p className="error" role="alert">{error}</p>}
+    {creating && canCreateSpace && <form className="panel stack" onSubmit={(event) => void create(event)}>
+      <label>{t('f1Name')}<input name="name" required maxLength={120} /></label>
+      <label>{t('f1Visibility')}<select name="visibility" defaultValue="public">
+        <option value="public">{t('f1PublicSpace')}</option>
+        <option value="members-only">{t('f1PrivateSpace')}</option>
+      </select></label>
+      <button className="primary">{t('f1CreateSpace')}</button>
+    </form>}
+    {!spaces.length
+      ? <EmptyState kind="not-created" title={t('phNoSpacesTitle')} description={t('phNoSpacesHelp')}
+          action={canCreateSpace ? { label: t('f1NewSpace'), onClick: () => setCreating(true) } : undefined} />
+      : ordered.length <= 1 ? renderCards(spaces)
+        : ordered.map(([category, list]) => <div className="stack" key={category || '__none'}>
+          <h3>{category || t('b3cUncategorized')}</h3>
+          {renderCards(list)}
+        </div>)}
+  </section>;
+}
+
+function PortalAuxSection({ session, portalId, navigate, onOpenNotifications }: {
+  session: Session; portalId: string; navigate: Navigate;
+  onOpenNotifications?: () => void;
+}) {
+  const { t } = useLanguage();
+  const { token, profile } = session;
+  const announcements = useWidgetData(portalId, 'home-announcements', token);
+  const inbox = useWidgetData(portalId, 'home-process-inbox', token);
+  const notifications = useWidgetData(portalId, 'home-notifications', token);
+  const stateSummary = (outcome: WidgetOutcome | undefined, reload: () => void): ReactNode => {
+    if (!outcome) return t('f1Loading');
+    if (outcome.state === 'timeout') return <>{t('f1WidgetTimeout')} <button type="button" onClick={reload}>{t('f1Retry')}</button></>;
+    if (outcome.state === 'busy') return <>{t('f1WidgetBusy')} <button type="button" onClick={reload}>{t('f1Retry')}</button></>;
+    if (outcome.state === 'error') return <>{t('f1WidgetFailed')} <button type="button" onClick={reload}>{t('f1Retry')}</button></>;
+    return t('f1WidgetUnavailable');
+  };
+  const announcementItems = announcements.outcome?.state === 'ok'
+    ? announcements.outcome.data as AnnouncementItem[] : undefined;
+  const inboxData = inbox.outcome?.state === 'ok'
+    ? inbox.outcome.data as { pending: InboxItem[]; processed: InboxItem[] } : undefined;
+  const noticeData = notifications.outcome?.state === 'ok'
+    ? notifications.outcome.data as { items: NoticeItem[]; unread: number } : undefined;
+  return <section aria-label={t('phAuxHeading')}>
+    <div className="sb-portal-sec-head"><h2>{t('phAuxHeading')}</h2></div>
+    <div className="sb-auxblock">
+      <div className="sb-auxline"><span className="sb-auxlabel">{t('f1Announcements')}</span>
+        <span>{announcementItems
+          ? announcementItems.length ? announcementItems[0]!.title : t('phAnnouncementsEmpty')
+          : stateSummary(announcements.outcome, announcements.reload)}</span></div>
+      {announcementItems && (announcementItems.length > 0 || profile.isAdmin)
+        && <div className="sb-auxbody"><AnnouncementsView session={session} data={announcementItems} reload={announcements.reload} /></div>}
+    </div>
+    <div className="sb-auxblock">
+      <div className="sb-auxline"><span className="sb-auxlabel">{t('f1WorkInbox')}</span>
+        <span>{inboxData
+          ? inboxData.pending.length ? t('phTasksPending', { count: inboxData.pending.length }) : t('phTasksEmpty')
+          : stateSummary(inbox.outcome, inbox.reload)}</span></div>
+      {inboxData && (inboxData.pending.length > 0 || inboxData.processed.length > 0)
+        && <div className="sb-auxbody"><ProcessInboxView data={inboxData} navigate={navigate} /></div>}
+    </div>
+    <div className="sb-auxblock">
+      <div className="sb-auxline"><span className="sb-auxlabel">{t('f1Notifications')}</span>
+        <span>{noticeData
+          ? noticeData.unread > 0 ? t('phNotificationsUnread', { count: noticeData.unread })
+            : noticeData.items.length ? localizeNoticeText(noticeData.items[0]!, t).title : t('phNotificationsEmpty')
+          : stateSummary(notifications.outcome, notifications.reload)}</span></div>
+      {noticeData && (noticeData.items.length > 0 || noticeData.unread > 0)
+        && <div className="sb-auxbody"><NotificationsView session={session} data={noticeData} onOpen={onOpenNotifications} /></div>}
+    </div>
+  </section>;
+}
+
+function DefaultPortalHome({ session, model, page, navigate, openSpace, onOpenNotifications, favorites }: {
+  session: Session; model: PortalViewModel; page: PortalPageDoc; navigate: Navigate;
+  openSpace: (id: string) => void; onOpenNotifications?: () => void; favorites: AppFavorites;
+}) {
+  const { t } = useLanguage();
+  const { token } = session;
+  const appsWidget = page.widgets.find((item) => item.instanceId === 'home-app-grid')!;
+  const appsData = useWidgetData(model.portal.id, appsWidget.instanceId, token);
+  const spacesData = useWidgetData(model.portal.id, 'home-space-list', token);
+  const spaceNames = useMemo(() => {
+    const names = new Map<string, string>();
+    if (spacesData.outcome?.state === 'ok') {
+      for (const space of spacesData.outcome.data as SpaceSummary[]) names.set(space.id, space.name);
+    }
+    return names;
+  }, [spacesData.outcome]);
+  return <div className="sb-portal-home">
+    <PortalTourCard session={session} />
+    {appsData.outcome?.state === 'ok'
+      ? <PortalAppsSection session={session} widget={appsWidget} data={appsData.outcome.data}
+          navigate={navigate} favorites={favorites} spaceNames={spaceNames} />
+      : <section aria-label={t('f1Applications')}>
+          <div className="sb-portal-sec-head"><h2>{t('phApps')}</h2></div>
+          <WidgetStateLine outcome={appsData.outcome} reload={appsData.reload} />
+        </section>}
+    {spacesData.outcome?.state === 'ok'
+      ? <PortalSpacesSection session={session} data={spacesData.outcome.data}
+          openSpace={openSpace} reload={spacesData.reload} />
+      : <section aria-label={t('f1Spaces')}>
+          <div className="sb-portal-sec-head"><h2>{t('f1Spaces')}</h2></div>
+          <WidgetStateLine outcome={spacesData.outcome} reload={spacesData.reload} />
+        </section>}
+    <PortalAuxSection session={session} portalId={model.portal.id} navigate={navigate}
+      onOpenNotifications={onOpenNotifications} />
+  </div>;
+}
+
 
 export function PortalHome({ session, navigate, openSpace, onOpenNotifications }: {
   session: Session; navigate: Navigate; openSpace: (id: string) => void;
@@ -526,6 +878,10 @@ export function PortalHome({ session, navigate, openSpace, onOpenNotifications }
   if (!model) return <p className="muted">{t('f1Loading')}</p>;
   const page = model.pages.find((item) => item.id === pageId) ?? model.pages[0];
   const widgets = [...(page?.widgets ?? [])].sort((a, b) => a.layout.y - b.layout.y || a.layout.x - b.layout.x);
+  if (model.hasPublished && page && isDefaultHomeLayout(model)) {
+    return <DefaultPortalHome session={session} model={model} page={page} navigate={navigate}
+      openSpace={openSpace} onOpenNotifications={onOpenNotifications} favorites={favorites} />;
+  }
   return <div className="stack">
     {model.pages.length > 1 && <div className="inline" role="tablist" aria-label={t('f1PortalPages')}>
       {model.pages.map((item) => <button type="button" role="tab" key={item.id}
