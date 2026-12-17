@@ -1,0 +1,42 @@
+PASS  fixture: sample designation visible
+PASS  seeder: full run exit 0
+PASS  seeder: spaces ensured
+PASS  seeder: announcements seeded
+PASS  seeder: records-only reset exit 0 (idempotent)
+PASS  guest: sample session issued
+PASS  guest API: two business spaces visible -- spaces=営業部,管理部
+PASS  guest API: space app counts 3 / 2 -- sales=3 kanri=2
+PASS  guest API: exactly 2 announcements after reset -- n=2
+PASS  guest API: pinned welcome announcement first
+PASS  guest API: 3 pending workflow tasks (widget channel) -- pending=3 state=ok
+PASS  guest API: 5 apps visible -- n=5
+PASS  guest API: space welcome post reachable
+PASS  guest API: POST /spaces still 403 (2.2.1 rules intact) -- status=403
+PASS  landing: consult section hidden
+PASS  landing: no link to #consult
+PASS  landing: demo block present
+PASS  guest UI: entered demo portal
+PASS  guest UI: banner visible with short line
+PASS  guest UI: watermark abolished in-session
+PASS  guest UI: banner has no close control -- ["操作制限について"]
+PASS  guest UI: banner formal link hidden (consult disabled)
+PASS  guest UI: limits panel expands with 6 items -- n=6
+PASS  guest UI: limits keep the text-readonly note (D-23)
+PASS  guest UI: demo tour card shown
+PASS  guest UI: tour presents the business chain
+PASS  guest UI: tour presents the three demo steps
+PASS  yellow: guest portal <= 2% -- ratio=0.555%
+PASS  guest UI: tour dismisses on skip
+PASS  guest UI: portal space cards are the two business spaces -- ["営業部","管理部"]
+PASS  guest UI: aux announcements show the welcome title
+PASS  guest UI: aux tasks show 3 pending
+PASS  guest UI: task click navigates into the app surface
+PASS  guest UI: banner persists inside app
+PASS  guest UI: watermark still 0 inside app
+PASS  guest UI: record print carries the demo footer mark
+PASS  guest mobile: no horizontal overflow
+PASS  guest mobile: banner compact -- h=73.765625
+PASS  admin UI: no demo banner for non-guest session
+PASS  admin UI: no watermark
+
+B7 PROBE: 40/40 PASS

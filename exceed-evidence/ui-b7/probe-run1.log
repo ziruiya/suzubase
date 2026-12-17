@@ -1,0 +1,24 @@
+PASS  fixture: sample designation visible
+PASS  seeder: full run exit 0
+PASS  seeder: spaces ensured
+PASS  seeder: announcements seeded
+PASS  seeder: records-only reset exit 0 (idempotent)
+PASS  guest: sample session issued
+PASS  guest API: two business spaces visible -- spaces=営業部,管理部
+PASS  guest API: space app counts 3 / 2 -- sales=3 kanri=2
+FAIL  guest API: exactly 2 announcements after reset -- n=4
+PASS  guest API: pinned welcome announcement first
+AssertionError [ERR_ASSERTION]: GET /work-inbox -> 403: {"message":"无权限","error":"Forbidden","statusCode":403,"code":"forbidden"}
+
+403 !== 200
+
+    at api (/root/dev/suzubase-uib7/b7-verify.cjs:61:10)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async /root/dev/suzubase-uib7/b7-verify.cjs:128:17 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 403,
+  expected: 200,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
