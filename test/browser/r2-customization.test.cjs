@@ -299,6 +299,7 @@ test('R2 customization: bridge, cache, session isolation, scope and emergency be
     assert.equal(await page.getByLabel('Date', { exact: true }).inputValue(), '2026-02-28');
     assert.equal(await page.getByLabel('Time', { exact: true }).inputValue(), '09:30:00');
     await page.getByRole('button', { name: 'キャンセル' }).click();
+    await page.getByRole('button', { name: '破棄して離れる' }).click();
     await page.locator('.sb-breadcrumb').getByRole('button', { name: 'R2 Custom Browser', exact: true }).click();
     await page.getByRole('button', { name: 'レコードを追加' }).waitFor();
     await page.waitForTimeout(250);

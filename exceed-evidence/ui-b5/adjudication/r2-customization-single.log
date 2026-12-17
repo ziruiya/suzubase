@@ -1,0 +1,22 @@
+✖ R2 customization: bridge, cache, session isolation, scope and emergency behavior (30681.344224ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 31611.02399
+
+✖ failing tests:
+
+test at test/browser/r2-customization.test.cjs:38:1
+✖ R2 customization: bridge, cache, session isolation, scope and emergency behavior (30681.344224ms)
+  locator.waitFor: Timeout 20000ms exceeded.
+  Call log:
+    - waiting for getByRole('button', { name: 'レコードを追加' }) to be visible
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib5/test/browser/r2-customization.test.cjs:303:57) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByRole('button', { name: 'レコードを追加' }) to be visible" ]
+  }

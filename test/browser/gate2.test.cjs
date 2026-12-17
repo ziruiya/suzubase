@@ -71,6 +71,7 @@ test('G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen
 
         if (width === 320) {
           // Workflow action from the sticky bar, confirm dialog names record + from→to.
+          await page.getByRole('tab', { name: '活動履歴' }).click();
           const bar = page.locator('.workflow-actions');
           assert.equal(await bar.evaluate((element) => getComputedStyle(element).position), 'sticky');
           await page.getByRole('button', { name: 'Approve step' }).click();
@@ -87,6 +88,7 @@ test('G2-14 Chromium Gate 2 surfaces at 320/375/390: subtable cards, full-screen
         }
 
         if (width === 375) {
+          await page.getByRole('tab', { name: 'コメント' }).click();
           await page.getByRole('textbox', { name: 'コメント' }).fill('Mobile comment');
           await page.getByRole('button', { name: 'コメントを投稿' }).click();
           await page.getByText('Mobile comment', { exact: true }).waitFor();

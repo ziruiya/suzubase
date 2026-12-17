@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatMemberTimestamp, api, download, json, type Session } from './api';
 import { useLanguage } from './i18n';
 import { ProfileCustomFields } from './profile-fields';
@@ -56,6 +56,12 @@ export function PeoplePage({ session, initialTarget, back }: {
   const [page, setPage] = useState<PageView>();
   const [threadWith, setThreadWith] = useState<string | undefined>(initialTarget?.threadWith);
   const [error, setError] = useState('');
+  // B5 (R3 §2.8): member directory search. The members endpoint has no
+  // query parameter, so filtering is client-side over the loaded
+  // pages; while a query is active the remaining pages are pulled in
+  // automatically (bounded) so matches beyond page one are found.
+  const [memberQuery, setMemberQuery] = useState('');
+  const memberPagesPulled = useRef(0);
 
   const loadMembers = useCallback(async (after?: string) => {
     try {
@@ -81,6 +87,18 @@ export function PeoplePage({ session, initialTarget, back }: {
   }, [token, t]);
 
   useEffect(() => { void loadMembers(); }, [loadMembers]);
+  const memberNeedle = memberQuery.trim().toLowerCase();
+  useEffect(() => {
+    if (memberNeedle && membersNext && memberPagesPulled.current < 20) {
+      memberPagesPulled.current += 1;
+      void loadMembers(membersNext);
+    }
+    if (!memberNeedle) memberPagesPulled.current = 0;
+  }, [memberNeedle, membersNext, loadMembers]);
+  const visibleMembers = memberNeedle ? members.filter((member) =>
+    (member.displayName ?? '').toLowerCase().includes(memberNeedle)
+    || member.email.toLowerCase().includes(memberNeedle)
+    || (member.organizationName ?? '').toLowerCase().includes(memberNeedle)) : members;
   useEffect(() => {
     if (!threadWith) void loadPage(selected);
   }, [selected, threadWith, loadPage]);
@@ -94,26 +112,37 @@ export function PeoplePage({ session, initialTarget, back }: {
 
   return <div className="stack">
     <div className="inline spread">
-      <h2>{t('xcPeople')}</h2>
+      <h2>{t('shMembers')}</h2>
       <button type="button" onClick={back}>{t('xcBack')}</button>
     </div>
+    <p className="muted">{t('d5MembersIntro')}</p>
     {error && <p role="alert">{error}</p>}
     {threadWith ? <Thread session={session} peerId={threadWith}
       close={() => { setThreadWith(undefined); void loadPage(selected); }} />
     : <div className="inline" style={{ alignItems: 'flex-start', gap: '1rem' }}>
       <div className="stack" style={{ minWidth: '14rem' }}>
         <h3>{t('xcMembers')}</h3>
+        <label className="sb-member-search">
+          <span className="sr-only">{t('d5MemberSearchPlaceholder')}</span>
+          <input type="search" value={memberQuery} placeholder={t('d5MemberSearchPlaceholder')}
+            onChange={(event) => setMemberQuery(event.target.value)} />
+        </label>
         <ul className="plain stack">
-          {members.map((member) => <li key={member.userId}>
+          {visibleMembers.map((member) => <li key={member.userId}>
             <button type="button" aria-current={member.userId === selected}
               onClick={() => setSelected(member.userId)}>
               {member.displayName ?? member.email}
               {member.userId === selfId && <small> ({t('xcSelf')})</small>}
               {member.following && <small> · {t('xcFollowing')}</small>}
+              {[member.organizationName, member.displayName ? member.email : null]
+                .filter(Boolean).length > 0 && <small className="sb-member-sub">
+                {[member.organizationName, member.displayName ? member.email : null]
+                  .filter(Boolean).join(' · ')}</small>}
             </button>
           </li>)}
         </ul>
-        {membersNext && <button type="button"
+        {memberNeedle && !visibleMembers.length && <p className="muted">{t('d5NoMemberMatch')}</p>}
+        {membersNext && !memberNeedle && <button type="button"
           onClick={() => void loadMembers(membersNext)}>{t('xcLoadMore')}</button>}
       </div>
       {page && <MemberPage session={session} page={page} members={members}

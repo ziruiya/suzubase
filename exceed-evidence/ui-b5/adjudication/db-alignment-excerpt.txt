@@ -1,0 +1,27 @@
+✖ P4-T5: a package file replaced after validation cannot execute (sha256 binding) (3386.192835ms)
+  AssertionError [ERR_ASSERTION]: stored package file must be locatable for the swap
+      at TestContext.<anonymous> (/root/dev/suzubase-uib5/packages/db/test/p4-t5-package-binding.test.cjs:96:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+--
+✖ R5B-04 unlink hides instantly; content replacement swaps the searchable version (4099.221105ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  '0' !== '1'
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib5/packages/db/test/r5b-attachments.test.cjs:331:10)
+--
+✖ R5B-08 hostile documents: lying zip bomb capped mid-expansion, slow pdf hard-timed-out (8091.053234ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-uib5/packages/db/test/r5b-attachments.test.cjs:534:10)
+--
+✖ SG-B-21 staged bindings expire into the cleanup loop (SGB-CODE-04) (3045.595917ms)
+  AssertionError [ERR_ASSERTION]: staged object exists before cleanup
+      at TestContext.<anonymous> (/root/dev/suzubase-uib5/packages/db/test/r7-guests.test.cjs:642:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {

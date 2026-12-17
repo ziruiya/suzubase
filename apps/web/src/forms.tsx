@@ -1,10 +1,10 @@
 import { translate as translateMessage, useLanguage, type MessageKey, type Translate } from './i18n';
 import { Temporal } from '@js-temporal/polyfill';
 import { customizationV1FieldSupport, multiOptionFieldTypes, normalizeCustomizationFieldValue, optionFieldTypes, type CategoryNode, type FormLayout, type FormVariantInterface, type FormVariantLayout, type RecordData, type RecordResponse, type TableField, type TableRow } from '@suzubase/shared-types';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
-import { api, ApiError, appPath, download, json, message, type App, type Field, type Session } from './api';
+import { api, ApiError, appPath, download, json, memberHourCycle, message, type App, type Field, type Session } from './api';
 import { directoryType, type SelectorOptions } from './selector-options';
 import { LookupPreview, LookupRefresh, ReferenceSelector } from './lookup';
 import { RelatedRecords } from './related';
@@ -419,7 +419,7 @@ export function Subtable({ field, value, session, app, directory, disabled, crea
         {table.fields.map((child) => {
           const id = 'row-' + row.rowId + '-field-' + child.fieldId;
           return <div className="form-field" key={child.fieldId}>
-            <label htmlFor={id} id={id + '-label'}>{child.name}{child.required ? ' *' : ''}</label>
+            <label htmlFor={id} id={id + '-label'}>{child.name}{child.required && <span className="sb-required">{t('d5Required')}</span>}</label>
             <RuntimeField controlId={id} field={runtimeChild(child, field.editable && !!onChange)} value={row.data[child.fieldId] ?? ''}
               session={session} app={app} directory={directory} disabled={!!disabled} translate={t} onPending={() => undefined}
               onChange={(next) => onChange?.(JSON.stringify(rows.map((item) => item.rowId === row.rowId
@@ -451,8 +451,26 @@ export function lookupDisplay(field: Field, data: RecordData): string {
 export function RecordValues({ fields, layout, record, session, app, directory, onRefresh }: { onRefresh?: (record: RecordResponse) => void; directory?: SelectorOptions; fields: Field[]; layout: FormLayout; record: RecordResponse; session: Session; app: App }) {
   const { t } = useLanguage();
   const [error, setError] = useState('');
-  return <div className="record-values">
-    <FormGrid fields={fields} layout={layout} render={(field) => <dl className="value-row">
+  const formatMeta = (value: string) => new Date(value).toLocaleString(undefined, {
+    timeZone: session.profile.timeZone, hourCycle: memberHourCycle(session.profile.timeFormat),
+  });
+  // B5 (R3 §2.6): in the no-layout fallback the 詳細 section closes with
+  // the record's own registration / update timestamps, as in the frozen
+  // visual稿. With a configured layout the designer's structure is
+  // authoritative and no meta row is injected.
+  const metaTrailing = <div className="layout-row">
+    <div className="layout-cell" style={{ '--field-width': 6 } as CSSProperties}>
+      <dl className="value-row"><dt>{t('d5RegisteredAt')}</dt><dd>{formatMeta(record.createdAt)}</dd></dl>
+    </div>
+    <div className="layout-cell" style={{ '--field-width': 6 } as CSSProperties}>
+      <dl className="value-row"><dt>{t('d5UpdatedAt')}</dt><dd>{formatMeta(record.updatedAt)}</dd></dl>
+    </div>
+  </div>;
+  return <div className="record-values sb-record-values">
+    <FormGrid fields={fields} layout={layout}
+      fallbackSections={{ basic: t('d5BasicInfo'), detail: t('d5DetailInfo') }}
+      fallbackTrailing={metaTrailing}
+      render={(field) => <dl className="value-row">
       <dt>{field.attributes?.hideName ? '' : field.name}</dt>
       <dd>{field.table ? <Subtable field={field} value={record.data[field.fieldId] ?? ''} session={session} app={app} directory={directory} />
         : field.related ? <RelatedRecords token={session.token} appId={app.id} recordId={record.id} fieldId={field.fieldId} /> : field.lookup ? <>
@@ -476,6 +494,7 @@ export function RecordValues({ fields, layout, record, session, app, directory, 
 
 export function RecordEditor({
   session, app, fields, layout, record, onSaved, onCancel, directory, initialData, desktopSupported = true, variant,
+  leaveSignal, onRegisterGuard, narrow,
 }: {
   session: Session; app: App; fields: Field[]; layout: FormLayout; directory?: SelectorOptions; record?: RecordResponse;
   initialData?: RecordData;
@@ -483,6 +502,18 @@ export function RecordEditor({
   /** J1: set when the fields/layout above are a resolved form variant. */
   variant?: { name: string; color?: string | null };
   onSaved: (record: RecordResponse) => void; onCancel: () => void;
+  /** B5 (R3 §2.6): incremented by the host when a shell-level leave
+   * (breadcrumb / back) is attempted; the editor answers with its
+   * discard confirmation instead of navigating away silently. */
+  leaveSignal?: number;
+  /** B5: the host registers the editor's leave guard so shell-level
+   * navigation can ask before discarding unsaved changes. The guard
+   * returns true when leaving is safe (not dirty, or already saved). */
+  onRegisterGuard?: (guard: (() => boolean) | null) => void;
+  /** B5: on narrow widths the action bar moves to the end of the form
+   * as a sticky bottom bar (contract C-P06); on desktop it sits in the
+   * sticky header. Exactly one instance renders at any width. */
+  narrow?: boolean;
 }) {
   const { t } = useLanguage();
   const newId = useRef('new:' + crypto.randomUUID());
@@ -608,6 +639,40 @@ export function RecordEditor({
     }
   }
   const busy = state === 'submitting';
+  // B5 (R3 §2.6): unsaved-changes guard. Dirty = form values diverged,
+  // the category selection changed, or files are staged for upload.
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const dirty = form.formState.isDirty
+    || categoryIds.join(',') !== (record?.categoryIds ?? []).join(',')
+    || [...pending.current.values()].some((names) => names.length > 0)
+    || reselect.length > 0;
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty && state !== 'success';
+  useEffect(() => {
+    if (!onRegisterGuard) return;
+    onRegisterGuard(() => !dirtyRef.current);
+    return () => onRegisterGuard(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onRegisterGuard]);
+  useEffect(() => {
+    if (leaveSignal && dirtyRef.current) setConfirmDiscard(true);
+  }, [leaveSignal]);
+  useEffect(() => {
+    if (!dirty) return;
+    const handler = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [dirty]);
+  const requestCancel = () => {
+    if (dirtyRef.current) setConfirmDiscard(true);
+    else onCancel();
+  };
+  const jumpToField = (fieldId: string) => {
+    const el = document.getElementById('field-' + fieldId);
+    el?.scrollIntoView({ block: 'center' });
+    if (el instanceof HTMLElement) el.focus({ preventScroll: true });
+  };
+  const errorFields = fields.filter((field) => form.formState.errors[field.fieldId]);
   const customizationPayload = {
     recordId: record?.id ?? null,
     recordNo: record?.recordNo ?? null,
@@ -627,6 +692,13 @@ export function RecordEditor({
   }
   const titleField = fields.find(({ searchMode }) => searchMode === 'name');
   const recordTitle = record && titleField ? record.data[titleField.fieldId] : undefined;
+  const actionBar = (
+    <div className="save-bar sb-editor-actions" style={{ bottom: focusInset }}>
+      {allowDraft && <button type="button" disabled={busy} onClick={() => void saveDraft()}>{t('f1SaveDraft')}</button>}
+      <button type="button" onClick={requestCancel} disabled={busy}>{t('f1Cancel')}</button>
+      <button className="primary" disabled={busy || Boolean(latest)} type="submit">{t('f1SaveRecord')}</button>
+    </div>
+  );
   return <form className={variant ? 'editor stack variant-form' : 'editor stack'} onSubmit={form.handleSubmit(submit)} noValidate>
     <CustomizationRuntime
       appId={app.id}
@@ -654,12 +726,27 @@ export function RecordEditor({
         return true;
       }}
     />
-    <div className="inline spread"><h2>{record ? (recordTitle ? t('f1cEditRecordNamed', { title: recordTitle }) : t('f1cEditRecord')) : t('f1cNewRecord')}</h2>
-      <button type="button" onClick={onCancel} disabled={busy}>{t('f1Cancel')}</button></div>
+    <div className="inline spread sb-editor-head"><h2>{record ? (recordTitle ? t('f1cEditRecordNamed', { title: recordTitle }) : t('f1cEditRecord')) : t('f1cNewRecord')}</h2>
+      {!narrow && actionBar}
+    </div>
+    {confirmDiscard && <section className="notice" aria-label={t('d5DiscardTitle')}>
+      <p><strong>{t('d5DiscardTitle')}</strong></p>
+      <p>{t('d5DiscardBody')}</p>
+      <div className="inline">
+        <button type="button" onClick={() => setConfirmDiscard(false)}>{t('d5KeepEditing')}</button>
+        <button type="button" className="danger" onClick={onCancel}>{t('d5DiscardConfirm')}</button>
+      </div>
+    </section>}
     <p role="status">{t(statusText[state])}</p>
     {variant && <p className="variant-banner"><span className="variant-dot"
       style={variant.color ? { background: variant.color } : undefined} />{variant.name}</p>}
     {error && <p role="alert" className="error">{error}</p>}
+    {errorFields.length > 0 && <div className="sb-error-summary" role="alert">
+      <p>{t('d5ErrorSummary')}</p>
+      <ul>{errorFields.map((field) => <li key={field.fieldId}>
+        <button type="button" onClick={() => jumpToField(field.fieldId)}>{field.name}</button>
+      </li>)}</ul>
+    </div>}
     {recovery && <section className="notice" aria-label={t('f1RecoverDraft')}>
       <p>{recovery.scope[4] === scope[4] ? t('f1DraftAvailable') :
         t('f1DraftFormChanged')}</p>
@@ -703,8 +790,10 @@ export function RecordEditor({
         setState('editing');
       }}>{t('f1CopyMyChanges')}</button>
     </section>}
-    <FormGrid fields={fields} layout={layout} render={(field) => <div className="form-field">
-      <label htmlFor={'field-' + field.fieldId} id={'field-' + field.fieldId + '-label'}>{field.attributes?.hideName ? '' : field.name}{field.required ? ' *' : ''}</label>
+    <FormGrid fields={fields} layout={layout}
+      fallbackSections={{ basic: t('d5BasicInfo'), detail: t('d5DetailInfo') }}
+      render={(field) => <div className="form-field">
+      <label htmlFor={'field-' + field.fieldId} id={'field-' + field.fieldId + '-label'}>{field.attributes?.hideName ? '' : field.name}{field.required && <span className="sb-required">{t('d5Required')}</span>}</label>
       {field.table ? <Controller name={field.fieldId} control={form.control} defaultValue="" render={({ field: input, fieldState }) => <>
         <Subtable field={field} value={input.value ?? ''} session={session} app={app} directory={directory} disabled={busy} creating={!record}
           onChange={(value) => { input.onChange(value); if (!latest) setState('editing'); }} />
@@ -748,9 +837,6 @@ export function RecordEditor({
       {siteKey && <Turnstile siteKey={siteKey} resetSignal={turnstileReset}
         onToken={(token) => { turnstileToken.current = token; }} />}
     </div>}
-    <div className="save-bar inline" style={{ bottom: focusInset }}>
-      {allowDraft && <button type="button" disabled={busy} onClick={() => void saveDraft()}>{t('f1SaveDraft')}</button>}
-      <button className="primary" disabled={busy || Boolean(latest)} type="submit">{t('f1SaveRecord')}</button>
-    </div>
+    {narrow && actionBar}
   </form>;
 }

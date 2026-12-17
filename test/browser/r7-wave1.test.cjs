@@ -72,14 +72,16 @@ test('R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse wi
       await page.locator('img.attachment-thumb').first().waitFor();
       // P3: record print page shows the authorized values and the
       // comments exclusion note; system fields are not printed as fields.
-      await page.getByRole('button', { name: '印刷', exact: true }).click();
+      await page.locator('.sb-detail-head').getByRole('button', { name: 'その他の操作' }).click();
+      await page.getByRole('menuitem', { name: '印刷', exact: true }).click();
       await page.getByText('印刷にはコメントは含まれません。').waitFor();
       assert.ok(await page.getByText('Print me').count() >= 1);
       await page.getByRole('button', { name: 'レコードに戻る' }).click();
       await page.getByRole('heading', { name: 'レコード 1' }).waitFor();
       // F5: reuse prefills the new-record form (incl. subtable rows),
       // saving creates a NEW record; the original is untouched.
-      await page.getByRole('button', { name: '新規レコードとして再利用' }).click();
+      await page.locator('.sb-detail-head').getByRole('button', { name: 'その他の操作' }).click();
+      await page.getByRole('menuitem', { name: '新規レコードとして再利用' }).click();
       await page.getByLabel('title').waitFor();
       assert.equal(await page.getByLabel('title').inputValue(), 'Print me');
       assert.ok(await page.evaluate(() =>

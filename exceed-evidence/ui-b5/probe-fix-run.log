@@ -1,0 +1,65 @@
+PASS  fixture: 53 records listed in stable order — count 53
+PASS  fixture: mention produced an unread notification for admin — unread 1
+PASS  fixture: workflow record starts in the initial state — open
+PASS  detail: header renders with the record title
+PASS  detail: fallback sections 基本情報/詳細 both render (no layout configured) — ["基本情報","詳細"]
+PASS  detail: meta rows 登録日/更新日 present
+PASS  detail: prev disabled on the first record, next enabled
+PASS  detail: tabs show コメント and 変更履歴, no 活動履歴 without workflow
+PASS  yellow: record detail within 2% — 0.701%
+PASS  detail: menu carries 印刷/新規レコードとして再利用/ごみ箱へ移動
+PASS  detail: menu closes on Escape
+PASS  detail: history tab shows events without a separate load button
+PASS  detail: comments tab shows the posted comment
+PASS  nav: next opens the second record of the list
+PASS  nav: prev returns to the first record
+PASS  nav: list page one row count captured — rows 50
+PASS  nav: opened the last record of page one — 案件-50
+PASS  nav: next at the page edge loads the next page and advances
+PASS  workflow: status chip shows the workflow state name — 申請-01
+申請中
+前のレコード
+次のレコード
+編集
+PASS  workflow: no prev/next without a multi-record list context
+PASS  workflow: activity tab renders the workflow panel
+PASS  editor: action bar sits in the header (保存する visible without scrolling)
+PASS  editor: required badge replaces the asterisk
+PASS  editor: error summary appears at the top on failed save
+PASS  editor: summary entry jumps focus to the field — field-ee4d25bd-189e-43a8-9c51-38998b7003d7
+PASS  editor: cancel with unsaved changes asks for confirmation
+PASS  editor: keep-editing stays in the editor
+PASS  editor: leaving via the app back also asks first
+PASS  editor: discard returns to the record detail
+PASS  editor: save returns to the detail surface
+PASS  editor: reuse-as-new opens a prefilled editor
+PASS  editor: untouched reuse editor cancels without a discard prompt
+PASS  editor: subtable row can be added
+PASS  editor: attachment drop area present in the form
+PASS  search: アプリ and レコード groups render — ["アプリ","レコード：案件管理"]
+PASS  search: record group is capped at five per app — shown 5
+PASS  yellow: search results within 2% — 0.005%
+PASS  search: すべて見る expands through the app filter — shown 50
+PASS  search: comment-only hits form the コメント group — ["コメント"]
+PASS  search: スペース group renders for a space-name match — ["スペース","レコード：案件管理"]
+PASS  search: empty result shows the DS empty state
+PASS  notifications: row carries a type icon and relative time — You were mentioned
+未読
+案件管理 · たった今
+
+Open the record to view the comment.
+
+レコードを開く
+既読にする
+後で読
+PASS  notifications: unread dots match the bell badge (same source) — dots 1 badge 1
+PASS  notifications: mark-all-read clears the dots
+PASS  notifications: bell badge clears after mark-all-read
+PASS  people: page title is メンバー with the directory intro
+PASS  people: search finds the member by display name and shows the email line
+PASS  people: no-match state renders
+PASS  mobile: detail action bar is visible
+PASS  mobile: editor action bar is a sticky bottom bar — sticky
+PASS  guest: no edit action on the detail header
+PASS  guest: menu offers print only (no reuse, no trash)
+B5 PROBE: 52/52 checks passed
