@@ -17,6 +17,13 @@ import { IconArrowLeft, IconBuilding, IconFileText, IconMessages, IconUsers, Suz
 import './design-system/tokens.css';
 import './design-system/design-system.css';
 
+/* B7: the consult section is hidden by ruling of the product owner
+   (2026-12-17): no contact channel is offered for now. The section, its
+   copy and this switch stay in place so a later ruling can re-enable it
+   without rebuilding the surface. The demo banner's "formal use" link
+   (demo-banner.tsx) is gated by the same switch. */
+export const CONSULT_ENABLED = false;
+
 function PublicHeader({ onLogin }: { onLogin?: () => void }) {
   const { t } = useLanguage();
   return (
@@ -154,11 +161,13 @@ export function Landing({ info, notice, onLogin, onDemoAdmin, onSession }: {
             <a href="#" className="sb-textlink" onClick={(event) => { event.preventDefault(); onDemoAdmin(); }}>{t('ldDemoAdminLogin')}</a>
           </p>
         </section>
-        <hr className="sb-hr" />
-        <section className="sb-sect sb-consult" id="consult" aria-labelledby="sb-consult-heading">
-          <h2 id="sb-consult-heading" className="sb-h2">{t('ldConsultHeading')}</h2>
-          <p>{t('ldConsultText')}</p>
-        </section>
+        {CONSULT_ENABLED && <>
+          <hr className="sb-hr" />
+          <section className="sb-sect sb-consult" id="consult" aria-labelledby="sb-consult-heading">
+            <h2 id="sb-consult-heading" className="sb-h2">{t('ldConsultHeading')}</h2>
+            <p>{t('ldConsultText')}</p>
+          </section>
+        </>}
         <footer className="sb-foot">
           <SuzuBlock size={20} />
           <span className="sb-foot-brand">SuzuBase</span>
