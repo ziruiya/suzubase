@@ -749,6 +749,7 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
       desktopSupported={!narrow}
       record={screen === 'edit' ? form!.record : undefined}
       initialData={screen === 'new' ? (localPrefill ?? prefill) : undefined}
+      narrow={narrow}
       leaveSignal={leaveSignal}
       onRegisterGuard={(guard) => { editorGuardRef.current = guard; }}
       onCancel={() => {

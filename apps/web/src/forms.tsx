@@ -494,7 +494,7 @@ export function RecordValues({ fields, layout, record, session, app, directory, 
 
 export function RecordEditor({
   session, app, fields, layout, record, onSaved, onCancel, directory, initialData, desktopSupported = true, variant,
-  leaveSignal, onRegisterGuard,
+  leaveSignal, onRegisterGuard, narrow,
 }: {
   session: Session; app: App; fields: Field[]; layout: FormLayout; directory?: SelectorOptions; record?: RecordResponse;
   initialData?: RecordData;
@@ -510,6 +510,10 @@ export function RecordEditor({
    * navigation can ask before discarding unsaved changes. The guard
    * returns true when leaving is safe (not dirty, or already saved). */
   onRegisterGuard?: (guard: (() => boolean) | null) => void;
+  /** B5: on narrow widths the action bar moves to the end of the form
+   * as a sticky bottom bar (contract C-P06); on desktop it sits in the
+   * sticky header. Exactly one instance renders at any width. */
+  narrow?: boolean;
 }) {
   const { t } = useLanguage();
   const newId = useRef('new:' + crypto.randomUUID());
@@ -688,6 +692,13 @@ export function RecordEditor({
   }
   const titleField = fields.find(({ searchMode }) => searchMode === 'name');
   const recordTitle = record && titleField ? record.data[titleField.fieldId] : undefined;
+  const actionBar = (
+    <div className="save-bar sb-editor-actions" style={{ bottom: focusInset }}>
+      {allowDraft && <button type="button" disabled={busy} onClick={() => void saveDraft()}>{t('f1SaveDraft')}</button>}
+      <button type="button" onClick={requestCancel} disabled={busy}>{t('f1Cancel')}</button>
+      <button className="primary" disabled={busy || Boolean(latest)} type="submit">{t('f1SaveRecord')}</button>
+    </div>
+  );
   return <form className={variant ? 'editor stack variant-form' : 'editor stack'} onSubmit={form.handleSubmit(submit)} noValidate>
     <CustomizationRuntime
       appId={app.id}
@@ -716,11 +727,7 @@ export function RecordEditor({
       }}
     />
     <div className="inline spread sb-editor-head"><h2>{record ? (recordTitle ? t('f1cEditRecordNamed', { title: recordTitle }) : t('f1cEditRecord')) : t('f1cNewRecord')}</h2>
-      <div className="save-bar sb-editor-actions" style={{ bottom: focusInset }}>
-        {allowDraft && <button type="button" disabled={busy} onClick={() => void saveDraft()}>{t('f1SaveDraft')}</button>}
-        <button type="button" onClick={requestCancel} disabled={busy}>{t('f1Cancel')}</button>
-        <button className="primary" disabled={busy || Boolean(latest)} type="submit">{t('f1SaveRecord')}</button>
-      </div>
+      {!narrow && actionBar}
     </div>
     {confirmDiscard && <section className="notice" aria-label={t('d5DiscardTitle')}>
       <p><strong>{t('d5DiscardTitle')}</strong></p>
@@ -830,5 +837,6 @@ export function RecordEditor({
       {siteKey && <Turnstile siteKey={siteKey} resetSignal={turnstileReset}
         onToken={(token) => { turnstileToken.current = token; }} />}
     </div>}
+    {narrow && actionBar}
   </form>;
 }
