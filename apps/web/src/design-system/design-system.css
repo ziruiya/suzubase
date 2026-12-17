@@ -701,3 +701,59 @@
 .sb-sumcard-label { color: var(--sb-text-secondary); font-size: 13px; flex: none; }
 .sb-sumcard-value { margin-left: auto; font-size: 14px; text-align: right; overflow-wrap: anywhere; }
 .sb-sumcard-foot { color: var(--sb-text-secondary); font-size: 12px; text-align: right; }
+
+/* ---------- Portal home (B6, R3 §2.2 / Contract C C-P03) ---------- */
+.sb-guide {
+  display: flex; align-items: center; gap: 14px;
+  background: var(--sb-surface); border: 1px solid var(--sb-divider);
+  border-radius: var(--sb-radius-sm); padding: 12px 16px; margin: 6px 0 26px;
+}
+.sb-guide-title { font-weight: 600; white-space: nowrap; }
+.sb-guide-steps { color: var(--sb-text-secondary); font-size: 13px; }
+.sb-guide-skip { margin-left: auto; white-space: nowrap; flex: none; }
+.sb-portal-sec-head { display: flex; align-items: baseline; gap: var(--sb-space-3); margin: 24px 0 10px; }
+.sb-portal-sec-head h2 { margin: 0; }
+.sb-portal-sec-note { margin-left: auto; font-size: 12.5px; color: var(--sb-text-secondary); }
+.sb-portal-sec-action { margin-left: auto; }
+.sb-applist { background: var(--sb-surface); border-top: 1px solid var(--sb-structural-line); }
+.sb-approw-wrap { display: flex; align-items: stretch; border-bottom: 1px solid var(--sb-divider); }
+.sb-approw {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px;
+  min-height: 64px; padding: 8px 12px;
+  background: none; border: none; cursor: pointer; text-align: left;
+  font: inherit; color: var(--sb-text-primary);
+}
+.sb-approw:hover { background: var(--sb-surface-muted); }
+.sb-approw-main { display: flex; flex-direction: column; min-width: 0; }
+.sb-approw-name { font-size: 16px; font-weight: 600; line-height: 22px; }
+.sb-approw-space { font-size: 13px; color: var(--sb-text-secondary); }
+.sb-approw-meta { margin-left: auto; text-align: right; flex: none; }
+.sb-approw-count { font-size: 14.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.sb-approw-fav { position: static; align-self: center; flex: none; margin-right: 10px; }
+.sb-spacecards { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sb-space-4); }
+.sb-spacecard {
+  display: flex; flex-direction: column; gap: 2px;
+  background: var(--sb-surface); border: 1px solid var(--sb-divider);
+  border-radius: var(--sb-radius-sm); padding: 14px 16px;
+  text-align: left; cursor: pointer; font: inherit; color: var(--sb-text-primary);
+}
+.sb-spacecard:hover { background: var(--sb-surface-muted); }
+.sb-spacecard-name { font-size: 15px; font-weight: 600; }
+.sb-spacecard-meta { font-size: 12px; color: var(--sb-text-secondary); }
+.sb-auxline {
+  display: flex; gap: 10px; padding: 9px 2px;
+  border-bottom: 1px solid var(--sb-divider); font-size: 13.5px;
+}
+.sb-auxlabel { font-weight: 600; min-width: 74px; flex: none; }
+.sb-auxbody { padding: var(--sb-space-3) 2px var(--sb-space-4); border-bottom: 1px solid var(--sb-divider); }
+@media (max-width: 767px) {
+  .sb-guide { flex-direction: column; align-items: flex-start; gap: 6px; padding: 11px 13px; margin-bottom: 20px; }
+  .sb-guide-skip { margin-left: 0; }
+  .sb-approw { min-height: 56px; gap: 11px; padding: 9px 10px; }
+  .sb-approw .sb-appicon { width: 32px !important; height: 32px !important; }
+  .sb-approw-name { font-size: 14.5px; line-height: 20px; }
+  .sb-approw-space { font-size: 12px; }
+  .sb-approw-count { font-size: 13.5px; }
+  .sb-spacecards { grid-template-columns: 1fr; }
+  .sb-auxlabel { min-width: 70px; }
+}
