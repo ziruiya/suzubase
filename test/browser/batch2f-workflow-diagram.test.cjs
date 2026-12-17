@@ -66,6 +66,7 @@ test('B2F browser: diagram, hidden button, required comment, status chips, desig
     // --- Record detail: diagram + hidden button + required comment ---
     await page.locator('.sb-rtable tbody tr').first().locator('td').nth(1).click();
     await page.getByRole('heading', { name: 'レコード 1', exact: true }).waitFor();
+    await page.getByRole('tab', { name: '活動履歴' }).click();
     const diagram = page.locator('svg[data-testid="workflow-diagram"]');
     await diagram.waitFor();
     assert.equal(await diagram.locator('[data-state-id]').count(), 3);
@@ -98,6 +99,7 @@ test('B2F browser: diagram, hidden button, required comment, status chips, desig
       token, method: 'PUT', body: { state: 'available' },
     });
     await page.locator('.sb-rtable tbody tr').first().locator('td').nth(1).click();
+    await page.getByRole('tab', { name: '活動履歴' }).click();
     await diagram.locator('[data-current="true"]').waitFor();
     await page.locator('.sb-breadcrumb').getByRole('button', { name: 'Orders', exact: true }).click();
     const overview = page.locator('.workflow-overview');
