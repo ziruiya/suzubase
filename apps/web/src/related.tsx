@@ -3,6 +3,7 @@ import { fieldContract, type RecordData, type RelatedConfiguration } from '@suzu
 import { api, appPath, message, type App, type AppSummary, type Field } from './api';
 import { ReferenceSettings } from './lookup';
 import { useLanguage } from './i18n';
+import { Skeleton } from './design-system/components';
 
 export function RelatedSettings({ token, fields, initial }: { token: string; fields: Field[]; initial?: RelatedConfiguration | null }) {
   const { t } = useLanguage();
@@ -76,10 +77,10 @@ export function RelatedRecords({ token, appId, recordId, fieldId }: { token: str
   }
   return <div className="stack">
     <p className="muted">{t('f1cRelatedCountHelp')}</p>
-    {error ? <p role="alert">{error}</p> : !page ? <p role="status">{t('f1Loading')}</p> : <>
+    {error ? <p role="alert">{error}</p> : !page ? <Skeleton rows={3} /> : <>
       <p>{t('f1cRelatedRecordsCount', { count: page.count })}</p>
-      {page.columns.length > 0 && <ul className="plain stack">{page.items.map((item, index) =>
-        <li key={index} className="panel"><dl>{page.columns.map(({ fieldId, name }) =>
+      {page.columns.length > 0 && <ul className="plain sb-related-list">{page.items.map((item, index) =>
+        <li key={index} className="sb-related-item"><dl>{page.columns.map(({ fieldId, name }) =>
           <div className="value-row" key={fieldId}><dt>{name}</dt><dd>{item[fieldId] ?? '—'}</dd></div>)}</dl></li>)}</ul>}
       <div className="inline">
         {cursor && <button type="button" onClick={() => navigate()}>{t('f1FirstPage')}</button>}
