@@ -789,9 +789,8 @@
   .sb-detail-mobilebar .sb-btn { flex: 1; min-height: var(--sb-control-height-touch); }
   .sb-detail-menu-up { top: auto; bottom: calc(100% + 6px); }
 }
-.sb-form-section { margin-top: 8px; }
-.sb-form-section > h2 {
-  font-size: 15px; line-height: 22px; margin: 0 0 10px;
+h2.sb-form-section {
+  font-size: 15px; line-height: 22px; margin: 8px 0 10px;
   padding-bottom: 6px; border-bottom: 1px solid var(--sb-divider);
 }
 .sb-record-values { max-width: 1200px; }
