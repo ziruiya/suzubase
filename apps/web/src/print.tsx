@@ -16,6 +16,11 @@ import type { SelectorOptions } from './selector-options';
  * therefore the live EffectiveAccess by construction — nothing is
  * rendered from raw HTML, hidden columns or a cache.
  *
+ * B7 (R3 §3.7): sample-guest sessions print the fixed demo footer mark
+ * ("SuzuBase 公開デモ出力") on both views -- the one sample marker that
+ * is deliberately NOT converged into the banner, so demo printouts can
+ * never pass as real documents.
+ *
  * P3 scope notes: system fields are not printed as fields (the record
  * number appears in the title only), and comments are NOT part of the
  * printout (kintone-side behaviour unconfirmed; excluded deliberately
@@ -73,6 +78,7 @@ export function RecordPrint({ app, session, record, fields, layout, directory, b
           </tr>)}</tbody></table>}
     </section>}
     <p className="muted">{t('f1PrintOmitsComments')}</p>
+    {session.profile.sampleGuest && <p className="print-demo-footer">{t('f1PrintDemoFooter')}</p>}
   </section>;
 }
 
@@ -188,5 +194,6 @@ export function ListPrint({ app, session, viewId, category, search, directory, b
             : field.lookup ? record.data[field.lookup.localKeyFieldId] ?? '—' : '—'}</td>)}
       </tr>)}</tbody>
     </table>}
+    {session.profile.sampleGuest && <p className="print-demo-footer">{t('f1PrintDemoFooter')}</p>}
   </section>;
 }
