@@ -557,12 +557,20 @@ function PortalTourCard({ session }: { session: Session }) {
     try { return localStorage.getItem(portalTourKey(profile.tenantId, profile.userId)) === 'done'; }
     catch { return false; }
   });
-  /* The demo-side tour is B7's batch (R3 §2.9 reuses this component);
-     guests do not see the card in B6. */
-  if (dismissed || profile.guest || profile.sampleGuest) return null;
+  /* B7 (R3 §2.9): the demo portal enables this same component for the
+     sample guest, with the demo variant copy -- the five-app business
+     chain as one line, then the three demo steps (app list -> open
+     顧客管理 -> record detail). Real guests stay excluded. The in-page
+     watermark the B6 note paired this with is abolished (§3.7), so
+     there is nothing left to coexist with. Dismissal persistence is
+     the same tenant+user localStorage key; the sample guest's user id
+     is stable, so a skipped/finished tour does not reappear. */
+  if (dismissed || profile.guest) return null;
+  const demo = profile.sampleGuest;
   return <div className="sb-guide">
-    <span className="sb-guide-title">{t('phTourTitle')}</span>
-    <span className="sb-guide-steps">{t('phTourSteps')}</span>
+    <span className="sb-guide-title">{t(demo ? 'phTourDemoTitle' : 'phTourTitle')}</span>
+    {demo && <span className="sb-guide-steps">{t('phTourDemoChain')}</span>}
+    <span className="sb-guide-steps">{t(demo ? 'phTourDemoSteps' : 'phTourSteps')}</span>
     <Button variant="text" className="sb-guide-skip" onClick={() => {
       try { localStorage.setItem(portalTourKey(profile.tenantId, profile.userId), 'done'); } catch { /* Storage may be unavailable. */ }
       setDismissed(true);
