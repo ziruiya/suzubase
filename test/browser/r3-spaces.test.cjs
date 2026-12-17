@@ -39,7 +39,7 @@ test('R3 spaces UI: portal lists spaces, space page shows topics/apps, non-membe
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10000);
     await signIn(page, owner);
-    await page.locator('main').getByRole('button', { name: /Browser Den/ }).click();
+    await page.locator('main .sb-spacecard').filter({ hasText: 'Browser Den' }).click();
     await page.getByRole('heading', { name: 'Browser Den' }).waitFor();
     await page.getByRole('button', { name: 'Den App' }).waitFor();
     // Post to the default topic through the rich text editor.

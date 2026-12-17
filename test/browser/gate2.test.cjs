@@ -16,7 +16,7 @@ async function enter(page, identity) {
   await page.getByLabel('メールアドレス').fill(identity.email);
   await page.getByLabel('パスワード').fill(identity.password);
   await page.getByRole('button', { name: 'ログイン' }).click();
-  await page.getByRole('button', { name: /Gate2 checks gate2-browser/ }).and(page.locator('.app-card')).click();
+  await page.getByRole('button', { name: /Gate2 checks/ }).and(page.locator('.sb-approw')).click();
   await page.getByRole('button', { name: 'レコード 1', exact: true }).waitFor();
 }
 

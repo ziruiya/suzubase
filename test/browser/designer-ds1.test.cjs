@@ -58,7 +58,7 @@ test('DS-1 edits a published grouped form, persists draft layout and edits formu
       await page.getByLabel(labels.email).fill(owner.email);
       await page.getByLabel(labels.password, { exact: true }).fill(owner.password);
       await button(labels.login).click();
-      await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
+      await page.locator('.sb-approw').filter({ hasText: /Orders/ }).click();
       await button(labels.other).click();
       await page.getByRole('menuitem', { name: labels.settings, exact: true }).click();
     };

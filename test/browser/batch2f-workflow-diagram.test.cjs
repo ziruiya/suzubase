@@ -59,7 +59,7 @@ test('B2F browser: diagram, hidden button, required comment, status chips, desig
     await page.getByLabel('メールアドレス').fill(owner.email);
     await page.getByLabel('パスワード', { exact: true }).fill(owner.password);
     await button('ログイン').click();
-    await page.locator('.app-card').filter({ hasText: code }).click();
+    await page.locator('.sb-approw').filter({ hasText: 'Orders' }).click();
     await page.locator('.sb-rtable tbody tr').first().waitFor();
     assert.equal(await page.locator('.workflow-overview').count(), 0);
 

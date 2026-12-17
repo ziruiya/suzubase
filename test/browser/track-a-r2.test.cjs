@@ -29,7 +29,7 @@ async function openDesigner(page, owner) {
   await page.getByLabel('メールアドレス').fill(owner.email);
   await page.getByLabel('パスワード', { exact: true }).fill(owner.password);
   await page.getByRole('button', { name: 'ログイン', exact: true }).click();
-  await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
+  await page.locator('.sb-approw').filter({ hasText: /Orders/ }).click();
   await page.getByRole('button', { name: 'その他', exact: true }).click();
   await page.getByRole('menuitem', { name: '設定', exact: true }).click();
   await page.locator('.form-canvas').waitFor();
@@ -242,7 +242,7 @@ test('A-M05: sharing publish shows everyone as the audience, resets the share to
     await memberPage.getByLabel('メールアドレス').fill(member.email);
     await memberPage.getByLabel('パスワード', { exact: true }).fill(member.password);
     await memberPage.getByRole('button', { name: 'ログイン', exact: true }).click();
-    await memberPage.locator('.app-card').filter({ hasText: /Orders/ }).click();
+    await memberPage.locator('.sb-approw').filter({ hasText: /Orders/ }).click();
     await memberPage.locator('.form-canvas, [data-testid="record-list"], main').first().waitFor({ timeout: 10000 });
 
     // Next publish round: the share toggle must start UNCHECKED again.

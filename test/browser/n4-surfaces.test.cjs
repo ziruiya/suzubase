@@ -85,7 +85,7 @@ test('N4 browser: locale time format, search-exclusion toggles, feature gates', 
     await page.getByRole('button', { name: 'アプリ一覧に戻る', exact: true }).click();
 
     // --- N1-20: app General settings toggle ---
-    await page.locator('.app-card').filter({ hasText: 'N4 Browser App' }).click();
+    await page.locator('.sb-approw').filter({ hasText: 'N4 Browser App' }).click();
     await page.getByRole('heading', { name: 'N4 Browser App' }).waitFor();
     await page.getByRole('button', { name: 'その他', exact: true }).click();
     await page.getByRole('menuitem', { name: '設定', exact: true }).click();

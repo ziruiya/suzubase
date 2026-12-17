@@ -62,7 +62,7 @@ test('R7 wave 1 browser: thumbnails render, record/list print pages, F5 reuse wi
     try {
       const page = await browser.newPage();
       await signIn(page, admin);
-      await page.locator('.app-card').filter({ hasText: /Wave1 Browser App/ }).click();
+      await page.locator('.sb-approw').filter({ hasText: /Wave1 Browser App/ }).click();
       await page.locator('.sb-rtable tbody tr').filter({ hasText: 'Print me' }).waitFor();
       // P2: list rows render the server thumbnail for image attachments.
       await page.locator('img.attachment-thumb').first().waitFor();
@@ -121,7 +121,7 @@ test('R7 wave 1 browser: search-mode list print traverses beyond the first 50 ma
     try {
       const page = await browser.newPage();
       await signIn(page, admin);
-      await page.locator('.app-card').filter({ hasText: /Wave1 Search Print/ }).click();
+      await page.locator('.sb-approw').filter({ hasText: /Wave1 Search Print/ }).click();
       await page.getByRole('button', { name: '詳細検索' }).click();
       await page.locator('.sb-records-detailsearch').getByLabel('検索値').fill('PrintBatch');
       await page.locator('.sb-records-detailsearch').getByRole('button', { name: '検索', exact: true }).click();

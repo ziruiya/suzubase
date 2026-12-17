@@ -26,7 +26,7 @@ async function openDesigner(t) {
   await page.getByLabel('メールアドレス').fill(owner.email);
   await page.getByLabel('パスワード', { exact: true }).fill(owner.password);
   await button('ログイン').click();
-  await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
+  await page.locator('.sb-approw').filter({ hasText: /Orders/ }).click();
   await button('その他').click();
   await page.getByRole('menuitem', { name: '設定', exact: true }).click();
   await page.locator('.form-canvas').waitFor();
@@ -225,7 +225,7 @@ test('M-05 T08: after the final save, a page reload restores the last layout', a
   // After a reload the SPA may restore the portal, the app view, or (if the
   // session did not survive) the login form; navigate back deterministically.
   await h.page.waitForFunction(() =>
-    document.querySelector('input[type="password"]') || document.querySelector('.app-card') ||
+    document.querySelector('input[type="password"]') || document.querySelector('.sb-approw') ||
     [...document.querySelectorAll('button')].some((b) => b.textContent === 'その他'));
   if (await h.page.getByLabel('パスワード', { exact: true }).isVisible().catch(() => false)) {
     await h.page.getByLabel('メールアドレス').fill(h.ownerEmail);
@@ -234,7 +234,7 @@ test('M-05 T08: after the final save, a page reload restores the last layout', a
   }
   const inDesigner = await h.page.locator('.form-canvas').isVisible().catch(() => false);
   if (!inDesigner) {
-    const card = h.page.locator('.app-card').filter({ hasText: /Orders/ });
+    const card = h.page.locator('.sb-approw').filter({ hasText: /Orders/ });
     await card.waitFor();
     await card.click();
     await h.button('その他').click();

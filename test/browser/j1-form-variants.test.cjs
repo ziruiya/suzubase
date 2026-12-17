@@ -23,7 +23,7 @@ async function loginUi(page, identity) {
 }
 
 async function openApp(page) {
-  await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
+  await page.locator('.sb-approw').filter({ hasText: /Orders/ }).click();
 }
 
 test('J1 browser: designer variant drives the tablet record form (C6)', { timeout: 300000 }, async () => {

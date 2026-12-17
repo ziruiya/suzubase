@@ -33,7 +33,7 @@ test('Gate 1 browser directory, layout drag and undo, saved views, rich text, an
     await button('グループを保存').click();
     await page.locator('summary').getByText('Sales Japan', { exact: true }).waitFor();
     await button('アプリ一覧に戻る').click();
-    await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
+    await page.locator('.sb-approw').filter({ hasText: /Orders/ }).click();
 
     await button('その他').click();
   await page.getByRole('menuitem', { name: '設定', exact: true }).click();

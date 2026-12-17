@@ -36,7 +36,7 @@ test('B-UI P2-01 settings-tab publish: 409 unacknowledged items are listed one b
     await page.getByLabel('メールアドレス').fill(owner.email);
     await page.getByLabel('パスワード', { exact: true }).fill(owner.password);
     await button('ログイン').click();
-    await page.locator('.app-card').filter({ hasText: 'Orders' }).click();
+    await page.locator('.sb-approw').filter({ hasText: 'Orders' }).click();
     await button('その他').click();
   await page.getByRole('menuitem', { name: '設定', exact: true }).click();
     await page.locator('nav.tabs').getByRole('button', { name: '権限', exact: true }).click();

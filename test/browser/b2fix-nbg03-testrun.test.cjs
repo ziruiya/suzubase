@@ -17,7 +17,7 @@ async function openTestrun(page, identity) {
   await page.getByLabel('パスワード', { exact: true }).fill(identity.password);
   await page.getByRole('button', { name: 'ログイン', exact: true }).click();
   await page.getByRole('button', { name: 'アカウントメニュー' }).waitFor();
-  await page.locator('.app-card').filter({ hasText: /Orders/ }).click();
+  await page.locator('.sb-approw').filter({ hasText: /Orders/ }).click();
   await page.getByRole('button', { name: 'その他', exact: true }).click();
   await page.getByRole('menuitem', { name: '設定', exact: true }).click();
   await page.locator('.form-canvas').waitFor();
