@@ -1,6 +1,7 @@
 import { useLanguage, type MessageKey, type Translate } from './i18n';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, json, memberHourCycle, message, type AppSummary, type Session } from './api';
+import { IconBell, IconCheck, IconFileText, IconInfo, IconMail, IconMessages, IconUser, IconUsers } from './design-system/icons';
 
 type Notice = {
   id: string;
@@ -151,6 +152,34 @@ export function NotificationCenter({ session, appId, onOpen, onRead, onOpenPeopl
 }) {
   const { t } = useLanguage();
   const { token } = session;
+  // B5 (R3 §2.8): relative time for list rows — just now / minutes /
+  // hours / days, falling back to the absolute date past a week. The
+  // unread state is the same readAt the portal bell counts, so the two
+  // surfaces cannot drift apart.
+  const relativeTime = (value: string) => {
+    const diff = Date.now() - new Date(value).getTime();
+    if (diff < 60_000) return t('d5JustNow');
+    if (diff < 3_600_000) return t('d5MinutesAgo', { count: Math.floor(diff / 60_000) });
+    if (diff < 86_400_000) return t('d5HoursAgo', { count: Math.floor(diff / 3_600_000) });
+    if (diff < 7 * 86_400_000) return t('d5DaysAgo', { count: Math.floor(diff / 86_400_000) });
+    return new Date(value).toLocaleString(undefined, {
+      timeZone: session.profile.timeZone,
+      hourCycle: memberHourCycle(session.profile.timeFormat),
+    });
+  };
+  const typeIcon = (sourceType: string): ReactNode => {
+    switch (sourceType) {
+      case 'comment': return <IconMessages size={18} />;
+      case 'mention': return <IconUser size={18} />;
+      case 'assignment': return <IconUsers size={18} />;
+      case 'people': return <IconUsers size={18} />;
+      case 'workflow': return <IconCheck size={18} />;
+      case 'mail': return <IconMail size={18} />;
+      case 'task': return <IconFileText size={18} />;
+      case 'system': return <IconInfo size={18} />;
+      default: return <IconBell size={18} />;
+    }
+  };
   const [apps, setApps] = useState<AppSummary[]>([]);
   const [application, setApplication] = useState('');
   const [read, setRead] = useState('');
@@ -210,16 +239,21 @@ export function NotificationCenter({ session, appId, onOpen, onRead, onOpenPeopl
       <label>{t('f1ReadStatus')}<select value={read} onChange={(event) => { setAfter(undefined); setRead(event.target.value); }}>
         <option value="">{t('f1All')}</option><option value="unread">{t('f1Unread')}</option><option value="read">{t('f1Read')}</option><option value="later">{t('f1ReadLater')}</option>
       </select></label>
-      <button type="button" disabled={busy} onClick={() => void mark()}>{t('f1MarkAllRead')}</button>
+      <button type="button" disabled={busy} onClick={() => void mark()}>{appId ? t('d5MarkAllReadApp') : selectedApp ? t('d5MarkAllReadFiltered') : t('f1MarkAllRead')}</button>
     </div>
     {error && <p role="alert">{error}</p>}
     {page && <>
-      {!page.items.length && <p>{t('f1NoNotifications')}</p>}
+      {!page.items.length && <div className="stack">
+        <p>{t('f1NoNotifications')}</p>
+        <p className="muted">{t('d5NoNotificationsBody')}</p>
+      </div>}
       <ul className="plain stack">{page.items.map((item) => {
         const display = localizeNoticeText(item, t);
-        return <li className="panel stack" key={item.id}>
-          <div className="inline"><strong>{display.title}</strong>{!item.readAt && <small>{t('f1Unread')}</small>}</div>
-          {item.appName && <small>{item.appName} · {new Date(item.createdAt).toLocaleString(undefined, { timeZone: session.profile.timeZone, hourCycle: memberHourCycle(session.profile.timeFormat) })}</small>}
+        return <li className="sb-notice-item" key={item.id}>
+          <span className="sb-notice-icon">{typeIcon(item.sourceType.toLowerCase())}</span>
+          <div className="sb-notice-main">
+          <div className="sb-notice-title"><strong>{display.title}</strong>{!item.readAt && <span className="sb-unread-dot" role="img" aria-label={t('f1Unread')} />}</div>
+          <small className="muted">{item.appName ? item.appName + ' · ' : ''}{relativeTime(item.createdAt)}</small>
           {display.body && <p className="comment-body">{display.body}</p>}
         <div className="inline">
           <button type="button" disabled={busy} onClick={() => void mutate(async () => {
@@ -248,6 +282,7 @@ export function NotificationCenter({ session, appId, onOpen, onRead, onOpenPeopl
             setPage(await list());
           })}>{item.readLaterAt ? t('f1UndoReadLater') : t('f1ReadLater')}</button>
         </div>
+          </div>
       </li>;
       })}</ul>
       {after && <button type="button" onClick={() => setAfter(undefined)}>{t('f1FirstPage')}</button>}
