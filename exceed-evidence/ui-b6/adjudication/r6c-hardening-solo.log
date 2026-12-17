@@ -1,0 +1,160 @@
+✔ R6C-A1 elevation carries provenance + ~24h expiry and grants access (2280.252963ms)
+Mail pull failed {
+  tenantId: '64ae3293-2b20-4742-9912-967d1a9da0f5',
+  error: Error: Stored webhook secret has an unknown format
+      at decryptWebhookSecret (/root/dev/suzubase-b6/apps/api/dist/automation-webhook.js:207:15)
+      at pullAccount (/root/dev/suzubase-b6/apps/api/dist/mail-pull.js:219:86)
+      at processMailPull (/root/dev/suzubase-b6/apps/api/dist/mail-pull.js:502:34)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async main (/root/dev/suzubase-b6/apps/api/dist/worker.js:419:32)
+}
+Mail pull failed {
+  tenantId: '7c4f5fec-8a36-4191-bfbc-3b5bd015ef4d',
+  error: Error: Stored webhook secret has an unknown format
+      at decryptWebhookSecret (/root/dev/suzubase-b6/apps/api/dist/automation-webhook.js:207:15)
+      at pullAccount (/root/dev/suzubase-b6/apps/api/dist/mail-pull.js:219:86)
+      at processMailPull (/root/dev/suzubase-b6/apps/api/dist/mail-pull.js:502:34)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async main (/root/dev/suzubase-b6/apps/api/dist/worker.js:419:32)
+}
+Mail pull {
+  tenantId: '7323e145-ccc6-4c9b-94b1-5b898b0d2a6e',
+  pulled: 0,
+  failedAccounts: 3,
+  purgedTrash: 0,
+  capped: false
+}
+Mail pull {
+  tenantId: '24402009-2395-4a20-aa7a-7a93545edddc',
+  pulled: 0,
+  failedAccounts: 5,
+  purgedTrash: 0,
+  capped: false
+}
+Mail pull {
+  tenantId: '338a3872-9b17-4a62-aed9-cde18a259e74',
+  pulled: 0,
+  failedAccounts: 1,
+  purgedTrash: 0,
+  capped: false
+}
+Automation outbox {
+  tenantId: '2f0f5291-a0b0-432a-8e55-35c2aabed138',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '607bbd36-3f80-4cfd-9fd6-0c1a6a2befd2',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '6ee71e12-2762-4e83-bfb1-572865ae1247',
+  events: 100,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'bfd9f9fe-779e-4018-8574-f9e5f233d59f',
+  events: 100,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '73c55bba-d7df-41f1-9a9e-1959a2d593ba',
+  events: 100,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '23f4f82c-a1b3-4b78-b596-59e732d0bd95',
+  events: 2,
+  createdRuns: 0
+}
+Elevation sweep { tenantId: '88df54f5-3a29-4c75-992d-4478fe089351', expired: 1 }
+✖ R6C-A2 expired elevation stops matching at once; the worker sweep removes it and audits the expiry (161794.498358ms)
+✔ R6C-A3 revoke removes only elevation rows, never a regular membership (1693.406938ms)
+✔ R6C-A5 re-elevation after expiry renews the unswept row atomically (GPT R6C P1-01) (1694.517962ms)
+Mail pull failed {
+  tenantId: '64ae3293-2b20-4742-9912-967d1a9da0f5',
+  error: Error: Stored webhook secret has an unknown format
+      at decryptWebhookSecret (/root/dev/suzubase-b6/apps/api/dist/automation-webhook.js:207:15)
+      at pullAccount (/root/dev/suzubase-b6/apps/api/dist/mail-pull.js:219:86)
+      at processMailPull (/root/dev/suzubase-b6/apps/api/dist/mail-pull.js:502:34)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async main (/root/dev/suzubase-b6/apps/api/dist/worker.js:419:32)
+}
+Mail pull failed {
+  tenantId: '7c4f5fec-8a36-4191-bfbc-3b5bd015ef4d',
+  error: Error: Stored webhook secret has an unknown format
+      at decryptWebhookSecret (/root/dev/suzubase-b6/apps/api/dist/automation-webhook.js:207:15)
+      at pullAccount (/root/dev/suzubase-b6/apps/api/dist/mail-pull.js:219:86)
+      at processMailPull (/root/dev/suzubase-b6/apps/api/dist/mail-pull.js:502:34)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async main (/root/dev/suzubase-b6/apps/api/dist/worker.js:419:32)
+}
+Automation outbox {
+  tenantId: '2f0f5291-a0b0-432a-8e55-35c2aabed138',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '607bbd36-3f80-4cfd-9fd6-0c1a6a2befd2',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '6ee71e12-2762-4e83-bfb1-572865ae1247',
+  events: 100,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '73c55bba-d7df-41f1-9a9e-1959a2d593ba',
+  events: 100,
+  createdRuns: 0
+}
+✖ R6C-A6 elevation converted to a formal membership clears provenance + expiry and survives the sweep (GPT R6C P1-01) (125762.39333ms)
+✔ R6C-A4 organization recursion cap is 32 hops on both engines: 32 edges visible, 33 edges cut (9653.070476ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 4
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 303045.460972
+
+✖ failing tests:
+
+test at packages/db/test/r6c-hardening.test.cjs:52:1
+✖ R6C-A2 expired elevation stops matching at once; the worker sweep removes it and audits the expiry (161794.498358ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/packages/db/test/r6c-hardening.test.cjs:72:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/r6c-hardening.test.cjs:139:1
+✖ R6C-A6 elevation converted to a formal membership clears provenance + expiry and survives the sweep (GPT R6C P1-01) (125762.39333ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-b6/packages/db/test/r6c-hardening.test.cjs:165:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,14 @@
+✔ sample discovery reports the configured site key (4306.315661ms)
+✔ sample session requires a passing turnstile token (89.988771ms)
+✔ guest browses the sample app but not other tenants (90.29234ms)
+✔ guest submits require turnstile and accept structured values only (354.5238ms)
+✔ guest cannot delete, upload, or comment (130.96737ms)
+✔ non-guest users are unaffected by sample rules (83.812358ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15383.737065
