@@ -52,6 +52,20 @@ test('B3-S: newcomer builds, arranges, publishes; second member records; trial-r
     const card = (name) => canvas.locator('.canvas-card').filter({ hasText: name }).first();
     const cardExact = (name) => canvas.locator('.canvas-card')
       .filter({ has: page.getByText(name, { exact: true }) }).first();
+    // A click can be swallowed when a panel save re-renders the canvas
+    // mid-click; selection-dependent steps go through this helper, which
+    // clicks until the card itself reports selected.
+    async function selectField(name) {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        await cardExact(name).click();
+        const ok = await page.waitForFunction((expected) => {
+          const el = document.querySelector('.form-canvas .canvas-card.selected');
+          return !!el && el.textContent.includes(expected);
+        }, name, { timeout: 4000 }).then(() => true).catch(() => false);
+        if (ok) return;
+      }
+      throw new Error('could not select field: ' + name);
+    }
 
     await signIn(page, author);
 
@@ -98,11 +112,11 @@ test('B3-S: newcomer builds, arranges, publishes; second member records; trial-r
     await page.screenshot({ path: join(shotsDir, '02-fields-added.png'), fullPage: true });
 
     // 顧客名 is required: one click on the card, settings are already there.
-    await cardExact('顧客名').click();
+    await selectField('顧客名');
     await page.locator('.property-panel').getByLabel('入力を必須にする').check();
 
     // S5: duplicate 単価 from its settings, then remove the copy again.
-    await cardExact('単価').click();
+    await selectField('単価');
     await page.locator('.property-panel').getByRole('button', { name: '項目を複製', exact: true }).click();
     // The copy opens in inline rename (same as a palette add), so its name
     // first lives in the rename input's value, not in card text: commit it
@@ -111,7 +125,7 @@ test('B3-S: newcomer builds, arranges, publishes; second member records; trial-r
       .some((node) => node.value === '単価のコピー'));
     await page.keyboard.press('Enter');
     await card('単価のコピー').waitFor();
-    await cardExact('単価のコピー').click();
+    await selectField('単価のコピー');
     await page.locator('.property-panel').getByRole('button', { name: 'この項目を削除', exact: true }).click();
     await page.locator('.property-panel').getByRole('button', { name: '削除を確定する', exact: true }).click();
     await page.waitForFunction(() =>
@@ -134,7 +148,7 @@ test('B3-S: newcomer builds, arranges, publishes; second member records; trial-r
       return [...row.querySelectorAll('.canvas-card')].map((node) => node.textContent.includes('単価') ? '単価' : '数量');
     });
     assert.deepEqual(await rowOrder(), ['単価', '数量']);
-    await cardExact('単価').click();
+    await selectField('単価');
     await page.locator('.canvas-actions').getByRole('button', { name: '後へ移動', exact: true }).click();
     await page.waitForFunction(() => {
       const row = [...document.querySelectorAll('.form-canvas .layout-row')]
@@ -145,13 +159,13 @@ test('B3-S: newcomer builds, arranges, publishes; second member records; trial-r
     });
 
     // S6 buttons: 状態 moves down into 見積日's row via 次の行へ移動.
-    await cardExact('状態').click();
+    await selectField('状態');
     await page.locator('.canvas-actions').getByRole('button', { name: '次の行へ移動', exact: true }).click();
     await page.waitForFunction(() => [...document.querySelectorAll('.form-canvas .layout-row')]
       .some((row) => row.textContent.includes('状態') && row.textContent.includes('見積日')));
 
     // S6 width: keyboard steps the slider one grid unit at a time (12 -> 9).
-    await cardExact('顧客名').click();
+    await selectField('顧客名');
     const slider = page.locator('.canvas-cell:has(.canvas-card.selected) .canvas-resize');
     await slider.focus();
     assert.equal(await slider.getAttribute('aria-valuenow'), '12');
