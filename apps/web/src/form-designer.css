@@ -322,3 +322,10 @@
 .bulk-preview p {
   margin: 0;
 }
+
+/* CORE-B3 (S15): system values shelf -- read-only rows, not palette items. */
+.system-fields { border-top: 1px solid var(--border, #d8dee8); padding-top: .5rem; }
+.system-fields h4 { margin: 0 0 .25rem; font-size: .9rem; }
+.system-fields-list { list-style: none; margin: .25rem 0 0; padding: 0; display: grid; gap: .3rem; }
+.system-field-item { display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  padding: .35rem .55rem; border: 1px dashed var(--border, #d8dee8); border-radius: .35rem; color: var(--muted, #5a6a7d); }

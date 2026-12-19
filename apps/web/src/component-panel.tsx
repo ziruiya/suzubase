@@ -171,5 +171,22 @@ export function ComponentPanel({ busy, onAdd, onQuickAdd }: {
           </section>;
         })}
       </div>}
+    {/* CORE-B3 (S15): the five system values are displayed separately and
+        are NOT palette items -- every record carries them automatically,
+        so the author never rebuilds them and nothing here pretends to be
+        a placeable part. Rendered as plain rows on purpose: no drag, no
+        click, no fake capability. */}
+    <section className="system-fields" aria-label={t('systemFieldsTitle')}>
+      <h4>{t('systemFieldsTitle')}</h4>
+      <p className="muted">{t('systemFieldsNote')}</p>
+      <ul className="system-fields-list">
+        {(['sysRecordNumber', 'sysCreatedBy', 'sysCreatedAt', 'sysUpdatedBy', 'sysUpdatedAt'] as const).map((key) => (
+          <li key={key} className="system-field-item">
+            <span>{t(key)}</span>
+            <span className="badge">{t('autoBadge')}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   </aside>;
 }
