@@ -111,7 +111,7 @@ test('B2-NBG03 always-applying formal rules: the default value makes the record 
   // in the test run with the formal engine (its references stay inside the
   // app), so the record carries the computed snapshot and stays simulated.
   const calc = await field({ code: 'calc', name: 'Calc', type: 'calculation',
-    formula: [{ kind: 'field', fieldId: amount.fieldId }, { kind: 'operator', operator: '*' }, { kind: 'number', value: '2' }] });
+    formula: [{ kind: 'field', fieldId: amount.fieldId }, { kind: 'number', value: '2' }, { kind: 'operator', operator: '*' }] });
   await expectRequest(201, tr + '/session', { token, method: 'POST', body: {} });
   const withCalc = await expectRequest(201, tr + '/records', { token, method: 'POST', body: { data: { [note.fieldId]: 'x', [amount.fieldId]: '1' } } });
   assert.equal(withCalc.record.verification.state, 'simulated', JSON.stringify(withCalc.record));

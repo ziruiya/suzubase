@@ -72,7 +72,7 @@ test('CORE-B4 publish guards: a reference cycle and an unconfigured calculation 
 
   const { token: token2, base: base2, field: field2 } = await setup('coreb4-unconfigured');
   await field2({ code: 'amount', name: 'Amount', type: 'number' });
-  await field2({ code: 'calc', name: 'Calc', type: 'calculation', formula: null });
+  await field2({ code: 'calc', name: 'Calc', type: 'calculation' });
   const unconfigured = await request(base2 + '/publish', { token: token2, method: 'POST', body: {} });
   assert.ok(unconfigured.status >= 400 && unconfigured.status < 500,
     'unconfigured calculation publish must be refused: ' + JSON.stringify(unconfigured));
@@ -149,27 +149,40 @@ test('CORE-B4 test run: a formula depending on a lookup is never computed in the
   assert.equal(shadow.record.data[echo.fieldId], undefined, 'a lookup-dependent formula must not be computed in the test run');
 });
 
-test('CORE-B4 per-record evaluation failure: division by zero is a record error formally and an unverified calculation in the test run', async () => {
-  const { token, app, base, field } = await setup('coreb4-divzero');
-  const price = await field({ code: 'price', name: '単価', type: 'number' });
-  const qty = await field({ code: 'qty', name: '数量', type: 'number' });
-  const ratio = await field({ code: 'ratio', name: '単価/数量', type: 'calculation',
-    formula: [F(price.fieldId), F(qty.fieldId), OP('/')] });
+test('CORE-B4 per-record evaluation failure: a value-dependent engine error is a record error formally and an unverified calculation in the test run', async () => {
+  // LEFT(name, count) only fails for records whose count is negative: the
+  // formula is valid, the failure depends on the record's own values.
+  // (Division by zero is NOT such a case in this engine: x/0 stores no
+  // value and raises nothing, verified against the formal create.)
+  const { token, app, base, field } = await setup('coreb4-perrecord');
+  const name = await field({ code: 'name', name: '名前', type: 'text' });
+  const count = await field({ code: 'count', name: '文字数', type: 'number' });
+  const head = await field({ code: 'head', name: '先頭', type: 'text',
+    formula: [FN('LEFT', [[F(name.fieldId)], [F(count.fieldId)]])] });
   await publish(token, app.id);
 
+  const ok = await createRecord(token, base, { [name.fieldId]: 'abcdef', [count.fieldId]: '2' });
+  assert.equal(ok.data[head.fieldId], 'ab');
+
   const formal = await request(base + '/records', {
-    token, method: 'POST', body: { data: { [price.fieldId]: '10', [qty.fieldId]: '0' } },
+    token, method: 'POST', body: { data: { [name.fieldId]: 'abcdef', [count.fieldId]: '-1' } },
   });
   assert.ok(formal.status >= 400 && formal.status < 500, 'formal create must refuse: ' + JSON.stringify(formal));
 
   const tr = base + '/testrun';
   await expectRequest(201, tr + '/session', { token, method: 'POST', body: {} });
   const shadow = await expectRequest(201, tr + '/records', {
-    token, method: 'POST', body: { data: { [price.fieldId]: '10', [qty.fieldId]: '0' } },
+    token, method: 'POST', body: { data: { [name.fieldId]: 'abcdef', [count.fieldId]: '-1' } },
   });
   assert.equal(shadow.record.verification.state, 'indeterminate', JSON.stringify(shadow.record.verification));
-  assert.ok(shadow.record.verification.unverified.some(({ fieldId, rule }) => fieldId === ratio.fieldId && rule === 'calculation'),
+  assert.ok(shadow.record.verification.unverified.some(({ fieldId, rule }) => fieldId === head.fieldId && rule === 'calculation'),
     JSON.stringify(shadow.record.verification));
-  const entry = (shadow.calculations ?? []).find(({ fieldId }) => fieldId === ratio.fieldId);
+  const entry = (shadow.calculations ?? []).find(({ fieldId }) => fieldId === head.fieldId);
   assert.ok(entry && entry.error, 'the calculations list must carry the per-field error: ' + JSON.stringify(shadow.calculations));
+
+  const shadowOk = await expectRequest(201, tr + '/records', {
+    token, method: 'POST', body: { data: { [name.fieldId]: 'abcdef', [count.fieldId]: '3' } },
+  });
+  assert.equal(shadowOk.record.data[head.fieldId], 'abc', JSON.stringify(shadowOk.record));
+  assert.equal(shadowOk.record.verification.state, 'simulated', JSON.stringify(shadowOk.record.verification));
 });

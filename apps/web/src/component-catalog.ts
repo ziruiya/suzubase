@@ -403,11 +403,12 @@ export function buildNewFieldPayload(
     base.attributes = attributes;
   }
   if (item.type === 'calculation') {
-    // CORE-B4: a new calculation field starts unconfigured (formula null).
-    // The editor shows "not set yet" and the publish guard refuses to
-    // publish until a real formula exists; a constant 0 must never pose
-    // as a configured formula.
-    base.formula = null;
+    // CORE-B4: a new calculation field starts unconfigured — the payload
+    // carries NO formula key at all, so the field is stored without a
+    // formula. (An explicit null is rejected by the field-create schema,
+    // and the old constant-0 prefill must never pose as a configured
+    // formula: the editor shows "not set yet" and the publish guard
+    // refuses to publish until a real formula exists.)
   }
   if (item.type === 'layout') {
     const kind = item.layoutKind ?? 'label';
