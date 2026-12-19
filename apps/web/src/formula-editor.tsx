@@ -506,24 +506,35 @@ export function FormulaEditor({ name = 'formula', initial, fields, required }: {
     setCopied(false);
   }
 
-  function fillValue(value: Node) {
-    const targetPath = picked ?? (nodeAt(root, cursor).type === 'empty' ? cursor : scopePath(cursor));
-    const base = nodeAt(root, targetPath).type === 'empty' ? targetPath : targetPath;
+  /** Where the next picked value goes: an explicitly clicked node wins;
+   * otherwise the first still-empty slot inside the cursor's scope (so
+   * value -> operator -> value keeps filling the same expression), else
+   * the scope expression itself (re-picking replaces it). */
+  function fillTargetPath(): Path {
+    if (picked) return picked;
+    const scope = scopePath(cursor);
+    const emptyInScope = firstEmpty(nodeAt(root, scope), scope);
+    if (emptyInScope) return emptyInScope;
+    return nodeAt(root, cursor).type === 'empty' ? cursor : scope;
+  }
+
+  function fillValue(value: Node, enterFirstSlot = false) {
+    const base = fillTargetPath();
     const next = replaceAt(root, base, value);
-    // Advance the cursor: prefer the first still-empty slot after filling,
-    // else stay on the filled node.
-    const nextEmpty = firstEmpty(next, []);
     setHistory((entries) => [...entries.slice(-99), rootRef.current]);
     setRoot(next);
     setDirty(true);
     setPicked(null);
     setCopied(false);
-    setCursor(nextEmpty ?? base);
+    // The cursor stays on the filled node, so an operator click next
+    // extends exactly the expression the user just built; inserting a
+    // function instead moves the cursor into its first argument.
+    setCursor(enterFirstSlot && value.type === 'function' && value.args.length ? [...base, 0] : base);
   }
 
   function insertFunction(nameToInsert: FunctionName) {
     const args = Array.from({ length: fixedArities[nameToInsert] ?? (nameToInsert === 'IFS' ? 2 : 1) }, () => EMPTY);
-    fillValue({ type: 'function', name: nameToInsert, args });
+    fillValue({ type: 'function', name: nameToInsert, args }, true);
   }
 
   function applyOperator(operator: Operator) {
