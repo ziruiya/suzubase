@@ -19,7 +19,15 @@ export interface ComponentDefinition {
 }
 
 export const componentCatalog: readonly ComponentDefinition[] = [
-  // よく使う（8）
+  // よく使う（9）— CORE-B4 (§5.1/§2.4): calculation leads the common group.
+  {
+    id: 'common-calculation',
+    category: 'common',
+    type: 'calculation',
+    icon: '＝',
+    name: { ja: '計算', zh: '自动计算' },
+    description: { ja: '単価×数量や合計など、他の項目の値から自動で答えを出します', zh: '根据其他字段的值自动算出金额、合计或日期差' },
+  },
   {
     id: 'common-text',
     category: 'common',
@@ -223,15 +231,6 @@ export const componentCatalog: readonly ComponentDefinition[] = [
     name: { ja: '関連レコード', zh: '关联记录' },
     description: { ja: '同じ顧客の商談履歴など、別アプリの一覧をここに表示します', zh: '在当前表单中自动展示其他应用中相关的记录列表' },
   },
-  {
-    id: 'integration-calculation',
-    category: 'integration',
-    type: 'calculation',
-    icon: '＝',
-    name: { ja: '計算', zh: '自动计算' },
-    description: { ja: '単価×数量や合計など、他の項目の値から自動で答えを出します', zh: '根据其他字段的值自动算出金额、合计或日期差' },
-  },
-
   // レイアウト（4）
   {
     id: 'layout-group',
@@ -404,7 +403,11 @@ export function buildNewFieldPayload(
     base.attributes = attributes;
   }
   if (item.type === 'calculation') {
-    base.formula = [{ kind: 'number', value: '0' }];
+    // CORE-B4: a new calculation field starts unconfigured (formula null).
+    // The editor shows "not set yet" and the publish guard refuses to
+    // publish until a real formula exists; a constant 0 must never pose
+    // as a configured formula.
+    base.formula = null;
   }
   if (item.type === 'layout') {
     const kind = item.layoutKind ?? 'label';
