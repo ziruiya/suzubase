@@ -93,14 +93,31 @@ function functionResult(name: FunctionName, args: ResultKind[][]): ResultKind[] 
   }
 }
 
-function resultType(tokens: Formula, fields: Reference[], columns: ColumnReference[]): ResultKind[] | undefined {
+/** Result kinds of one referenced field for the RPN checker. A formula
+ * field (calculation, or text with a formula) contributes the kinds of
+ * its own formula's result — NOT a blanket 'text': IF(計算 >= 1000, …)
+ * is only well-typed when 計算 counts as a number. */
+function gateKinds(field: Reference, fields: Reference[], columns: ColumnReference[], visiting: Set<string>): ResultKind[] {
+  if (field.type === 'number') return ['number'];
+  if (field.formula?.length && !visiting.has(field.fieldId)) {
+    visiting.add(field.fieldId);
+    const kinds = resultType(field.formula, fields, columns, visiting);
+    visiting.delete(field.fieldId);
+    if (kinds) return kinds;
+    return ['number', 'text', 'boolean'];
+  }
+  if (field.type === 'calculation') return ['number'];
+  return ['text'];
+}
+
+function resultType(tokens: Formula, fields: Reference[], columns: ColumnReference[], visiting: Set<string> = new Set()): ResultKind[] | undefined {
   const stack: ResultKind[][] = [];
   for (const token of tokens) {
     switch (token.kind) {
       case 'field': {
         const field = fields.find((entry) => entry.fieldId === token.fieldId);
         if (!field) return;
-        stack.push([field.type === 'number' ? 'number' : 'text']);
+        stack.push(gateKinds(field, fields, columns, visiting));
         break;
       }
       case 'operator': {
@@ -127,7 +144,7 @@ function resultType(tokens: Formula, fields: Reference[], columns: ColumnReferen
         }
         const args: ResultKind[][] = [];
         for (const argument of token.args) {
-          const kinds = resultType(argument, fields, columns);
+          const kinds = resultType(argument, fields, columns, visiting);
           if (!kinds) return;
           args.push(kinds);
         }
