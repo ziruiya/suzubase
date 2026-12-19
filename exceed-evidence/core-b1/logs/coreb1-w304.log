@@ -1,0 +1,28 @@
+✖ B3C W3-04 rollup: watermark build is exactly-once and reads never double-count (121841.195597ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 121933.537295
+
+✖ failing tests:
+
+test at packages/db/test/batch3c-performance.test.cjs:108:1
+✖ B3C W3-04 rollup: watermark build is exactly-once and reads never double-count (121841.195597ms)
+  AssertionError [ERR_ASSERTION]: the closed hour was aggregated into the hourly table
+  
+  0 !== 10
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-coreb1/packages/db/test/batch3c-performance.test.cjs:141:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 10,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

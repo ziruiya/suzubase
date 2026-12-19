@@ -177,7 +177,7 @@ test('R5-03 hard gates 3-4: private space boundary applies at query time across 
     token: ctx.adminToken, body: { subjectKind: 'user', subjectId: ctx.admin.userId, role: 'member' },
   });
   const app = await req(201, 'POST', '/apps', {
-    token: ctx.adminToken, body: { code: 'r5-space', name: 'App r5-space', spaceId: space.id },
+    token: ctx.adminToken, body: { code: 'r5-space', name: 'App r5-space', spaceId: space.id, acceptRestrictedSpacePlacement: true },
   });
   const name = await addSearchField(ctx.adminToken, app.id, 'name', 'name');
   await publish(ctx.adminToken, app.id);

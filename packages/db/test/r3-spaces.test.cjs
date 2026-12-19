@@ -30,9 +30,16 @@ async function createSpace(token, name, visibility = 'members-only') {
 
 async function spaceWithApp(token, code, spaceId) {
   const app = await expectRequest(201, '/apps', {
-    method: 'POST', token, body: { code, name: 'App ' + code, ...(spaceId && { spaceId }) },
+    method: 'POST', token, body: { code, name: 'App ' + code, ...(spaceId && { spaceId, acceptRestrictedSpacePlacement: true }) },
   });
   const field = await addField(token, app.id, 'title', 'text');
+  if (!spaceId) {
+    // CORE-B1: spaceless apps now start shared; this suite pins the
+    // restricted app-ACL baseline, so remove the creation preset.
+    await expectRequest(200, '/apps/' + app.id + '/draft/acl', {
+      method: 'PUT', token, body: { app: [], record: [], field: [] },
+    });
+  }
   await publish(token, app.id);
   const record = await expectRequest(201, '/apps/' + app.id + '/records', {
     method: 'POST', token, body: { data: { [field.fieldId]: 'secret-' + code } },
@@ -286,7 +293,7 @@ test('R3-8 automation authorization latch and resume on re-grant', async () => {
   const space = await createSpace(ctx.ownerToken, 'R3 Auto Space');
   await addMember(ctx.ownerToken, space.id, 'user', ctx.member.userId);
   const app = await expectRequest(201, '/apps', {
-    method: 'POST', token: ctx.memberToken, body: { code: 'r3-auto', name: 'Auto', spaceId: space.id },
+    method: 'POST', token: ctx.memberToken, body: { code: 'r3-auto', name: 'Auto', spaceId: space.id, acceptRestrictedSpacePlacement: true },
   });
   const status = await addField(ctx.memberToken, app.id, 'r3_status', 'text');
   await publish(ctx.memberToken, app.id);
@@ -535,7 +542,7 @@ test('R3-13 automation notifications honor the recipient boundary (GPT P0-02)', 
   await addMember(ctx.ownerToken, space.id, 'user', ctx.member.userId);
   await addMember(ctx.ownerToken, space.id, 'user', blind.userId);
   const app = await expectRequest(201, '/apps', {
-    method: 'POST', token: ctx.ownerToken, body: { code: 'r3-notify', name: 'Notify', spaceId: space.id },
+    method: 'POST', token: ctx.ownerToken, body: { code: 'r3-notify', name: 'Notify', spaceId: space.id, acceptRestrictedSpacePlacement: true },
   });
   const name = await addField(ctx.ownerToken, app.id, 'case_name', 'text');
   const secret = await addField(ctx.ownerToken, app.id, 'case_secret', 'text');
@@ -700,7 +707,7 @@ test('R3-15 stored notification bodies re-check template fields at read time (GP
   const space = await createSpace(ctx.ownerToken, 'R3 Field Revoke Space');
   await addMember(ctx.ownerToken, space.id, 'user', ctx.member.userId);
   const app = await expectRequest(201, '/apps', {
-    method: 'POST', token: ctx.ownerToken, body: { code: 'r3-fieldrevoke', name: 'FieldRevoke', spaceId: space.id },
+    method: 'POST', token: ctx.ownerToken, body: { code: 'r3-fieldrevoke', name: 'FieldRevoke', spaceId: space.id, acceptRestrictedSpacePlacement: true },
   });
   const name = await addField(ctx.ownerToken, app.id, 'case_name', 'text');
   const secret = await addField(ctx.ownerToken, app.id, 'case_secret', 'text');

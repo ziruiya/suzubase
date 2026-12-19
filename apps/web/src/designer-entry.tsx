@@ -15,7 +15,9 @@ export function DesignerEntry({ token, onCreate, onCancel }: {
   const [templates, setTemplates] = useState<Template[]>();
   const [selected, setSelected] = useState<string>();
   const [samples, setSamples] = useState(false);
-  const [audience, setAudience] = useState<'self' | 'colleagues'>('self');
+  // CORE-B1: the product default is colleagues; 'self' is the explicit
+  // restriction, chosen on purpose.
+  const [audience, setAudience] = useState<'self' | 'colleagues'>('colleagues');
   const [loadFailed, setLoadFailed] = useState(false);
   const [createFailed, setCreateFailed] = useState(false);
   const [busy, setBusy] = useState(false);

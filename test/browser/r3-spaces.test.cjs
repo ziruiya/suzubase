@@ -26,7 +26,7 @@ test('R3 spaces UI: portal lists spaces, space page shows topics/apps, non-membe
     method: 'POST', token: ownerToken, body: { name: 'Browser Plaza', visibility: 'public' },
   });
   const app = await expectRequest(201, '/apps', {
-    method: 'POST', token: ownerToken, body: { code: 'r3-browser', name: 'Den App', spaceId: den.id },
+    method: 'POST', token: ownerToken, body: { code: 'r3-browser', name: 'Den App', spaceId: den.id, acceptRestrictedSpacePlacement: true }, // CORE-B1: restricted-space fixture app
   });
   const field = await addField(ownerToken, app.id, 'title', 'text');
   await publish(ownerToken, app.id);

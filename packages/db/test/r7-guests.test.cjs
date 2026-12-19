@@ -65,7 +65,7 @@ async function guestWorld({ grant = true } = {}) {
   await setGuestAccess(ownerToken, space.id, true);
   const app = await expectRequest(201, '/apps', {
     method: 'POST', token: ownerToken,
-    body: { code: 'guestapp', name: 'Guest app', spaceId: space.id },
+    body: { code: 'guestapp', name: 'Guest app', spaceId: space.id, acceptRestrictedSpacePlacement: true },
   });
   // searchMode 'name' puts the field into the full-text projection
   // (r5-search setup口径); a plain text field is never indexed.

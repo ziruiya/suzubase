@@ -1,6 +1,6 @@
 import { useLanguage, type Translate } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
-import { formatMemberTimestamp, api, appPath, download, json, message, response, type AppSummary, type Session } from './api';
+import { formatMemberTimestamp, api, ApiError, appPath, download, json, message, response, type AppSummary, type Session } from './api';
 import { PostBody, type TopicEmbed } from './portal';
 import { ThreadSummaryBox } from './ai-tools';
 import { RichTextEditor, RichTextValue } from './rich-text';
@@ -532,8 +532,10 @@ function generateAppCode(): string {
   return 'app-' + Array.from(bytes).map((byte) => alphabet[byte % alphabet.length]).join('');
 }
 
-function CreateAppWizard({ token, spaceId, onCancel, onDesign, onDone }: {
+function CreateAppWizard({ token, spaceId, spaceName, spaceVisibility, onCancel, onDesign, onDone }: {
   token: string; spaceId: string;
+  spaceName?: string;
+  spaceVisibility?: 'public' | 'members-only';
   onCancel: () => void;
   onDesign: (appId: string) => void;
   onDone: () => void;
@@ -548,14 +550,27 @@ function CreateAppWizard({ token, spaceId, onCancel, onDesign, onDone }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [created, setCreated] = useState<AppSummary>();
-  async function create() {
+  const [audiencePrompt, setAudiencePrompt] = useState(false);
+  const [createdOutside, setCreatedOutside] = useState(false);
+  async function create(placement: 'space' | 'outside' | 'restricted' = 'space') {
+    // M-3 (contract 4.4): a members-only space cannot honour the
+    // workspace-wide default. The choice is presented BEFORE anything is
+    // submitted -- never inferred from the inherited space context. The
+    // server refuses an unconfirmed create as a backstop (409
+    // SPACE_AUDIENCE_CONFLICT, handled in the catch below).
+    if (placement === 'space' && spaceVisibility === 'members-only') {
+      setAudiencePrompt(true);
+      return;
+    }
     setBusy(true);
     setError('');
     let candidate = code;
     for (let attempt = 0; attempt < 4; attempt += 1) {
       try {
         const app = await api<AppSummary>('/apps', token, json('POST', {
-          name: name.trim(), code: candidate, spaceId,
+          name: name.trim(), code: candidate,
+          ...(placement === 'outside' ? {} : { spaceId }),
+          ...(placement === 'restricted' ? { acceptRestrictedSpacePlacement: true } : {}),
         }));
         if (description.trim()) {
           await api(appPath(app.id) + '/settings', token, json('PATCH', {
@@ -563,10 +578,17 @@ function CreateAppWizard({ token, spaceId, onCancel, onDesign, onDone }: {
           })).catch(() => undefined);
         }
         setCreated(app);
+        setCreatedOutside(placement === 'outside');
         setStep(3);
         setBusy(false);
         return;
       } catch (reason) {
+        if (reason instanceof ApiError && reason.status === 409
+          && (reason.body as { code?: string } | undefined)?.code === 'SPACE_AUDIENCE_CONFLICT') {
+          setAudiencePrompt(true);
+          setBusy(false);
+          return;
+        }
         const text = message(reason);
         if (!codeEdited && attempt < 3) {
           candidate = generateAppCode();
@@ -597,6 +619,14 @@ function CreateAppWizard({ token, spaceId, onCancel, onDesign, onDone }: {
         <Button variant="text" onClick={onCancel}>{t('f1Cancel')}</Button>
       </div>
     </div>}
+    {step === 2 && audiencePrompt && <div className="warning" role="alert">
+      <p>{t('spWizAudienceWarn')}</p>
+      <div className="inline">
+        <Button disabled={busy} onClick={() => { setAudiencePrompt(false); void create('outside'); }}>{t('spWizAudienceOutside')}</Button>
+        <Button variant="secondary" disabled={busy} onClick={() => { setAudiencePrompt(false); void create('restricted'); }}>{t('spWizAudienceRestrict')}</Button>
+        <Button variant="text" disabled={busy} onClick={() => setAudiencePrompt(false)}>{t('entryCancel')}</Button>
+      </div>
+    </div>}
     {step === 2 && <div className="stack">
       <Field label={t('spWizDescLabel')}>
         <Textarea value={description} onChange={(event) => setDescription(event.target.value)}
@@ -619,9 +649,10 @@ function CreateAppWizard({ token, spaceId, onCancel, onDesign, onDone }: {
     </div>}
     {step === 3 && created && <div className="stack">
       <p role="status"><strong>{t('spWizDoneTitle')}</strong>：{created.name}</p>
+      {createdOutside && <p role="status">{t('spWizCreatedOutside')}</p>}
       <div className="inline">
         <Button onClick={() => onDesign(created.id)}>{t('spWizDesign')}</Button>
-        <Button variant="secondary" onClick={onDone}>{t('spWizToSpace')}</Button>
+        {!createdOutside && <Button variant="secondary" onClick={onDone}>{t('spWizToSpace')}</Button>}
       </div>
     </div>}
   </div>;
@@ -974,7 +1005,7 @@ export function SpacePage({ session, spaceId, back, openApp, openAppDesigner }: 
      (2.2.1 rules), so the composer entry is not presented to them;
      real space guests post through their membership and keep it. */
   const canPost = access.canEnter && !profile.sampleGuest;
-  if (wizardOpen) return <CreateAppWizard token={token} spaceId={spaceId}
+  if (wizardOpen) return <CreateAppWizard token={token} spaceId={spaceId} spaceName={space.name} spaceVisibility={space.visibility}
     onCancel={() => setWizardOpen(false)}
     onDesign={(appId) => { setWizardOpen(false); (openAppDesigner ?? openApp)(appId); }}
     onDone={() => { setWizardOpen(false); void load(); }} />;

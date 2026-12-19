@@ -1,0 +1,34 @@
+✔ R3-1 NULL-space apps keep legacy ACL behavior exactly (3917.260911ms)
+✔ R3-2 members-only boundary denies every entry point for non-members (3474.405599ms)
+✔ R3-3 API tokens follow the issuing user space boundary (3075.361228ms)
+✔ R3-4 organization and group subjects, descendant toggle (4015.887773ms)
+✔ R3-5 tenant admin elevation is explicit, notified and revocable (3540.938484ms)
+✔ R3-6 deletion lifecycle: hide, restore, purge blocked by apps, disposal move (3519.121279ms)
+✔ R3-7 move precheck, optimistic lock, idempotent replay, audit (3737.475255ms)
+✔ R3-8 automation authorization latch and resume on re-grant (4618.981155ms)
+✔ R3-9 topics, reactions, notify and cover (2356.025624ms)
+✔ R3-10 public space entry and membership rules (2746.807976ms)
+✔ R3-12 move gate: app manage alone cannot move across a space boundary (GPT P0-01) (2674.891725ms)
+✔ R3-13 automation notifications honor the recipient boundary (GPT P0-02) (3881.447749ms)
+✔ R3-14 authorization latch is consistent across cadence and date-relative triggers (GPT P1-01) (3515.603846ms)
+✔ R3-15 stored notification bodies re-check template fields at read time (GPT P0-02-R1) (2580.549045ms)
+✔ R4: home portal seeds once with the default blocks and renders for members (2758.58666ms)
+✔ R4: draft validation fails closed; unknown types are preserved inert (2427.616584ms)
+✔ R4: draft optimistic lock conflicts are 409 (2272.193124ms)
+✔ R4: publish precheck, publish and rollback copy semantics (M-03) (2521.343226ms)
+✔ R4-04: portal composition never widens access (space + app layers) (3782.299682ms)
+✔ R4-04: field-blind columns never leak through record-list widgets (3337.618583ms)
+✔ R4-04: a tampered published config is still authorized per request (2974.682376ms)
+✔ R4-06: topic embeds are write-checked and read-authorized (3597.37923ms)
+✔ R4 P1-02: a draft created before a rollback is stale and cannot publish (2710.543413ms)
+✔ R4 P1-03: published widget data fails closed uniformly (404) (2603.443593ms)
+✔ R4 P1-01: widget slots are held until providers settle; queue is bounded (11713.047021ms)
+✔ app favorites are private and idempotent, and app grids honor their saved group (3091.92837ms)
+ℹ tests 26
+ℹ suites 0
+ℹ pass 26
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 47773.778605

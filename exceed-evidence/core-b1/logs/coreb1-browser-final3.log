@@ -1,0 +1,24 @@
+✔ B-UI P2-01 settings-tab publish: 409 unacknowledged items are listed one by one, confirmed, then published (4838.550841ms)
+✔ B1-01/B1-02 from-scratch: unpublished invisible, one publish makes everyone view+create (1797.759749ms)
+✔ B1-03 designer templates: sample-data publishes shared; draft template shares at first publish; explicit self stays restricted (1887.3426ms)
+✔ B1-03 Excel/CSV funnels publish with the workspace default (1829.683587ms)
+✔ B1-03 copy: born published with the default; source ACL is not inherited (1731.159289ms)
+✔ B1-03 ZIP import stays faithful: no workspace default is applied to a package (2398.315482ms)
+✔ B1-04 pre-existing apps keep their ACL: the default is never retro-applied (1543.580637ms)
+✔ B1-05 dynamic membership: later joiners gain the two rights; disabled and foreign-tenant users do not (2738.990323ms)
+✔ B1-06 members-only space: unconfirmed create refused; confirmed placement restricted; public space unaffected (1812.04737ms)
+✔ B1-07 no附带 rights: everyone view/create does not leak edit/delete/manage (1632.300909ms)
+✔ B1-09 draft ACL edits do not leak into the published version until publish (1853.23617ms)
+✔ B1-02/B1-11 UI: publish receipt in the designer, first-record CTA, second member records from the portal (9906.491201ms)
+✔ DS-3 bilingual entry, eight layouts, sample opt-in, and customer and invoice record entry (17686.019266ms)
+✔ QA-1 quick add: IME composition Enter never adds, empty name and double Enter are safe, suggestion picks the type, undo removes the field (6973.358676ms)
+✔ QA-2 bulk options append: pasted lines become options, duplicates and empty lines are explained, single-item editing stays (5258.121401ms)
+✔ QA-3 bulk options replace: removals are listed and confirmed before applying, and a published record keeps its old value (5305.813183ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 70923.668614

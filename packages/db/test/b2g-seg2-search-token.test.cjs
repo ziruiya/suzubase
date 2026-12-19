@@ -20,6 +20,12 @@ async function makeSearchableApp(token, code, needle) {
   const field = await expectRequest(201, '/apps/' + app.id + '/fields', {
     method: 'POST', token, body: { name: 'name', code: 'name', type: 'text', searchMode: 'name' },
   });
+  // CORE-B1: new apps start shared with the workspace; this suite crafts
+  // ACLs from the pre-B1 restricted baseline, so the creator removes the
+  // creation preset before the first publish.
+  await expectRequest(200, '/apps/' + app.id + '/draft/acl', {
+    method: 'PUT', token: token, body: { app: [], record: [], field: [] },
+  });
   await publish(token, app.id);
   const record = await expectRequest(201, '/apps/' + app.id + '/records', {
     method: 'POST', token, body: { data: { [field.fieldId]: needle } },

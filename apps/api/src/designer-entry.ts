@@ -36,11 +36,16 @@ export class DesignerEntryController {
   @Post()
   create(@AuthenticatedTenant() context: TenantContext, @Body() body: unknown) {
     const { language, templateId, sampleData, audience } = parseInput(designerCreateInput, body);
+    // CORE-B1: the product default is "everyone in the workspace can view
+    // and add records"; only an explicit 'self' keeps the creator-only
+    // start. createApp applies the default onto the draft itself.
+    const effectiveAudience = audience ?? 'colleagues';
     const template = designerTemplates.find(({ id }) => id === templateId);
     return withTenantTransaction(context, async (tx) => {
       const app = await this.schemas.createApp(context, {
         code: `${templateId ?? 'app'}-${randomUUID()}`,
         name: (template?.name ?? labels('新しいアプリ', '新建应用'))[language],
+        initialAudience: effectiveAudience === 'self' ? 'creator-only' : 'everyone',
       }, tx);
       if (!template) return app;
 
@@ -93,16 +98,15 @@ export class DesignerEntryController {
       }
       const { version } = await this.schemas.saveLayout(context, app.id, layout, tx);
       if (!sampleData) {
-        // R2-A (A-M05): an explicit colleagues audience is a real sharing
-        // intent. Persist it onto the open draft's ACL so the later
-        // publish carries it; previously it was silently dropped whenever
-        // no sample data was requested.
-        if (audience === 'colleagues') await this.schemas.shareDraftWithColleagues(context, app.id, tx);
+        // R2-A (A-M05) intent, now carried by createApp itself (CORE-B1):
+        // the sharing default was applied to the open draft at creation,
+        // so the later publish carries it; it is never silently dropped
+        // when no sample data is requested.
         return { ...app, draftSchemaVersion: version, draftStatus: 'editing' as const };
       }
 
       // Records are written against a published schema through the same funnel as user entries.
-      const published = await this.schemas.publish(context, app.id, undefined, tx, { shareWithColleagues: audience === 'colleagues' });
+      const published = await this.schemas.publish(context, app.id, undefined, tx, { shareWithColleagues: effectiveAudience === 'colleagues' });
       const grant = await this.schemas.writable(tx, context, app.id, 'create');
       const mapValues = (record: Record<string, string>): RecordData =>
         Object.fromEntries(Object.entries(record).map(([key, value]) => [ids.get(key)!, value]));

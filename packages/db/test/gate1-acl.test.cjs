@@ -16,6 +16,12 @@ test('G1-08 versioned ACLs are enforced by record reads, aggregate, attachment a
   const assignee = await addField(token, app.id, 'person', 'user');
   const amount = await addField(token, app.id, 'amount', 'number');
   const secret = await addField(token, app.id, 'secret', 'number');
+  // CORE-B1: new apps start shared with the workspace; this suite crafts
+  // ACLs from the pre-B1 restricted baseline, so the creator removes the
+  // creation preset before the first publish.
+  await expectRequest(200, '/apps/' + app.id + '/draft/acl', {
+    method: 'PUT', token: token, body: { app: [], record: [], field: [] },
+  });
   await publish(token, app.id);
   const create = (userId, value) => as(201, 'POST', '/records', {
     data: { [assignee.fieldId]: userId, [amount.fieldId]: value, [secret.fieldId]: '999' },
@@ -68,6 +74,11 @@ test('G1-08 versioned ACLs are enforced by record reads, aggregate, attachment a
 
     const otherApp = await createApp(ownerToken, 'm1-acl-other');
     const otherTitle = await addField(ownerToken, otherApp.id, 'title', 'text');
+    // CORE-B1: the other app must stay restricted (its records are the
+    // negative control for cross-app grants), so remove the creation preset.
+    await expectRequest(200, '/apps/' + otherApp.id + '/draft/acl', {
+      method: 'PUT', token: ownerToken, body: { app: [], record: [], field: [] },
+    });
     await publish(ownerToken, otherApp.id);
     const otherRecord = await expectRequest(201, `/apps/${otherApp.id}/records`, {
       method: 'POST', token: ownerToken, body: { data: { [otherTitle.fieldId]: 'other app' } },

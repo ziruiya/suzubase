@@ -23,7 +23,7 @@ test('R4 portals UI: published widget renders for the owner, manager publishes, 
     method: 'POST', token: adminToken, body: { name: 'R4 Browser Vault', visibility: 'members-only' },
   });
   const app = await expectRequest(201, '/apps', {
-    method: 'POST', token: adminToken, body: { code: 'r4-browser', name: 'Vault App', spaceId: space.id },
+    method: 'POST', token: adminToken, body: { code: 'r4-browser', name: 'Vault App', spaceId: space.id, acceptRestrictedSpacePlacement: true }, // CORE-B1: restricted-space fixture app
   });
   const field = await addField(adminToken, app.id, 'title', 'text');
   await publish(adminToken, app.id);

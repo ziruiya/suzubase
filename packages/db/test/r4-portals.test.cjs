@@ -61,10 +61,17 @@ async function widgetData(status, token, portalId, instanceId, source = 'publish
 
 async function makeApp(token, code, { spaceId, secretValue = '42' } = {}) {
   const app = await expectRequest(201, '/apps', {
-    method: 'POST', token, body: { code, name: 'App ' + code, ...(spaceId ? { spaceId } : {}) },
+    method: 'POST', token, body: { code, name: 'App ' + code, ...(spaceId ? { spaceId, acceptRestrictedSpacePlacement: true } : {}) },
   });
   const title = await addField(token, app.id, 'title', 'text');
   const secret = await addField(token, app.id, 'secret', 'number');
+  if (!spaceId) {
+    // CORE-B1: spaceless apps now start shared; this suite's plain
+    // apps are the no-grants control, so remove the creation preset.
+    await expectRequest(200, '/apps/' + app.id + '/draft/acl', {
+      method: 'PUT', token, body: { app: [], record: [], field: [] },
+    });
+  }
   await publish(token, app.id);
   const record = await expectRequest(201, '/apps/' + app.id + '/records', {
     method: 'POST', token, body: { data: { [title.fieldId]: 'row-' + code, [secret.fieldId]: secretValue } },

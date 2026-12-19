@@ -61,6 +61,7 @@ const appInput = z.strictObject(metadata);
 const createAppInput = appInput.extend({
   template: z.enum(['customers', 'crm', 'daily-report', 'expenses']).optional(),
   spaceId: identifier.optional(),
+  acceptRestrictedSpacePlacement: z.boolean().optional(),
 });
 const settingsInput = z.strictObject({
   name: metadata.name.optional(),
@@ -716,16 +717,35 @@ export class AppSchemaService {
     return transaction ? operation(transaction) : withTenantTransaction(context, operation);
   }
 
-  async createApp(context: TenantContext, { template, spaceId, ...input }: z.infer<typeof createAppInput>, transaction?: TenantTransaction) {
+  async createApp(context: TenantContext,
+    { template, spaceId, acceptRestrictedSpacePlacement, initialAudience, ...input }:
+      z.infer<typeof createAppInput> & { initialAudience?: 'everyone' | 'creator-only' },
+    transaction?: TenantTransaction) {
     try {
       return await this.inTransaction(context, transaction, async (tx) => {
         if (!await this.authorization.canCreateApp(tx, context)) throw new ForbiddenException('Permission denied');
+        let restrictedSpacePlacement = false;
         if (spaceId) {
           const access = await this.authorization.spaceAccess(tx, context, spaceId);
           if (!access.canEnter || access.space.status !== 'active') throw new NotFoundException('无权限');
           if (access.space.onlyAdminsCreateApps && !access.isSpaceAdmin && !access.isTenantAdmin) {
             throw new ForbiddenException('Only space administrators can create apps in this space');
           }
+          // CORE-B1 (contract 4.4 / M-3): the space boundary makes the
+          // workspace-wide default unreachable inside a members-only
+          // space, so creating there is a RESTRICTED placement. It is
+          // never inferred from the inherited space context: without an
+          // explicit confirmation the create is refused with a structured
+          // conflict the caller can present and retry; with it, the app
+          // starts creator-only (the pre-B1 default) inside that space.
+          if (access.space.visibility !== 'public' && !acceptRestrictedSpacePlacement) {
+            throw new ConflictException({
+              code: 'SPACE_AUDIENCE_CONFLICT',
+              message: 'This space does not allow every workspace member to view and add records',
+              spaceId, spaceName: access.space.name, visibility: access.space.visibility,
+            });
+          }
+          restrictedSpacePlacement = access.space.visibility !== 'public';
         }
         const [app] = await tx.insert(apps).values({
           ...input, tenantId: context.tenantId, createdBy: context.userId, spaceId: spaceId ?? null,
@@ -757,6 +777,23 @@ export class AppSchemaService {
         if (template === 'crm') await buildCrmTemplate(tx, context, app, input);
         if (template === 'daily-report') await buildDailyReportTemplate(tx, context, app);
         if (template === 'expenses') await buildExpensesTemplate(tx, context, app);
+        // CORE-B1 (contract 4.3): the product creation funnels that land
+        // here (from-scratch, designer templates, Excel/CSV import, MCP)
+        // start life with the colleague-sharing preset already on the
+        // DRAFT -- every formal tenant member can view and add records
+        // from the first publish, with no second publish round. The
+        // published birth row keeps its empty ACL, so an unpublished app
+        // stays invisible until the author publishes (B1-01). Explicit
+        // opt-outs keep the creator-only start: integration-bound
+        // external apps (initialAudience) and confirmed restricted space
+        // placements (4.4).
+        if (initialAudience !== 'creator-only' && !restrictedSpacePlacement) {
+          await this.shareDraftWithColleagues(context, app.id, tx);
+          const [fresh] = await tx.select().from(apps).where(and(
+            eq(apps.tenantId, context.tenantId), eq(apps.id, app.id),
+          ));
+          return fresh ?? app;
+        }
         return app;
       });
     } catch (error) {
@@ -1136,7 +1173,7 @@ export class AppSchemaService {
           notCarried: [
             {
               component: 'aclConfiguration', item: 'ACL configuration',
-              reason: 'ACL is not copied; the copy starts with the default permissions',
+              reason: 'ACL is not copied; the copy starts with the default permissions (everyone in the workspace can view and add records)',
             },
             ...chartsCarry.notCarried, ...notificationsCarry.notCarried,
           ],
@@ -1146,7 +1183,11 @@ export class AppSchemaService {
         await insertVersionRow(tx, this.auditRef(context, copy), buildVersionRow({
           tenantId: context.tenantId, appId: copy.id, version: 1, kind: 'copy', baseline: sourceRow,
           overrides: {
-            aclConfiguration: { app: [], record: [], field: [] },
+            // CORE-B1 (contract 4.3 #6): a copy does not inherit the
+            // source ACL, but it starts from the same product default as
+            // every other creation funnel. A copy is born published, so
+            // the preset sits on its first version row directly.
+            aclConfiguration: aclWithColleagueShare({ app: [], record: [], field: [] }),
             fieldEdits: {},
             formLayout, viewConfiguration, categoryConfiguration,
             chartConfiguration: chartsCarry.configuration,
@@ -3286,7 +3327,10 @@ export class AppSchemaService {
         referencedOnly: [] as unknown[], losingAccessCount: 0, losingAccessUserIds: [] as string[], dataMigration: false },
       unchanged: ['existing-records'], unknowns: [] as unknown[], hasBlockingUnknowns: false, noImpact: true,
     };
-    if (app.draftSchemaVersion === null) return empty;
+    if (app.draftSchemaVersion === null) {
+      const published = await this.getVersion(tx, context, appId, baseVersion);
+      return { ...empty, audience: await this.audienceSummary(tx, context, app, published.aclConfiguration) };
+    }
     const draftVersion = app.draftSchemaVersion;
     const pubFields = await this.getFields(tx, context, appId, baseVersion);
     const draftFields = await this.getFields(tx, context, appId, draftVersion);
@@ -3559,6 +3603,34 @@ export class AppSchemaService {
       affected: { recordsTotal, removedOptionUsage, removedFieldValues, referencedOnly,
         losingAccessCount: losingAccessUserIds.length, losingAccessUserIds, dataMigration },
       unchanged, unknowns, hasBlockingUnknowns, noImpact,
+      audience: await this.audienceSummary(tx, context, app, effectiveAcl),
+    };
+  }
+
+  /** CORE-B1 (contract 4.5/4.7): the audience a publish will actually
+   * produce, computed server-side from the effective ACL plus the space
+   * boundary. A members-only space caps the reachable audience no matter
+   * what the ACL grants, so clients never guess the range from rules
+   * alone. "everyone" follows the authorization layer's own meaning: a
+   * formal tenant member (guests, disabled accounts and other tenants
+   * never match). */
+  private async audienceSummary(tx: TenantTransaction, context: TenantContext,
+    app: { spaceId?: string | null }, acl: AclConfiguration) {
+    const has = (layer: 'app' | 'record', action: string) => acl[layer].some((rule) =>
+      rule.action === action && rule.subject.kind === 'everyone');
+    let spaceRestricted = false;
+    let spaceName: string | null = null;
+    if (app.spaceId) {
+      const [space] = await tx.select({ visibility: spaces.visibility, name: spaces.name }).from(spaces)
+        .where(and(eq(spaces.tenantId, context.tenantId), eq(spaces.id, app.spaceId)));
+      if (space) {
+        spaceRestricted = space.visibility !== 'public';
+        spaceName = space.name;
+      }
+    }
+    return {
+      viewEveryone: has('app', 'view'), createEveryone: has('app', 'create'),
+      recordViewEveryone: has('record', 'view'), spaceRestricted, spaceName,
     };
   }
 

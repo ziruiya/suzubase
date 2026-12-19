@@ -1,0 +1,2313 @@
+✔ B2B-S1b-01 exception queue redacts app name and record for items the administrator cannot view (2023.551313ms)
+ℹ [{"id":"427e190c-b266-487b-ba31-3d3c3c16d89c","userId":"fbcbb3f5-e58a-4559-8a2f-38579c093e7c","userName":"fbcbb3f5-e58a-4559-8a2f-38579c093e7c@example.test","itemKind":"workflow_assignment","appId":"375e3fda-13c5-4456-95db-6a316e03eac9","appName":"Orders","recordId":"4dde4e8d-bee6-47d4-bd10-4a66be2dcfbb","recordNo":"1","reason":"no_preset_transferee","status":"open","resolution":null,"resolvedBy":null,"resolvedToUserId":null,"createdAt":"2026-12-19 10:37:13.435409+00","resolvedAt":null,"restricted":false},{"id":"8f04a813-0d52-4eb2-acf2-0aea2eee3967","userId":"fbcbb3f5-e58a-4559-8a2f-38579c093e7c","userName":"fbcbb3f5-e58a-4559-8a2f-38579c093e7c@example.test","itemKind":"workflow_assignment","appId":"b3cc2912-2a33-4eb8-993d-f7bfddd312a2","appName":null,"recordId":null,"recordNo":null,"reason":"no_preset_transferee","status":"open","resolution":null,"resolvedBy":null,"resolvedToUserId":null,"createdAt":"2026-12-19 10:37:13.435409+00","resolvedAt":null,"restricted":true}]
+✔ B2G-S1 egress audit: CSV export, file download/thumbnail, delete/restore, history export, package export (+denied) (2169.070271ms)
+✔ B2G-S1 retention: both trails keep 1095 days (login_events aligned by the B2-G ruling) (398.108594ms)
+✖ B2G-S2 search token: issue, closed mapping, ACL re-derivation, N1-20 exclusion, revoke (2942.071563ms)
+✔ B3B-01 C7: incremental proposal — server adds unchanged items, collisions rejected, landing touches the draft only (2020.454744ms)
+✔ B3B-02 X-AI5: rule conclusions authoritative, false assertions dropped and counted, confirm needs a real rule ref (1814.152512ms)
+✔ B3B-03 X-AI1: verified citations only, out-of-set markers stripped, no-evidence path never calls the model (2477.696281ms)
+✔ B3B-04 X-AI2: server-side aggregates, sample gate, draft conversion never enables a rule (2042.278317ms)
+✔ B3B-05 X-AI3: full-thread summary, anchors validated, stale is reported not overwritten, summaries stay out of global search (1773.157901ms)
+✔ B3B-06 X-AI4: clarification refusal creates nothing; valid proposal lands per-item subsets as workflow draft only (2453.835144ms)
+✔ B3B-07 N1-12: finder ranks inside the viewable candidate set only (K-4 separation from X-AI1) (2147.473043ms)
+▶ G1-08 versioned ACLs are enforced by record reads, aggregate, attachment and the preview
+  ✔ M1 ACL subjects: creator is record-scoped and Everyone excludes guests and other apps (3298.073092ms)
+✔ G1-08 versioned ACLs are enforced by record reads, aggregate, attachment and the preview (5709.252017ms)
+ℹ {"list":1,"aggregate":{"count":"1","fields":[{"fieldId":"3be3af2e-ef32-47f4-9b95-fdfe278e9472","sum":"20","average":"20.0000000000000000"}]},"visible":{"view":{"allowed":true,"matched":["05185dcd-f882-4311-9757-5cc01dd84130"]},"edit":{"allowed":true,"matched":["78e98cb8-adcf-43cd-b3f8-e5959b60e7be"]},"delete":{"allowed":false,"matched":[]}},"hidden":{"view":{"allowed":false,"matched":[]},"edit":{"allowed":false,"matched":[]},"delete":{"allowed":false,"matched":[]}},"byCondition":{"view":{"allowed":true,"matched":["05185dcd-f882-4311-9757-5cc01dd84130"],"allowedRecords":"1"},"edit":{"allowed":true,"matched":["78e98cb8-adcf-43cd-b3f8-e5959b60e7be"],"allowedRecords":"1"},"delete":{"allowed":false,"matched":[],"allowedRecords":"0"}},"excluded":{"view":{"allowed":false,"matched":[],"allowedRecords":"0"},"edit":{"allowed":false,"matched":[],"allowedRecords":"0"},"delete":{"allowed":false,"matched":[],"allowedRecords":"0"}}}
+✔ G1-07 local storage satisfies the storage adapter contract (22.398169ms)
+✔ G1-07 attachment authorization, rejected files and record-transaction compensation (2009.632981ms)
+ℹ {"failedSubmission":{"state":"READY","reference_count":0},"oversized":{"file":"too-big.pdf","message":"File exceeds the application size limit","statusCode":400,"code":"bad_request"},"denied":{"message":"无权限","error":"Not Found","statusCode":404,"code":"not_found"},"removed":{"state":"DELETED","reference_count":0}}
+✔ GF-04 retention removes expired deleted bytes and crash-left temporary artifacts (1064.992025ms)
+ℹ {"result":{"expiredTemporary":1,"purgedDeleted":1,"expiredGuestStaged":0,"failed":0},"rows":[{"name":"expired","state":"DELETED","purged":true},{"name":"fresh","state":"DELETED","purged":false},{"name":"ready","state":"READY","purged":false},{"name":"temporary","state":"DELETED","purged":true}]}
+▶ two tenants with the same app code remain isolated on all three requested paths
+  ✔ API denies tenant A access to tenant B’s record (83.239365ms)
+  ℹ A → own record 200. B → own record 200. A → B app/record 404, including with supplied tenant hints.
+  ✔ tenant-scoped DB query sees A’s row only, even without a tenant predicate (24.207313ms)
+  ℹ A-scoped SELECT id FROM records (no WHERE clause) → one row for A, zero rows for B.
+  ✔ composite foreign key rejects a cross-tenant record reference (18.128437ms)
+  ℹ A → B reference rejected by record_references_target_fk (SQLSTATE 23503). A → A reference committed.
+✔ two tenants with the same app code remain isolated on all three requested paths (1435.0971ms)
+✖ N4-20-A app-level search exclusion removes and restores index documents (1393.491821ms)
+✖ N4-20-B space-level search exclusion covers its applications (984.361824ms)
+✔ N4-16-A member time-format override round-trips through the profile API (1366.472869ms)
+✔ N4-16-B CSV local export follows the member effective locale, not the tenant zone (788.799696ms)
+✔ N4-17-A feature gates: factory states, overrides, preview, audit, admin gate (1585.375338ms)
+✔ P4-T2 subtable FILE: shared attachment lifecycle, counting, download authorization (1912.125202ms)
+✔ P4-T2 export/import round trip: 17 rows, subtable files 2/2 and record files 2/2 by hash (2057.386599ms)
+✔ P4-T2 cleanup never purges a file still referenced from a subtable cell (1252.794614ms)
+✖ R3-1 NULL-space apps keep legacy ACL behavior exactly (3167.598328ms)
+✔ R3-2 members-only boundary denies every entry point for non-members (2721.778418ms)
+✔ R3-3 API tokens follow the issuing user space boundary (2479.662329ms)
+✔ R3-4 organization and group subjects, descendant toggle (3412.250352ms)
+✔ R3-5 tenant admin elevation is explicit, notified and revocable (2715.141669ms)
+✔ R3-6 deletion lifecycle: hide, restore, purge blocked by apps, disposal move (3325.17067ms)
+✔ R3-7 move precheck, optimistic lock, idempotent replay, audit (3558.242947ms)
+✔ R3-8 automation authorization latch and resume on re-grant (4534.216663ms)
+✔ R3-9 topics, reactions, notify and cover (3417.250919ms)
+✔ R3-10 public space entry and membership rules (3847.568369ms)
+✔ R3-12 move gate: app manage alone cannot move across a space boundary (GPT P0-01) (3859.670082ms)
+✔ R3-13 automation notifications honor the recipient boundary (GPT P0-02) (5559.945871ms)
+✔ R3-14 authorization latch is consistent across cadence and date-relative triggers (GPT P1-01) (4414.27591ms)
+✔ R3-15 stored notification bodies re-check template fields at read time (GPT P0-02-R1) (3986.883009ms)
+✔ R4: home portal seeds once with the default blocks and renders for members (2202.004381ms)
+✔ R4: draft validation fails closed; unknown types are preserved inert (1951.366034ms)
+✔ R4: draft optimistic lock conflicts are 409 (1635.478096ms)
+✔ R4: publish precheck, publish and rollback copy semantics (M-03) (2307.809334ms)
+✖ R4-04: portal composition never widens access (space + app layers) (2518.268289ms)
+✔ R4-04: field-blind columns never leak through record-list widgets (2187.099933ms)
+✔ R4-04: a tampered published config is still authorized per request (2710.038559ms)
+✔ R4-06: topic embeds are write-checked and read-authorized (3714.389369ms)
+✔ R4 P1-02: a draft created before a rollback is stale and cannot publish (2358.621336ms)
+✔ R4 P1-03: published widget data fails closed uniformly (404) (2589.357913ms)
+✔ R4 P1-01: widget slots are held until providers settle; queue is bounded (11758.972373ms)
+✔ app favorites are private and idempotent, and app grids honor their saved group (3827.863015ms)
+✔ R5-01 field and comment hits, filters, app scoping and both sort orders (4422.058298ms)
+✔ R5-02 hard gates 1-2: invisible-field hits never surface; mixed hits show visible snippets only (3285.415554ms)
+✔ R5-03 hard gates 3-4: private space boundary applies at query time across moves, without rebuild (2807.588121ms)
+✔ R5-04 hard gate 5: ACL revocation after indexing removes results without any index change (2935.640739ms)
+✔ R5-05 hard gate 6: deleted records and comments vanish immediately (authoritative state), before index sync (3416.182674ms)
+✔ R5-06 hard gate 7: fifty unauthorized candidates ahead do not starve visible results or the exact count (8744.679204ms)
+✔ R5-07 hard gates 8-9: rebuild never resurrects deletes, catches up new writes; tenants are isolated (4702.402985ms)
+✔ R5-08 extension: field deletion defeats stale index entries at query time; status exposes M-05 metrics (4667.1724ms)
+✔ R5-09 P0-01: a late-committing outbox event is never skipped (incremental, initial build, rebuild) (10331.215371ms)
+✔ R5-10 P1-01: exact count on every cursor page including past-the-end; keyset walk visits each record once (15543.194297ms)
+✔ R5-11 P1-02: one search reads one snapshot -- a mid-search revocation cannot mix authorization views (2642.611542ms)
+✔ R5-12 cursor binding (M-02): foreign or garbage cursors are rejected; a scope change invalidates paging (7616.211631ms)
+✔ R5-13 P1-01 (final gate): concurrent rebuild requests -- exactly one 200, one 409, audit belongs to the winner (4022.899834ms)
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (13667.095317ms)
+✔ R6C-A1 elevation carries provenance + ~24h expiry and grants access (1882.684026ms)
+Search index {
+  tenantId: '0f1d429c-cbf0-4a2d-b230-d454da88a78a',
+  built: 0,
+  applied: 200,
+  backlog: 35,
+  lagSeconds: 1906
+}
+Search index lag exceeds 30s {
+  tenantId: '0f1d429c-cbf0-4a2d-b230-d454da88a78a',
+  built: 0,
+  applied: 200,
+  backlog: 35,
+  lagSeconds: 1906
+}
+Search index {
+  tenantId: 'baa402d6-0032-4bb5-ae9e-5dc04a416158',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '49124ed0-a3d2-44ed-b502-054f0cf1cfe9',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'dfc9a057-da56-4218-81d4-03daca272c66',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '1dc2655a-16f9-41f0-bc7d-a610e57afa7a',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '19f64a7d-9c02-4c81-b039-3f5309c52f9c',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'fb2d5f29-8309-4a8d-99bc-b8288ecf9ed6',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e9ef79b7-db90-413a-afe3-c21f0b58e1ea',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '116d982d-b554-44a2-b2c8-bf8caee6fbe5',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '77d72fa6-4619-422d-af61-701065187acf',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'de24fb98-2628-4427-b4bb-e8788f242f92',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b88c86e1-8b98-4929-a2a4-90801dc5d33f',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c34aa830-4f3f-4e29-9646-3a67cda47b1b',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9f9c4fab-e256-48f4-bb07-751a1109a171',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '178b4b15-8338-4ae6-9fce-55f44655720c',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b7597776-6546-428d-9bca-e43769441e5e',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7b82807c-5c28-480f-80db-703b50721770',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'cb2c4a87-8d8a-4c3d-84ff-3b4a36065179',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a6bd2079-582c-46e3-94ef-58fccf697480',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a48e6b1a-d5d2-44b2-a3f6-9e49fdd2d471',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '4bfbee10-f897-4169-b342-b9a27523961e',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '0fcd5696-7274-4ff0-b150-91773802c24c',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '64a847b8-ad78-4e47-bdee-e1296834939c',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '06003b61-e1fe-4a03-ab59-09a6a6f50cfa',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '60c1dc8e-656e-4419-9dcc-61340334f76d',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'd16c573a-cbf5-4e9f-98c8-9265b9741bb9',
+  built: 1,
+  applied: 6,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8664add9-aa8c-474c-9cf7-a8d8a3fde7a0',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '63f5d6f3-eeda-4a3c-80e3-670175cdc02f',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '56145840-54da-49ca-91e9-9c3e424049cb',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '91016090-7ab2-4319-9f09-e317b8ae0d5a',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7ebe64a2-d339-4c4f-8f88-d45a3bb4e1de',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '06b1d6a9-a265-4510-b6c5-71087f996354',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'db267fa0-0fc0-4fe6-a474-008b117f5f00',
+  built: 0,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '911a8f4c-aac8-457a-b066-89e07e98be72',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '091661a6-3930-45cd-8536-c697a1de7396',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '5fafa62e-889a-4c0d-8efa-e35fcc82f00a',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '31016fe6-af35-44a5-b135-07ba9b3270bb',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '44fea932-ad8c-4adc-9549-43b16a9580fb',
+  built: 1,
+  applied: 9,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '1ed589dd-3a89-4794-ae2d-957425c409a7',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ad4a50b2-8077-44af-9965-6cd7cd1eb1ac',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '778521dd-f7d5-4b77-9a87-5c602b5b1c13',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '4211c4c3-bfee-427d-878a-aaf11aaa75fb',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '19452393-dd34-4f6d-aed0-a46b2bb4fd04',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '18295bbf-e7e4-4d86-abad-ac6a652c93ec',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '389f7beb-6a0a-497d-bf67-7a9474c03902',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b30fa055-2956-43f8-aef7-c2fa699bc45b',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '902c8391-91c9-49cc-84dd-f27cb66738a0',
+  built: 0,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c4893924-84e7-4018-9bad-e6e6e95494b9',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '72004046-ea58-41e5-a940-1b79de89102b',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a52a136a-e597-4e10-9521-2c73174d56e9',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '0c2c3291-d00c-4ad4-8de3-47883f3b32ba',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '4dd5755f-144d-4f18-a2c9-6a52a1982a63',
+  built: 0,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '16688a87-f146-4da8-bccd-58243d53a459',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'f5be910c-f3d3-42b6-a2ca-12f997765ff1',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ae943f86-ed8e-4a16-862a-76630a7d3c57',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8262e19c-a7cb-4226-aabe-ce9b271f7dea',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9f9b8ee5-becf-43ac-8068-63866b41c883',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7d6f36bd-523b-479c-b894-459edcc20fef',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '699c28aa-b97e-42db-99f1-357238f56542',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'eec25532-eb49-4862-88db-d8dd3fa15bec',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e05c90f9-a3b5-47c9-81af-5e45c9cbc478',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'dfff09c7-766c-4a11-bff5-22a02f448afe',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'f1acb6b5-61b8-44bd-90ad-ed225efe7baa',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '84c7918f-3068-4da3-8cb9-867ee0d76730',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e0bcc20f-12a3-4b68-b69d-acafaff891c1',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c878f227-199a-407e-b9d8-1f3668f87159',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'bf2f03ed-0ee7-43e3-84fd-66ae80ec1443',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '3fc9f776-9144-4523-a75d-5965bef6bc42',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'de3d7c4f-f4dd-4f1f-a8e1-fbe6c2086d39',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9950839d-38a6-4602-95ca-e4782b5f8d36',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c5fbb2bc-fff3-44e8-9654-ea9773e6d2d6',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ee61fcf8-b10a-48fa-a82b-3fd8220e6587',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '65c1a6c3-d505-4aed-bb9f-ac642fde513c',
+  built: 1,
+  applied: 8,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '165cb3cc-229c-4398-963b-a6ed8ee3526e',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '905879c0-6076-4dac-bd8b-939a74196a40',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8508fdcb-5b1b-4caa-b339-d720b9d765fe',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '2a45cbe3-4126-4add-976b-7de4c4351605',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'fe7f48a8-d1da-4ee3-8faa-af10d967ec16',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '034aec5c-bc95-420a-9de5-328c712f4226',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'aa7feb7f-b88b-4caa-a96b-287d57077378',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '822748c2-4b45-4981-ba6a-e3e2d671c25f',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c9f00431-8f96-4c60-8df0-b5f08614f721',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '66240ae4-5a56-4d33-901b-aceaaab28dc8',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '238ed96e-cb1c-4ba4-8b9e-8330356f1ca9',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e1a22680-3478-4b6c-89b9-25de1d17db83',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '11fbd51f-19d7-4443-a09e-b88c16b5020c',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'deb355fd-05d6-4bb5-a8fd-58c9ebc6d9d7',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '4310757d-768f-4dc6-9be1-a8e996136a3e',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7b854d67-1cd1-4ba1-a213-eca332e1dabd',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '660e0d7d-6d19-4818-a508-19c9bba07923',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '0faf822e-d313-4da9-9ddf-e18761504cee',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: 'b60fca7d-d7a8-4825-b2a1-058f1d6eb7b7',
+  processed: 1,
+  done: 0,
+  failed: 0,
+  unsupported: 1
+}
+Search index {
+  tenantId: 'b60fca7d-d7a8-4825-b2a1-058f1d6eb7b7',
+  built: 1,
+  applied: 4,
+  backlog: 1,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'eef2b6da-d98f-4238-93a1-caeaf45f3bc4',
+  built: 0,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '69421df6-6a05-4570-9cbd-c83cba983fac',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7daedef5-3cfe-4d75-bb00-9c54a9a60324',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '2f9ec716-1dfe-44c3-b0fb-89a4c4d33edd',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'be61e110-b751-4729-8ec6-b23fc771af5f',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ecfb6af9-bde0-46ae-be63-446e348f898e',
+  built: 1,
+  applied: 10,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '90bde285-b878-450f-a006-7c3cedafb8f1',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '375d5eaf-d050-4000-80a2-b0b8f557547e',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'f851775d-33cb-4676-be17-715f93103a95',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b73cb2ad-57e9-4c0a-a2c2-f443cf0ff771',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c3f1f6d7-b88b-4613-9e30-d5eb702a3fb0',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '56d0ea0a-2ecf-453e-8bf4-c9708c4a68b1',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '78af7e7c-3852-4ba8-8846-b5c8fa633adc',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'aa82236b-bff6-422a-b480-a05a92c95ce0',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '5c9ab4a8-dbcf-4d5d-bb32-7d284ba4eceb',
+  built: 0,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '0fc3b160-9cc7-4772-b790-f9e005b03f08',
+  built: 0,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: '6aa2cb18-7702-4897-a4aa-2996a4e18a98',
+  processed: 1,
+  done: 0,
+  failed: 1,
+  unsupported: 0
+}
+Search index {
+  tenantId: '6aa2cb18-7702-4897-a4aa-2996a4e18a98',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ced9d35e-1391-43fd-af71-363a6b485b87',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: '65e23f89-8c73-4680-9040-ff55e7b8a76b',
+  processed: 4,
+  done: 0,
+  failed: 4,
+  unsupported: 0
+}
+Search index {
+  tenantId: '65e23f89-8c73-4680-9040-ff55e7b8a76b',
+  built: 1,
+  applied: 5,
+  backlog: 1,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '4609313b-637d-4e75-8be2-58053a6d2547',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b3807602-ab92-4cb3-82ba-c5e690f4cb16',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: '876f791d-7d9b-4612-93e4-f7c1ec8d6fc7',
+  processed: 4,
+  done: 0,
+  failed: 4,
+  unsupported: 0
+}
+Search index {
+  tenantId: '876f791d-7d9b-4612-93e4-f7c1ec8d6fc7',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b3b83f81-7240-4443-973b-c382efe86651',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'd8ef0ff9-322b-45b3-9fd8-e5d1b4c39885',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '572c5aa6-22f7-4fdf-925c-aa04113113aa',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '19cce70a-8255-4364-816a-1e70a5ec0526',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'd5d0fd90-514b-4c46-9ea5-9be88c9cd9df',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '72d2960b-2153-4b67-ba9e-90c1149c7cda',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '2414b92d-bc1a-415f-9053-22562bf65d2d',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '26bb029e-0f21-40f2-bfd9-6fa01ab6bdd3',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a0fd3a79-28a7-461d-bc25-dc759d1e8d1e',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '6eb3905f-d063-4312-a3ce-c51816590756',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7747eade-d1b9-4894-bc60-85af488157cb',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'cc561f46-8ffb-473e-b474-030f18d17188',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ca8e6846-d0f5-4f94-9e29-f3b2352a6720',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8adc8409-c9bb-4a2b-9f33-33f84735d21d',
+  built: 1,
+  applied: 4,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b8fa45a6-01f8-495c-9b5a-dfda3ed5b85f',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '960c0def-6ae7-44a2-a24b-2264b3452609',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '52f3de22-6563-4df4-a715-4a9a1b266580',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9b305122-8a21-4f62-8d14-30cdecdc55f2',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ea5ad62d-1aae-48d6-b169-ef33be7a20ad',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '3f971451-0d86-4220-af37-2348fc6367fc',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '62e415fb-0479-4526-a0b1-231726c329ee',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '8a8a96f0-3278-4b8b-88fe-c6dde7a92f60',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7abe54f3-0ba5-496f-8a8f-6edce46f5466',
+  built: 1,
+  applied: 6,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'd813ce87-09a9-4f0c-8e28-58d7577c5287',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '65e32542-325d-42cf-ac65-f90deea49f64',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ab721855-8a5c-4e7b-8e3a-1ea1271e5a8d',
+  built: 0,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'c6ffdec8-2734-4846-a5a2-c38c08e799ec',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'a4bd5ea2-99a6-459b-b2e2-e671f2f6a486',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '00c84a1d-026d-40e1-a5d4-9a8a683ceea9',
+  built: 0,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7a7ad9d4-4d71-46bc-9ff1-343024b72c00',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Mail pull {
+  tenantId: 'a45b64ab-62c3-4f14-8187-0c7b72140de4',
+  pulled: 0,
+  failedAccounts: 8,
+  purgedTrash: 0,
+  capped: false
+}
+Automation outbox {
+  tenantId: '61a48fdb-c9a5-42b1-8764-c66b2376c82d',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '9f9ec8fc-023a-4ede-b3f3-01ba27965263',
+  events: 2,
+  createdRuns: 0
+}
+(node:2098215) [DEP0123] DeprecationWarning: Setting the TLS ServerName to an IP address is not permitted by RFC 6066. This will be ignored in a future version.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Automation webhook deliveries {
+  tenantId: 'cb3b39b4-da55-4c9f-926b-48a3a45625f6',
+  claimed: 1,
+  attempted: 1,
+  succeeded: 0,
+  retryScheduled: 0,
+  uncertain: 0,
+  manualReview: 1,
+  permanentFailed: 0
+}
+Automation webhook deliveries {
+  tenantId: '8bae3535-4987-4337-b0f4-70176a591718',
+  claimed: 1,
+  attempted: 1,
+  succeeded: 0,
+  retryScheduled: 0,
+  uncertain: 0,
+  manualReview: 1,
+  permanentFailed: 0
+}
+Mail pull {
+  tenantId: '33dfe105-a9ea-4474-abd8-900eaa43055e',
+  pulled: 0,
+  failedAccounts: 1,
+  purgedTrash: 0,
+  capped: false
+}
+Mail pull {
+  tenantId: '8b81e76e-b6bb-4436-8bb0-91c41a534549',
+  pulled: 0,
+  failedAccounts: 5,
+  purgedTrash: 0,
+  capped: false
+}
+Mail pull {
+  tenantId: 'fc46adee-9cb5-4e3f-87c6-3e978a0aadfe',
+  pulled: 0,
+  failedAccounts: 1,
+  purgedTrash: 0,
+  capped: false
+}
+Automation outbox {
+  tenantId: 'ed1c81b9-48ab-49a6-8eee-e0c3a83d7778',
+  events: 100,
+  createdRuns: 0
+}
+Mail pull {
+  tenantId: '3ec0c8e9-de07-43b8-be30-34367f0dec29',
+  pulled: 0,
+  failedAccounts: 1,
+  purgedTrash: 0,
+  capped: false
+}
+Mail pull {
+  tenantId: 'ed8312fa-c627-4364-a584-1ad11cbe3392',
+  pulled: 0,
+  failedAccounts: 1,
+  purgedTrash: 0,
+  capped: false
+}
+Automation outbox {
+  tenantId: '60c5beff-37c0-4d67-a6e8-579e669063e0',
+  events: 20,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '0f1d429c-cbf0-4a2d-b230-d454da88a78a',
+  events: 100,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'd16c573a-cbf5-4e9f-98c8-9265b9741bb9',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '8664add9-aa8c-474c-9cf7-a8d8a3fde7a0',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '63f5d6f3-eeda-4a3c-80e3-670175cdc02f',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '91016090-7ab2-4319-9f09-e317b8ae0d5a',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '7ebe64a2-d339-4c4f-8f88-d45a3bb4e1de',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'a7d337b8-13b6-4ef4-9e70-8b949e94a4cc',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '9ca81951-14cf-4ca4-a796-c9e534e63898',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'c56e4827-c91f-425c-b9de-48bf51a6f05c',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'c2bb89b1-de77-4d5a-86b8-e19be4b4b6e8',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'db267fa0-0fc0-4fe6-a474-008b117f5f00',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '45d971cf-c1aa-453d-af70-69c2d341c377',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'e11691d7-7469-4577-b839-9736d9da24df',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '44fea932-ad8c-4adc-9549-43b16a9580fb',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'd448078a-4b70-412d-a4eb-a651c2651334',
+  events: 2,
+  createdRuns: 0
+}
+Application purge { tenantId: '4211c4c3-bfee-427d-878a-aaf11aaa75fb', processed: 1 }
+Automation outbox {
+  tenantId: '4baa0079-0d61-413d-997e-22124438f204',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '902c8391-91c9-49cc-84dd-f27cb66738a0',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '0c2c3291-d00c-4ad4-8de3-47883f3b32ba',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '4dd5755f-144d-4f18-a2c9-6a52a1982a63',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '8262e19c-a7cb-4226-aabe-ce9b271f7dea',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '699c28aa-b97e-42db-99f1-357238f56542',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'eec25532-eb49-4862-88db-d8dd3fa15bec',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '84c7918f-3068-4da3-8cb9-867ee0d76730',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '9950839d-38a6-4602-95ca-e4782b5f8d36',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'c5fbb2bc-fff3-44e8-9654-ea9773e6d2d6',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'ee61fcf8-b10a-48fa-a82b-3fd8220e6587',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '65c1a6c3-d505-4aed-bb9f-ac642fde513c',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '66240ae4-5a56-4d33-901b-aceaaab28dc8',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '238ed96e-cb1c-4ba4-8b9e-8330356f1ca9',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '11fbd51f-19d7-4443-a09e-b88c16b5020c',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '4310757d-768f-4dc6-9be1-a8e996136a3e',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '0faf822e-d313-4da9-9ddf-e18761504cee',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'b60fca7d-d7a8-4825-b2a1-058f1d6eb7b7',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'eef2b6da-d98f-4238-93a1-caeaf45f3bc4',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'be61e110-b751-4729-8ec6-b23fc771af5f',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '77e7c1e6-5db9-48b4-ab69-4ae22001f928',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'ecfb6af9-bde0-46ae-be63-446e348f898e',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '90bde285-b878-450f-a006-7c3cedafb8f1',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '375d5eaf-d050-4000-80a2-b0b8f557547e',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '56d0ea0a-2ecf-453e-8bf4-c9708c4a68b1',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '78af7e7c-3852-4ba8-8846-b5c8fa633adc',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '5c9ab4a8-dbcf-4d5d-bb32-7d284ba4eceb',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '0fc3b160-9cc7-4772-b790-f9e005b03f08',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '6aa2cb18-7702-4897-a4aa-2996a4e18a98',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '65e23f89-8c73-4680-9040-ff55e7b8a76b',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '4609313b-637d-4e75-8be2-58053a6d2547',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'b3b83f81-7240-4443-973b-c382efe86651',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'd8ef0ff9-322b-45b3-9fd8-e5d1b4c39885',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'd5d0fd90-514b-4c46-9ea5-9be88c9cd9df',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '2414b92d-bc1a-415f-9053-22562bf65d2d',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '26bb029e-0f21-40f2-bfd9-6fa01ab6bdd3',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'a0fd3a79-28a7-461d-bc25-dc759d1e8d1e',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '6eb3905f-d063-4312-a3ce-c51816590756',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '7747eade-d1b9-4894-bc60-85af488157cb',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'cc561f46-8ffb-473e-b474-030f18d17188',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'ca8e6846-d0f5-4f94-9e29-f3b2352a6720',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '8adc8409-c9bb-4a2b-9f33-33f84735d21d',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'b8fa45a6-01f8-495c-9b5a-dfda3ed5b85f',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '960c0def-6ae7-44a2-a24b-2264b3452609',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '9b305122-8a21-4f62-8d14-30cdecdc55f2',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'ea5ad62d-1aae-48d6-b169-ef33be7a20ad',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '62e415fb-0479-4526-a0b1-231726c329ee',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '8a8a96f0-3278-4b8b-88fe-c6dde7a92f60',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '7abe54f3-0ba5-496f-8a8f-6edce46f5466',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'b2379191-e9d6-44f2-9956-f1efec988ccc',
+  events: 6,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'ab721855-8a5c-4e7b-8e3a-1ea1271e5a8d',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '373a9b48-d719-4fe2-97e9-91de445a13ea',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '00c84a1d-026d-40e1-a5d4-9a8a683ceea9',
+  events: 1,
+  createdRuns: 0
+}
+Elevation sweep { tenantId: '7a7ad9d4-4d71-46bc-9ff1-343024b72c00', expired: 1 }
+Automation outbox {
+  tenantId: '1b840f68-f16b-451e-a9c2-e81ed160e4ee',
+  events: 5,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '1f3be63c-6e04-4440-9ccb-191e6a8243ca',
+  events: 60,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '22fe273b-22a8-4d3d-aa04-0b2dc3d1b7b1',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '4b109c90-e6a7-418d-b6f0-9990a276c292',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'e660476e-d84f-4214-91ef-5d0c6427329e',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '74c3ef26-d4f6-4599-b2d5-f9f6fea1d6e6',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '87346971-442d-4090-b9d6-35fa21d1c0d5',
+  events: 100,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'b3c0f1b2-8fb0-4a11-886e-5a432140165d',
+  events: 55,
+  createdRuns: 0
+}
+✔ R6C-A2 expired elevation stops matching at once; the worker sweep removes it and audits the expiry (156011.729238ms)
+✔ R6C-A3 revoke removes only elevation rows, never a regular membership (2608.090668ms)
+✔ R6C-A5 re-elevation after expiry renews the unswept row atomically (GPT R6C P1-01) (2205.442589ms)
+Search index {
+  tenantId: 'abe2cef1-12ec-4dd0-9315-e3bbc65a8f14',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '0f1d429c-cbf0-4a2d-b230-d454da88a78a',
+  built: 0,
+  applied: 35,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b60fca7d-d7a8-4825-b2a1-058f1d6eb7b7',
+  built: 0,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '65e23f89-8c73-4680-9040-ff55e7b8a76b',
+  built: 0,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b823b09a-091d-4f73-b9c1-965fb0ad0ebf',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '4b109c90-e6a7-418d-b6f0-9990a276c292',
+  built: 0,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e31c6ee5-dff1-4d0a-9bed-9cd033170b07',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b3c0f1b2-8fb0-4a11-886e-5a432140165d',
+  built: 0,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '9e450410-c2d9-415b-b744-a79d10491cba',
+  built: 2,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '6390335c-490e-4648-8e95-2ca84c15576e',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'bbea2e83-cab2-4789-9ca9-3fa06b1839e8',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '657c706d-92f2-439e-b995-ad5427b66091',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '5a400624-b342-40bd-bc39-6ef40fcaa8a9',
+  built: 1,
+  applied: 6,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'eddb9a32-cceb-4f02-8ab6-4c43755bddd7',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b93362c5-74a1-49dc-9b2a-f36125470e50',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '98b19131-6f97-432c-b77f-36ff9cca7206',
+  built: 1,
+  applied: 6,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '52c0b90e-e5be-4bfd-9b01-f8325d002423',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '7eadb49b-4f69-471b-80aa-3d980ef3a883',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '351e129d-eed8-4caa-aa63-ba4deab5b0a9',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '4709f931-af86-4894-ba45-c163dfe66dd8',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'bc010e88-863f-406c-a7e8-dc2e0cb7695a',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '2dfe6610-4717-4aae-adce-f04aab36977e',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '435838fb-b57a-46ea-9afa-abacde062646',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: '95a73e4d-4546-44e5-b419-ab96621f5deb',
+  processed: 1,
+  done: 0,
+  failed: 0,
+  unsupported: 1
+}
+Search index {
+  tenantId: '95a73e4d-4546-44e5-b419-ab96621f5deb',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: '44dd4d05-c926-4892-9186-1596ad0aafd1',
+  processed: 1,
+  done: 0,
+  failed: 0,
+  unsupported: 1
+}
+Search index {
+  tenantId: '44dd4d05-c926-4892-9186-1596ad0aafd1',
+  built: 1,
+  applied: 6,
+  backlog: 1,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '245bc246-c6a6-43a4-9e4a-7fe9489d3b1d',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'aa6f2646-664e-4799-906d-386210e2f874',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '810277de-2098-4b58-8486-81366171901b',
+  built: 0,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e101def4-107e-4496-95be-520ad992a6fb',
+  built: 1,
+  applied: 1,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '2022ee65-be93-4a02-a952-dbd71fd514f6',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Attachment extraction {
+  tenantId: 'a1610cab-9d8a-479e-af63-ede367e6284a',
+  processed: 2,
+  done: 0,
+  failed: 0,
+  unsupported: 2
+}
+Search index {
+  tenantId: 'a1610cab-9d8a-479e-af63-ede367e6284a',
+  built: 1,
+  applied: 8,
+  backlog: 2,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '0a671e75-b6be-438a-809c-36a9b6b28964',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '99b92067-5c8a-435e-ab6f-e46024f0124d',
+  built: 1,
+  applied: 6,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '731a3e0f-a6b7-478b-ae95-eb7f11dc4b1c',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '662b6016-d58f-4b99-8c6b-6912dcb25b20',
+  built: 1,
+  applied: 2,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '1875e8a5-ae23-4c79-b3f5-dfc8ecb291ca',
+  built: 1,
+  applied: 6,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '0ceb955f-f696-425a-9d00-7ff370a04c55',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'd55d5ce6-0898-49e4-b5a2-c8fb96c3e6ae',
+  built: 1,
+  applied: 3,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'ef0a8cd5-f226-454b-906c-cd3598f31603',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: '896c5035-a54b-4602-b655-3678dca88242',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'df0eee06-0fa8-43b8-8729-5188d885774d',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'e6f8a651-d407-4ef6-8e48-7b748b8b30ec',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'f22cf2eb-31ba-411f-aa26-701dfba917f1',
+  built: 1,
+  applied: 5,
+  backlog: 0,
+  lagSeconds: 0
+}
+Search index {
+  tenantId: 'b1f216bf-d083-4edc-81b6-c70eb36b1f3a',
+  built: 1,
+  applied: 0,
+  backlog: 0,
+  lagSeconds: 0
+}
+Automation outbox {
+  tenantId: '61a48fdb-c9a5-42b1-8764-c66b2376c82d',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '9f9ec8fc-023a-4ede-b3f3-01ba27965263',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'ed1c81b9-48ab-49a6-8eee-e0c3a83d7778',
+  events: 100,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '0f1d429c-cbf0-4a2d-b230-d454da88a78a',
+  events: 100,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '87346971-442d-4090-b9d6-35fa21d1c0d5',
+  events: 20,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '9e450410-c2d9-415b-b744-a79d10491cba',
+  events: 1,
+  createdRuns: 0
+}
+Aggregate query {
+  tenantId: '6390335c-490e-4648-8e95-2ca84c15576e',
+  appId: '61828262-4d38-4040-8f42-843faaf3994f',
+  groupBy: [],
+  measures: [ 'count' ],
+  rows: 1,
+  ms: 29
+}
+Chart snapshots {
+  tenantId: '6390335c-490e-4648-8e95-2ca84c15576e',
+  created: 1,
+  skipped: 0,
+  failed: 0,
+  due: 1
+}
+Automation outbox {
+  tenantId: '98b19131-6f97-432c-b77f-36ff9cca7206',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '95a73e4d-4546-44e5-b419-ab96621f5deb',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '44dd4d05-c926-4892-9186-1596ad0aafd1',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '810277de-2098-4b58-8486-81366171901b',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'a1610cab-9d8a-479e-af63-ede367e6284a',
+  events: 3,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '99b92067-5c8a-435e-ab6f-e46024f0124d',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '731a3e0f-a6b7-478b-ae95-eb7f11dc4b1c',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '1875e8a5-ae23-4c79-b3f5-dfc8ecb291ca',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '0ceb955f-f696-425a-9d00-7ff370a04c55',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'd55d5ce6-0898-49e4-b5a2-c8fb96c3e6ae',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'df0eee06-0fa8-43b8-8729-5188d885774d',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'f22cf2eb-31ba-411f-aa26-701dfba917f1',
+  events: 4,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '51a2d5aa-01bc-4d3c-8477-b5878bb3d80c',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '5157e756-49ef-40ca-8c02-d2e37f5cd75f',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '1093bb15-5bbf-4be8-95a8-b194ea32de54',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '17cf0488-9388-4dec-a30e-f072d24aacf1',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '9be377fc-f41d-4d45-856f-98979b871844',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '25f31cb2-c086-4832-b6c0-0624fe21d284',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '0cb50ea5-c87f-42c9-aeae-8cac543b0f0c',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: 'a13e5d47-b4e4-452a-819c-2ec074dceae5',
+  events: 2,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '473abadb-a7bd-4f3a-9042-7014f8d979f9',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '0b5da75d-6498-4182-b5d5-83cde06e3054',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '65bfc3c0-0601-49b0-b297-5683156cc215',
+  events: 1,
+  createdRuns: 0
+}
+Automation outbox {
+  tenantId: '0f32e020-9f78-4883-9fd3-213c463719ef',
+  events: 2,
+  createdRuns: 0
+}
+✔ R6C-A6 elevation converted to a formal membership clears provenance + expiry and survives the sweep (GPT R6C P1-01) (108854.946009ms)
+✔ R6C-A4 organization recursion cap is 32 hops on both engines: 32 edges visible, 33 edges cut (5296.866631ms)
+✔ R6C-B1 orphan listing + takeover transfers createdBy in published AND draft, with audit (4749.349442ms)
+✔ R6C-B2 disable-schedule mode stops the orphan schedule without transferring ownership (3272.646414ms)
+✔ R6C-B3 app move audit carries source/target space facts and app status (1046.404027ms)
+✔ SG-B-01 invite -> accept -> login: guest identity, membership and space entry (2766.205925ms)
+✔ SG-B-02 boundary: public space without guest access and spaceless apps are invisible (3110.826512ms)
+✔ SG-B-03 guestAccess switch off defeats an active membership at once (2112.101875ms)
+✔ SG-B-04 the App/Record/Field ACL still decides inside the boundary (2091.960697ms)
+✔ SG-B-05 record single CRUD works; single delete is ACL-gated, batch/recycle stay capability-denied (2012.046194ms)
+✔ SG-B-06 capability default-deny across management surfaces (2546.042767ms)
+✔ SG-B-07 invitation conflicts, re-issue invalidation and expiry (3825.59823ms)
+✔ SG-B-08 acceptance re-checks: guest access off, space deleted, inviter demoted (1777.191513ms)
+✔ SG-B-09 existing guest account reuse requires dual proof (2448.70966ms)
+✔ SG-B-10 revoke invalidates live sessions tenant-wide at once (2066.168864ms)
+✔ SG-B-11 guest leave ends the membership and the session (1887.470525ms)
+✔ SG-B-12 database backstops: CHECK and triggers reject guest privilege rows (2399.689196ms)
+✔ SG-B-13 files plan B: binding required, consumed on attach, never public before attach (2378.919202ms)
+✔ SG-B-14 files plan B: record-bound upload attaches only to that record (2422.572858ms)
+✔ SG-B-15 portal: guests see only the home portal, published, first page (1935.268096ms)
+✔ SG-B-16 directory and member management are closed to guests (2404.690857ms)
+✔ SG-B-17 search and comments follow the same boundary (3288.219352ms)
+✔ SG-B-18 a member is never affected by the guest machinery (regression) (2196.168524ms)
+✔ SG-B-19 accept issues a session: usable at once, reuse accept too, revoke kills it (SGB-CODE-03) (2773.561075ms)
+✔ SG-B-20 plan B tightening: existing-record upload needs app edit; bindings are mode-bound (SGB-CODE-02) (3615.510369ms)
+✖ SG-B-21 staged bindings expire into the cleanup loop (SGB-CODE-04) (2489.714727ms)
+✔ SG-B-22 notification email is re-checked at send time (SGB-CODE-05) (3713.183208ms)
+✔ SG-B-23 historical notifications mask on access loss and stay masked under a pending re-invite (SGB-CODE-05) (3281.40016ms)
+✔ a guest with app view access cannot set or unset a favorite (2359.714277ms)
+✔ FGJ-01 (O3): single-group search equals the same view; OR groups union; cursor pages (1899.310106ms)
+✔ FGJ-02 (O3): invalid conditions are rejected; outsiders cannot search (2181.280086ms)
+✔ FGJ-03 (A3): read-later marks persist, filter independently of read state, and are owner-only (2689.501676ms)
+✔ FGJ-04 (L7): desktop notification preference defaults off and round-trips (1075.037168ms)
+✔ FGJ-05 (T9): usage figures reconcile with direct SQL; non-admins are denied (3149.619112ms)
+✔ FGJ-06 (T10): admin inventory lists spaces and templates; non-admins are denied (2272.790194ms)
+✔ O4-01 number precision, date and url projection (3729.684959ms)
+✔ O4-02 datetime projects in the tenant time zone form (3456.469451ms)
+✔ O4-03 radio projects the current label; a rename reprojects via a tracked task (4045.673123ms)
+✔ O4-04 checkbox projects one segment per option; cross-value queries miss (4187.819234ms)
+✔ O4-05 directory names project; a user rename reprojects and flips hits (4279.798056ms)
+✔ O4-06 calculation snapshot projects and follows formula changes (3609.335081ms)
+✔ O4-07 incremental indexing and a full rebuild project identical documents (3960.818191ms)
+✔ O4-08 deleting a field hides its stale documents at query time (3707.794067ms)
+✔ O4-09 searchMode is refused on non-text fields at definition save (3087.962592ms)
+✔ O4-10 projected types stay behind the four-layer authorization (3527.430301ms)
+✔ O4-11 a deleted identity projects nothing after reprojection (3353.628694ms)
+✔ O4-12 a tenant time zone change reprojects datetimes to the new zone (3198.395308ms)
+✔ R7-W2Q11-01 restore inside the window; bin list presents the DB-clock deadline (1239.187017ms)
+✔ R7-W2Q11-02 restore past the window is rejected; purge remains available (1153.333982ms)
+✔ R7-W2Q11-03 restore across a deleted space: restore-space-first, reassign, detach (1303.16587ms)
+✔ R7-W2Q11-04 purge clears all five surfaces and keeps the audit trail (1535.045368ms)
+✔ R7-W2Q11-05 purge is blocked by references from live and soft-deleted dependents (1948.678844ms)
+✔ R7-W2Q11-06 purge/restore mutual exclusion, duplicate guard, retry after failure (1177.329965ms)
+✔ R7-W2Q11-07 space purge stays blocked by a soft-deleted application (876.441694ms)
+✔ R7-W2Q11-08 purge SQL functions reject cross-tenant and unbound calls (CODE-01) (869.342728ms)
+✔ R7-W2Q11-09 task actions require target-app management, not just recycle access (CODE-02) (2120.118119ms)
+✔ R7-W2Q11-10 file marks are lease-fenced; a held lease rejects a second executor (CODE-03) (1224.058819ms)
+✔ R7-W2Q11-11 storage exists(): only ENOENT means absent (CODE-04) (3.67182ms)
+✔ R7-W2Q11-12 purge drops the physical runtime index objects (CODE-05) (1098.909675ms)
+✔ R7-W2Q11-13 bin list surfaces space-orphaned apps to tenant admins only (CODE-06) (1616.59477ms)
+✔ R7-W2Q11-14 purge task creation refuses a live application (P2-01) (766.74687ms)
+✔ R7-W2Q11-15 tenant-admin fallback applies only to deleted-space orphans (CODE-02-R1) (1791.452836ms)
+✔ R7-W2Q11-16 file marking is fenced by the task row lock against concurrent takeover (CODE-03-R1) (2567.969781ms)
+✔ published field IDs round-trip text and canonical decimal JSONB values (2164.918244ms)
+ℹ POST /apps/502fc0eb-558a-499a-9dde-5abcb8af9ed2/records {"data":{"aad16a7b-c683-4bb9-9e74-ef48a15ba786":"Invoice 7","c76745e1-e94a-4fc0-a730-576a7f322780":"+000123.45000"}}
+ℹ GET /apps/502fc0eb-558a-499a-9dde-5abcb8af9ed2/records/1f889efa-5932-4b29-b263-dfe555b99b5f → 200 {"id":"1f889efa-5932-4b29-b263-dfe555b99b5f","appId":"502fc0eb-558a-499a-9dde-5abcb8af9ed2","recordNo":"1","data":{"aad16a7b-c683-4bb9-9e74-ef48a15ba786":"Invoice 7","c76745e1-e94a-4fc0-a730-576a7f322780":"123.45"},"schemaVersion":2,"revision":1,"status":"active","createdBy":"e9086bbe-4fea-403c-8452-da0c19b91e1a","createdAt":"2026-12-19 10:42:15.948034+00","updatedBy":"e9086bbe-4fea-403c-8452-da0c19b91e1a","updatedAt":"2026-12-19 10:42:15.948034+00"}
+✔ A-M03: revision is monotonic across publish — a pre-publish base revision never aliases the next draft cycle (1168.338456ms)
+✔ A-M03: a present-but-invalid x-draft-base-revision header is rejected, never degraded to a blind write (980.819445ms)
+✔ A-M04: deleting a field bumps BOTH revisions — a stale layout save from another window is rejected (1074.598195ms)
+✔ A-M05: publish impact preview WITH sharing shows the permission change; without sharing it does not (1055.845975ms)
+✔ A-M05: sharing publish grants a real tenant member view+create (record submit works); ACL is incremental (1920.303867ms)
+✔ A-M05: designer-entry audience=colleagues WITHOUT sample data persists the sharing intent on the draft (1018.511965ms)
+✔ A-M05: designer-entry audience=self leaves the draft ACL without everyone rules (875.146279ms)
+✔ B-M01 blocking unknown blocks publish even when the guard is omitted entirely (1337.11566ms)
+✔ B-M01 confirmation is bound to the draft digest: same base, changed draft, stale digest refused (1109.823618ms)
+✔ B-M01 sharing is inside the confirmed snapshot and a failed publish leaves no sharing ACL behind (2347.737544ms)
+✔ B-M01 share-only publish: sharing intent alone is a change (no other draft edits) (2372.280037ms)
+✔ B-M02 multi-select option usage is counted by containment, and data migration is not claimed unchanged (1067.676727ms)
+✔ B-M02 formula change is itemised; pure label rename plus layout move stays no-impact (1049.985091ms)
+✔ B-M02 losing access counts the app gate, not only record scope (1338.50468ms)
+✔ B-M02 cross-app: deleting a field another app copies from is a blocking unknown (independent case) (1184.489114ms)
+✔ B-M02 delete initiation names the real formula, view and permission-rule objects (1027.706915ms)
+✔ B-M03 without a record selection, record cells are indeterminate on both sides (1439.744323ms)
+✔ B-M03 published side reports indeterminate symmetrically; disabled member is indeterminate, never denied (1796.668795ms)
+✔ B-M03 recheck binds the published version and the same target x record (1906.731442ms)
+✔ B-M04 lookup refs follow the operator record authorization, not app management or the preset role (1985.531208ms)
+✔ B-M04 hidden display field yields no label and no fallback value (3003.21938ms)
+✔ B-M05 create validates required and option membership; conditions are evaluated; fidelity is explicit (1428.339601ms)
+✔ B-M05 required field missing is a validation failure, and an unevaluable trigger condition is indeterminate (1340.946358ms)
+✔ B-M05 custom published workflow: a transition it does not define is indeterminate, not a success (1139.829717ms)
+✔ B-M06 editing the draft invalidates the session server-side; publish wipes it without any browser DELETE (1160.720421ms)
+✔ B-M06 database enforces composite tenant/session references and executed=false (1274.845112ms)
+✔ B-M03 guest: guest outside the space boundary is denied on both sides; inside it, explicit grants are allowed (1897.464453ms)
+✔ B-M05 draft-only automation version: test run reports fidelity potential, not simulated, and writes no formal data (1141.704732ms)
+✔ B-M01 subject-only ACL change moves the digest: a confirmation reviewed against subject A cannot publish subject B (2932.930531ms)
+ℹ tests 165
+ℹ suites 0
+ℹ pass 158
+ℹ fail 7
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 350190.599227
+
+✖ failing tests:
+
+test at packages/db/test/b2g-seg2-search-token.test.cjs:44:1
+✖ B2G-S2 search token: issue, closed mapping, ACL re-derivation, N1-20 exclusion, revoke (2942.071563ms)
+  AssertionError [ERR_ASSERTION]: after the issuer gains view, the same token sees the app
+      at TestContext.<anonymous> (/root/dev/suzubase-coreb1/packages/db/test/b2g-seg2-search-token.test.cjs:120:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at packages/db/test/n4-features.test.cjs:48:1
+✖ N4-20-A app-level search exclusion removes and restores index documents (1393.491821ms)
+  AssertionError [ERR_ASSERTION]: excluded application leaves the index even for an administrator
+  
+  2 !== 1
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-coreb1/packages/db/test/n4-features.test.cjs:63:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 2,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/n4-features.test.cjs:73:1
+✖ N4-20-B space-level search exclusion covers its applications (984.361824ms)
+  AssertionError [ERR_ASSERTION]: space exclusion removes its applications from the index
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-coreb1/packages/db/test/n4-features.test.cjs:84:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/r3-spaces.test.cjs:65:1
+✖ R3-1 NULL-space apps keep legacy ACL behavior exactly (3167.598328ms)
+  AssertionError [ERR_ASSERTION]: {"items":[{"id":"d51ec1de-7a30-4115-83cc-1ab87969431c","appId":"b8cc4d30-d0d7-4bc9-bcbc-11b6467ce51a","recordNo":"1","data":{"d9b42138-c5a1-405f-b42c-f41137b0f66e":"secret-r3-legacy"},"schemaVersion":2,"revision":1,"status":"active","createdBy":"08f4c059-3efd-43d3-8ed9-1bcab554293d","createdAt":"2026-12-19 10:37:36.609153+00","updatedBy":"08f4c059-3efd-43d3-8ed9-1bcab554293d","updatedAt":"2026-12-19 10:37:36.609153+00"}],"nextCursor":null}
+  
+  200 !== 404
+  
+      at expectRequest (/root/dev/suzubase-coreb1/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (/root/dev/suzubase-coreb1/packages/db/test/r3-spaces.test.cjs:72:3)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 200,
+    expected: 404,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/r4-portals.test.cjs:197:1
+✖ R4-04: portal composition never widens access (space + app layers) (2518.268289ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + [
+  +   {
+  +     config: {
+  +       appId: '57953797-747c-42d0-a746-a37a11dac264',
+  +       limit: 20
+  +     },
+  +     instanceId: 'plain-list',
+  +     layout: {
+  +       h: 6,
+  +       w: 12,
+  +       x: 0,
+  +       y: 6
+  +     },
+  +     typeId: 'record-list'
+  +   }
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (/root/dev/suzubase-coreb1/packages/db/test/r4-portals.test.cjs:215:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ { config: [Object], layout: [Object], typeId: 'record-list', instanceId: 'plain-list' } ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/r5-search.test.cjs:625:1
+✖ R5-14 P1-02 (final gate): building is observable mid-build; a failed build keeps the old generation and reports failed (13667.095317ms)
+  [TimeoutError: The operation was aborted due to timeout]
+
+test at packages/db/test/r7-guests.test.cjs:633:1
+✖ SG-B-21 staged bindings expire into the cleanup loop (SGB-CODE-04) (2489.714727ms)
+  AssertionError [ERR_ASSERTION]: staged object exists before cleanup
+      at TestContext.<anonymous> (/root/dev/suzubase-coreb1/packages/db/test/r7-guests.test.cjs:642:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

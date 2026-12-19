@@ -737,7 +737,8 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     {screen === 'recycle' && <RecycleBin path={root} session={session} back={back} />}
     {screen === 'ai' && <AiToolsPanel session={session} app={app} />}
     {screen === 'settings' && app.can.manage && (!narrow || session.profile.isAdmin) &&
-      <Settings app={app} session={session} narrow={narrow} onClose={back} reload={reload} initialTab={initialSettingsTab} />}
+      <Settings app={app} session={session} narrow={narrow} onClose={back} reload={reload} initialTab={initialSettingsTab}
+        onAddRecord={() => { setForm(undefined); setLocalPrefill(undefined); setScreen('new'); }} />}
     {(screen === 'new' || screen === 'edit') && selectors.error && <p role="alert">{t('f1OptionLoadError')}{selectors.error}</p>}
     {(screen === 'new' || screen === 'edit') && <RecordEditor key={form?.record.id ?? 'new'}
       session={session} app={app} directory={selectors.options}

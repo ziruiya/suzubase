@@ -79,6 +79,12 @@ test('B-M01 sharing is inside the confirmed snapshot and a failed publish leaves
   const app = await createApp(token, 'bm01-share');
   const base = '/apps/' + app.id;
   const amount = await addField(token, app.id, 'amount', 'text');
+  // CORE-B1: new apps start shared with the workspace; this suite crafts
+  // ACLs from the pre-B1 restricted baseline, so the creator removes the
+  // creation preset before the first publish.
+  await expectRequest(200, '/apps/' + app.id + '/draft/acl', {
+    method: 'PUT', token: token, body: { app: [], record: [], field: [] },
+  });
   await publish(token, app.id);
   await expectRequest(201, base + '/records', { method: 'POST', token, body: { data: { [amount.fieldId]: 'abc' } } });
   // Draft: retype amount text -> number. Publishing without a migration
@@ -118,6 +124,12 @@ test('B-M01 share-only publish: sharing intent alone is a change (no other draft
   const app = await createApp(token, 'bm01-share-only');
   const base = '/apps/' + app.id;
   await addField(token, app.id, 'title', 'text');
+  // CORE-B1: new apps start shared with the workspace; this suite crafts
+  // ACLs from the pre-B1 restricted baseline, so the creator removes the
+  // creation preset before the first publish.
+  await expectRequest(200, '/apps/' + app.id + '/draft/acl', {
+    method: 'PUT', token: token, body: { app: [], record: [], field: [] },
+  });
   // The ACL exactly as it will be published (fetched from the live draft).
   const publishedAcl = await expectRequest(200, base + '/draft/acl', { token });
   await publish(token, app.id);
@@ -850,7 +862,7 @@ test('B-M03 guest: guest outside the space boundary is denied on both sides; ins
   });
   async function guestApp(code, spaceId) {
     const created = await expectRequest(201, '/apps', {
-      method: 'POST', token, body: { code, name: code, spaceId },
+      method: 'POST', token, body: { code, name: code, spaceId, acceptRestrictedSpacePlacement: true },
     });
     await addField(token, created.id, 'title', 'text');
     await setAcl(token, created.id, guestAcl(guestId));

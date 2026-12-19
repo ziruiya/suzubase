@@ -73,7 +73,7 @@ test('R7-W2Q11-03 restore across a deleted space: restore-space-first, reassign,
   const { token } = await owner();
   const mkSpace = (name) => expectRequest(201, '/spaces', { method: 'POST', token, body: { name, visibility: 'members-only' } });
   const mkAppIn = async (code, spaceId) => expectRequest(201, '/apps', {
-    method: 'POST', token, body: { code, name: code, spaceId },
+    method: 'POST', token, body: { code, name: code, spaceId, acceptRestrictedSpacePlacement: true },
   });
 
   // (a) no disposition -> 409 naming the deleted space; reassign works.
@@ -292,7 +292,7 @@ test('R7-W2Q11-07 space purge stays blocked by a soft-deleted application', asyn
     method: 'POST', token, body: { name: 'q11-space', visibility: 'members-only' },
   });
   const app = await expectRequest(201, '/apps', {
-    method: 'POST', token, body: { code: 'q11-sp-app', name: 'q11-sp-app', spaceId: space.id },
+    method: 'POST', token, body: { code: 'q11-sp-app', name: 'q11-sp-app', spaceId: space.id, acceptRestrictedSpacePlacement: true },
   });
   await softDeleteApp(token, app.id);
   await expectRequest(200, '/spaces/' + space.id, { method: 'DELETE', token });
@@ -481,7 +481,7 @@ test('R7-W2Q11-13 bin list surfaces space-orphaned apps to tenant admins only (C
     method: 'POST', token, body: { name: 'q11-orphan-space', visibility: 'members-only' },
   });
   const app = await expectRequest(201, '/apps', {
-    method: 'POST', token, body: { code: 'q11-orphan', name: 'q11-orphan', spaceId: space.id },
+    method: 'POST', token, body: { code: 'q11-orphan', name: 'q11-orphan', spaceId: space.id, acceptRestrictedSpacePlacement: true },
   });
   await softDeleteApp(token, app.id);
   await expectRequest(200, '/spaces/' + space.id, { method: 'DELETE', token });
@@ -511,7 +511,7 @@ test('R7-W2Q11-15 tenant-admin fallback applies only to deleted-space orphans (C
   const admin2Token = await login(admin2);
   const space = await expectRequest(201, '/spaces', { method: 'POST', token, body: { name: 'q11-r1-space', visibility: 'members-only' } });
   const app = await expectRequest(201, '/apps', {
-    method: 'POST', token, body: { code: 'q11-r1-app', name: 'Q11 R1 App', spaceId: space.id },
+    method: 'POST', token, body: { code: 'q11-r1-app', name: 'Q11 R1 App', spaceId: space.id, acceptRestrictedSpacePlacement: true },
   });
   await softDeleteApp(token, app.id);
   const task = await expectRequest(201, '/apps/' + app.id + '/purge-tasks', { method: 'POST', token, body: {} });

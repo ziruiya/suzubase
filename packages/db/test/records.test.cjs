@@ -10,6 +10,13 @@ test('published field IDs round-trip text and canonical decimal JSONB values', a
   const base = `/apps/${app.id}`;
   const text = await addField(token, app.id, 'note', 'text');
   const number = await addField(token, app.id, 'amount', 'number');
+  // CORE-B1: new apps start shared with the workspace; this suite crafts
+  // ACLs from the pre-B1 restricted baseline, so the creator removes the
+  // creation preset before the first publish.
+  await expectRequest(200, '/apps/' + app.id + '/draft/acl', {
+    method: 'PUT', token: token, body: { app: [], record: [], field: [] },
+  });
+
   const draft = await expectRequest(200, base, { token });
   assert.equal(draft.schemaVersion, 1);
   assert.deepEqual(draft.fields, []);

@@ -963,6 +963,10 @@ export class ExternalAppsService {
       }
       const app = await this.appSchema.createApp(context, {
         code: input.code, name: input.name, ...(input.spaceId && { spaceId: input.spaceId }),
+        // CORE-B1 scope: external apps are admin-bound integration
+        // surfaces, not one of the six product creation funnels; they
+        // keep the creator-only start instead of the workspace default.
+        initialAudience: 'creator-only',
       } as never, tx);
       const fieldIds = new Map<string, string>();
       for (const field of input.fields) {

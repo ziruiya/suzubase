@@ -11,6 +11,12 @@ async function fixture(code) {
   const app = await createApp(token, code);
   const first = await addField(token, app.id, 'first', 'text');
   const second = await addField(token, app.id, 'second', 'text');
+  // CORE-B1: new apps start shared with the workspace; this suite crafts
+  // ACLs from the pre-B1 restricted baseline, so the creator removes the
+  // creation preset before the first publish.
+  await expectRequest(200, '/apps/' + app.id + '/draft/acl', {
+    method: 'PUT', token: token, body: { app: [], record: [], field: [] },
+  });
   await publish(token, app.id);
   return { owner, token, app, first, second };
 }

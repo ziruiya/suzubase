@@ -144,6 +144,9 @@ async function buildHotfixFixture() {
   });
   // 空间是 members-only：审批人/申请人不是空间成员时连应用都不可见（基线实跑坐实，
   // 记录对审批人 404）。夹具三人必须先入空间。
+  // CORE-B1 起：在 members-only 空间内建应用必须显式声明受限意图
+  // （acceptRestrictedSpacePlacement），否则 API 以 409 SPACE_AUDIENCE_CONFLICT 拒绝——
+  // 本夹具的应用本就按空间受限设计，故两处创建均带此旗标。
   for (const identity of [approver, applicant]) {
     await expectRequest(201, `/spaces/${space.id}/members`, {
       method: 'POST', token, body: { subjectKind: 'user', subjectId: identity.userId, role: 'member' },
@@ -160,7 +163,7 @@ async function buildHotfixFixture() {
 
   /* ---- customers（§10） ---- */
   const customers = await expectRequest(201, '/apps', {
-    method: 'POST', token, body: { code: `hf-customers-${suffix}`, name: '顧客管理', spaceId: space.id },
+    method: 'POST', token, body: { code: `hf-customers-${suffix}`, name: '顧客管理', spaceId: space.id, acceptRestrictedSpacePlacement: true },
   });
   const cAdd = addFieldTo(customers.id);
   const custCode = await cAdd({ code: 'cust_code', name: '顧客コード', type: 'text', uniqueValue: true });
@@ -183,7 +186,7 @@ async function buildHotfixFixture() {
 
   /* ---- repairs 字段（§10） ---- */
   const repairs = await expectRequest(201, '/apps', {
-    method: 'POST', token, body: { code: `hf-repairs-${suffix}`, name: '設備報修', spaceId: space.id },
+    method: 'POST', token, body: { code: `hf-repairs-${suffix}`, name: '設備報修', spaceId: space.id, acceptRestrictedSpacePlacement: true },
   });
   const rAdd = addFieldTo(repairs.id);
   const r = req(repairs.id);
