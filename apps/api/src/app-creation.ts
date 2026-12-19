@@ -1,8 +1,9 @@
 import {
-  BadRequestException, Body, Controller, ForbiddenException, Injectable, Post, UseGuards,
+  BadRequestException, Body, ConflictException, Controller, ForbiddenException, Injectable, Post, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { eq, tenants, withTenantTransaction } from '@suzubase/db';
+import { and, apps, eq, fields, records, sql, tenants, withTenantTransaction } from '@suzubase/db';
+import { randomUUID } from 'node:crypto';
 import { parse } from 'csv-parse/sync';
 import { stringify } from 'csv-stringify/sync';
 import { Unzip, UnzipInflate, unzipSync } from 'fflate';
@@ -36,7 +37,16 @@ const sourceInput = z.strictObject({
 });
 const createInput = sourceInput.extend({
   name: z.string().trim().min(1).max(120),
-  code: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
+  // CORE-B3 (contract 2.4, CSV/XLSX item): the application code is no
+  // longer a mandatory hand-typed internal identifier. When omitted the
+  // server assigns a unique code; when the caller also sends
+  // requestDigest (SHA-256 over the file bytes and the confirmed column
+  // mapping) the code is derived from it, so re-submitting the same file
+  // with the same mapping returns the application the first submit
+  // created instead of building a second one. A caller-chosen code (the
+  // wizard's advanced area) still works and conflicts are reported.
+  code: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).optional(),
+  requestDigest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   columns: z.array(z.strictObject({
     header: z.string().min(1).max(128),
     name: z.string().trim().min(1).max(120),
@@ -422,13 +432,96 @@ export class AppCreationService {
     };
   }
 
+  private async findAppByCode(context: TenantContext, code: string) {
+    return withTenantTransaction(context, async (tx) => {
+      const [app] = await tx.select({ id: apps.id, code: apps.code, name: apps.name })
+        .from(apps).where(and(eq(apps.tenantId, context.tenantId), eq(apps.code, code)));
+      return app;
+    });
+  }
+
+  /** Whether an existing application is the product of THIS creation
+   * request: same display name and the same created-from-file fields
+   * (name + type set). Only then may a digest-derived code collision be
+   * read as "the same submission arriving twice". */
+  private async matchesCreation(context: TenantContext,
+    existing: { id: string; name: string }, input: CreateInput): Promise<boolean> {
+    if (existing.name !== input.name) return false;
+    const created = await withTenantTransaction(context, async (tx) =>
+      tx.select({ code: fields.code, name: fields.name, type: fields.type })
+        .from(fields).where(and(eq(fields.tenantId, context.tenantId), eq(fields.appId, existing.id))));
+    const signature = (entries: { name: string; type: string }[]) =>
+      entries.map((entry) => entry.name + '|' + entry.type).sort();
+    const existingSignature = signature(created.filter(({ code }) => /^col_\d+$/.test(code)));
+    const requestedSignature = signature(input.columns);
+    return existingSignature.length === requestedSignature.length
+      && existingSignature.every((entry, index) => entry === requestedSignature[index]);
+  }
+
+  private async deduplicatedResult(context: TenantContext, existing: { id: string; code: string; name: string }) {
+    const imported = await withTenantTransaction(context, async (tx) => {
+      const [row] = await tx.select({ count: sql<number>`count(*)::int` }).from(records)
+        .where(and(eq(records.tenantId, context.tenantId), eq(records.appId, existing.id)));
+      return row?.count ?? 0;
+    });
+    return {
+      app: { id: existing.id, code: existing.code, name: existing.name },
+      import: { imported, failed: 0, remaining: 0, errorReport: [] as { line: number }[] },
+      deduplicated: true,
+    };
+  }
+
+  /** CORE-B3: decide the new application's code (see createInput). A
+   * caller-chosen code conflicts loudly; a digest-derived code either
+   * resolves to the identical earlier submission (deduplicated) or to
+   * the first free suffixed variant when a different app owns the base
+   * code. */
+  private async resolveCode(context: TenantContext, input: CreateInput):
+    Promise<{ value: string } | { existing: Awaited<ReturnType<AppCreationService['deduplicatedResult']>> }> {
+    if (input.code) {
+      if (await this.findAppByCode(context, input.code)) {
+        throw new ConflictException('An application with this code already exists');
+      }
+      return { value: input.code };
+    }
+    if (input.requestDigest) {
+      const base = 'app-' + input.requestDigest.slice(0, 24);
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const candidate = attempt === 0 ? base : `${base}-${attempt + 1}`;
+        const clash = await this.findAppByCode(context, candidate);
+        if (!clash) return { value: candidate };
+        if (await this.matchesCreation(context, clash, input)) {
+          return { existing: await this.deduplicatedResult(context, clash) };
+        }
+      }
+      throw new ConflictException('Could not assign a unique application code');
+    }
+    return { value: 'app-' + randomUUID().replace(/-/g, '').slice(0, 24) };
+  }
+
   async create(context: TenantContext, input: CreateInput) {
     const table = await this.parse(context, input);
     const byHeader = new Map(input.columns.map((column) => [column.header, column]));
     if (byHeader.size !== table.headers.length || !table.headers.every((header) => byHeader.has(header))) {
       throw new BadRequestException('The confirmed columns must match the file headers exactly');
     }
-    const app = await this.schemas.createApp(context, { name: input.name, code: input.code });
+    const resolved = await this.resolveCode(context, input);
+    if ('existing' in resolved) return resolved.existing;
+    let app: Awaited<ReturnType<AppSchemaService['createApp']>>;
+    try {
+      app = await this.schemas.createApp(context, { name: input.name, code: resolved.value });
+    } catch (error) {
+      // A concurrent identical submit can win the insert race after the
+      // pre-check above; in digest mode that is still the same request,
+      // so resolve once more and return the winner instead of failing.
+      const code = (error as { code?: string })?.code;
+      const text = error instanceof Error ? error.message : '';
+      if (input.requestDigest && !input.code && (code === '23505' || /duplicate key/i.test(text))) {
+        const again = await this.resolveCode(context, input);
+        if ('existing' in again) return again.existing;
+      }
+      throw error;
+    }
     try {
       const fieldIds = new Map<string, string>();
       for (const [index, header] of table.headers.entries()) {

@@ -136,6 +136,7 @@ const creationPreview = z.object({
 });
 const creationResult = z.object({
   app: z.object({ id, name: text, code: text }),
+  deduplicated: z.boolean().optional(),
   import: z.object({
     id, schemaVersion: integer, eligible: integer, failed: integer, imported: integer,
     remaining: integer, lookupColumns: z.array(z.looseObject({})), eligibleRows: integer,
