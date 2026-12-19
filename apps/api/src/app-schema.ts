@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, appFavorites, appGroups, appPurgeTasks, apps, appCounters, appVersions, appFormVariants, automationRules, automationRuleVersions, eq, records, fields, isNull, lte, memberGroups, organizations, or, recordReferences, recordUniqueValues, spaceAuditEvents, spaces, sql, tenantMembers, testrunSessions, users, workflowDefinitions, TenantContext, TenantTransaction, withTenantTransaction,
+  and, appFavorites, appGroups, appPurgeTasks, apps, appCounters, appVersions, appFormVariants, automationRules, automationRuleVersions, desc, eq, records, fields, isNull, lte, memberGroups, organizations, or, recordReferences, recordUniqueValues, spaceAuditEvents, spaces, sql, tenantMembers, testrunSessions, users, workflowDefinitions, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
 import { AclConfiguration, AppAction, appActions, autoNumberHelp, bucketFieldTypeOk, calculationDisplayFormats, conditionFieldTypeOk, defaultNowSentinel, fieldContract, fieldTypes, groupableFieldType, measureFieldTypeOk, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, notificationPlaceholders, optionFieldTypes, recordActions, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, type FormVariantDefinition, type NotificationRule, SavedView, type AssigneeSource, type WorkflowAction, type WorkflowState, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
 import {
@@ -1890,16 +1890,80 @@ export class AppSchemaService {
     return withTenantTransaction(context, async (tx) => {
       const app = await this.managedApp(tx, context, appId);
       const version = app.draftSchemaVersion;
+      const publishedFields = await this.getFields(tx, context, appId, app.publishedSchemaVersion);
+      const fields = version === null ? [] : await this.getFields(tx, context, appId, version);
+      const baseRow = await this.getVersion(tx, context, appId, version ?? app.publishedSchemaVersion);
       return {
         version, status: app.draftStatus, revision: app.draftRevision, layoutRevision: app.draftLayoutRevision, autoNumberHelp,
-        publishedFields: await this.getFields(tx, context, appId, app.publishedSchemaVersion),
-        fields: version === null ? [] : await this.getFields(tx, context, appId, version),
-        formLayout: (await this.getVersion(tx, context, appId, version ?? app.publishedSchemaVersion)).formLayout,
-        categories: (await this.getVersion(tx, context, appId, version ?? app.publishedSchemaVersion)).categoryConfiguration,
-        actions: (await this.getVersion(tx, context, appId, version ?? app.publishedSchemaVersion)).actions,
+        publishedFields,
+        fields,
+        formLayout: baseRow.formLayout,
+        categories: baseRow.categoryConfiguration,
+        actions: baseRow.actions,
         ...await this.getViews(tx, context, appId, version ?? app.publishedSchemaVersion),
+        state: await this.draftState(tx, context, app, { fields, publishedFields }),
       };
     });
+  }
+
+  /**
+   * CORE-B2 (contract SS2.3 items 1+3): the server-computed draft state
+   * the designer and the permissions page present -- which parts of the
+   * open draft are not yet effective (form vs permissions), and the last
+   * draft edit / last publish as recorded server facts (actor + time
+   * from the version audit trail, never client clocks). ACL comparison
+   * is canonical: rule ids are stripped and rules sorted per layer,
+   * because editAcl re-mints rule ids on every save -- an id-sensitive
+   * compare would report a change after a no-op re-save.
+   */
+  private async draftState(
+    tx: TenantTransaction, context: TenantContext,
+    app: { id: string; draftSchemaVersion: number | null; publishedSchemaVersion: number },
+    materialized: { fields: FieldDefinition[]; publishedFields: FieldDefinition[] },
+  ) {
+    const canonicalAcl = (acl: AclConfiguration) => JSON.stringify(Object.fromEntries(
+      (Object.entries(acl) as [keyof AclConfiguration, { id?: string }[]][]).map(([layer, rules]) => [
+        layer,
+        rules.map(({ id: _id, ...rest }) => JSON.stringify(rest)).sort(),
+      ]),
+    ));
+    let permissionChanged = false;
+    let formChanged = false;
+    if (app.draftSchemaVersion !== null) {
+      const draftRow = await this.getVersion(tx, context, app.id, app.draftSchemaVersion);
+      const publishedRow = await this.getVersion(tx, context, app.id, app.publishedSchemaVersion);
+      permissionChanged = canonicalAcl(draftRow.aclConfiguration) !== canonicalAcl(publishedRow.aclConfiguration);
+      formChanged = JSON.stringify(materialized.fields) !== JSON.stringify(materialized.publishedFields)
+        || JSON.stringify(draftRow.formLayout) !== JSON.stringify(publishedRow.formLayout)
+        || JSON.stringify(draftRow.viewConfiguration) !== JSON.stringify(publishedRow.viewConfiguration)
+        || JSON.stringify(draftRow.categoryConfiguration) !== JSON.stringify(publishedRow.categoryConfiguration)
+        || JSON.stringify(draftRow.chartConfiguration) !== JSON.stringify(publishedRow.chartConfiguration)
+        || JSON.stringify(draftRow.notificationRules) !== JSON.stringify(publishedRow.notificationRules)
+        || JSON.stringify(draftRow.actions) !== JSON.stringify(publishedRow.actions)
+        || Object.keys(draftRow.fieldEdits).length > 0;
+    }
+    const latestEvent = async (action: string, forVersion: number) => {
+      const [event] = await tx.select({
+        actorId: spaceAuditEvents.actorId, occurredAt: spaceAuditEvents.occurredAt,
+      }).from(spaceAuditEvents).where(and(
+        eq(spaceAuditEvents.tenantId, context.tenantId), eq(spaceAuditEvents.appId, app.id),
+        eq(spaceAuditEvents.action, action),
+        sql`${spaceAuditEvents.details}->>'draftVersion' = ${String(forVersion)}`,
+      )).orderBy(desc(spaceAuditEvents.occurredAt)).limit(1);
+      if (!event) return null;
+      const [actor] = await tx.select({
+        name: sql<string>`COALESCE(${users.displayName}, ${users.loginName}, ${users.email})`,
+      }).from(users).where(and(eq(users.tenantId, context.tenantId), eq(users.id, event.actorId)));
+      return { by: event.actorId, byName: actor?.name ?? null, at: event.occurredAt };
+    };
+    return {
+      permissionChanged,
+      formChanged,
+      publishedVersion: app.publishedSchemaVersion,
+      lastDraftEdit: app.draftSchemaVersion === null ? null
+        : await latestEvent('app-config.set', app.draftSchemaVersion),
+      lastPublish: await latestEvent('app-version.validated', app.publishedSchemaVersion),
+    };
   }
 
   async editField(context: TenantContext, appId: string, fieldId: string, patch: z.infer<typeof fieldPatch> | null, baseRevision?: number,

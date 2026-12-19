@@ -209,6 +209,14 @@ const draft = z.object({
   version: integer.nullable(), status: draftStatus, autoNumberHelp: text,
   fields: z.array(field), publishedFields: z.array(field), formLayout: appHttp.formLayoutInput,
   categories: categoryHttp.reply, actions: z.array(recordAction), ...viewConfiguration.shape,
+  // CORE-B2 (contract SS2.3): server-computed draft state -- which parts
+  // of the open draft are not yet effective, plus the last draft edit
+  // and last publish as recorded server facts (actor + time).
+  state: z.object({
+    permissionChanged: flag, formChanged: flag, publishedVersion: integer,
+    lastDraftEdit: z.object({ by: id, byName: text.nullable(), at: timestamp }).nullable(),
+    lastPublish: z.object({ by: id, byName: text.nullable(), at: timestamp }).nullable(),
+  }),
 });
 const choice = z.object({ id, name: text });
 const selectors = z.object({ user: z.array(choice.extend({ disabled: flag })), organization: z.array(choice), group: z.array(choice) });
