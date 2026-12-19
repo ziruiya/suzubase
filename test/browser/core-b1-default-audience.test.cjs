@@ -483,3 +483,60 @@ test('B1-02/B1-11 UI: publish receipt in the designer, first-record CTA, second 
     await browser.close();
   }
 });
+
+test('B1-11 UI regression: restricted-space publish with the share toggle flipped still confirms (no stale digest)', async () => {
+  const tenantId = (await provision({})).tenantId;
+  const a = await provision({ tenantId });
+  const outsider = await provision({ tenantId, canCreateApps: false });
+  const aToken = await login(a);
+  const outsiderToken = await login(outsider);
+  const space = await expectRequest(201, '/spaces', {
+    method: 'POST', token: aToken, body: { name: 'B1 Toggle Vault', visibility: 'members-only' },
+  });
+  const app = await expectRequest(201, '/apps', {
+    method: 'POST', token: aToken,
+    body: { code: 'b1-toggle', name: '制限公開', spaceId: space.id, acceptRestrictedSpacePlacement: true },
+  });
+  await addFieldFull(aToken, app.id, 'title', 'text', { required: true, name: '件名' });
+
+  const browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1200 } });
+    page.setDefaultTimeout(20000);
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    await page.goto(webOrigin);
+    await page.getByLabel('メールアドレス').fill(a.email);
+    await page.getByLabel('パスワード', { exact: true }).fill(a.password);
+    await button('ログイン').click();
+    await page.locator('.sb-approw').filter({ hasText: '制限公開' }).click();
+    await button('その他').click();
+    await page.getByRole('menuitem', { name: '設定', exact: true }).click();
+    await button('公開する').click();
+    const panel = page.locator('.publish-impact');
+    await panel.waitFor();
+    // The audience section must state the restriction before any toggle.
+    await panel.getByText('メンバー限定スペース').waitFor();
+    // Flip the share checkbox ON: the impact is recomputed with the new
+    // value; the projected audience stays restricted (space boundary),
+    // and the confirm must still succeed -- the publish request has to
+    // carry exactly the share value the on-screen impact was computed
+    // with, otherwise the server answers staleImpact.
+    const box = panel.locator('label.option input[type="checkbox"]');
+    if (!(await box.isChecked())) await box.check();
+    await page.waitForTimeout(800);
+    await panel.getByRole('button', { name: 'この内容で公開する', exact: true }).click();
+    const receipt = page.getByTestId('publish-receipt');
+    await receipt.waitFor({ timeout: 15000 });
+    assert.match(await receipt.innerText(), /メンバー限定スペース/);
+    assert.equal(await page.getByText('他の変更が先に公開されたため').count(), 0,
+      'publish must not fail as stale after toggling share in a restricted space');
+    await page.screenshot({ path: join(evidenceDir, 'ui-receipt-restricted.png'), fullPage: true });
+  } finally {
+    await browser.close();
+  }
+  // The space boundary still wins after the publish: a tenant member who
+  // is not a space member cannot reach the app at all.
+  await expectRequest(404, '/apps/' + app.id, { token: outsiderToken });
+});
