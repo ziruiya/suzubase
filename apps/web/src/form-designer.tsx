@@ -6,7 +6,7 @@ import type { FormLayout, ViewConfiguration } from '@suzubase/shared-types';
 import { api, ApiError, appPath, formatMemberTimestamp, json, message, type App, type Field, type Session } from './api';
 import { insertCanvasField, type CanvasSource, type CanvasTarget } from './canvas-layout';
 import {
-  buildNewFieldPayload, generateOptionValue, generateUniqueCode, generateUniqueName,
+  buildDuplicatePayload, buildNewFieldPayload, generateOptionValue, generateUniqueCode, generateUniqueName,
   type ComponentDefinition,
 } from './component-catalog';
 import { ComponentPanel } from './component-panel';
@@ -351,6 +351,37 @@ export function FormDesigner({
       setJustAddedFieldId(created.fieldId);
       setAutoEditFieldId(created.fieldId);
       });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** CORE-B3 (S5): duplicate a field right after itself. The clone is an
+   * ordinary composite create -- same transaction, same server guards as
+   * a fresh field; only the payload is derived from the source field. */
+  async function handleDuplicateField(source: Field) {
+    setError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      await flushCanvas();
+      await saveService.runExclusive(async () => {
+        const baseLayout = canvasRef.current?.currentLayout() ?? completeLayout(definitions, layout);
+        const payload = buildDuplicatePayload(source, definitions, t('fieldCopySuffix'));
+        const groupIds = new Set(definitions.filter((f) => f.layoutElement?.kind === 'group').map((f) => f.fieldId));
+        const row = baseLayout.find((entry) => entry.cells.some((cell) => cell.fieldId === source.fieldId));
+        const target: CanvasTarget = row
+          ? { kind: 'edge', row: row.id, field: source.fieldId, side: 'after' }
+          : { kind: 'gap' };
+        const created = await createFieldWithLayout(payload, source.code, (fieldId) =>
+          insertCanvasField(baseLayout, fieldId, target, groupIds).rows);
+        await refreshDraft();
+        setSelectedFieldId(created.fieldId);
+        setJustAddedFieldId(created.fieldId);
+        setAutoEditFieldId(created.fieldId);
+      });
+    } catch (err) {
+      setError(message(err));
     } finally {
       setBusy(false);
     }
@@ -840,6 +871,7 @@ export function FormDesigner({
           busy={busy}
           onSaveField={handleSaveField}
           onDeleteField={handleDeleteField}
+          onDuplicateField={handleDuplicateField}
           onCompletePending={handleCompletePending}
           onDiscardPending={() => setPendingAdd(undefined)}
         />

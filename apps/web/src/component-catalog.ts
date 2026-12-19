@@ -440,3 +440,43 @@ export function buildNewFieldPayload(
   }
   return base;
 }
+
+/** CORE-B3 (S5): whether a field may be duplicated from its settings.
+ * Table / lookup / related configurations embed other fields' identities
+ * (child columns, copy targets), and a group header owns its member rows,
+ * so those four are excluded rather than cloned into a corrupt state;
+ * every other type duplicates through the ordinary create payload. */
+export function isDuplicableField(field: Field): boolean {
+  if (field.type === 'table' || field.type === 'lookup' || field.type === 'related') return false;
+  if (field.type === 'layout' && field.layoutElement?.kind === 'group') return false;
+  return true;
+}
+
+/** CORE-B3 (S5): the create payload that clones an existing field next to
+ * itself. Settings carry over (options, attributes, formula, auto-number
+ * configuration, search mode); identity does not -- a fresh unique code
+ * and a copy-marked unique name -- and uniqueValue is dropped: a clone
+ * that also claimed uniqueness would collide with the original's existing
+ * values when published. Formula tokens keep referencing the original
+ * fields, which is the copy semantics an author expects. */
+export function buildDuplicatePayload(
+  source: Field,
+  existingFields: Field[],
+  copySuffix: string,
+): Record<string, unknown> {
+  const clone = <T,>(value: T): T => structuredClone(value);
+  const payload: Record<string, unknown> = {
+    name: generateUniqueName(source.name + copySuffix, existingFields.map((f) => f.name)),
+    code: generateUniqueCode(source.code, existingFields.map((f) => f.code)),
+    type: source.type,
+    required: source.required,
+    uniqueValue: false,
+  };
+  if (source.options?.length) payload.options = clone(source.options);
+  if (source.attributes) payload.attributes = clone(source.attributes);
+  if (source.formula) payload.formula = clone(source.formula);
+  if (source.layoutElement) payload.layoutElement = clone(source.layoutElement);
+  if (source.autoNumber) payload.autoNumber = clone(source.autoNumber);
+  if (source.searchMode) payload.searchMode = source.searchMode;
+  return payload;
+}

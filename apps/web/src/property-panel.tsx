@@ -5,7 +5,7 @@ import {
 } from '@suzubase/shared-types';
 import { api, appPath, message, type App, type Field } from './api';
 import {
-  generateUniqueCode, generateUniqueName, generateOptionValue, parseOptionLines, type ComponentDefinition,
+  generateUniqueCode, generateUniqueName, generateOptionValue, isDuplicableField, parseOptionLines, type ComponentDefinition,
 } from './component-catalog';
 import { FormulaEditor, readFormula } from './formula-editor';
 import { useLanguage, type MessageKey } from './i18n';
@@ -196,7 +196,7 @@ function BulkOptionsEditor({ options, savedValues, onApply }: {
 }
 
 function SelectedFieldEditor({
-  field, fields, layout, views, app, token, busy, onSave, onDelete, onLocalEdit, onLocalClean,
+  field, fields, layout, views, app, token, busy, onSave, onDelete, onDuplicate, onLocalEdit, onLocalClean,
 }: {
   field: Field;
   fields: Field[];
@@ -207,6 +207,7 @@ function SelectedFieldEditor({
   busy: boolean;
   onSave: (patch: Record<string, unknown>, listVisible?: boolean) => Promise<void>;
   onDelete: () => Promise<void>;
+  onDuplicate?: () => Promise<void>;
   onLocalEdit?: (oldKey: string | undefined, newKey: string, invalid: boolean) => void;
   onLocalClean?: (key: string) => void;
 }) {
@@ -729,6 +730,14 @@ function SelectedFieldEditor({
       {error && <p role="alert" className="error">{error}</p>}
     </form>
 
+    {/* CORE-B3 (S5): duplicate is a first-class field action beside the
+        settings themselves; it goes through the same composite create as
+        a fresh field, so permissions and dependency rules are the
+        server's, unchanged. */}
+    {onDuplicate && isDuplicableField(field) && <section className="property-tier stack">
+      <button type="button" disabled={busy} onClick={() => void onDuplicate()}>{t('duplicateFieldBtn')}</button>
+    </section>}
+
     {/* Tier 3: 削除 */}
     <section className="property-tier property-tier-delete stack" aria-label={t('tierDelete')}>
       {!confirmDelete ? <button type="button" className="subtle-danger" disabled={busy} onClick={() => void startDelete()}>
@@ -807,7 +816,7 @@ function PendingFieldConfigurator({
 
 export function PropertyPanel({
   app, token, fields, layout, views, selectedField, pendingItem, busy,
-  onSaveField, onDeleteField, onCompletePending, onDiscardPending,
+  onSaveField, onDeleteField, onDuplicateField, onCompletePending, onDiscardPending,
   editorEpoch = 0, onLocalEdit, onLocalClean,
 }: {
   app: App;
@@ -820,6 +829,7 @@ export function PropertyPanel({
   busy: boolean;
   onSaveField: (fieldId: string, patch: Record<string, unknown>, listVisible?: boolean, editKey?: string) => Promise<void>;
   onDeleteField: (fieldId: string) => Promise<void>;
+  onDuplicateField?: (field: Field) => Promise<void>;
   onCompletePending: (payload: Record<string, unknown>) => Promise<void>;
   onDiscardPending: () => void;
   editorEpoch?: number;
@@ -847,6 +857,7 @@ export function PropertyPanel({
         onLocalEdit={onLocalEdit}
         onLocalClean={onLocalClean}
         onDelete={() => onDeleteField(selectedField.fieldId)}
+        onDuplicate={onDuplicateField ? () => onDuplicateField(selectedField) : undefined}
       />
     ) : (
       <div className="stack property-empty">
