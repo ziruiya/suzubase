@@ -1393,7 +1393,7 @@ export class AppSchemaService {
       outcome.notCarried.push(
         {
           appCode: code, component: 'aclConfiguration', item: 'ACL configuration',
-          reason: 'ACL is not carried by space templates; the new app starts with the default permissions',
+          reason: 'ACL is not carried by space templates; the new app starts with the default permissions (everyone in the workspace can view and add records)',
         },
         ...chartsCarry.notCarried.map((entry) => ({ ...entry, appCode: code })),
         ...notificationsCarry.notCarried.map((entry) => ({ ...entry, appCode: code })),
@@ -1415,7 +1415,14 @@ export class AppSchemaService {
       }, buildVersionRow({
         tenantId: context.tenantId, appId: created.id, version: 1, kind: 'template',
         overrides: {
-          aclConfiguration: { app: [], record: [], field: [] },
+          // CORE-B2 (B1 verdict P2-1, eighth creation source): a space
+          // template carries NO source ACL (the snapshot never records
+          // one), so there is nothing to stay faithful to -- the built
+          // app takes the same birth default as copy(): the colleague
+          // preset (app view / record view / app create for everyone).
+          // The space boundary in appScope still applies on top, so a
+          // members-only space keeps non-members out regardless.
+          aclConfiguration: aclWithColleagueShare({ app: [], record: [], field: [] }),
           fieldEdits: {},
           formLayout, viewConfiguration, categoryConfiguration,
           chartConfiguration: chartsCarry.configuration,
