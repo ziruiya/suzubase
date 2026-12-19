@@ -48,6 +48,21 @@
 .formula-token button { white-space: normal; }
 .formula-argument { border-inline-start: 2px solid #ccd3df; padding-inline-start: .4rem; margin: .25rem 0; }
 .formula-editor button[aria-pressed="true"] { outline: 2px solid #2463cb; outline-offset: -2px; }
+/* CORE-B4 infix editor */
+.formula-expression { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; border: 1px solid #ccd3df; border-radius: .5rem; padding: .5rem; background: #fbfcfe; min-height: 2.6rem; }
+.formula-infix { display: inline-flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
+.formula-chip { border: 1px solid #b9c4d6; border-radius: .4rem; padding: .2rem .5rem; background: #fff; white-space: normal; overflow-wrap: anywhere; }
+.formula-chip.selected { outline: 2px solid #2463cb; outline-offset: -2px; }
+.formula-chip.invalid { border-color: #c0392b; outline: 2px solid #c0392b; outline-offset: -2px; }
+.formula-chip.formula-slot { border-style: dashed; color: #5b6b82; background: #f2f5f9; }
+.formula-op { color: #43536b; font-weight: 600; }
+.formula-status { margin: .35rem 0 0; }
+.formula-status-invalid, .formula-status-incomplete { color: #a93226; }
+.formula-status-valid { color: #1e8449; }
+.formula-status-unconfigured { color: #5b6b82; }
+.formula-readable { align-items: center; gap: .5rem; }
+.formula-readable code { overflow-wrap: anywhere; }
+.formula-tools { flex-wrap: wrap; gap: .4rem; }
 .canvas-row-edge { height: .35rem; border-radius: .2rem; }
 .canvas-row-edge.is-over { background: var(--canvas-blue); }
 .canvas-overlay-row { width: min(36rem, 75vw); }
