@@ -532,7 +532,13 @@ export function FormDesigner({
       await flushCanvas();
       if (!await settleSaves()) throw new Error(t('failed'));
       const current = await api<PublishImpactData>(path + '/publish/impact', token, json('POST', { shareWithColleagues: shareColleagues }));
-      if (current.audience) setShareColleagues(current.audience.viewEveryone && current.audience.createEveryone);
+      // CORE-B1 note: the share checkbox is deliberately NOT re-synced
+      // from the projected audience here -- doPublish must send the same
+      // shareWithColleagues value this impact was computed with, or the
+      // server-side digest check fails as stale. The panel audience
+      // section already states the projected audience truthfully; the
+      // checkbox only changes through handleShareChange, which
+      // recomputes the impact with the new value.
       if (current.noImpact && !current.permissionChanged) {
         await doPublish(current, []);
         return;
