@@ -1,0 +1,20 @@
+✔ B1-01/B1-02 from-scratch: unpublished invisible, one publish makes everyone view+create (1483.919474ms)
+✔ B1-03 designer templates: sample-data publishes shared; draft template shares at first publish; explicit self stays restricted (2304.941775ms)
+✔ B1-03 Excel/CSV funnels publish with the workspace default (1898.079003ms)
+✔ B1-03 copy: born published with the default; source ACL is not inherited (1538.06143ms)
+✔ B1-03 ZIP import stays faithful: no workspace default is applied to a package (2270.896677ms)
+✔ B1-04 pre-existing apps keep their ACL: the default is never retro-applied (1659.724377ms)
+✔ B1-05 dynamic membership: later joiners gain the two rights; disabled and foreign-tenant users do not (2697.74726ms)
+✔ B1-06 members-only space: unconfirmed create refused; confirmed placement restricted; public space unaffected (1814.812737ms)
+✔ B1-07 no附带 rights: everyone view/create does not leak edit/delete/manage (1671.267303ms)
+✔ B1-09 draft ACL edits do not leak into the published version until publish (1994.550228ms)
+✔ B1-02/B1-11 UI: publish receipt in the designer, first-record CTA, second member records from the portal (10407.885345ms)
+✔ B1-11 UI regression: restricted-space publish with the share toggle flipped still confirms (no stale digest) (7162.605592ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 37239.339808

@@ -1,0 +1,9 @@
+✔ B1-11 UI regression: restricted-space publish with the share toggle flipped still confirms (no stale digest) (6384.079461ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6768.109406

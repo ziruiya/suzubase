@@ -1,0 +1,171 @@
+✖ J5-1 gate three states; every endpoint is tenant-admin only (1596.368463ms)
+✖ J5-2 connection CRUD, OAuth happy path, credentials never leave the API (659.914462ms)
+✖ J5-3 consent-missing is its own category; refresh expiry is detected and visible (624.144994ms)
+✖ J5-4 target enumeration stays inside the authorized account and tenant (600.384732ms)
+✖ J5-5 scenario execution: Teams post + Outlook event + Outlook mail; usage cap stops the next step (619.146435ms)
+✖ J5-6 six directed failure categories land as run errors plus notifications (622.215176ms)
+✖ J5-7 preflight blocks unknown and mismatched connections; config validation is strict (615.455664ms)
+✖ J5-8 referenced connections cannot be deleted until the reference is released (J5W1-P2-1) (765.014388ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 0
+ℹ fail 8
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6189.720294
+
+✖ failing tests:
+
+test at packages/db/test/j5-connectors.test.cjs:81:1
+✖ J5-1 gate three states; every endpoint is tenant-admin only (1596.368463ms)
+  AssertionError [ERR_ASSERTION]: member must be refused, got 400
+      at TestContext.<anonymous> (/root/dev/suzubase-coreb1/packages/db/test/j5-connectors.test.cjs:119:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at packages/db/test/j5-connectors.test.cjs:123:1
+✖ J5-2 connection CRUD, OAuth happy path, credentials never leave the API (659.914462ms)
+  AssertionError [ERR_ASSERTION]: {"message":"Connector OAuth is not configured on this deployment (operator must set the Entra application credentials and redirect URI)","error":"Bad Request","statusCode":400,"code":"bad_request"}
+  
+  400 !== 201
+  
+      at expectRequest (/root/dev/suzubase-coreb1/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (/root/dev/suzubase-coreb1/packages/db/test/j5-connectors.test.cjs:140:17)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 400,
+    expected: 201,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/j5-connectors.test.cjs:190:1
+✖ J5-3 consent-missing is its own category; refresh expiry is detected and visible (624.144994ms)
+  AssertionError [ERR_ASSERTION]: {"message":"Connector OAuth is not configured on this deployment (operator must set the Entra application credentials and redirect URI)","error":"Bad Request","statusCode":400,"code":"bad_request"}
+  
+  400 !== 201
+  
+      at expectRequest (/root/dev/suzubase-coreb1/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (/root/dev/suzubase-coreb1/packages/db/test/j5-connectors.test.cjs:199:3)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 400,
+    expected: 201,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/j5-connectors.test.cjs:257:1
+✖ J5-4 target enumeration stays inside the authorized account and tenant (600.384732ms)
+  AssertionError [ERR_ASSERTION]: {"message":"Connector OAuth is not configured on this deployment (operator must set the Entra application credentials and redirect URI)","error":"Bad Request","statusCode":400,"code":"bad_request"}
+  
+  400 !== 201
+  
+      at expectRequest (/root/dev/suzubase-coreb1/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async authorize (/root/dev/suzubase-coreb1/packages/db/test/j5-connectors.test.cjs:52:17)
+      at async TestContext.<anonymous> (/root/dev/suzubase-coreb1/packages/db/test/j5-connectors.test.cjs:264:3)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 400,
+    expected: 201,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/j5-connectors.test.cjs:283:1
+✖ J5-5 scenario execution: Teams post + Outlook event + Outlook mail; usage cap stops the next step (619.146435ms)
+  AssertionError [ERR_ASSERTION]: {"message":"Connector OAuth is not configured on this deployment (operator must set the Entra application credentials and redirect URI)","error":"Bad Request","statusCode":400,"code":"bad_request"}
+  
+  400 !== 201
+  
+      at expectRequest (/root/dev/suzubase-coreb1/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async authorize (/root/dev/suzubase-coreb1/packages/db/test/j5-connectors.test.cjs:52:17)
+      at async TestContext.<anonymous> (/root/dev/suzubase-coreb1/packages/db/test/j5-connectors.test.cjs:290:3)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 400,
+    expected: 201,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/j5-connectors.test.cjs:383:1
+✖ J5-6 six directed failure categories land as run errors plus notifications (622.215176ms)
+  AssertionError [ERR_ASSERTION]: {"message":"Connector OAuth is not configured on this deployment (operator must set the Entra application credentials and redirect URI)","error":"Bad Request","statusCode":400,"code":"bad_request"}
+  
+  400 !== 201
+  
+      at expectRequest (/root/dev/suzubase-coreb1/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async authorize (/root/dev/suzubase-coreb1/packages/db/test/j5-connectors.test.cjs:52:17)
+      at async TestContext.<anonymous> (/root/dev/suzubase-coreb1/packages/db/test/j5-connectors.test.cjs:398:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 400,
+    expected: 201,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/j5-connectors.test.cjs:489:1
+✖ J5-7 preflight blocks unknown and mismatched connections; config validation is strict (615.455664ms)
+  AssertionError [ERR_ASSERTION]: {"message":"Connector OAuth is not configured on this deployment (operator must set the Entra application credentials and redirect URI)","error":"Bad Request","statusCode":400,"code":"bad_request"}
+  
+  400 !== 201
+  
+      at expectRequest (/root/dev/suzubase-coreb1/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async authorize (/root/dev/suzubase-coreb1/packages/db/test/j5-connectors.test.cjs:52:17)
+      at async TestContext.<anonymous> (/root/dev/suzubase-coreb1/packages/db/test/j5-connectors.test.cjs:496:3)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 400,
+    expected: 201,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/db/test/j5-connectors.test.cjs:550:1
+✖ J5-8 referenced connections cannot be deleted until the reference is released (J5W1-P2-1) (765.014388ms)
+  AssertionError [ERR_ASSERTION]: {"message":"Connector OAuth is not configured on this deployment (operator must set the Entra application credentials and redirect URI)","error":"Bad Request","statusCode":400,"code":"bad_request"}
+  
+  400 !== 201
+  
+      at expectRequest (/root/dev/suzubase-coreb1/packages/db/test/support.cjs:67:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async authorize (/root/dev/suzubase-coreb1/packages/db/test/j5-connectors.test.cjs:52:17)
+      at async TestContext.<anonymous> (/root/dev/suzubase-coreb1/packages/db/test/j5-connectors.test.cjs:575:3)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 400,
+    expected: 201,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
