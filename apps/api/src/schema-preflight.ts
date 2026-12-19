@@ -37,7 +37,7 @@ export function referencesPreflight(published: FieldDefinition[], draft: FieldDe
     return 'value' in condition && optionFieldTypes.has(field.type) &&
       normalizeValue(field.type, condition.value, field.options.map((option) => ({ ...option, disabled: false }))) === undefined;
   };
-  const issues = formulaProblems(draft, published).map((problem) => ({ ...problem, dependency: 'formula' }));
+  const issues = formulaProblems(draft, published, { flagUnconfiguredCalculations: true }).map((problem) => ({ ...problem, dependency: 'formula' }));
   const add = (fieldId: string, dependency: string, objectId: string) =>
     issues.push({ fieldId, dependency, reason: objectId + ' references a removed or type-changed field' });
   for (const view of views.views) {

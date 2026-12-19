@@ -323,37 +323,71 @@ export function formulaTableIds(definitions: Definition[]) {
   return [...tableIds];
 }
 
-export function formulaProblems(draft: Definition[], published: Definition[]) {
+export function formulaProblems(draft: Definition[], published: Definition[],
+  options?: { flagUnconfiguredCalculations?: boolean }) {
   const current = new Map(draft.map((field) => [field.fieldId, field]));
   const previous = new Map(published.map((field) => [field.fieldId, field.type]));
   const columns = tableColumns(draft);
   const oldColumns = tableColumns(published);
   const problems: { fieldId: string; reason: string }[] = [];
+  const columnValidator = (id: string) => {
+    if (current.has(id)) return undefined;
+    const column = columns.get(id);
+    if (!column) return undefined;
+    const old = oldColumns.get(id);
+    if (old && (old.tableId !== column.tableId || old.type !== column.type) ||
+        !['number', 'calculation'].includes(column.type)) {
+      throw new Error('SUM requires an unchanged numeric subtable column');
+    }
+    return { kind: 'number', value: null } as Operand;
+  };
+  // CORE-B4: a formula may reference another formula field (e.g. a text
+  // auto-calculation reading a calculation field). Validation resolves such
+  // references recursively -- the referenced formula is validated with the
+  // same reader and contributes a blank operand of its own result kind --
+  // and a reference cycle is a problem, never a silent pass.
+  const validated = new Map<string, Operand>();
+  const validating = new Set<string>();
+  const validateReference = (id: string): Operand => {
+    if (previous.has(id) && previous.get(id) !== current.get(id)?.type) {
+      throw new Error('Formula references a deleted field or changed field type ' + id);
+    }
+    const target = current.get(id);
+    if (target?.formula) {
+      const ready = validated.get(id);
+      if (ready) return ready;
+      if (validating.has(id)) throw new Error('Formula dependency cycle detected at field ' + id);
+      validating.add(id);
+      try {
+        const result = evaluate(target.formula, validateReference, true, undefined, columnValidator);
+        const operand: Operand = { kind: result.kind, value: null };
+        validated.set(id, operand);
+        return operand;
+      } finally {
+        validating.delete(id);
+      }
+    }
+    return readOperand(current, {}, id);
+  };
   for (const field of draft) {
     if (field.table) {
       const previousTable = published.find(({ fieldId }) => fieldId === field.fieldId)?.table;
-      for (const problem of formulaProblems(field.table.fields, previousTable?.fields ?? [])) {
+      for (const problem of formulaProblems(field.table.fields, previousTable?.fields ?? [], options)) {
         problems.push({ fieldId: field.fieldId, reason: problem.fieldId + ': ' + problem.reason });
       }
     }
-    if (!field.formula) continue;
+    if (!field.formula) {
+      // CORE-B4: a calculation field with no formula is unconfigured, not a
+      // formula that quietly yields the constant 0. Only the publish path
+      // flags it (save-time table validation must still accept a column
+      // whose formula has not been composed yet).
+      if (options?.flagUnconfiguredCalculations && field.type === 'calculation') {
+        problems.push({ fieldId: field.fieldId, reason: 'Calculation formula is not set' });
+      }
+      continue;
+    }
     try {
-      evaluate(field.formula, (id) => {
-        if (previous.has(id) && previous.get(id) !== current.get(id)?.type) {
-          throw new Error('Formula references a deleted field or changed field type ' + id);
-        }
-        return readOperand(current, {}, id);
-      }, true, undefined, (id) => {
-        if (current.has(id)) return undefined;
-        const column = columns.get(id);
-        if (!column) return undefined;
-        const old = oldColumns.get(id);
-        if (old && (old.tableId !== column.tableId || old.type !== column.type) ||
-            !['number', 'calculation'].includes(column.type)) {
-          throw new Error('SUM requires an unchanged numeric subtable column');
-        }
-        return { kind: 'number', value: null };
-      });
+      evaluate(field.formula, validateReference, true, undefined, columnValidator);
     } catch (error) {
       problems.push({ fieldId: field.fieldId, reason: (error as Error).message });
     }
@@ -361,47 +395,146 @@ export function formulaProblems(draft: Definition[], published: Definition[]) {
   return problems;
 }
 
-export function calculateFields(definitions: Definition[], data: RecordData,
-  tables: ReadonlyMap<string, TableRow[]> = new Map(),
-) {
+/**
+ * Shared evaluation core behind calculateFields (formal writes) and
+ * trialCalculateFields (the designer's shadow test run). CORE-B4: a formula
+ * may reference another formula field; references resolve on demand in
+ * dependency order and see the referenced field's stored snapshot (so a
+ * decimalPlaces rounding on the referenced calculation field is exactly
+ * what downstream formulas read, as in the stored record). A reference
+ * cycle is an error, never a silent blank. With collectErrors=false the
+ * first error aborts the run exactly like the historical single pass;
+ * with collectErrors=true every field is attempted and errors are
+ * reported per field so a trial run can show which formula failed and why.
+ */
+function computeFormulaFields(definitions: Definition[], data: RecordData,
+  tables: ReadonlyMap<string, TableRow[]>, collectErrors: boolean,
+): { errors: Map<string, Error>; firstError?: Error } {
   const columns = tableColumns(definitions);
   const fields = new Map(definitions.map((field) => [field.fieldId, field]));
-  for (const field of definitions) {
-    if (!field.formula) continue;
-    const result = evaluate(field.formula, (id) => readOperand(fields, data, id), false, undefined, (id) => {
-      if (fields.has(id)) return undefined;
-      const column = columns.get(id);
-      if (!column) return undefined;
-      const rows = tables.get(column.tableId) ?? [];
-      const total = rows.reduce((sum, row) => sum.plus(row.data[id] ?? '0'), new arithmetic(0));
-      return { kind: 'number', value: total.toFixed() };
-    });
+  const errors = new Map<string, Error>();
+  const computed = new Map<string, Operand>();
+  const state = new Map<string, 'computing' | 'done'>();
+  let firstError: Error | undefined;
+  let depth = 0;
+
+  const columnSum = (id: string): Operand | undefined => {
+    if (fields.has(id)) return undefined;
+    const column = columns.get(id);
+    if (!column) return undefined;
+    const rows = tables.get(column.tableId) ?? [];
+    const total = rows.reduce((sum, row) => sum.plus(row.data[id] ?? '0'), new arithmetic(0));
+    return { kind: 'number', value: total.toFixed() };
+  };
+
+  const storeResult = (field: Definition, result: Operand): Operand => {
     // Text snapshots use the normal text storage format. Numbers arrive
     // as decimal strings and booleans as 'true' or 'false'.
     const value = field.type === 'text' && result.value !== null
       ? normalizeValue('text', result.value, []) ?? null : result.value;
     if (value === null) {
       delete data[field.fieldId];
-    } else {
-      // R7-B (Q8): a calculation field with decimalPlaces set stores its
-      // snapshot rounded with its rounding mode -- the same rounding a
-      // number field applies at input, so displays and aggregations agree.
-      const places = field.type === 'calculation' ? field.attributes?.decimalPlaces : undefined;
-      if (places !== undefined && result.kind === 'number') {
-        // B-CODE-01-R1: a numeric result that cannot be represented
-        // canonically (e.g. a product beyond the 200-digit storage form)
-        // fails loudly here; it never falls through to a raw store. Text
-        // results and fields without decimalPlaces keep the raw store.
-        const hasFunction = field.formula.some(({ kind }) => kind === 'function');
-        if (!hasFunction && normalizeDecimal(value) === undefined) {
-          throw new BadRequestException('Calculation result exceeds the supported precision');
-        }
-        const rounded = roundDecimalString(value, places, field.attributes?.roundingMode);
-        if (rounded === undefined) throw new BadRequestException('Calculation result exceeds the supported precision');
-        data[field.fieldId] = rounded;
-      } else {
-        data[field.fieldId] = value;
-      }
+      return { kind: result.kind, value: null };
     }
+    // R7-B (Q8): a calculation field with decimalPlaces set stores its
+    // snapshot rounded with its rounding mode -- the same rounding a
+    // number field applies at input, so displays and aggregations agree.
+    const places = field.type === 'calculation' ? field.attributes?.decimalPlaces : undefined;
+    if (places !== undefined && result.kind === 'number') {
+      // B-CODE-01-R1: a numeric result that cannot be represented
+      // canonically (e.g. a product beyond the 200-digit storage form)
+      // fails loudly here; it never falls through to a raw store. Text
+      // results and fields without decimalPlaces keep the raw store.
+      const hasFunction = field.formula!.some(({ kind }) => kind === 'function');
+      if (!hasFunction && normalizeDecimal(value) === undefined) {
+        throw new BadRequestException('Calculation result exceeds the supported precision');
+      }
+      const rounded = roundDecimalString(value, places, field.attributes?.roundingMode);
+      if (rounded === undefined) throw new BadRequestException('Calculation result exceeds the supported precision');
+      data[field.fieldId] = rounded;
+      return { kind: 'number', value: rounded };
+    }
+    data[field.fieldId] = value;
+    // A referencing formula reads the stored snapshot: a text field's
+    // snapshot is text whatever the formula produced; any other field
+    // keeps the result kind (booleans are stored as 'true' / 'false').
+    if (field.type === 'text') return { kind: 'text', value };
+    if (result.kind === 'boolean') return { kind: 'boolean', value: value as 'true' | 'false' };
+    return { kind: result.kind, value };
+  };
+
+  const computeField = (field: Definition): void => {
+    if (state.has(field.fieldId)) return;
+    state.set(field.fieldId, 'computing');
+    depth += 1;
+    try {
+      if (depth > 512) throw new Error('Formula dependency chain is too deep at field ' + field.fieldId);
+      const result = evaluate(field.formula!, readField, false, undefined, columnSum);
+      computed.set(field.fieldId, storeResult(field, result));
+    } catch (error) {
+      const failure = error as Error;
+      errors.set(field.fieldId, failure);
+      if (!firstError) firstError = failure;
+      if (!collectErrors) throw failure;
+    } finally {
+      depth -= 1;
+      state.set(field.fieldId, 'done');
+    }
+  };
+
+  const readField = (id: string): Operand => {
+    const target = fields.get(id);
+    if (!target?.formula) return readOperand(fields, data, id);
+    const failed = errors.get(id);
+    if (failed) throw new Error('Referenced formula field ' + id + ' could not be evaluated: ' + failed.message);
+    const ready = computed.get(id);
+    if (ready) return ready;
+    if (state.get(id) === 'computing') throw new Error('Formula dependency cycle detected at field ' + id);
+    computeField(target);
+    const failure = errors.get(id);
+    if (failure) throw new Error('Referenced formula field ' + id + ' could not be evaluated: ' + failure.message);
+    return computed.get(id)!;
+  };
+
+  for (const field of definitions) {
+    if (!field.formula) continue;
+    try {
+      computeField(field);
+    } catch {
+      // Non-collect mode: computeField already recorded the failure; the
+      // caller rethrows firstError below, preserving the historical
+      // abort-on-first-error contract.
+    }
+    if (!collectErrors && firstError) break;
   }
+  return { errors, firstError };
+}
+
+export function calculateFields(definitions: Definition[], data: RecordData,
+  tables: ReadonlyMap<string, TableRow[]> = new Map(),
+) {
+  const { firstError } = computeFormulaFields(definitions, data, tables, false);
+  if (firstError) throw firstError;
+}
+
+/**
+ * CORE-B4: shadow evaluation for the designer's test run (試してみる).
+ * Runs the same engine as calculateFields over the supplied shadow data
+ * (formula results are written into `data` exactly like formal snapshots)
+ * but never throws for a broken formula: per-field errors come back in
+ * the errors map so the trial surface can name the failing formula.
+ */
+export function trialCalculateFields(definitions: Definition[], data: RecordData,
+  tables: ReadonlyMap<string, TableRow[]> = new Map(),
+): { values: Map<string, string | null>; errors: Map<string, string> } {
+  const { errors } = computeFormulaFields(definitions, data, tables, true);
+  const values = new Map<string, string | null>();
+  for (const field of definitions) {
+    if (!field.formula || errors.has(field.fieldId)) continue;
+    values.set(field.fieldId, data[field.fieldId] ?? null);
+  }
+  return {
+    values,
+    errors: new Map([...errors].map(([fieldId, error]) => [fieldId, error.message])),
+  };
 }
