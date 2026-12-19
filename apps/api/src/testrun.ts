@@ -15,7 +15,8 @@ import { AppSchemaService } from './app-schema';
 import { AuthorizationService } from './authorization';
 import { AuthenticatedTenant, SessionGuard } from './identity';
 import { identifier, parseInput } from './validation';
-import { isRecordInput } from '@suzubase/shared-types';
+import { isRecordInput, type Formula, type TableRow } from '@suzubase/shared-types';
+import { trialCalculateFields } from './formula';
 
 // TRACK-T: preset-role test run (試してみる) for the designer.
 //
@@ -169,6 +170,7 @@ const UNVERIFIED_LABEL: Record<string, string> = {
   'default-value': '初期値の自動入力',
   'auto-number': '自動採番',
   calculation: '計算式の計算',
+  'calculation-external': '計算式の計算（他のレコードの値を使うため試し用では計算しません）',
   lookup: 'ルックアップの取得とコピー',
   'lookup-copy-target': 'ルックアップのコピー先（読み取り専用）',
   subtable: 'テーブル（行の検証）',
@@ -200,9 +202,59 @@ function formalShapeDiffers(type: string, required: boolean, value: unknown): bo
   return false;
 }
 
+/**
+ * CORE-B4: which formula fields the test run may evaluate in the shadow
+ * context. A formula is shadow-safe when every field it references --
+ * transitively, through other formula fields -- is either a plain field
+ * of this app (its value comes from the shadow record itself), a column
+ * of one of this app's own subtables (the shadow record's own rows), or
+ * another shadow-safe formula field. References that reach other records
+ * (lookup / related) or value-less structures (attachment, rich text,
+ * a table itself) are NOT safe: evaluating them here would read formal
+ * data the shadow context must never touch, so those formulas stay
+ * unverified. A reference cycle cannot be evaluated either.
+ */
+export function formulaTrialSafety(fields: CoverageField[]): Map<string, boolean> {
+  const byId = new Map(fields.map((field) => [field.fieldId, field]));
+  const columns = new Set(fields.flatMap((field) => (field.table?.fields ?? []).map((column) => column.fieldId)));
+  const memo = new Map<string, boolean>();
+  const active = new Set<string>();
+  const visit = (formula: Formula, state: { safe: boolean }) => {
+    for (const token of formula) {
+      if (!state.safe) return;
+      if (token.kind === 'function') {
+        for (const arg of token.args) visit(arg, state);
+        continue;
+      }
+      if (token.kind !== 'field') continue;
+      if (columns.has(token.fieldId)) continue;
+      const target = byId.get(token.fieldId);
+      if (!target || ['lookup', 'related', 'attachment', 'richText', 'table'].includes(target.type)
+        || !fieldSafe(target)) {
+        state.safe = false;
+      }
+    }
+  };
+  const fieldSafe = (field: CoverageField): boolean => {
+    if (!field.formula) return true;
+    const cached = memo.get(field.fieldId);
+    if (cached !== undefined) return cached;
+    if (active.has(field.fieldId)) return false;
+    active.add(field.fieldId);
+    const state = { safe: true };
+    visit(field.formula, state);
+    active.delete(field.fieldId);
+    memo.set(field.fieldId, state.safe);
+    return state.safe;
+  };
+  for (const field of fields) if (field.formula) fieldSafe(field);
+  return memo;
+}
+
 /** Per-field formal-rule coverage of the test run (static, from the draft
  * field definitions). Exported for the regression suite and the docs. */
 export function fieldRuleCoverage(fields: CoverageField[]) {
+  const trialSafety = formulaTrialSafety(fields);
   const copyTargets = new Set(fields.flatMap((field) => field.lookup?.copies.map(({ targetFieldId }) => targetFieldId) ?? []));
   // The formal create resolves a lookup from the value of its LOCAL KEY
   // field (records.ts resolveLookups), not from the lookup field itself.
@@ -240,7 +292,13 @@ export function fieldRuleCoverage(fields: CoverageField[]) {
     if (isRecordInput(field.type) && !field.formula && field.type !== 'table'
       && attributes.defaultValue !== undefined && attributes.defaultValue !== null) unverified('default-value', 'always');
     if (field.autoNumber?.enabled) unverified('auto-number', 'always');
-    if (field.type === 'calculation' || field.formula) unverified('calculation', 'always');
+    // CORE-B4: formulas the shadow context can evaluate with the formal
+    // engine are simulated (createRecord computes them for real); only
+    // formulas whose references reach other records stay unverified.
+    if (field.formula) {
+      if (trialSafety.get(field.fieldId)) simulated('calculation');
+      else unverified('calculation-external', 'always');
+    }
     if (field.type === 'lookup' || lookupKeys.has(field.fieldId)) unverified('lookup');
     if (copyTargets.has(field.fieldId)) unverified('lookup-copy-target');
     if (field.type === 'table') unverified('subtable');
@@ -616,6 +674,59 @@ export class TestrunService {
     return created;
   }
 
+  /**
+   * CORE-B4: evaluate the shadow-safe formulas of a test-run record with
+   * the formal engine (trialCalculateFields), over the submitted shadow
+   * values only. Formulas whose references reach other records are
+   * excluded up front (their definitions are passed with the formula
+   * stripped, so nothing in this path can read a formal record), and a
+   * formula that fails for this record's values is reported per field
+   * instead of failing the create. Returns the data to store (submitted
+   * values with computed snapshots merged in, exactly like the formal
+   * create stores them), the per-field outcomes and the failures.
+   */
+  private evaluateShadowFormulas(fields: CoverageField[], data: Record<string, unknown>) {
+    const safety = formulaTrialSafety(fields);
+    const computable = fields.filter((field) => field.formula && safety.get(field.fieldId));
+    const definitions = fields.map((field) =>
+      field.formula && !safety.get(field.fieldId) ? { ...field, formula: null } : field);
+    const values: Record<string, string> = {};
+    for (const field of fields) {
+      const raw = data[field.fieldId];
+      if (typeof raw === 'string') values[field.fieldId] = raw;
+      else if (typeof raw === 'number' || typeof raw === 'boolean') values[field.fieldId] = String(raw);
+    }
+    const tables = new Map<string, TableRow[]>();
+    for (const field of fields) {
+      if (field.type !== 'table') continue;
+      const raw = data[field.fieldId];
+      if (typeof raw !== 'string' || !raw) continue;
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (Array.isArray(parsed)) tables.set(field.fieldId, parsed as TableRow[]);
+      } catch { /* an unparseable shadow table simply has no rows to sum */ }
+    }
+    const computedData: Record<string, string> = { ...values };
+    const trial = trialCalculateFields(definitions, computedData, tables);
+    const merged: Record<string, unknown> = { ...data };
+    const calculations: { fieldId: string; value: string | null; error?: string }[] = [];
+    const failures: { fieldId: string; message: string }[] = [];
+    for (const field of computable) {
+      const failure = trial.errors.get(field.fieldId);
+      if (failure) {
+        delete merged[field.fieldId];
+        calculations.push({ fieldId: field.fieldId, value: null, error: failure });
+        failures.push({ fieldId: field.fieldId, message: failure });
+        continue;
+      }
+      const value = trial.values.get(field.fieldId) ?? null;
+      if (value === null) delete merged[field.fieldId];
+      else merged[field.fieldId] = value;
+      calculations.push({ fieldId: field.fieldId, value });
+    }
+    return { data: merged, calculations, failures };
+  }
+
   createRecord(context: TenantContext, appId: string, data: Record<string, unknown>) {
     return withTenantTransaction(context, async (tx) => {
       const app = await this.schema.managedApp(tx, context, appId);
@@ -663,30 +774,46 @@ export class TestrunService {
       if (problems.length) {
         throw new BadRequestException({ message: 'Test-run record failed validation', problems });
       }
+      // CORE-B4: formulas are evaluated on the shadow values before the
+      // record is stored, so the shadow record carries the same computed
+      // snapshots a formal record would (see evaluateShadowFormulas).
+      const evaluated = this.evaluateShadowFormulas(fields, data);
+      const shadowData = evaluated.data;
       const [record] = await tx.insert(testrunRecords).values({
         id: randomUUID(), tenantId: context.tenantId, sessionId: session.id, appId,
-        data, status: 'draft', createdByRole: session.role,
+        data: shadowData, status: 'draft', createdByRole: session.role,
       }).returning();
-      const applied: Record<string, unknown> = { ...data };
-      const actions = await this.shadowAutomationActions(tx, context, appId, session.id, record.id, data);
+      const applied: Record<string, unknown> = { ...shadowData };
+      const actions = await this.shadowAutomationActions(tx, context, appId, session.id, record.id, shadowData);
       for (const entry of actions) {
         if (entry.kind !== 'update_fields') continue;
         const updates = (entry.summary as { updates?: { fieldId: string; value: unknown }[] }).updates ?? [];
         for (const update of updates) applied[update.fieldId] = update.value;
       }
       let current = record;
-      if (Object.keys(applied).length !== Object.keys(data).length ||
-        Object.entries(applied).some(([key, value]) => value !== data[key])) {
+      if (Object.keys(applied).length !== Object.keys(shadowData).length ||
+        Object.entries(applied).some(([key, value]) => value !== shadowData[key])) {
         [current] = await tx.update(testrunRecords).set({ data: applied, updatedAt: sql`clock_timestamp()` }).where(and(
           eq(testrunRecords.tenantId, context.tenantId), eq(testrunRecords.id, record.id),
         )).returning();
       }
       // NB-G03: the verdict is computed on the SUBMITTED data (what the
       // formal create would receive), not on shadow automation updates.
-      const verification = recordVerification(fieldRuleCoverage(fields), data);
+      // CORE-B4: a formula that failed for this record's own values is a
+      // per-record unverified entry on top of the static coverage verdict.
+      const baseVerification = recordVerification(fieldRuleCoverage(fields), data);
+      const verification = evaluated.failures.length
+        ? {
+            state: 'indeterminate' as const,
+            unverified: [...baseVerification.unverified, ...evaluated.failures.map(({ fieldId, message }) => ({
+              fieldId, rule: 'calculation', label: '計算式の計算（エラー：' + message + '）',
+            }))],
+          }
+        : baseVerification;
       return {
         record: { id: current.id, appId: current.appId, data: current.data, status: current.status, createdByRole: current.createdByRole,
           verification },
+        calculations: evaluated.calculations,
         actions: actions.map((row) => ({ id: row.id, recordId: row.recordId, kind: row.kind, summary: row.summary, executed: row.executed,
           fidelity: ((row.summary as { fidelity?: string } | null)?.fidelity ?? 'potential') as Fidelity })),
       };

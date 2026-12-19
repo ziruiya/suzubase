@@ -89,7 +89,7 @@ test('B2-NBG03 counter-example: formal unique / max-length refusals are indeterm
   for (const rule of reported) assert.ok(semanticsDoc.includes('`' + rule + '`'), 'docs/testrun-semantics.md must define ' + rule);
 });
 
-test('B2-NBG03 always-applying formal rules (default value, calculation) make the record indeterminate; an explicit value skips the default', async () => {
+test('B2-NBG03 always-applying formal rules: the default value makes the record indeterminate; an explicit value skips the default; a calculation is evaluated (CORE-B4)', async () => {
   const owner = await provision({ isAdmin: true });
   const token = await login(owner);
   const app = await createApp(token, 'b2nbg03-always');
@@ -107,15 +107,16 @@ test('B2-NBG03 always-applying formal rules (default value, calculation) make th
   const explicit = await expectRequest(201, tr + '/records', { token, method: 'POST', body: { data: { [note.fieldId]: 'x', [amount.fieldId]: '1' } } });
   assert.equal(explicit.record.verification.state, 'simulated', JSON.stringify(explicit.record));
 
-  // Adding a calculation field to the draft: the formula is not evaluated
-  // in the test run, so every record of this app is indeterminate.
+  // Adding a calculation field to the draft: CORE-B4 evaluates the formula
+  // in the test run with the formal engine (its references stay inside the
+  // app), so the record carries the computed snapshot and stays simulated.
   const calc = await field({ code: 'calc', name: 'Calc', type: 'calculation',
     formula: [{ kind: 'field', fieldId: amount.fieldId }, { kind: 'operator', operator: '*' }, { kind: 'number', value: '2' }] });
   await expectRequest(201, tr + '/session', { token, method: 'POST', body: {} });
   const withCalc = await expectRequest(201, tr + '/records', { token, method: 'POST', body: { data: { [note.fieldId]: 'x', [amount.fieldId]: '1' } } });
-  assert.equal(withCalc.record.verification.state, 'indeterminate');
-  assert.deepEqual(withCalc.record.verification.unverified.map(({ fieldId, rule }) => [fieldId, rule]), [[calc.fieldId, 'calculation']]);
-  assert.equal(withCalc.record.data[calc.fieldId], undefined, 'the test run computes no formula value');
+  assert.equal(withCalc.record.verification.state, 'simulated', JSON.stringify(withCalc.record));
+  assert.deepEqual(withCalc.record.verification.unverified, []);
+  assert.equal(withCalc.record.data[calc.fieldId], '2', 'the test run computes the formula value like the formal create');
 });
 
 test('B2-NBG03 counter-example: lookup local key (cross-record) and a malformed value are indeterminate, never a pass', async () => {

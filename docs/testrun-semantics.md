@@ -49,6 +49,16 @@ shadow `UPDATE_FIELDS` actions.
 | `required` | `required: true` (not calculation/related) | empty → 400 `required` | `normalizeData` required check |
 | `number-shape` | `number` | not `^-?\d+(\.\d+)?$` → 400 `not-a-number` | `normalizeDecimal` |
 | `option-membership` | `select` / `radio` / `checkbox` / `multiselect` **with options** | value not among option values → 400 `option-not-allowed` | `normalizeValue` option sets |
+| `calculation` | any field with a `formula` whose references stay inside the app (see below) | the formula is evaluated with the formal engine over the submitted shadow values and the computed snapshot is stored on the shadow record, exactly as the formal create stores it (`trialCalculateFields` over `calculateFields` semantics) | `calculateFields` on the formal record |
+
+A formula is evaluated only when every field it references — transitively,
+through other formula fields — is a plain field of the same app, a column of
+one of the app's own subtables, or another evaluable formula field
+(`formulaTrialSafety`). A formula that fails for the record's own values
+(e.g. a type error in an unpublished draft) does not fail the create: the
+field stays absent from the shadow data and the record carries a per-record
+`calculation` unverified entry naming the error, so the record is
+`indeterminate` for that field only.
 
 Unknown field ids are refused by both (`createRecord` 400 `Unknown field`,
 `normalizeData` 400 `Unknown field`).
@@ -75,7 +85,7 @@ something the formal create refuses):
 | `unique-value` | `uniqueValue: true` | value | 409 `Unique value is occupied` when the value duplicates a **formal** record (403 when the holder is not visible; 400 when the key exceeds 1000 bytes) (`reserveUniqueValues`) — cross-record |
 | `default-value` | input field with a non-null `attributes.defaultValue` (not formula, not table) | always, unless the key is present | absent key is filled (`applyFieldDefaults`) |
 | `auto-number` | `autoNumber.enabled` | always | number is assigned (`assignAutoNumber`) |
-| `calculation` | `calculation` type or any field with a `formula` | always | formula is computed (`calculateFields`); supplying a value to a formula field is 400 |
+| `calculation-external` | any field with a `formula` whose references reach other records (`lookup` / `related`), value-less structures (`attachment`, `richText`, a `table` itself), or a reference cycle | always | formula is computed from the record's own values (`calculateFields`); the test run never reads another record to evaluate it, so the computed value is not simulated |
 | `lookup` | `lookup` field, and the lookup's **local key** field | value | key resolves the source record among records the operator may view, else 400 `No visible record matches this lookup key`; copies snapshot values (`resolveLookups`) — cross-record |
 | `lookup-copy-target` | target fields of lookup copies | value | direct write → 400 `Lookup snapshot fields are read-only` (`assertEditable`) |
 | `subtable` | `table` | value | rows are validated and stored per child field (`prepareTableRows`) |
@@ -136,12 +146,16 @@ undecidable item could change the outcome is the rule reported as an
 - a shadow record touching any unverified rule (§2.2, §2.3) →
   `verification.state: 'indeterminate'`.
 
-**Calculations are never evaluated, not even partially.** The test run
-computes no formula (calculation fields stay absent from the shadow data), so
-every record of an app with a `calculation` field or a field `formula` is
-`indeterminate` (rule `calculation`, `appliesWhen: 'always'`). Formula
-complexity does not matter: there is no formula subset that the test run
-evaluates.
+**Calculations are evaluated with the formal engine when their references
+stay inside the app** (CORE-B4; §2.1 rule `calculation`): the computed
+snapshot is stored on the shadow record, so the trial surface shows the same
+value a formal save would produce. Formulas whose references reach other
+records are never evaluated here (rule `calculation-external`,
+`appliesWhen: 'always'`): the test run does not read formal data to compute
+them, and records of an app with such a formula are `indeterminate` on that
+field. A formula that fails for a record's own values is reported per record
+(rule `calculation`, with the engine's error in the label) instead of failing
+the create.
 
 **Potential (shown, preconditions unverified):** actions of a rule whose newest
 version is a draft; `ADVANCE_WORKFLOW`; workflow transition entries; any other
