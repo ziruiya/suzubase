@@ -163,10 +163,17 @@ export function TestrunView({ app, session, definitions, layout, onClose }: {
   const coverageById = new Map((payload?.coverage?.fields ?? []).map((entry) => [entry.fieldId, entry]));
   function fieldBadge(fieldId: string, name?: string) {
     const entry = coverageById.get(fieldId);
-    if (!entry) return null;
+    // CORE-B3: the field name is the input's real <label> -- htmlFor the
+    // control id RuntimeField renders with, and the id its grouped inputs
+    // reference through aria-labelledby -- exactly the association the
+    // formal record form uses (forms.tsx). A bare span left both broken.
+    const nameLabel = name
+      ? <label htmlFor={'field-' + fieldId} id={'field-' + fieldId + '-label'} data-testid="testrun-field-name">{name}</label>
+      : null;
+    if (!entry) return nameLabel;
     const reasons = entry.rules.filter(({ state }) => state === 'unverified').map(({ label, rule }) => label ?? rule);
     return <div className="inline">
-      {name && <span data-testid="testrun-field-name">{name}</span>}
+      {nameLabel}
       <VerificationBadge verified={entry.state === 'simulated'} testId="testrun-field-coverage" reasons={reasons} fieldId={fieldId} />
       {reasons.length > 0 && <small>試し用では未検証：{reasons.join('、')}</small>}
     </div>;
@@ -221,8 +228,8 @@ export function TestrunView({ app, session, definitions, layout, onClose }: {
         }
         if (ISOLATED_TYPES.has(field.type)) {
           return <div className="stack" data-testid="testrun-isolated-field">
-            <span>{field.name}</span>
-            <output>試し用では操作できません（正式データに触れないため無効化しています）</output>
+            <span id={'field-' + field.fieldId + '-label'}>{field.name}</span>
+            <output id={'field-' + field.fieldId} aria-labelledby={'field-' + field.fieldId + '-label'}>試し用では操作できません（正式データに触れないため無効化しています）</output>
           </div>;
         }
         // R2 TRACK-B (B-M06): designer definitions carry no `editable`
