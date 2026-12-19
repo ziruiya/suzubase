@@ -3,7 +3,7 @@ import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors,
 } from '@dnd-kit/core';
 import type { FormLayout, ViewConfiguration } from '@suzubase/shared-types';
-import { api, ApiError, appPath, json, message, type App, type Field, type Session } from './api';
+import { api, ApiError, appPath, formatMemberTimestamp, json, message, type App, type Field, type Session } from './api';
 import { insertCanvasField, type CanvasSource, type CanvasTarget } from './canvas-layout';
 import {
   buildNewFieldPayload, generateOptionValue, generateUniqueCode, generateUniqueName,
@@ -17,7 +17,18 @@ import { PropertyPanel } from './property-panel';
 import { FormVariantsPanel } from './form-variants-panel';
 import { PublishImpactPanel, removeColleaguePresetFromDraft, type ImpactUnknown, type PublishImpactData } from './publish-impact';
 import { TestrunView } from './testrun';
-import { createDraftSaveService, useDraftSaveStatus, type DraftSaveService } from './draft-save';
+import { createDraftSaveService, useDraftSaveUiState, type DraftSaveService } from './draft-save';
+
+/** CORE-B2 (contract SS2.3 items 1+3): server-computed draft state from
+ * GET /draft -- which parts of the open draft are not yet effective and
+ * the last draft edit / last publish as recorded server facts. */
+export type DraftStateInfo = {
+  permissionChanged: boolean;
+  formChanged: boolean;
+  publishedVersion: number;
+  lastDraftEdit: { by: string; byName: string | null; at: string } | null;
+  lastPublish: { by: string; byName: string | null; at: string } | null;
+};
 import './form-designer.css';
 
 type DragPayload = CanvasSource | { kind: 'palette'; item: ComponentDefinition };
@@ -46,6 +57,7 @@ export function FormDesigner({
   onClose,
   onAddRecord,
   onOpenPermissions,
+  draftState,
 }: {
   app: App;
   session: Session;
@@ -61,6 +73,7 @@ export function FormDesigner({
   onClose: () => void;
   onAddRecord?: () => void;
   onOpenPermissions?: () => void;
+  draftState?: DraftStateInfo;
 }) {
   const { token } = session;
   const { t, language } = useLanguage();
@@ -112,7 +125,8 @@ export function FormDesigner({
 
   // TRACK-S: one shared autosave channel for field edits AND layout saves.
   const saveService: DraftSaveService = useMemo(() => createDraftSaveService({ fields: draftRevision, layout: draftLayoutRevision }), [app.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const saveStatus = useDraftSaveStatus(saveService);
+  const saveUi = useDraftSaveUiState(saveService);
+  const saveStatus = saveUi.status;
 
   // Adopt the server revision after external draft reloads (add/delete field,
   // publish, conflict load-latest) — never while local work is unconfirmed.
@@ -597,13 +611,19 @@ export function FormDesigner({
             <button type="submit" disabled={busy || !appName.trim()}>{t('renameAppSave')}</button>
             <button type="button" disabled={busy} onClick={() => setAppName(undefined)}>{t('entryCancel')}</button>
           </form>}
-        <span className="designer-state-pill">
-          {hasUnpublished ? t('unpublishedNotice') : t('allPublishedNotice')}
+        <span className="designer-state-pill" data-testid="designer-state-pill"
+          data-form-changed={draftState?.formChanged ? 'true' : undefined}
+          data-permission-changed={draftState?.permissionChanged ? 'true' : undefined}>
+          {!hasUnpublished ? t('allPublishedNotice')
+            : draftState?.permissionChanged && draftState?.formChanged ? t('coreB2FormAndPermissionUnpublished')
+            : draftState?.permissionChanged ? t('coreB2PermissionUnpublished')
+            : t('unpublishedNotice')}
         </span>
         <span className="draft-save-status" data-testid="draft-save-status" data-status={saveStatus}
-          data-unresolved={saveService.getUnresolvedCount()} role="status">
+          data-unresolved={saveUi.unresolved} data-invalid={saveUi.invalid ? 'true' : undefined} role="status">
           {saveStatus === 'saving' ? t('saving')
             : saveStatus === 'saved' ? t('saved')
+            : saveStatus === 'unsaved' && saveUi.invalid ? t('coreB2InvalidUnsent')
             : saveStatus === 'unsaved' ? t('unsaved')
             : saveStatus === 'error' ? t('failed')
             : t('draftConflictNotice')}
@@ -663,6 +683,18 @@ export function FormDesigner({
       </label>
     </div>}
 
+    {draftState && (draftState.lastDraftEdit || draftState.lastPublish) && <p className="draft-state-meta" data-testid="draft-state-meta">
+      {draftState.lastDraftEdit && <span>{t('coreB2LastDraftEdit', {
+        by: draftState.lastDraftEdit.byName ?? draftState.lastDraftEdit.by,
+        at: formatMemberTimestamp(draftState.lastDraftEdit.at, session.profile),
+      })}</span>}
+      {draftState.lastDraftEdit && draftState.lastPublish && <span> ／ </span>}
+      {draftState.lastPublish && <span>{t('coreB2LastPublish', {
+        version: draftState.publishedVersion,
+        by: draftState.lastPublish.byName ?? draftState.lastPublish.by,
+        at: formatMemberTimestamp(draftState.lastPublish.at, session.profile),
+      })}</span>}
+    </p>}
     {notice && <p role="status" className="notice">{notice}</p>}
     {lastQuickAdd && <p role="status" className="notice quick-add-notice">
       {t('quickAddedNotice', { name: lastQuickAdd.name })}

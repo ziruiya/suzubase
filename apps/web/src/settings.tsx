@@ -1,7 +1,7 @@
 import { directoryType, type DirectoryType, type SelectorOptions } from './selector-options';
 import { calculationDisplayFormats, isRecordInput, multiOptionFieldTypes, type FieldAttributes, type FieldType, type FormLayout, type ViewConfiguration } from '@suzubase/shared-types';
 import { useEffect, useState, type FormEvent } from 'react';
-import { FormDesigner } from './form-designer';
+import { FormDesigner, type DraftStateInfo } from './form-designer';
 import { localizedField, LanguageSwitcher, useLanguage } from './i18n';
 import { PermissionsSettings } from './permissions-settings';
 import { CustomizationGovernanceAppPanel } from './customization-governance';
@@ -21,7 +21,7 @@ import { PublicFormsSettings } from './public-forms';
 import { ChartSettings } from './charts';
 import { PublishImpactPanel, removeColleaguePresetFromDraft, type ImpactUnknown, type PublishImpactData } from './publish-impact';
 
-type Draft = ViewConfiguration & { version: number | null; status: string | null; revision: number; layoutRevision: number; fields: Field[]; publishedFields: Field[]; formLayout: FormLayout };
+type Draft = ViewConfiguration & { version: number | null; status: string | null; revision: number; layoutRevision: number; fields: Field[]; publishedFields: Field[]; formLayout: FormLayout; state?: DraftStateInfo };
 
 const attributeLengthTypes = new Set(['text', 'multiline', 'url', 'phone', 'email']);
 const attributeDefaultTypes = new Set(['text', 'multiline', 'url', 'phone', 'email', 'number', 'radio', 'select', 'checkbox', 'multiselect', 'date', 'time', 'datetime', 'user', 'organization', 'group']);
@@ -429,6 +429,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab, on
       onClose={onClose}
       onAddRecord={onAddRecord}
       onOpenPermissions={() => setTab('Permissions')}
+      draftState={draft?.state}
     />}
     {active === 'Views' && <ViewSettings app={app} configuration={views} fields={definitions} path={path}
       session={session} refresh={async () => { await refreshDraft(); }} onPending={setViewPending} onLegacy={setLegacyViews} />}
@@ -437,7 +438,9 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab, on
     {active === 'Workflow' && <WorkflowSettings app={app} token={token} fields={definitions} />}
     {active === 'Automation' && <AutomationSettings app={app} token={token} />}
     {active === 'Notifications' && <NotificationSettings appId={app.id} token={token} fields={definitions} onSaved={async () => { await refreshDraft(); }} />}
-    {active === 'Permissions' && <PermissionsSettings app={app} fields={definitions} session={session} refresh={async () => { await refreshDraft(); }} />}
+    {active === 'Permissions' && <PermissionsSettings app={app} fields={definitions} session={session} refresh={async () => { await refreshDraft(); }}
+      permissionUnreflected={draft?.state?.permissionChanged ?? false}
+      onOpenDesigner={() => setTab('Form')} />}
     {active === 'Customization' && <CustomizationSettings app={app} session={session} />}
     {active === 'Customization' && <CustomizationGovernanceAppPanel app={app} session={session} />}
     {active === 'General' && <form className="stack" onSubmit={(event) => {

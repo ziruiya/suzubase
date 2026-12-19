@@ -19,6 +19,11 @@
   border-bottom: 1px solid #dbe4ee;
 }
 
+.draft-state-meta {
+  margin: 0;
+  font-size: 0.85em;
+  opacity: 0.75;
+}
 .designer-state-pill {
   font-size: .85rem;
   color: #42566c;
