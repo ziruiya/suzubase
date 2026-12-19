@@ -1,0 +1,12 @@
+✔ B2-API-1 draft state: permission/form separation, canonical ACL compare, server last-edit/last-publish (2382.385843ms)
+✔ B2-P2 space template: built apps are born with the default preset; members-only boundary intact (2233.855695ms)
+✔ B2-UI-1 permissions segment of script S: draft-only save, banner, designer pill, publish flips B (10050.302237ms)
+✔ B2-UI-2 field settings: autosave without a save button, invalid is unsent, failure keeps input and retries (9736.680478ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 24936.289164

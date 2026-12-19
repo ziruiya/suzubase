@@ -1,0 +1,60 @@
+===== track-s-autosave =====
+✔ TRACK-S API: baseRevision is enforced, revision increments, stale write gets 409 DRAFT_CONFLICT (1553.775482ms)
+✔ TRACK-S UI: rename autosaves without a save button, survives field switch and reload (8522.031607ms)
+✔ TRACK-S UI: offline edit keeps input, retry after recovery persists it (6647.551196ms)
+✔ TRACK-S UI: two tabs — stale tab is refused, A change survives, load-latest shows A change (17872.728783ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 35208.913258
+exit=0 track-s-autosave
+===== designer-ds1-field-palette =====
+Could not find 'test/browser/designer-ds1-field-palette.test.cjs'
+exit=1 designer-ds1-field-palette
+===== designer-ds2-form-canvas =====
+Could not find 'test/browser/designer-ds2-form-canvas.test.cjs'
+exit=1 designer-ds2-form-canvas
+===== designer-ds3-view-designer =====
+Could not find 'test/browser/designer-ds3-view-designer.test.cjs'
+exit=1 designer-ds3-view-designer
+===== designer-ds4-lookup-relations =====
+Could not find 'test/browser/designer-ds4-lookup-relations.test.cjs'
+exit=1 designer-ds4-lookup-relations
+===== r3-spaces =====
+✔ R3 spaces UI: portal lists spaces, space page shows topics/apps, non-member sees the join panel (8857.985362ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9478.932737
+exit=0 r3-spaces
+===== r4-portals =====
+✔ R4 portals UI: published widget renders for the owner, manager publishes, member sees neither (6700.957685ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7507.915249
+exit=0 r4-portals
+===== batch1-publish-guard =====
+✔ B-UI P2-01 settings-tab publish: 409 unacknowledged items are listed one by one, confirmed, then published (4694.439899ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5098.758026
+exit=0 batch1-publish-guard
+ALLDONE
