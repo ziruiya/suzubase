@@ -2012,6 +2012,18 @@ const messages = {
   backToRecords: ['レコード一覧に戻る', '返回记录列表'],
   unpublishedNotice: ['未公開の変更があります', '有尚未发布的修改'],
   allPublishedNotice: ['公開中の内容と一致しています', '已与线上版本一致'],
+  // CORE-B2 (contract SS2.3): the draft state presentation distinguishes
+  // form changes from permission changes, and names the two layers
+  // (saved to draft / effective after publish) explicitly.
+  coreB2PermissionUnpublished: ['権限に未反映の変更があります', '权限有未反映的修改'],
+  coreB2FormAndPermissionUnpublished: ['フォームと権限に未公開の変更があります', '表单与权限都有未发布的修改'],
+  coreB2AclUnreflected: ['権限設定は下書きに保存されました。公開するまで反映されません', '权限设置已保存至草稿，发布前不会生效'],
+  coreB2OpenDesignerPublish: ['フォームデザインで公開する', '去表单设计发布'],
+  coreB2InvalidUnsent: ['無効な入力があります（未送信）', '有无效输入（未发送）'],
+  coreB2LastDraftEdit: ['下書き最終保存：{by}（{at}）', '草稿最后保存：{by}（{at}）'],
+  coreB2LastPublish: ['最終公開：v{version}・{by}（{at}）', '最后发布：v{version}・{by}（{at}）'],
+  coreB2LastDraftEditNoActor: ['下書き最終保存：（{at}）', '草稿最后保存：（{at}）'],
+  coreB2LastPublishNoActor: ['最終公開：v{version}（{at}）', '最后发布：v{version}（{at}）'],
   publishApp: ['公開する', '发布应用'],
   publishedNotice: ['変更を公開しました。', '修改已发布生效。'],
   publishConflictNotice: ['公開前に確認が必要な項目があります。下の案内をご確認ください。', '发布前有需要确认的内容，请查看下方说明。'],

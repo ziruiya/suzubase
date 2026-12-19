@@ -68,6 +68,8 @@ export class DraftSaveService {
   private status: DraftSaveStatus = 'saved';
   private revisions: Record<DraftSaveChannel, number>;
   private listeners = new Set<(status: DraftSaveStatus) => void>();
+  private stateListeners = new Set<() => void>();
+  private lastStateTuple = '';
   private queue: Promise<void> = Promise.resolve();
   private inFlight = 0;
   private retained = new Map<string, RetainedTask>();
@@ -134,6 +136,21 @@ export class DraftSaveService {
       this.status = next;
       for (const listener of this.listeners) listener(next);
     }
+    // CORE-B2 (contract SS2.3 item 3): the designer status presentation
+    // also distinguishes an invalid (unsent) local edit and the count of
+    // unresolved edits; those change without a status transition, so UI
+    // subscribers are notified on the derived tuple, not only on status.
+    const tuple = this.status + '|' + (this.hasInvalidLocalEdit() ? '1' : '0') + '|' + this.getUnresolvedCount();
+    if (tuple !== this.lastStateTuple) {
+      this.lastStateTuple = tuple;
+      for (const listener of this.stateListeners) listener();
+    }
+  }
+
+  /** Subscribe to any derived UI state change (status, invalid, unresolved). */
+  subscribeState(listener: () => void): () => void {
+    this.stateListeners.add(listener);
+    return () => this.stateListeners.delete(listener);
   }
 
   /** Register a local edit the moment it happens (before any autosave). */
@@ -300,4 +317,20 @@ export function useDraftSaveStatus(service: DraftSaveService): DraftSaveStatus {
   const [status, setStatus] = useState<DraftSaveStatus>(() => service.getStatus());
   useEffect(() => service.subscribe(setStatus), [service]);
   return status;
+}
+
+/** CORE-B2: React binding for the full derived save presentation --
+ * status plus whether an invalid local edit is being held unsent and
+ * how many edits are still unresolved. */
+export function useDraftSaveUiState(service: DraftSaveService): {
+  status: DraftSaveStatus; invalid: boolean; unresolved: number;
+} {
+  const read = () => ({
+    status: service.getStatus(),
+    invalid: service.hasInvalidLocalEdit(),
+    unresolved: service.getUnresolvedCount(),
+  });
+  const [state, setState] = useState(read);
+  useEffect(() => service.subscribeState(() => setState(read())), [service]); // eslint-disable-line react-hooks/exhaustive-deps
+  return state;
 }

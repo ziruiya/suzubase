@@ -1,0 +1,28 @@
+✔ J4 gate: factory deferred answers 404 until the tenant gate opens (C1) (2199.041562ms)
+✔ J4 accounts: gcm1-only storage, passwords never returned (C2/C3) (276.389986ms)
+✔ J4 pull: worker pulls by UID, threads by References, idempotent (C4) (10264.510137ms)
+✔ J4 sort rules apply at pull time (C6) (4169.563477ms)
+✔ J4 levels: 4-bit grants enforced server-side (C5) (231.936795ms)
+✔ J4 processing: patch notifies assignee; bulk; trash/restore (C6/C13) (76.840541ms)
+✔ J4 compose/send: account SMTP only; failures recorded with account (C8) (147.204782ms)
+✔ J4 transfer: manual transfer creates records with source mail; failure + retry (C9) (507.717646ms)
+✔ J4 address book + CSV + pull failure classification (C10/C12/C2) (4280.883015ms)
+✔ J4 maintenance: storage cap stops pulling + notifies admins (C2) (4123.953794ms)
+✔ J4 extras: bulk, confirmer notice, audit trail (C7/C12/C14) (55.549594ms)
+✔ J4 extras: third consecutive pull failure notifies admins (C2) (4104.553055ms)
+✔ J4 extras: auto transfer at pull time + trash purge (C9/C13) (8734.1222ms)
+✔ J4 rework: count caps enforced at the service and DB layers (P2-1) (976.003024ms)
+✔ J4 rework: connection probes categorize failures, never raw text (P2-3) (50.903478ms)
+✔ J4 rework: one pull cycle caps at 200, the next resumes by UID (P2-2) (10773.525378ms)
+✔ J4 rework: thread list filters cover every brief dimension (P2-8) (152.497593ms)
+✔ J4 rework: audit covers the API-side section 7 surface (P2-6) (5604.902341ms)
+✔ J4 rework: worker-side audit, purge audit, new-arrival notices (P2-6/P2-9) (9212.743467ms)
+✔ J4 rework: record mail surface links threads by address value (P2-7) (173.565348ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 71028.657504

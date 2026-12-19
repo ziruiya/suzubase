@@ -91,8 +91,13 @@ function Actions<T extends string>({ actions, value, onChange }: { actions: read
   </select></label>;
 }
 
-export function PermissionsSettings({ app, fields, session, refresh }: {
+export function PermissionsSettings({ app, fields, session, refresh, permissionUnreflected, onOpenDesigner }: {
   app: App; fields: Field[]; session: Session; refresh: () => Promise<void>;
+  // CORE-B2 (contract SS2.3 item 2): server-computed fact that the draft
+  // ACL differs from the published ACL, and the legitimate route back
+  // to the designer where publishing happens.
+  permissionUnreflected?: boolean;
+  onOpenDesigner?: () => void;
 }) {
   const { t } = useLanguage();
   const root = appPath(app.id);
@@ -149,12 +154,19 @@ export function PermissionsSettings({ app, fields, session, refresh }: {
   return <section className="stack">
     {error && <p className="error" role="alert">{error}</p>}
     {status && <p role="status">{status}</p>}
+    {permissionUnreflected && <div className="warning" role="alert" data-testid="acl-unreflected">
+      <p>{t('coreB2AclUnreflected')}</p>
+      {onOpenDesigner && <button type="button" onClick={onOpenDesigner}>{t('coreB2OpenDesignerPublish')}</button>}
+    </div>}
     {acl && <form className="stack" onSubmit={(event) => {
       event.preventDefault();
       void run(async () => {
         await api(root + '/draft/acl', session.token, json('PUT', acl));
         await refresh();
-        setStatus(t('f1PermissionsSaved'));
+        // CORE-B2 (contract SS2.3 item 2): saving permissions only writes
+        // the draft -- the status must say so in the contract's words,
+        // never imply the change is already in effect.
+        setStatus(t('coreB2AclUnreflected'));
       });
     }}>
       <fieldset className="stack"><legend>{t('f1AppPermissions')}</legend>
