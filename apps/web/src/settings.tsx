@@ -19,7 +19,7 @@ import { ActionsSettings } from './actions-settings';
 import { IntegrationsPanel } from './integrations';
 import { PublicFormsSettings } from './public-forms';
 import { ChartSettings } from './charts';
-import { PublishImpactPanel, type ImpactUnknown, type PublishImpactData } from './publish-impact';
+import { PublishImpactPanel, removeColleaguePresetFromDraft, type ImpactUnknown, type PublishImpactData } from './publish-impact';
 
 type Draft = ViewConfiguration & { version: number | null; status: string | null; revision: number; layoutRevision: number; fields: Field[]; publishedFields: Field[]; formLayout: FormLayout };
 
@@ -308,9 +308,10 @@ function CustomizationSettings({ app, session }: { app: App; session: Session })
   </section>;
 }
 
-export function Settings({ app, session, narrow, onClose, reload, initialTab }: {
+export function Settings({ app, session, narrow, onClose, reload, initialTab, onAddRecord }: {
   app: App; session: Session; narrow: boolean; onClose: () => void; reload: () => Promise<void>;
   initialTab?: (typeof tabs)[number];
+  onAddRecord?: () => void;
 }) {
   const { token } = session;
   const { language, t } = useLanguage();
@@ -392,8 +393,14 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
 
   async function changeShare(value: boolean) {
     await run(async () => {
+      // CORE-B1: unchecking must also remove a colleague preset that
+      // already sits on the draft (creation default); the checkbox then
+      // re-syncs from the server-computed audience of the new impact.
+      if (!value && await removeColleaguePresetFromDraft(path, token)) await refreshDraft();
       setShareColleagues(value);
-      setImpact(await api<PublishImpactData>(path + '/publish/impact', token, json('POST', { shareWithColleagues: value })));
+      const next = await api<PublishImpactData>(path + '/publish/impact', token, json('POST', { shareWithColleagues: value }));
+      setImpact(next);
+      if (next.audience) setShareColleagues(next.audience.viewEveryone && next.audience.createEveryone);
     });
   }
 
@@ -418,6 +425,8 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab }: 
       draftLayoutRevision={draft.layoutRevision ?? 0}
       reload={reload}
       onClose={onClose}
+      onAddRecord={onAddRecord}
+      onOpenPermissions={() => setTab('Permissions')}
     />}
     {active === 'Views' && <ViewSettings app={app} configuration={views} fields={definitions} path={path}
       session={session} refresh={async () => { await refreshDraft(); }} onPending={setViewPending} onLegacy={setLegacyViews} />}

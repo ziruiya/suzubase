@@ -15,12 +15,21 @@ import { completeLayout } from './form-layout';
 import { LanguageSwitcher, useLanguage } from './i18n';
 import { PropertyPanel } from './property-panel';
 import { FormVariantsPanel } from './form-variants-panel';
-import { PublishImpactPanel, type ImpactUnknown, type PublishImpactData } from './publish-impact';
+import { PublishImpactPanel, removeColleaguePresetFromDraft, type ImpactUnknown, type PublishImpactData } from './publish-impact';
 import { TestrunView } from './testrun';
 import { createDraftSaveService, useDraftSaveStatus, type DraftSaveService } from './draft-save';
 import './form-designer.css';
 
 type DragPayload = CanvasSource | { kind: 'palette'; item: ComponentDefinition };
+
+/** CORE-B1 (contract 4.7): what a successful publish produced and who
+ * can actually use the app now; persisted per app in sessionStorage so a
+ * reload restores the receipt for the confirmed published version. */
+type PublishReceipt = {
+  appId: string; appName: string; version: number; recordsTotal: number;
+  viewEveryone: boolean; createEveryone: boolean;
+  spaceRestricted: boolean; spaceName: string | null;
+};
 
 export function FormDesigner({
   app,
@@ -35,6 +44,8 @@ export function FormDesigner({
   draftLayoutRevision,
   reload,
   onClose,
+  onAddRecord,
+  onOpenPermissions,
 }: {
   app: App;
   session: Session;
@@ -48,6 +59,8 @@ export function FormDesigner({
   draftLayoutRevision: number;
   reload: () => Promise<void>;
   onClose: () => void;
+  onAddRecord?: () => void;
+  onOpenPermissions?: () => void;
 }) {
   const { token } = session;
   const { t, language } = useLanguage();
@@ -73,6 +86,22 @@ export function FormDesigner({
   const [unacknowledged, setUnacknowledged] = useState<ImpactUnknown[]>([]);
   const [shareColleagues, setShareColleagues] = useState(false);
   const [publishedWho, setPublishedWho] = useState('');
+  const receiptKey = `sb.publishReceipt.${app.id}`;
+  const [receipt, setReceipt] = useState<PublishReceipt>();
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(receiptKey);
+      if (!raw) return;
+      const stored = JSON.parse(raw) as PublishReceipt;
+      if (stored.appId === app.id && stored.version === app.schemaVersion && !hasUnpublished) setReceipt(stored);
+    } catch { /* storage unavailable */ }
+  }, []);
+  useEffect(() => {
+    if (hasUnpublished && receipt) {
+      setReceipt(undefined);
+      try { sessionStorage.removeItem(receiptKey); } catch { /* storage unavailable */ }
+    }
+  }, [hasUnpublished, receipt, receiptKey]);
   const [deleteWarning, setDeleteWarning] = useState<{ fieldId: string; names: string[]; recordCount: number }>();
   const [testrunOpen, setTestrunOpen] = useState(false);
   const [variantsOpen, setVariantsOpen] = useState(false);
@@ -418,7 +447,7 @@ export function FormDesigner({
 
   async function doPublish(current: PublishImpactData, acknowledged: string[]) {
     try {
-      await api(path + '/publish', token, json('POST', {
+      const publishResult = await api<{ publishedSchemaVersion?: number }>(path + '/publish', token, json('POST', {
         expectedBaseVersion: current.baseVersion,
         ...(current.impactDigest ? { expectedImpactDigest: current.impactDigest } : {}),
         acknowledgeLowRiskUnknowns: acknowledged,
@@ -434,24 +463,42 @@ export function FormDesigner({
       setMigration('');
       setImpact(undefined);
       setUnacknowledged([]);
-      setShareColleagues(false);
       await refreshDraft();
       await reload();
       // Answer the sharing question at the moment of completion: who can
       // use this app now, read back from the published ACL.
+      let everyoneView = false;
+      let everyoneCreate = false;
       try {
         const acl = await api<{ app: { action: string; subject: { kind: string; id?: string } }[] }>(path + '/draft/acl', token);
         const viewers = acl.app.filter(({ action }) => action === 'view');
+        everyoneView = viewers.some(({ subject }) => subject.kind === 'everyone');
+        everyoneCreate = acl.app.some(({ action, subject }) => action === 'create' && subject.kind === 'everyone');
+        setShareColleagues(everyoneView && everyoneCreate);
         // R2-A (A-M05): never derive a headcount from the number of view
         // RULES. 'everyone' means every tenant member; a count is shown
         // only when every view rule names an individual user (distinct
         // user subjects); anything else is reported as unconfirmable.
-        if (viewers.some(({ subject }) => subject.kind === 'everyone')) setPublishedWho(t('tcWhoEveryone'));
+        if (everyoneView) setPublishedWho(t('tcWhoEveryone'));
         else if (viewers.length === 0) setPublishedWho(t('tcWhoSelf'));
         else if (viewers.every(({ subject }) => subject.kind === 'user')) {
           setPublishedWho(t('tcWhoSome', { count: new Set(viewers.map(({ subject }) => subject.id)).size }));
         } else setPublishedWho(t('tcWhoUnknown'));
       } catch { setPublishedWho(t('tcWhoUnknown')); }
+      // CORE-B1 (contract 4.7): the receipt binds the publish result to
+      // the audience it actually produced (server-computed in the impact
+      // statement; the ACL readback above is the fallback).
+      const receiptData: PublishReceipt = {
+        appId: app.id, appName: app.name,
+        version: publishResult?.publishedSchemaVersion ?? app.schemaVersion,
+        recordsTotal: current.affected.recordsTotal,
+        viewEveryone: current.audience?.viewEveryone ?? everyoneView,
+        createEveryone: current.audience?.createEveryone ?? everyoneCreate,
+        spaceRestricted: current.audience?.spaceRestricted ?? false,
+        spaceName: current.audience?.spaceName ?? null,
+      };
+      setReceipt(receiptData);
+      try { sessionStorage.setItem(receiptKey, JSON.stringify(receiptData)); } catch { /* storage unavailable */ }
       setNotice(t('publishedNotice') + ' \u8a66\u3057\u7528\u306e\u8a18\u9332\u306f\u516c\u958b\u3057\u3066\u3082\u6b63\u5f0f\u30c7\u30fc\u30bf\u306b\u306f\u306a\u308a\u307e\u305b\u3093');
       await api(path + '/testrun/session', token, json('DELETE')).catch(() => undefined);
     } catch (err) {
@@ -485,6 +532,7 @@ export function FormDesigner({
       await flushCanvas();
       if (!await settleSaves()) throw new Error(t('failed'));
       const current = await api<PublishImpactData>(path + '/publish/impact', token, json('POST', { shareWithColleagues: shareColleagues }));
+      if (current.audience) setShareColleagues(current.audience.viewEveryone && current.audience.createEveryone);
       if (current.noImpact && !current.permissionChanged) {
         await doPublish(current, []);
         return;
@@ -497,11 +545,22 @@ export function FormDesigner({
   // published, so the impact statement (and its digest) is recomputed with
   // the sharing grant included before the user can confirm.
   async function handleShareChange(value: boolean) {
+    // CORE-B1: the colleague preset now usually sits ON the draft already
+    // (creation default), so unchecking must remove it from the draft --
+    // the publish flag alone cannot unpublish rules the draft carries.
+    // Either way the checkbox is re-synced from the server-computed
+    // audience of the recomputed impact, never from local intent.
+    if (!value) {
+      await runAction(async () => {
+        if (await removeColleaguePresetFromDraft(path, token)) await refreshDraft();
+      });
+    }
     setShareColleagues(value);
     if (!impact) return;
     await runAction(async () => {
       const current = await api<PublishImpactData>(path + '/publish/impact', token, json('POST', { shareWithColleagues: value }));
       setImpact(current);
+      if (current.audience) setShareColleagues(current.audience.viewEveryone && current.audience.createEveryone);
     });
   }
 
@@ -619,6 +678,24 @@ export function FormDesigner({
       onCancel={() => { setImpact(undefined); setUnacknowledged([]); setShareColleagues(false); }}
       onConfirm={(acknowledged) => void runAction(async () => { await doPublish(impact, acknowledged); })} />}
     {publishedWho && <p role="status" className="notice">{t('tcPublishedUsers', { who: publishedWho })}</p>}
+    {receipt && <section className="publish-receipt stack" data-testid="publish-receipt" aria-label={t('tcReceiptTitle')}>
+      <h3>{t('tcReceiptTitle')}</h3>
+      <p><strong>{receipt.appName}</strong>（{t('tcReceiptVersion', { version: receipt.version })}）</p>
+      <ul className="plain">
+        <li>{t('tcReceiptView', { who: receipt.viewEveryone ? t('tcWhoEveryone') : t('tcReceiptCustom') })}</li>
+        <li>{t('tcReceiptCreate', { who: receipt.createEveryone ? t('tcWhoEveryone') : t('tcReceiptCustom') })}</li>
+        {receipt.spaceRestricted
+          ? <li className="warning">{t('tcAudienceSpaceRestricted', { space: receipt.spaceName ?? '' })}</li>
+          : <li>{t('tcReceiptNoGuests')}</li>}
+      </ul>
+      <div className="inline">
+        <button type="button" className="primary" disabled={busy} onClick={() => (onAddRecord ?? onClose)()}>
+          {receipt.recordsTotal > 0 ? t('f1AddRecord') : t('tcReceiptAddFirst')}
+        </button>
+        <button type="button" disabled={busy} onClick={onClose}>{t('tcReceiptOpenList')}</button>
+        {onOpenPermissions && <button type="button" disabled={busy} onClick={onOpenPermissions}>{t('tcReceiptChangeAudience')}</button>}
+      </div>
+    </section>}
     {deleteWarning && <div className="warning" role="alert">
       <p><strong>{t('tcDeleteWarningTitle')}</strong></p>
       {deleteWarning.names.length > 0 && <p>{t('tcDeleteAffected', { names: deleteWarning.names.join(', ') })}</p>}

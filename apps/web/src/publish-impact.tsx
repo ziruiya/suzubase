@@ -1,5 +1,35 @@
 import { useState } from 'react';
+import type { AclConfiguration } from '@suzubase/shared-types';
+import { api, json } from './api';
 import { useLanguage } from './i18n';
+
+/** CORE-B1 (contract 4.5/4.7): server-computed audience of a publish --
+ * whether the workspace-wide everyone grant will be effective, and
+ * whether a members-only space boundary caps it regardless of the ACL. */
+export type AudienceSummary = {
+  viewEveryone: boolean; createEveryone: boolean; recordViewEveryone: boolean;
+  spaceRestricted: boolean; spaceName: string | null;
+};
+
+/** Remove exactly the colleague preset rules (app view, app create,
+ * record view for everyone) from the OPEN draft. Other rules -- including
+ * any other everyone rules an admin added deliberately -- are preserved
+ * verbatim. Returns true when the draft changed. */
+export async function removeColleaguePresetFromDraft(path: string, token: string): Promise<boolean> {
+  const acl = await api<AclConfiguration>(path + '/draft/acl', token);
+  const isPreset = (layer: 'app' | 'record', rule: { action: string; subject: { kind: string }; conditions?: unknown[] }) =>
+    rule.subject.kind === 'everyone' && (layer === 'app'
+      ? rule.action === 'view' || rule.action === 'create'
+      : rule.action === 'view' && (rule.conditions?.length ?? 0) === 0);
+  const app = acl.app.filter((rule) => !isPreset('app', rule));
+  const record = acl.record.filter((rule) => !isPreset('record', rule));
+  if (app.length === acl.app.length && record.length === acl.record.length) return false;
+  const strip = (rules: { id?: string }[]) => rules.map(({ id: _id, ...rest }) => rest);
+  await api(path + '/draft/acl', token, json('PUT', {
+    app: strip(app), record: strip(record), field: strip(acl.field),
+  }));
+  return true;
+}
 
 // Track C (A3): the four-section publish impact statement. The
 // "could not verify" section lives in the main area on purpose — it is
@@ -20,6 +50,7 @@ export type PublishImpactData = {
   unchanged: string[];
   unknowns: ImpactUnknown[];
   hasBlockingUnknowns: boolean; noImpact: boolean;
+  audience?: AudienceSummary;
 };
 
 // Batch 1 segment B (P2-01): a publish refused with 409
@@ -84,6 +115,14 @@ export function PublishImpactPanel({ impact, shareColleagues, onShareChange, onC
         </li>)}</ul>}
       {impact.hasBlockingUnknowns && <p className="error" role="alert">{t('tcImpactBlocked')}</p>}
     </section>
+    {impact.audience && <section>
+      <h4>{t('tcImpactAudience')}</h4>
+      {impact.audience.spaceRestricted
+        ? <p className="warning" role="alert">{t('tcAudienceSpaceRestricted', { space: impact.audience.spaceName ?? '' })}</p>
+        : impact.audience.viewEveryone && impact.audience.createEveryone
+          ? <p>{t('tcAudienceEveryone')}</p>
+          : <p>{t('tcAudienceCustom')}</p>}
+    </section>}
     <label className="option">
       <input type="checkbox" checked={shareColleagues} onChange={(event) => onShareChange(event.target.checked)} />
       {t('tcImpactShareColleagues')}
