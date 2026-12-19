@@ -224,7 +224,12 @@ const fieldInput = fieldProperties.refine(({ options, type }) => optionFieldType
   .refine(({ type, autoNumber, required }) => (type === 'autoNumber') === Boolean(autoNumber) &&
     !(type === 'autoNumber' && required), { path: ['autoNumber'] })
   .refine(({ type, formula, layoutElement, required, uniqueValue }) =>
-    (type === 'calculation' ? Boolean(formula) : !formula || type === 'text' && !required && !uniqueValue) &&
+    // CORE-B4: a calculation field may exist in a draft WITHOUT a formula
+    // (the designer creates it unconfigured and the editor shows "not set
+    // yet"); the publish preflight is the gate that refuses to publish it
+    // in that state ("Calculation formula is not set"). Subtable columns
+    // keep the save-time formula requirement in tableFieldInput above.
+    (type === 'calculation' || !formula || type === 'text' && !required && !uniqueValue) &&
     (type === 'layout') === Boolean(layoutElement) && (!required || isRecordInput(type) && type !== 'table'), { path: ['type'] })
   .refine(({ type, table }) => (type === 'table') === Boolean(table), { path: ['table'] })
   .refine(({ type, related }) => (type === 'related') === Boolean(related), { path: ['related'] })

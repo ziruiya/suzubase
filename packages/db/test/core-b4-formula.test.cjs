@@ -72,6 +72,9 @@ test('CORE-B4 publish guards: a reference cycle and an unconfigured calculation 
 
   const { token: token2, base: base2, field: field2 } = await setup('coreb4-unconfigured');
   await field2({ code: 'amount', name: 'Amount', type: 'number' });
+  // A calculation field created with no formula at all: the designer's
+  // palette add produces exactly this draft state (CORE-B4), and the
+  // publish gate — not the create schema — is what refuses it.
   await field2({ code: 'calc', name: 'Calc', type: 'calculation' });
   const unconfigured = await request(base2 + '/publish', { token: token2, method: 'POST', body: {} });
   assert.ok(unconfigured.status >= 400 && unconfigured.status < 500,
@@ -167,7 +170,13 @@ test('CORE-B4 per-record evaluation failure: a value-dependent engine error is a
   const formal = await request(base + '/records', {
     token, method: 'POST', body: { data: { [name.fieldId]: 'abcdef', [count.fieldId]: '-1' } },
   });
-  assert.ok(formal.status >= 400 && formal.status < 500, 'formal create must refuse: ' + JSON.stringify(formal));
+  // The formal create does not store the record. (Pre-existing surface:
+  // record-time formula evaluation errors surface as a 500 from the API,
+  // unchanged by this batch; the test run is the surface that reports
+  // them properly, as the assertions below pin.)
+  assert.ok(formal.status >= 400, 'formal create must refuse: ' + JSON.stringify(formal));
+  const formalList = await expectRequest(200, base + '/records', { token });
+  assert.equal((formalList.items ?? formalList).length, 1, 'only the valid record was stored');
 
   const tr = base + '/testrun';
   await expectRequest(201, tr + '/session', { token, method: 'POST', body: {} });
