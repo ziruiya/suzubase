@@ -244,6 +244,10 @@ function SelectedFieldEditor({
   const [hideName, setHideName] = useState(!!initialAttrs.hideName);
   const [uniqueValue, setUniqueValue] = useState(field.uniqueValue);
   const [searchMode, setSearchMode] = useState(field.searchMode ?? '');
+  // CORE-B4: text fields gain an explicit auto-calculation entry point.
+  // The toggle mirrors the stored formula at mount; switching it off
+  // renders a hidden empty formula input so the patch clears the formula.
+  const [autoCalc, setAutoCalc] = useState(Boolean(field.formula));
   const [selectorCandidates, setSelectorCandidates] = useState<string[]>(initialAttrs.selectorCandidates ?? []);
   const [defaultNow, setDefaultNow] = useState(initialAttrs.defaultValue === '$$now');
   const [defaultScalar, setDefaultScalar] = useState(() =>
@@ -272,7 +276,8 @@ function SelectedFieldEditor({
   const [recordCount, setRecordCount] = useState<string | null>(null);
 
   const isOptionType = optionFieldTypes.has(editedType);
-  const canRequire = isRecordInput(editedType) && editedType !== 'table' && !(editedType === 'text' && Boolean(field.formula));
+  const canRequire = isRecordInput(editedType) && editedType !== 'table'
+    && !(editedType === 'text' && (Boolean(field.formula) || autoCalc));
   const canShowInList = editedType !== 'layout' && editedType !== 'related';
 
   function buildAttributes(): FieldAttributes | null {
@@ -590,8 +595,22 @@ function SelectedFieldEditor({
           }} />
         </label>}
 
-        {editedType === 'calculation' && <FormulaEditor key={field.fieldId + ':calc'}
-          initial={field.formula} fields={fields.filter((other) => other.fieldId !== field.fieldId)} required />}
+        {editedType === 'calculation' && <>
+          <FormulaEditor key={field.fieldId + ':calc'}
+            initial={field.formula} fields={fields.filter((other) => other.fieldId !== field.fieldId)} required />
+          <small className="muted">{t('calculationHint')}</small>
+        </>}
+
+        {editedType === 'text' && <div className="stack">
+          <label className="option">
+            <input type="checkbox" checked={autoCalc} onChange={(event) => setAutoCalc(event.target.checked)} /> {t('autoCalculate')}
+          </label>
+          <small className="muted">{t('autoCalculateHint')}</small>
+          {autoCalc
+            ? <FormulaEditor key={field.fieldId + ':textcalc'}
+                initial={field.formula} fields={fields.filter((other) => other.fieldId !== field.fieldId)} required={false} />
+            : <input type="hidden" name="formula" value="" />}
+        </div>}
 
         {editedType === 'layout' && (field.layoutElement?.kind === 'label' || field.layoutElement?.kind === 'group') &&
           <label>{t('displayTextLabel')}
@@ -628,7 +647,7 @@ function SelectedFieldEditor({
             <input type="checkbox" checked={hideName} onChange={(event) => setHideName(event.target.checked)} /> {t('hideNameLabel')}
           </label>}
 
-          {fieldContract[editedType].unique && !(editedType === 'text' && field.formula) && <label className="option">
+          {fieldContract[editedType].unique && !(editedType === 'text' && (Boolean(field.formula) || autoCalc)) && <label className="option">
             <input type="checkbox" checked={uniqueValue} onChange={(event) => setUniqueValue(event.target.checked)} /> {t('uniqueValueLabel')}
           </label>}
 
