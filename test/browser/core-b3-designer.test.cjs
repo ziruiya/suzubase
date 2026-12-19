@@ -208,9 +208,10 @@ test('B3-S: newcomer builds, arranges, publishes; second member records; trial-r
     await page2.getByText('試験顧客A').first().waitFor();
     await page2.screenshot({ path: join(shotsDir, '06-member-record.png'), fullPage: true });
 
-    // Author reads the same record back after a fresh navigation.
-    await page.goto(webOrigin);
-    await page.locator('.sb-approw').filter({ hasText: '簡易見積' }).click();
+    // Author reads the same record back: the receipt's own route into the
+    // record list (a portal reload would restore the designer screen
+    // instead of landing on the app grid).
+    await receipt.getByRole('button', { name: 'レコード一覧を開く', exact: true }).click();
     await page.getByText('試験顧客A').first().waitFor();
 
     // Trial run: the field name is the input's own label (clicking it
