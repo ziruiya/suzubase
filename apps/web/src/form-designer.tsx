@@ -684,14 +684,19 @@ export function FormDesigner({
     </div>}
 
     {draftState && (draftState.lastDraftEdit || draftState.lastPublish) && <p className="draft-state-meta" data-testid="draft-state-meta">
-      {draftState.lastDraftEdit && <span>{t('coreB2LastDraftEdit', {
-        by: draftState.lastDraftEdit.byName ?? draftState.lastDraftEdit.by,
+      {draftState.lastDraftEdit && <span>{draftState.lastDraftEdit.byName ? t('coreB2LastDraftEdit', {
+        by: draftState.lastDraftEdit.byName,
+        at: formatMemberTimestamp(draftState.lastDraftEdit.at, session.profile),
+      }) : t('coreB2LastDraftEditNoActor', {
         at: formatMemberTimestamp(draftState.lastDraftEdit.at, session.profile),
       })}</span>}
       {draftState.lastDraftEdit && draftState.lastPublish && <span> ／ </span>}
-      {draftState.lastPublish && <span>{t('coreB2LastPublish', {
+      {draftState.lastPublish && <span>{draftState.lastPublish.byName ? t('coreB2LastPublish', {
         version: draftState.publishedVersion,
-        by: draftState.lastPublish.byName ?? draftState.lastPublish.by,
+        by: draftState.lastPublish.byName,
+        at: formatMemberTimestamp(draftState.lastPublish.at, session.profile),
+      }) : t('coreB2LastPublishNoActor', {
+        version: draftState.publishedVersion,
         at: formatMemberTimestamp(draftState.lastPublish.at, session.profile),
       })}</span>}
     </p>}

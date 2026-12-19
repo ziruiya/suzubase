@@ -2022,6 +2022,8 @@ const messages = {
   coreB2InvalidUnsent: ['無効な入力があります（未送信）', '有无效输入（未发送）'],
   coreB2LastDraftEdit: ['下書き最終保存：{by}（{at}）', '草稿最后保存：{by}（{at}）'],
   coreB2LastPublish: ['最終公開：v{version}・{by}（{at}）', '最后发布：v{version}・{by}（{at}）'],
+  coreB2LastDraftEditNoActor: ['下書き最終保存：（{at}）', '草稿最后保存：（{at}）'],
+  coreB2LastPublishNoActor: ['最終公開：v{version}（{at}）', '最后发布：v{version}（{at}）'],
   publishApp: ['公開する', '发布应用'],
   publishedNotice: ['変更を公開しました。', '修改已发布生效。'],
   publishConflictNotice: ['公開前に確認が必要な項目があります。下の案内をご確認ください。', '发布前有需要确认的内容，请查看下方说明。'],

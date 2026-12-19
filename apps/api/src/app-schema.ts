@@ -1952,7 +1952,7 @@ export class AppSchemaService {
       )).orderBy(desc(spaceAuditEvents.occurredAt)).limit(1);
       if (!event) return null;
       const [actor] = await tx.select({
-        name: sql<string>`COALESCE(${users.displayName}, ${users.loginName}, ${users.email})`,
+        name: sql<string | null>`COALESCE(${users.displayName}, ${users.loginName})`,
       }).from(users).where(and(eq(users.tenantId, context.tenantId), eq(users.id, event.actorId)));
       return { by: event.actorId, byName: actor?.name ?? null, at: event.occurredAt };
     };
