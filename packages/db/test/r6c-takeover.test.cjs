@@ -106,7 +106,7 @@ test('R6C-B3 app move audit carries source/target space facts and app status', a
     method: 'POST', token: adminToken, body: { name: 'r6c-to', visibility: 'members-only' },
   });
   const app = await expectRequest(201, '/apps', {
-    method: 'POST', token: adminToken, body: { code: 'r6c-move', name: 'Mover', spaceId: from.id },
+    method: 'POST', token: adminToken, body: { code: 'r6c-move', name: 'Mover', spaceId: from.id, acceptRestrictedSpacePlacement: true },
   });
   const { randomUUID } = require('node:crypto');
   const moved = await expectRequest(201, '/apps/' + app.id + '/move-space', {

@@ -194,7 +194,7 @@ async function orgSpaceScenario(edges) {
     body: { subjectKind: 'organization', subjectId: root, role: 'member', includeDescendants: true },
   });
   const app = await expectRequest(201, '/apps', {
-    method: 'POST', token: ctx.ownerToken, body: { code: 'r6c-org-' + edges, name: 'OrgApp', spaceId: space.id },
+    method: 'POST', token: ctx.ownerToken, body: { code: 'r6c-org-' + edges, name: 'OrgApp', spaceId: space.id, acceptRestrictedSpacePlacement: true },
   });
   const field = await addField(ctx.ownerToken, app.id, 'title', 'text');
   await publish(ctx.ownerToken, app.id);

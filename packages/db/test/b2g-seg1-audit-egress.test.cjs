@@ -47,6 +47,12 @@ test('B2G-S1 egress audit: CSV export, file download/thumbnail, delete/restore, 
   const app = await createApp(token, 'b2g-egress');
   const textField = await addField(token, app.id, 'title', 'text');
   const fileField = await addField(token, app.id, 'photo', 'attachment');
+  // CORE-B1: new apps start shared with the workspace; this suite crafts
+  // ACLs from the pre-B1 restricted baseline, so the creator removes the
+  // creation preset before the first publish.
+  await expectRequest(200, '/apps/' + app.id + '/draft/acl', {
+    method: 'PUT', token: token, body: { app: [], record: [], field: [] },
+  });
   await publish(token, app.id);
   const base = '/apps/' + app.id;
 

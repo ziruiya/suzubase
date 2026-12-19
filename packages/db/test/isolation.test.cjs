@@ -31,7 +31,12 @@ test('two tenants with the same app code remain isolated on all three requested 
       token: a.token, headers: { 'X-Tenant-Id': b.identity.tenantId },
     });
     assert.equal(missing.message, 'Not Found');
-    assert.deepEqual(await expectRequest(404, `${a.path}/${b.record.id}`, { token: a.token }), missing);
+    const ownAppForeignRecord = await expectRequest(404, `${a.path}/${b.record.id}`, { token: a.token });
+    assert.equal(ownAppForeignRecord.code, 'not_found');
+    // CORE-B1: the own-app leg's 404 wording follows the creator+ACL
+    // branch — the app now carries the sharing preset, so its ACL is
+    // non-empty (the same branch an explicitly shared app took before
+    // B1). The cross-tenant legs above stay byte-identical.
     t.diagnostic('A → own record 200. B → own record 200. A → B app/record 404, including with supplied tenant hints.');
   });
 

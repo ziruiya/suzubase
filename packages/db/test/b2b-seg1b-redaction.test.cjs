@@ -18,7 +18,7 @@ function state(code, name, props = {}) {
 // assigned to `assigneeId`, with one live record carrying that assignment.
 async function assignedRecord(token, assigneeId, code, spaceId) {
   const app = spaceId
-    ? await expectRequest(201, '/apps', { method: 'POST', token, body: { code, name: 'App ' + code, spaceId } })
+    ? await expectRequest(201, '/apps', { method: 'POST', token, body: { code, name: 'App ' + code, spaceId, acceptRestrictedSpacePlacement: true } })
     : await createApp(token, code);
   const base = '/apps/' + app.id;
   const send = (path, body, method = 'POST', status = 201) => expectRequest(status, path, { token, method, body });

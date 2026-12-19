@@ -50,6 +50,12 @@ async function buildApp(token, code) {
       { fieldId: childProof, code: 'proof', name: 'Proof', type: 'attachment', required: false, uniqueValue: false, options: [] },
     ], minRows: 0, maxRows: 25, addRows: true, deleteRows: true, reorderRows: true },
   } });
+  // CORE-B1: new apps start shared with the workspace; this suite crafts
+  // ACLs from the pre-B1 restricted baseline, so the creator removes the
+  // creation preset before the first publish.
+  await expectRequest(200, base + '/draft/acl', {
+    method: 'PUT', token, body: { app: [], record: [], field: [] },
+  });
   await publish(token, app.id);
   return { app, base, title, docs, lines, childSku, childProof };
 }

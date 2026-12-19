@@ -311,6 +311,10 @@ test('B3B-03 X-AI1: verified citations only, out-of-set markers stripped, no-evi
   // and its records can never surface through another app's scope.
   const secret = await createApp(adminToken, 'b3bsecret');
   const secretField = await addField(adminToken, secret.id, 'name', 'text');
+  // CORE-B1: the secret app must stay unviewable; remove the creation preset.
+  await req(200, 'PUT', '/apps/' + secret.id + '/draft/acl', {
+    token: adminToken, body: { app: [], record: [], field: [] },
+  });
   await publish(adminToken, secret.id);
   await req(201, 'POST', `/apps/${secret.id}/records`, {
     token: adminToken, body: { data: { [secretField.fieldId]: '極秘企画ZZ テスト' } },
@@ -512,6 +516,10 @@ test('B3B-07 N1-12: finder ranks inside the viewable candidate set only (K-4 sep
   await publish(adminToken, visible.id);
   const hidden = await createApp(adminToken, 'b3bhidden');
   const hiddenField = await addField(adminToken, hidden.id, 'customer_name', 'text');
+  // CORE-B1: the hidden app must stay unviewable; remove the creation preset.
+  await req(200, 'PUT', '/apps/' + hidden.id + '/draft/acl', {
+    token: adminToken, body: { app: [], record: [], field: [] },
+  });
   await publish(adminToken, hidden.id);
   assert.ok(nameField && hiddenField);
 

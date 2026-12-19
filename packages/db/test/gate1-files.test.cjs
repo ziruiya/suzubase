@@ -35,6 +35,12 @@ test('G1-07 attachment authorization, rejected files and record-transaction comp
   const outsiderToken = await login(outsider);
   const app = await createApp(token);
   const field = await addField(token, app.id, 'attachment', 'attachment');
+  // CORE-B1: new apps start shared with the workspace; this suite crafts
+  // ACLs from the pre-B1 restricted baseline, so the creator removes the
+  // creation preset before the first publish.
+  await expectRequest(200, '/apps/' + app.id + '/draft/acl', {
+    method: 'PUT', token: token, body: { app: [], record: [], field: [] },
+  });
   await publish(token, app.id);
   const base = '/apps/' + app.id;
   const origin = process.env.TEST_API_URL ?? 'http://api:3000';
