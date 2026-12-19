@@ -528,7 +528,7 @@ export function FormCanvas({
               else move(source, {
                 kind: 'gap', before: offset < 0 ? adjacent.id : current[rowIndex + 2]?.id, group: selectedRow.groupFieldId,
               });
-            }}>{t(offset < 0 ? 'up' : 'down')}</button>
+            }}>{t(offset < 0 ? 'moveEarlierBtn' : 'moveLaterBtn')}</button>
             <button type="button" disabled={!adjacent} onClick={() => move(source, {
               kind: 'edge', row: adjacent.id, side: 'after',
             })}>{t(offset < 0 ? 'previousRow' : 'nextRow')}</button>
