@@ -394,13 +394,15 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab, on
   async function changeShare(value: boolean) {
     await run(async () => {
       // CORE-B1: unchecking must also remove a colleague preset that
-      // already sits on the draft (creation default); the checkbox then
-      // re-syncs from the server-computed audience of the new impact.
+      // already sits on the draft (creation default). The checkbox stays
+      // the user's explicit intent and is never re-synced from the
+      // projected audience: publishFromSettings sends the checkbox value,
+      // so it must remain exactly the value this impact was computed
+      // with, or the server digest check fails as stale.
       if (!value && await removeColleaguePresetFromDraft(path, token)) await refreshDraft();
       setShareColleagues(value);
       const next = await api<PublishImpactData>(path + '/publish/impact', token, json('POST', { shareWithColleagues: value }));
       setImpact(next);
-      if (next.audience) setShareColleagues(next.audience.viewEveryone && next.audience.createEveryone);
     });
   }
 

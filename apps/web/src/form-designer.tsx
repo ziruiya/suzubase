@@ -554,8 +554,11 @@ export function FormDesigner({
     // CORE-B1: the colleague preset now usually sits ON the draft already
     // (creation default), so unchecking must remove it from the draft --
     // the publish flag alone cannot unpublish rules the draft carries.
-    // Either way the checkbox is re-synced from the server-computed
-    // audience of the recomputed impact, never from local intent.
+    // The checkbox stays the user's explicit intent: it is never
+    // re-synced from the projected audience, because doPublish must send
+    // exactly the value this impact was recomputed with (digest check).
+    // The projected audience itself is stated by the panel's audience
+    // section, not by the checkbox position.
     if (!value) {
       await runAction(async () => {
         if (await removeColleaguePresetFromDraft(path, token)) await refreshDraft();
@@ -566,7 +569,6 @@ export function FormDesigner({
     await runAction(async () => {
       const current = await api<PublishImpactData>(path + '/publish/impact', token, json('POST', { shareWithColleagues: value }));
       setImpact(current);
-      if (current.audience) setShareColleagues(current.audience.viewEveryone && current.audience.createEveryone);
     });
   }
 
