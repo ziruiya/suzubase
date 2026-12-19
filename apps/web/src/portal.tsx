@@ -1,7 +1,7 @@
 import { DesignerEntry } from './designer-entry';
 import { useLanguage, type MessageKey } from './i18n';
 import type { AggregateResult, ChartDefinition } from '@suzubase/shared-types';
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { formatMemberTimestamp, api, appPath, json, memberHourCycle, message, type AppSummary, type Field, type Session } from './api';
 import { ChartRenderer, type CrosstabBundle } from './charts';
 import { displayValue } from './forms';
@@ -270,6 +270,12 @@ function CreateFromFile({ token, navigate }: { token: string; navigate: Navigate
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState('');
+  // CORE-B3: the app name starts as the file's name (editable), and the
+  // management code is no longer asked for up front -- the server assigns
+  // one unless the user opens the advanced area and types their own.
+  const [name, setName] = useState('');
+  const [code, setCode] = useState('');
+  const fileBytesRef = useRef<ArrayBuffer | null>(null);
 
   async function runPreview(next: { kind: 'csv' | 'xlsx'; contentBase64: string }, nextEncoding?: string) {
     setBusy(true); setError(''); setResult('');
@@ -285,6 +291,8 @@ function CreateFromFile({ token, navigate }: { token: string; navigate: Navigate
 
   async function onFile(file: File) {
     const kind = file.name.toLowerCase().endsWith('.xlsx') ? 'xlsx' : 'csv';
+    fileBytesRef.current = await file.arrayBuffer().catch(() => null);
+    setName((current) => current || file.name.replace(/\.[^.]+$/, ''));
     let dataUrl: string;
     try {
       dataUrl = await new Promise<string>((resolve, reject) => {
@@ -307,13 +315,34 @@ function CreateFromFile({ token, navigate }: { token: string; navigate: Navigate
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!payload || !preview) return;
-    const formData = new FormData(event.currentTarget);
     setBusy(true); setError('');
     try {
+      // CORE-B3 idempotency: the digest binds the file bytes and the
+      // confirmed mapping, so a repeated submit (double click, network
+      // retry) resolves to the application the first submit created
+      // instead of building a second one; changing the mapping makes it
+      // a new task with a different digest.
+      let requestDigest: string | undefined;
+      if (fileBytesRef.current) {
+        try {
+          const fileBytes = new Uint8Array(fileBytesRef.current);
+          const mappingBytes = new TextEncoder().encode(JSON.stringify(columns));
+          const joined = new Uint8Array(fileBytes.length + 1 + mappingBytes.length);
+          joined.set(fileBytes, 0);
+          joined[fileBytes.length] = 10;
+          joined.set(mappingBytes, fileBytes.length + 1);
+          const hash = await crypto.subtle.digest('SHA-256', joined);
+          requestDigest = [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+        } catch { requestDigest = undefined; }
+      }
+      const trimmedCode = code.trim();
       const body = {
         ...payload,
         ...(payload.kind === 'csv' ? { encoding } : {}),
-        name: formData.get('name'), code: formData.get('code'), columns,
+        name: name.trim(),
+        ...(trimmedCode ? { code: trimmedCode } : {}),
+        ...(requestDigest ? { requestDigest } : {}),
+        columns,
       };
       const created = await api<{ app: { id: string }; import: { imported: number; failed: number; errorReport: { line: number }[] } }>('/app-creation', token, json('POST', body));
       const { imported, failed, errorReport } = created.import;
@@ -358,8 +387,15 @@ function CreateFromFile({ token, navigate }: { token: string; navigate: Navigate
           </select></td>
           <td><small className="muted">{column.samples.join(' / ')}</small></td>
         </tr>)}</tbody></table>
-      <label>{t('f1ApplicationName')} <input name="name" required /></label>
-      <label>{t('f1AppCodeInput')} <input name="code" required pattern="[a-z][a-z0-9_\-]{0,63}" /></label>
+      <label>{t('f1ApplicationName')} <input name="name" required value={name}
+        onChange={(event) => setName(event.target.value)} /></label>
+      <details>
+        <summary>{t('tierAdvanced')}</summary>
+        <label>{t('f1AppCodeInput')} <input name="code" value={code}
+          onChange={(event) => setCode(event.target.value)} pattern="[a-z][a-z0-9_\-]{0,63}"
+          placeholder={t('f1AppCodeAutoHint')} /></label>
+        <small className="muted">{t('f1AppCodeAutoHint')}</small>
+      </details>
       <button className="primary" disabled={busy}>{t('f1CreateAndImport')}</button>
       {result && <p className="muted">{result}</p>}
     </form>}
