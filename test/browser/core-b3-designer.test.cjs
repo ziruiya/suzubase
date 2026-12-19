@@ -104,6 +104,12 @@ test('B3-S: newcomer builds, arranges, publishes; second member records; trial-r
     // S5: duplicate 単価 from its settings, then remove the copy again.
     await cardExact('単価').click();
     await page.locator('.property-panel').getByRole('button', { name: '項目を複製', exact: true }).click();
+    // The copy opens in inline rename (same as a palette add), so its name
+    // first lives in the rename input's value, not in card text: commit it
+    // with Enter, then the card label shows as text.
+    await page.waitForFunction(() => [...document.querySelectorAll('.form-canvas .canvas-card input')]
+      .some((node) => node.value === '単価のコピー'));
+    await page.keyboard.press('Enter');
     await card('単価のコピー').waitFor();
     await cardExact('単価のコピー').click();
     await page.locator('.property-panel').getByRole('button', { name: 'この項目を削除', exact: true }).click();

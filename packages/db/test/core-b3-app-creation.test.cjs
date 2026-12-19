@@ -132,7 +132,28 @@ test('B3-CSV-05: no code and no digest still creates with a server-assigned code
 test('B3-XLSX-01: the xlsx path also creates without a hand-typed code', async () => {
   const identity = await provision();
   const token = await login(identity);
-  const bytes = await readFile(path.join(__dirname, 'fixtures', 'r5b-sample.xlsx'));
+  // Build a minimal but complete workbook in-test: the repo fixture for
+  // the record-import path ships no xl/_rels/workbook.xml.rels part, which
+  // the creation parser rightly requires before it trusts a workbook.
+  const { zipSync, strToU8 } = require('../../../apps/api/node_modules/fflate');
+  const cell = (ref, value) => typeof value === 'number'
+    ? `<c r="${ref}"><v>${value}</v></c>`
+    : `<c r="${ref}" t="inlineStr"><is><t>${value}</t></is></c>`;
+  const rowXml = (r, values) => `<row r="${r}">`
+    + values.map((value, i) => cell(String.fromCharCode(65 + i) + r, value)).join('') + '</row>';
+  const sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+    + rowXml(1, ['顧客名', '単価', '数量'])
+    + rowXml(2, ['試験顧客A', 250, 4])
+    + rowXml(3, ['試験顧客B', 100, 2])
+    + '</sheetData></worksheet>';
+  const bytes = Buffer.from(zipSync({
+    '[Content_Types].xml': strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'),
+    '_rels/.rels': strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'),
+    'xl/workbook.xml': strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+    'xl/_rels/workbook.xml.rels': strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'),
+    'xl/worksheets/sheet1.xml': strToU8(sheet),
+  }));
   const contentBase64 = bytes.toString('base64');
   const preview = await expectRequest(201, '/app-creation/preview', {
     method: 'POST', token, body: { kind: 'xlsx', contentBase64 },
@@ -146,5 +167,6 @@ test('B3-XLSX-01: the xlsx path also creates without a hand-typed code', async (
     },
   });
   assert.match(created.app.code, /^app-[0-9a-f]{24}$/);
+  assert.equal(created.import.imported, 2);
   assert.equal(created.import.failed, 0);
 });
