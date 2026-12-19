@@ -56,7 +56,9 @@ test('B4-S: infix point-and-pick formulas, live test run, slot error, publish, m
     async function quickAdd(name, typeLabel) {
       const added = page.waitForResponse(isFieldAdd, { timeout: 20000 });
       await page.getByLabel('追加する項目名').fill(name);
-      if (typeLabel) await page.getByLabel('種類').selectOption({ label: typeLabel });
+      // The quick-add type selector keeps its previous choice, so the
+      // type is always chosen explicitly (default: single-line text).
+      await page.getByLabel('種類').selectOption({ label: typeLabel ?? '文字入力' });
       await page.getByLabel('追加する項目名').press('Enter');
       const field = (await (await added).json()).field;
       fieldsByName[name] = field;
@@ -88,7 +90,10 @@ test('B4-S: infix point-and-pick formulas, live test run, slot error, publish, m
     await page.locator('[data-component="common-calculation"]').click();
     const calcField = (await (await calcAdded).json()).field;
     fieldsByName['計算'] = calcField;
-    await selectField('計算');
+    // Select by data-field id: the calculation card's text content is the
+    // formula preview, not the bare field name.
+    await canvas.locator('[data-field="' + calcField.fieldId + '"]').click();
+    await canvas.locator('[data-field="' + calcField.fieldId + '"].selected').waitFor();
     const editor = props.locator('.formula-editor');
     await editor.locator('.formula-status').getByText('まだ計算式が設定されていません').waitFor();
     await page.screenshot({ path: join(shotsDir, '01-unconfigured.png'), fullPage: true });
@@ -114,12 +119,13 @@ test('B4-S: infix point-and-pick formulas, live test run, slot error, publish, m
     await editor.getByRole('button', { name: '顧客名', exact: true }).click();
     await editor.locator('.formula-status').getByText(/数字が必要です/).waitFor();
     await page.screenshot({ path: join(shotsDir, '03-slot-error.png'), fullPage: true });
-    // Restore: re-pick 単価 into the same slot.
+    // Restore: re-pick 単価 into the same slot. The restored formula is
+    // identical to the last saved baseline, so the autosave correctly
+    // sends no further PATCH — the valid status is the assertion here.
     await editor.locator('.formula-expression').getByRole('button', { name: '顧客名', exact: true }).click();
     await editor.getByRole('button', { name: '単価', exact: true }).click();
     await editor.locator('.formula-status').getByText('計算式が完成しています').waitFor();
-    await fieldPatch(calcField.fieldId, (body) => Array.isArray(body.formula)
-      && body.formula[0]?.fieldId === fieldsByName['単価'].fieldId);
+    assert.equal(await editor.locator('.formula-readable code').innerText(), '単価 × 数量');
 
     // 判定: a text field with auto-calculation on, holding
     // IF(計算 >= 1000, "要確認", "OK") -- a chained reference to the
@@ -128,11 +134,15 @@ test('B4-S: infix point-and-pick formulas, live test run, slot error, publish, m
     await selectField('判定');
     await props.getByRole('checkbox', { name: '自動計算する' }).check();
     const judgeEditor = props.locator('.formula-editor');
+    // Registered before assembly begins (see the restore step above);
+    // only the completed formula matches the predicate.
+    const judgePatchPromise = fieldPatch(judgeField.fieldId,
+      (body) => Array.isArray(body.formula) && body.formula[0]?.kind === 'function');
     await judgeEditor.getByRole('button', { name: 'もし〜なら', exact: true }).click();
     await judgeEditor.getByRole('button', { name: '計算', exact: true }).click();
     await judgeEditor.getByRole('button', { name: '以上', exact: true }).click();
     const kindSelect = judgeEditor.getByLabel('数値 / 文字列');
-    const constantInput = judgeEditor.getByLabel('計算式の末尾');
+    const constantInput = judgeEditor.locator('input[aria-label="計算式の末尾"]');
     await constantInput.fill('1000');
     await judgeEditor.getByRole('button', { name: '挿入', exact: true }).click();
     await judgeEditor.locator('.formula-expression')
@@ -145,8 +155,7 @@ test('B4-S: infix point-and-pick formulas, live test run, slot error, publish, m
     await constantInput.fill('OK');
     await judgeEditor.getByRole('button', { name: '挿入', exact: true }).click();
     await judgeEditor.locator('.formula-status').getByText('計算式が完成しています').waitFor();
-    const judgePatch = await fieldPatch(judgeField.fieldId,
-      (body) => Array.isArray(body.formula) && body.formula[0]?.kind === 'function');
+    const judgePatch = await judgePatchPromise;
     assert.deepEqual(judgePatch.request().postDataJSON().formula, [
       { kind: 'function', name: 'IF', args: [
         [{ kind: 'field', fieldId: calcField.fieldId }, { kind: 'number', value: '1000' }, { kind: 'operator', operator: '>=' }],
@@ -250,14 +259,9 @@ test('B4-S2: an untouched stored formula re-saves byte-identical', async () => {
     const calcAdded = page.waitForResponse(isFieldAdd, { timeout: 20000 });
     await page.locator('[data-component="common-calculation"]').click();
     const calcField = (await (await calcAdded).json()).field;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      await cardExact('計算').click();
-      const ok = await page.waitForFunction(() => {
-        const el = document.querySelector('.form-canvas .canvas-card.selected');
-        return !!el && el.textContent.includes('計算');
-      }, null, { timeout: 4000 }).then(() => true).catch(() => false);
-      if (ok) break;
-    }
+    const calcCard = canvas.locator('[data-field="' + calcField.fieldId + '"]');
+    await calcCard.click();
+    await canvas.locator('[data-field="' + calcField.fieldId + '"].selected').waitFor();
     const editor = props.locator('.formula-editor');
     await editor.getByRole('button', { name: '単価', exact: true }).click();
     await editor.getByRole('button', { name: '掛ける', exact: true }).click();
@@ -272,7 +276,8 @@ test('B4-S2: an untouched stored formula re-saves byte-identical', async () => {
     // Re-open the field and read the hidden input: its value must be the
     // exact stored JSON, untouched by the parse/compile round trip.
     await cardExact('単価').click();
-    await cardExact('計算').click();
+    await calcCard.click();
+    await canvas.locator('[data-field="' + calcField.fieldId + '"].selected').waitFor();
     await editor.locator('.formula-status').getByText('計算式が完成しています').waitFor();
     const hiddenValue = await editor.locator('input[type="hidden"][name="formula"]').inputValue();
     assert.equal(hiddenValue, originalFormulaJson,

@@ -733,7 +733,7 @@ export function FormulaEditor({ name = 'formula', initial, fields, required }: {
         <button type="button" onClick={resetUnreadable}>{t('formulaClearAndRebuild')}</button>
       </div>
     </> : <>
-      <div className="formula-expression" role="group" aria-label={t('expression')}
+      <div className="formula-expression" role="group" aria-label={t('formula')}
         onKeyDown={(event) => {
           if (event.key === 'Delete' || event.key === 'Backspace') {
             if ((event.target as HTMLElement).tagName === 'BUTTON') { event.preventDefault(); removeTarget(); }
