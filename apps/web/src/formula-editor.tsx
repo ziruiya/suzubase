@@ -748,7 +748,7 @@ export function FormulaEditor({ name = 'formula', initial, fields, required }: {
         <button type="button" disabled={root.type === 'empty'} onClick={removeTarget}>{t('remove')}</button>
         <button type="button" disabled={targetNode.type === 'group' || targetNode.type === 'empty'} onClick={parenthesize}>{t('formulaParenthesize')}</button>
         <button type="button" disabled={targetNode.type !== 'group'} onClick={unparenthesize}>{t('formulaUnparenthesize')}</button>
-        <button type="button" disabled={root.type === 'empty'} onClick={clearAll}>{t('formulaClear')}</button>
+        <button type="button" disabled={root.type === 'empty'} onClick={clearAll}>{t('reset')}</button>
         <label className="inline"><input type="checkbox" checked={showCodes}
           onChange={(event) => setShowCodes(event.target.checked)} />{t('formulaShowCodes')}</label>
       </div>

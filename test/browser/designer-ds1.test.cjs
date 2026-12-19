@@ -144,8 +144,10 @@ test('DS-1 edits a published grouped form, persists draft layout and edits formu
     const formula = page.locator('.property-panel .formula-editor').first();
     await formula.getByRole('button', { name: 'Quantity', exact: true }).first().click();
     await formula.getByRole('button', { name: '删除选中的令牌' }).click();
+    // CORE-B4: the infix editor moves the cursor into the new function's
+    // first empty argument automatically — there is no "insert into
+    // argument" step any more; picking the field fills the argument.
     await formula.getByRole('button', { name: '求和', exact: true }).click();
-    await formula.getByRole('button', { name: '插入 · 参数 1' }).click();
     await formula.getByRole('button', { name: 'Quantity', exact: true }).click();
     const patch = page.waitForResponse((response) => response.request().method() === 'PATCH' &&
       response.url().endsWith('/draft/fields/' + total.fieldId) && response.ok());
@@ -157,7 +159,7 @@ test('DS-1 edits a published grouped form, persists draft layout and edits formu
     await childFormula.getByRole('button', { name: 'Units', exact: true }).first().waitFor();
     await childFormula.getByRole('button', { name: '清空公式' }).click();
     await childFormula.getByRole('button', { name: '绝对值', exact: true }).click();
-    await childFormula.getByRole('button', { name: '插入 · 参数 1' }).click();
+    // CORE-B4: cursor auto-enters the first argument (see above).
     await childFormula.getByRole('button', { name: 'Units', exact: true }).click();
     const childPatch = page.waitForResponse((response) => response.request().method() === 'PATCH' &&
       response.url().endsWith('/draft/fields/' + table.fieldId) && response.ok());

@@ -11,19 +11,19 @@ const isFieldAdd = (res) => res.request().method() === 'POST' && res.url().endsW
   && Boolean(res.request().postDataJSON()?.addField);
 
 const expectedCategoriesJa = [
-  ['common', 'よく使う', ['文字入力', '文章', '数字', '日付', '選択肢', 'チェック', 'ファイル', '担当者']],
+  ['common', 'よく使う', ['計算', '文字入力', '文章', '数字', '日付', '選択肢', 'チェック', 'ファイル', '担当者']],
   ['input', '入力', ['時刻', '日時', '電話番号', 'メール', 'リンク', 'お金', '住所', '組織・部署', '書式メモ']],
   ['selection', '選択', ['選択肢（単一）', '選択肢（ボタン）', 'チェックボックス', '複数選択リスト', 'グループ選択']],
-  ['integration', '連携', ['他アプリ参照', '関連レコード', '計算']],
+  ['integration', '連携', ['他アプリ参照', '関連レコード']],
   ['layout', 'レイアウト', ['グループ', 'ラベル', '区切り線', '空白']],
   ['system', 'システム', ['自動採番', '明細表']],
 ];
 
 const expectedCategoriesZh = [
-  ['common', '常用', ['单行文本', '多行文本', '数字', '日期', '下拉选择', '勾选框', '附件', '负责人']],
+  ['common', '常用', ['自动计算', '单行文本', '多行文本', '数字', '日期', '下拉选择', '勾选框', '附件', '负责人']],
   ['input', '输入', ['时间', '日期时间', '电话号码', '邮箱', '链接', '金额', '地址', '组织・部门', '富文本']],
   ['selection', '选择', ['下拉单选', '单选按钮', '复选框', '多选列表', '用户组选择']],
-  ['integration', '关联', ['引用其他应用', '关联记录', '自动计算']],
+  ['integration', '关联', ['引用其他应用', '关联记录']],
   ['layout', '布局', ['分组框', '文字说明', '分隔线', '留白']],
   ['system', '系统', ['自动编号', '明细表']],
 ];
@@ -232,12 +232,13 @@ test('DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-t
     await canvas.locator(`[data-field="${selectField.fieldId}"]`).getByText('*').waitFor();
 
     // Verify LEN plain-language description in FormulaEditor (Japanese)
+    // CORE-B4: calculation now leads the common category (§5.1/§2.4).
     const postCalc = page.waitForResponse(isFieldAdd);
-    const intCat = panel.locator('[data-category="integration"]');
-    if (await intCat.locator('.category-toggle').getAttribute('aria-expanded') === 'false') {
-      await intCat.locator('.category-toggle').click();
+    const commonCat = panel.locator('[data-category="common"]');
+    if (await commonCat.locator('.category-toggle').getAttribute('aria-expanded') === 'false') {
+      await commonCat.locator('.category-toggle').click();
     }
-    await panel.locator('[data-component="integration-calculation"]').click();
+    await panel.locator('[data-component="common-calculation"]').click();
     const calcField = (await (await postCalc).json()).field;
     await props.locator('.formula-editor').getByText('文字が何文字あるかを数える').waitFor();
     await auditDesignerSurface(page, ['Orders']);
@@ -278,7 +279,7 @@ test('DS-2 renders 6-category 31-item palette, supports click & drag adding, 3-t
 
     // Select a calculation field or add one to inspect Chinese formula editor
     const postCalcZh = page.waitForResponse(isFieldAdd);
-    await panel.locator('[data-component="integration-calculation"]').click();
+    await panel.locator('[data-component="common-calculation"]').click();
     const calcFieldZh = (await (await postCalcZh).json()).field;
     await canvas.locator(`[data-field="${calcFieldZh.fieldId}"].selected`).waitFor();
     await props.locator('.formula-editor').getByText('数一数文字一共有几个字').waitFor();
@@ -311,7 +312,7 @@ const allComponentsSpec = [
   ['selection', 'selection-checkbox', 'checkbox'],
   ['selection', 'selection-multiselect', 'multiselect'],
   ['selection', 'selection-group', 'group'],
-  ['integration', 'integration-calculation', 'calculation'],
+  ['common', 'common-calculation', 'calculation'],
   ['layout', 'layout-group', 'layout', 'group'],
   ['layout', 'layout-label', 'layout', 'label'],
   ['layout', 'layout-separator', 'layout', 'separator'],
