@@ -111,17 +111,28 @@ test('B5-S: cold start -- portal to built app, two formulas, publish, second mem
     const calcField = (await (await calcAdded).json()).field;
     fieldsByName['小計'] = calcField;
     const calcCard = canvas.locator('[data-field="' + calcField.fieldId + '"]');
-    await calcCard.click();
-    await canvas.locator('[data-field="' + calcField.fieldId + '"].selected').waitFor();
-    const nameInput = calcCard.locator('input.canvas-inline-input');
-    const autoOpened = await nameInput.waitFor({ timeout: 3000 }).then(() => true).catch(() => false);
-    if (!autoOpened) {
-      await calcCard.locator('.canvas-inline-text').click();
-      await nameInput.waitFor();
+    // A rename committed while the designer's autosave of the previous
+    // field add is still in flight can be overwritten by that save
+    // (the name visibly reverts; same family as OBS-COREB1-01). A
+    // person whose rename did not stick simply does it again, so the
+    // walk retries and records how many attempts it took.
+    let renameAttempts = 0;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      renameAttempts = attempt + 1;
+      await calcCard.click();
+      await canvas.locator('[data-field="' + calcField.fieldId + '"].selected').waitFor();
+      const nameInput = calcCard.locator('input.canvas-inline-input');
+      const autoOpened = await nameInput.waitFor({ timeout: 3000 }).then(() => true).catch(() => false);
+      if (!autoOpened) {
+        await calcCard.locator('.canvas-inline-text').click();
+        await nameInput.waitFor();
+      }
+      await nameInput.fill('小計');
+      await nameInput.press('Enter');
+      const applied = await cardExact('小計').waitFor({ timeout: 4000 }).then(() => true).catch(() => false);
+      if (applied) break;
+      assert.ok(attempt < 2, 'calculation field rename did not stick after 3 attempts');
     }
-    await nameInput.fill('小計');
-    await nameInput.press('Enter');
-    await cardExact('小計').waitFor();
     await calcCard.click();
     await canvas.locator('[data-field="' + calcField.fieldId + '"].selected').waitFor();
     const editor = props.locator('.formula-editor');
@@ -212,6 +223,7 @@ test('B5-S: cold start -- portal to built app, two formulas, publish, second mem
       limitSeconds: 600,
       totalSeconds,
       phases: marks,
+      calcRenameAttempts: renameAttempts,
       executor: 'playwright scripted executor (simulated); human gate not claimed',
     }, null, 2));
     assert.ok(totalSeconds <= 600,

@@ -59,7 +59,11 @@ test('B5-G1: creator first run -- creator guide route, empty-state create CTA, s
     // The CTA opens the same unified creation entry as the toolbar's.
     await empty.getByRole('button', { name: 'アプリを作成', exact: true }).click();
     await page.getByRole('button', { name: '空白から作る', exact: true }).waitFor();
-    await page.goto(webOrigin);
+    // The web app keeps its session in memory only (established
+    // behaviour, see batch4-people): a full navigation returns to the
+    // login screen, so "coming back later" is exercised as a re-login.
+    // The guide state lives in localStorage and must survive it.
+    await signIn(page, author);
     await steps.getByText('作る → 公開する → レコードを登録する').waitFor();
 
     // Skip: the guide hides and the recall control remains in its place.
@@ -79,16 +83,16 @@ test('B5-G1: creator first run -- creator guide route, empty-state create CTA, s
     await steps.getByText('作る → 公開する → レコードを登録する').waitFor();
     assert.equal(page.url(), urlBefore, 'recall restores the guide in place');
 
-    // A recalled guide persists as "showing" across a reload; once
-    // skipped again it is not forced back by a refresh.
-    await page.reload();
+    // A recalled guide persists as "showing" across a re-login; once
+    // skipped again it is not forced back by one either.
+    await signIn(page, author);
     await steps.getByText('作る → 公開する → レコードを登録する').waitFor();
     await page.getByRole('button', { name: 'スキップ', exact: true }).click();
     await recall.waitFor();
-    await page.reload();
+    await signIn(page, author);
     await recall.waitFor();
     assert.equal(await page.locator('.sb-guide .sb-guide-steps').count(), 0,
-      'a skipped guide is not re-forced by a refresh');
+      'a skipped guide is not re-forced by a re-login');
 
     // CG-1: no help entry or substitute anywhere in the shell.
     assert.equal(await page.getByRole('link', { name: 'ヘルプ' }).count(), 0);
