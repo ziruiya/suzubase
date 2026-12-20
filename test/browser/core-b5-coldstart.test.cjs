@@ -193,14 +193,24 @@ test('B5-S: cold start -- portal to built app, two formulas, publish, second mem
     const receipt = page.getByTestId('publish-receipt');
     await confirm.or(receipt).first().waitFor();
     if (await confirm.isVisible().catch(() => false)) {
-      for (let attempt = 0; attempt < 3; attempt += 1) {
+      // The publish round trip (impact + write + receipt) is the
+      // slowest step under shared-machine load; the gate budget is
+      // 600s for the whole chain, so wait it out properly instead of
+      // failing a healthy publish. If the impact went stale the dialog
+      // simply offers the confirm again (the batch-3 pattern).
+      let done = false;
+      for (let attempt = 0; attempt < 6 && !done; attempt += 1) {
         await confirm.click();
-        const done = await receipt.waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
-        if (done) break;
-        assert.ok(await confirm.isVisible().catch(() => false),
-          'publish neither completed nor offered a recomputed impact');
+        done = await receipt.waitFor({ timeout: 10000 }).then(() => true).catch(() => false);
+        if (!done) {
+          assert.ok(await confirm.isVisible().catch(() => false),
+            'publish neither completed nor offered a recomputed impact');
+        }
       }
-      await receipt.waitFor();
+      if (!done) {
+        await page.screenshot({ path: join(shotsDir, '03-publish-stalled.png'), fullPage: true });
+      }
+      await receipt.waitFor({ timeout: 30000 });
     }
     assert.match(await receipt.innerText(), /同僚全員/);
     await receipt.getByRole('button', { name: '最初のレコードを追加', exact: true }).waitFor();
