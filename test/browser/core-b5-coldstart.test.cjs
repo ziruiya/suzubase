@@ -75,6 +75,22 @@ test('B5-S: cold start -- portal to built app, two formulas, publish, second mem
       await cardExact(name).waitFor();
       return field;
     }
+    // Panel edits reach the server through the panel's 700ms autosave
+    // poller, and switching fields before the tick strands the edit
+    // (the unmount flush cannot collect from the detached form; the
+    // publish dependency check then fails, e.g. "Calculation formula
+    // is not set" -- both filed as observations in the batch brief).
+    // The topbar's saved label does not reliably flip for a fast edit,
+    // so the walk synchronizes on the save itself: the field PATCH
+    // whose body carries the edit. This waits for the app's own
+    // confirmation of what the screen already shows -- it supplies no
+    // information beyond the saved indicator, just read at the
+    // precision a scripted executor needs.
+    const fieldSaved = (fieldId, marker) => page.waitForResponse(
+      (res) => res.request().method() === 'PATCH'
+        && res.url().includes('/draft/fields/' + fieldId) && res.ok()
+        && (res.request().postData() ?? '').includes(marker),
+      { timeout: 20000 });
 
     await signIn(page, author);
     // The clock starts when the post-login portal is on screen (guide
@@ -99,15 +115,9 @@ test('B5-S: cold start -- portal to built app, two formulas, publish, second mem
     // Phase 2: the four plain fields, then the two formulas.
     await quickAdd('顧客名');
     await selectField('顧客名');
+    const requiredSaved = fieldSaved(fieldsByName['顧客名'].fieldId, '"required":true');
     await props.getByLabel('入力を必須にする').check();
-    // Panel edits autosave on a 700ms poller; switching fields before
-    // the tick can strand the edit (the unmount flush cannot collect
-    // from the detached form -- filed as an observation in the batch
-    // brief). The walk therefore goes by the designer's own on-screen
-    // saved indicator, the same feedback a person watches: wait until
-    // the topbar reads 保存済み before building the next field.
-    await page.locator('.designer-topbar').getByText('保存済み', { exact: true })
-      .waitFor({ timeout: 10000 });
+    await requiredSaved;
     await quickAdd('単価', '数字');
     await quickAdd('数量', '数字');
     await quickAdd('状態', '選択肢', '未対応\n対応中\n完了');
@@ -150,22 +160,18 @@ test('B5-S: cold start -- portal to built app, two formulas, publish, second mem
     await calcCard.click();
     await canvas.locator('[data-field="' + calcField.fieldId + '"].selected').waitFor();
     const editor = props.locator('.formula-editor');
+    const subtotalSaved = fieldSaved(calcField.fieldId, '"operator":"*"');
     await editor.getByRole('button', { name: '単価', exact: true }).click();
     await editor.getByRole('button', { name: '掛ける', exact: true }).click();
     await editor.getByRole('button', { name: '数量', exact: true }).click();
     await editor.locator('.formula-status').getByText('計算式が完成しています').waitFor();
     assert.equal(await editor.locator('.formula-readable code').innerText(), '単価 × 数量');
-    // Same saved-indicator discipline: the formula lives in the panel
-    // until the autosave poller sends it, and moving to the next field
-    // before that strands it server-side (publish then fails its
-    // dependency check with "Calculation formula is not set"). Wait
-    // for the topbar's saved confirmation before building 判定.
-    await page.locator('.designer-topbar').getByText('保存済み', { exact: true })
-      .waitFor({ timeout: 10000 });
+    await subtotalSaved;
 
     // 判定: text field with auto-calculation, IF(小計 >= 1000, 要確認, OK).
     const judgeField = await quickAdd('判定');
     await selectField('判定');
+    const judgeSaved = fieldSaved(judgeField.fieldId, '"name":"IF"');
     await props.getByRole('checkbox', { name: '自動計算する' }).check();
     const judgeEditor = props.locator('.formula-editor');
     await judgeEditor.getByRole('button', { name: 'もし〜なら', exact: true }).click();
@@ -186,10 +192,7 @@ test('B5-S: cold start -- portal to built app, two formulas, publish, second mem
     await judgeEditor.getByRole('button', { name: '挿入', exact: true }).click();
     await judgeEditor.locator('.formula-status').getByText('計算式が完成しています').waitFor();
     assert.ok(judgeField.fieldId);
-    // Same saved-indicator discipline as after the required toggle:
-    // publish only once the topbar confirms every edit is saved.
-    await page.locator('.designer-topbar').getByText('保存済み', { exact: true })
-      .waitFor({ timeout: 10000 });
+    await judgeSaved;
     await page.screenshot({ path: join(shotsDir, '02-fields-and-formulas.png'), fullPage: true });
     mark('fieldsAndFormulas');
 
