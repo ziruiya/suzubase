@@ -2,7 +2,7 @@ import { DesignerEntry } from './designer-entry';
 import { useLanguage, type MessageKey } from './i18n';
 import type { AggregateResult, ChartDefinition } from '@suzubase/shared-types';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { formatMemberTimestamp, api, appPath, json, memberHourCycle, message, type AppSummary, type Field, type Session } from './api';
+import { formatMemberTimestamp, api, appPath, json, memberHourCycle, message, type App, type AppSummary, type Field, type Session } from './api';
 import { ChartRenderer, type CrosstabBundle } from './charts';
 import { displayValue } from './forms';
 import { localizeNoticeText } from './notification-center';
@@ -470,7 +470,11 @@ function AppGridView({ session, widget, data, navigate, favorites }: {
             void favorites.set(app.id, !app.isFavorite).catch((error) => setError(message(error)));
           }}>{app.isFavorite ? '★' : '☆'}</button>}
       </div>)}</div>
-    {!visible.length && <p className="muted">{favoritesOnly ? t('f1NoFavoriteApps') : t('f1NoAvailableApps')}</p>}
+    {apps.length === 0 && (canCreate
+      ? <EmptyState kind="not-created" title={t('phNoAppsTitle')} description={t('phNoAppsHelp')}
+          action={{ label: t('phCreateApp'), onClick: () => setCreating(true) }} />
+      : <EmptyState kind="no-permission" title={t('phNoAppsNoCreateTitle')} description={t('phNoAppsNoCreateHelp')} />)}
+    {!visible.length && apps.length > 0 && <p className="muted">{favoritesOnly ? t('f1NoFavoriteApps') : t('f1NoAvailableApps')}</p>}
   </div>;
 }
 
@@ -586,30 +590,98 @@ function isDefaultHomeLayout(model: PortalViewModel) {
 
 const portalTourKey = (tenantId: string, userId: string) => `suzubase.portalTour.${tenantId}.${userId}`;
 
-function PortalTourCard({ session }: { session: Session }) {
+/* CORE-B5 (errata CG-CORE-02): the first-run guide is generated from
+   the member's role and visible-app state. Creators get
+   the create -> publish -> record route; members who can only use
+   apps get the open -> check/record route, and the record step drops
+   when no visible app grants them record creation. The minimal state
+   (unseen / showing / skipped / done) is stored per tenant+user; a
+   skipped or finished guide can be re-opened in place from the
+   low-weight recall control that stays in this same guide area. The
+   recall is a plain button restoring this card's local display
+   state -- no route, no link target, no help destination (CG-1
+   remains in force). The demo portal keeps the B7 sample-guest
+   variant and its permanent dismissal (C-P08). */
+type PortalGuideState = 'unseen' | 'showing' | 'skipped' | 'done';
+
+function readPortalGuideState(tenantId: string, userId: string): PortalGuideState {
+  try {
+    const value = localStorage.getItem(portalTourKey(tenantId, userId));
+    if (value === 'showing' || value === 'skipped' || value === 'done') return value;
+  } catch { /* Storage may be unavailable. */ }
+  return 'unseen';
+}
+
+function PortalTourCard({ session, apps }: { session: Session; apps?: AppGridItem[] }) {
   const { t } = useLanguage();
-  const { profile } = session;
-  const [dismissed, setDismissed] = useState(() => {
-    try { return localStorage.getItem(portalTourKey(profile.tenantId, profile.userId)) === 'done'; }
-    catch { return false; }
-  });
-  /* B7 (R3 §2.9): the demo portal enables this same component for the
-     sample guest, with the demo variant copy -- the five-app business
-     chain as one line, then the three demo steps (app list -> open
-     顧客管理 -> record detail). Real guests stay excluded. The in-page
-     watermark the B6 note paired this with is abolished (§3.7), so
-     there is nothing left to coexist with. Dismissal persistence is
-     the same tenant+user localStorage key; the sample guest's user id
-     is stable, so a skipped/finished tour does not reappear. */
-  if (dismissed || profile.guest) return null;
-  const demo = profile.sampleGuest;
-  return <div className="sb-guide">
-    <span className="sb-guide-title">{t(demo ? 'phTourDemoTitle' : 'phTourTitle')}</span>
-    {demo && <span className="sb-guide-steps">{t('phTourDemoChain')}</span>}
-    <span className="sb-guide-steps">{t(demo ? 'phTourDemoSteps' : 'phTourSteps')}</span>
+  const { token, profile } = session;
+  const [stored, setStored] = useState<PortalGuideState>(
+    () => readPortalGuideState(profile.tenantId, profile.userId));
+  const [recalled, setRecalled] = useState(false);
+  const demo = Boolean(profile.sampleGuest);
+  const canCreateApps = profile.isAdmin || profile.canCreateApps || profile.allowAppCreation;
+  /* The user-only route may promise the record step only when at
+     least one visible app actually grants this member record
+     creation; the per-app `can` block on the app detail is the
+     authoritative source (the same source the record list uses for
+     its own add button). */
+  const [anyCreatable, setAnyCreatable] = useState<boolean>();
+  useEffect(() => {
+    if (demo || canCreateApps || profile.guest || !apps || apps.length === 0) return;
+    let live = true;
+    void Promise.allSettled(apps.map(async (app) => {
+      const detail = await api<App>(appPath(app.id), token);
+      return detail.can.create;
+    })).then((settled) => {
+      if (!live) return;
+      setAnyCreatable(settled.some((entry) => entry.status === 'fulfilled' && entry.value));
+    });
+    return () => { live = false; };
+  }, [demo, canCreateApps, profile.guest, apps, token]);
+
+  if (profile.guest) return null;
+  if (demo) {
+    if (stored !== 'unseen') return null;
+    return <div className="sb-guide" role="region" aria-label={t('phTourDemoTitle')}>
+      <span className="sb-guide-title">{t('phTourDemoTitle')}</span>
+      <span className="sb-guide-steps">{t('phTourDemoChain')}</span>
+      <span className="sb-guide-steps">{t('phTourDemoSteps')}</span>
+      <Button variant="text" className="sb-guide-skip" onClick={() => {
+        try { localStorage.setItem(portalTourKey(profile.tenantId, profile.userId), 'done'); } catch { /* Storage may be unavailable. */ }
+        setStored('done');
+      }}>{t('phTourSkip')}</Button>
+    </div>;
+  }
+
+  const persist = (next: PortalGuideState) => {
+    try { localStorage.setItem(portalTourKey(profile.tenantId, profile.userId), next); }
+    catch { /* Storage may be unavailable. */ }
+    setStored(next);
+  };
+  const route = canCreateApps ? 'creator' : 'user';
+  /* Completion is read from the member's real situation, not from a
+     click: a creator is done once an app exists to open, a user once
+     they have actually opened one (the recent-apps trail). */
+  const routeDone = apps !== undefined && (route === 'creator'
+    ? apps.length > 0
+    : readRecentAppIds(session).length > 0);
+  const showing = recalled || stored === 'showing' || (stored === 'unseen' && !routeDone);
+  if (!showing) {
+    return <div className="sb-guide sb-guide-recall">
+      <Button variant="text" className="sb-guide-recall-button" onClick={() => {
+        persist('showing');
+        setRecalled(true);
+      }}>{t('phTourRecall')}</Button>
+    </div>;
+  }
+  const steps = route === 'creator' ? t('phTourStepsCreate')
+    : anyCreatable ? t('phTourStepsUse') : t('phTourStepsUseView');
+  return <div className="sb-guide" role="region" aria-label={t('phTourTitle')}>
+    <span className="sb-guide-title">{t('phTourTitle')}</span>
+    <span className="sb-guide-steps">{steps}</span>
     <Button variant="text" className="sb-guide-skip" onClick={() => {
-      try { localStorage.setItem(portalTourKey(profile.tenantId, profile.userId), 'done'); } catch { /* Storage may be unavailable. */ }
-      setDismissed(true);
+      persist(routeDone ? 'done' : 'skipped');
+      setRecalled(false);
     }}>{t('phTourSkip')}</Button>
   </div>;
 }
@@ -698,8 +770,16 @@ function PortalAppsSection({ session, widget, data, navigate, favorites, spaceNa
     </div>
     {error && <p className="error" role="alert">{error}</p>}
     {importing && canCreate && <CreateFromFile token={token} navigate={navigate} />}
+    {/* CORE-B5 (errata CG-CORE-01): with no usable apps, a member who
+        may create gets the single primary action into the same unified
+        creation entry; a member without creation rights gets the
+        reason and the one legitimate next step, never a dead end or a
+        link into a page they cannot use. */}
     {apps.length === 0
-      ? <EmptyState kind="not-created" title={t('phNoAppsTitle')} description={t('phNoAppsHelp')} />
+      ? canCreate
+        ? <EmptyState kind="not-created" title={t('phNoAppsTitle')} description={t('phNoAppsHelp')}
+            action={{ label: t('phCreateApp'), onClick: () => setCreating(true) }} />
+        : <EmptyState kind="no-permission" title={t('phNoAppsNoCreateTitle')} description={t('phNoAppsNoCreateHelp')} />
       : ordered.length === 0
         ? <p className="muted">{favoritesOnly ? t('f1NoFavoriteApps') : t('f1NoAvailableApps')}</p>
         : <div className="sb-applist">{ordered.map((app) => {
@@ -863,7 +943,8 @@ function DefaultPortalHome({ session, model, page, navigate, openSpace, onOpenNo
     return names;
   }, [spacesData.outcome]);
   return <div className="sb-portal-home">
-    <PortalTourCard session={session} />
+    <PortalTourCard session={session}
+      apps={appsData.outcome?.state === 'ok' ? appsData.outcome.data as AppGridItem[] : undefined} />
     {appsData.outcome?.state === 'ok'
       ? <PortalAppsSection session={session} widget={appsWidget} data={appsData.outcome.data}
           navigate={navigate} favorites={favorites} spaceNames={spaceNames} />
