@@ -128,6 +128,13 @@ test('B5-S: cold start -- portal to built app, two formulas, publish, second mem
       const nameBox = props.locator('label', { hasText: '項目名' }).locator('input').first();
       await nameBox.fill('小計');
       await nameBox.press('Tab');
+      // A rename issued while an earlier field save (the required
+      // toggle above) is still queued can be answered 409; the edit is
+      // then retained by the save service, not lost, and lands when
+      // the panel flushes -- which moving to another field forces
+      // (the A-M02 no-work-lost design). A person renaming a field
+      // naturally moves on to the next field, so the walk does that.
+      await cardExact('単価').click();
       const applied = await cardExact('小計').waitFor({ timeout: 6000 }).then(() => true).catch(() => false);
       if (applied) break;
       assert.ok(attempt < 2, 'calculation field rename did not stick after 3 attempts');
