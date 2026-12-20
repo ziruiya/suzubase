@@ -1,0 +1,222 @@
+'use strict';
+// CORE-B5 total gate (contract §2.6/5C + §7 script S): a cold-start
+// walk of the whole newcomer chain on a fresh tenant, driven only by
+// what the screens themselves offer (visible labels, no API seeding of
+// the target app, no deep links, no outside help). Author A starts at
+// the post-login portal, builds 簡易見積 with the six script-S fields
+// and both formulas (infix point-and-pick), publishes; member B (a
+// different account, no creation rights, no extra settings) finds the
+// app from their own portal and records the first row; A reads the
+// same row back with 小計 = 1000 and 判定 = 要確認. The chain is timed
+// end to end against the 600-second gate and every phase is
+// screenshotted. Executor note: this is the scripted strict walk (the
+// executor acts only on first-screen information); the human gate is
+// a separate sign-off and is NOT claimed by this file.
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { mkdirSync, writeFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { chromium } = require('playwright');
+const { provision } = require('../../packages/db/test/support.cjs');
+
+const webOrigin = process.env.TEST_WEB_URL ?? 'http://127.0.0.1:5173';
+const shotsDir = join(__dirname, '..', '..', 'exceed-evidence', 'core-b5', 'shots');
+mkdirSync(shotsDir, { recursive: true });
+
+const isFieldAdd = (res) => res.request().method() === 'POST' && res.url().endsWith('/draft/composite') && res.ok();
+
+async function signIn(page, identity) {
+  await page.goto(webOrigin);
+  await page.getByLabel('メールアドレス').fill(identity.email);
+  await page.getByLabel('パスワード', { exact: true }).fill(identity.password);
+  await page.getByRole('button', { name: 'ログイン', exact: true }).click();
+}
+
+test('B5-S: cold start -- portal to built app, two formulas, publish, second member records, author reads back (<=600s)', async () => {
+  const tenantId = (await provision({})).tenantId;
+  const author = await provision({ tenantId });
+  const member = await provision({ tenantId, canCreateApps: false });
+
+  const browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1400 } });
+    page.setDefaultTimeout(20000);
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    const canvas = page.locator('.form-canvas');
+    const props = page.locator('.property-panel');
+    const cardExact = (name) => canvas.locator('.canvas-card')
+      .filter({ has: page.getByText(name, { exact: true }) }).first();
+    async function selectField(name) {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        await cardExact(name).click();
+        const ok = await page.waitForFunction((expected) => {
+          const el = document.querySelector('.form-canvas .canvas-card.selected');
+          return !!el && el.textContent.includes(expected);
+        }, name, { timeout: 4000 }).then(() => true).catch(() => false);
+        if (ok) return;
+      }
+      throw new Error('could not select field: ' + name);
+    }
+    const fieldsByName = {};
+    async function quickAdd(name, typeLabel, optionsText) {
+      const added = page.waitForResponse(isFieldAdd, { timeout: 20000 });
+      await page.getByLabel('追加する項目名').fill(name);
+      await page.getByLabel('種類').selectOption({ label: typeLabel ?? '文字入力' });
+      if (optionsText) {
+        await page.getByLabel('選択肢（1行に1つ）').fill(optionsText);
+        await button('選択肢を確定').click();
+      } else {
+        await page.getByLabel('追加する項目名').press('Enter');
+      }
+      const field = (await (await added).json()).field;
+      fieldsByName[name] = field;
+      await cardExact(name).waitFor();
+      return field;
+    }
+
+    await signIn(page, author);
+    // The clock starts when the post-login portal is on screen (guide
+    // and empty state included -- they are part of the first screen a
+    // newcomer has to act on).
+    await page.locator('.sb-empty').getByText('まだアプリがありません').waitFor();
+    const t0 = Date.now();
+    const marks = { portal: 0 };
+    const mark = (name) => { marks[name] = Math.round((Date.now() - t0) / 100) / 10; };
+    await page.screenshot({ path: join(shotsDir, '01-portal-first-run.png'), fullPage: true });
+
+    // Phase 1: create from the empty state's own primary action.
+    await page.locator('.sb-empty').getByRole('button', { name: 'アプリを作成', exact: true }).click();
+    await button('空白から作る').click();
+    await canvas.waitFor();
+    await page.getByRole('button', { name: 'アプリ名を変更', exact: true }).click();
+    await page.getByLabel('アプリ名').fill('簡易見積');
+    await button('名前を保存').click();
+    await page.locator('.designer-topbar').getByText('簡易見積').waitFor();
+    mark('created');
+
+    // Phase 2: the four plain fields, then the two formulas.
+    await quickAdd('顧客名');
+    await selectField('顧客名');
+    await props.getByLabel('入力を必須にする').check();
+    await quickAdd('単価', '数字');
+    await quickAdd('数量', '数字');
+    await quickAdd('状態', '選択肢', '未対応\n対応中\n完了');
+
+    // 小計: calculation from the common palette, renamed in place,
+    // assembled 単価 × 数量 by infix point-and-pick.
+    const calcAdded = page.waitForResponse(isFieldAdd, { timeout: 20000 });
+    await page.locator('[data-component="common-calculation"]').click();
+    const calcField = (await (await calcAdded).json()).field;
+    fieldsByName['小計'] = calcField;
+    const calcCard = canvas.locator('[data-field="' + calcField.fieldId + '"]');
+    await calcCard.click();
+    await canvas.locator('[data-field="' + calcField.fieldId + '"].selected').waitFor();
+    const nameInput = calcCard.locator('input.canvas-inline-input');
+    const autoOpened = await nameInput.waitFor({ timeout: 3000 }).then(() => true).catch(() => false);
+    if (!autoOpened) {
+      await calcCard.locator('.canvas-inline-text').click();
+      await nameInput.waitFor();
+    }
+    await nameInput.fill('小計');
+    await nameInput.press('Enter');
+    await cardExact('小計').waitFor();
+    await calcCard.click();
+    await canvas.locator('[data-field="' + calcField.fieldId + '"].selected').waitFor();
+    const editor = props.locator('.formula-editor');
+    await editor.getByRole('button', { name: '単価', exact: true }).click();
+    await editor.getByRole('button', { name: '掛ける', exact: true }).click();
+    await editor.getByRole('button', { name: '数量', exact: true }).click();
+    await editor.locator('.formula-status').getByText('計算式が完成しています').waitFor();
+    assert.equal(await editor.locator('.formula-readable code').innerText(), '単価 × 数量');
+
+    // 判定: text field with auto-calculation, IF(小計 >= 1000, 要確認, OK).
+    const judgeField = await quickAdd('判定');
+    await selectField('判定');
+    await props.getByRole('checkbox', { name: '自動計算する' }).check();
+    const judgeEditor = props.locator('.formula-editor');
+    await judgeEditor.getByRole('button', { name: 'もし〜なら', exact: true }).click();
+    await judgeEditor.getByRole('button', { name: '小計', exact: true }).click();
+    await judgeEditor.getByRole('button', { name: '以上', exact: true }).click();
+    const kindSelect = judgeEditor.getByLabel('数値 / 文字列');
+    const constantInput = judgeEditor.locator('input[aria-label="計算式の末尾"]');
+    await constantInput.fill('1000');
+    await judgeEditor.getByRole('button', { name: '挿入', exact: true }).click();
+    await judgeEditor.locator('.formula-expression')
+      .getByRole('button', { name: '（入力待ち）', exact: true }).first().click();
+    await kindSelect.selectOption('text');
+    await constantInput.fill('要確認');
+    await judgeEditor.getByRole('button', { name: '挿入', exact: true }).click();
+    await judgeEditor.locator('.formula-expression')
+      .getByRole('button', { name: '（入力待ち）', exact: true }).first().click();
+    await constantInput.fill('OK');
+    await judgeEditor.getByRole('button', { name: '挿入', exact: true }).click();
+    await judgeEditor.locator('.formula-status').getByText('計算式が完成しています').waitFor();
+    assert.ok(judgeField.fieldId);
+    await page.screenshot({ path: join(shotsDir, '02-fields-and-formulas.png'), fullPage: true });
+    mark('fieldsAndFormulas');
+
+    // Phase 3: publish; the receipt states the audience and offers the
+    // first-record action.
+    await button('公開する').click();
+    const confirm = button('この内容で公開する');
+    const receipt = page.getByTestId('publish-receipt');
+    await confirm.or(receipt).first().waitFor();
+    if (await confirm.isVisible().catch(() => false)) {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        await confirm.click();
+        const done = await receipt.waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
+        if (done) break;
+        assert.ok(await confirm.isVisible().catch(() => false),
+          'publish neither completed nor offered a recomputed impact');
+      }
+      await receipt.waitFor();
+    }
+    assert.match(await receipt.innerText(), /同僚全員/);
+    await receipt.getByRole('button', { name: '最初のレコードを追加', exact: true }).waitFor();
+    await page.screenshot({ path: join(shotsDir, '03-publish-receipt.png'), fullPage: true });
+    mark('published');
+
+    // Phase 4: the second member, from their own portal, with no
+    // extra settings of any kind.
+    const context2 = await browser.newContext({ viewport: { width: 1440, height: 1400 } });
+    const page2 = await context2.newPage();
+    page2.setDefaultTimeout(20000);
+    await signIn(page2, member);
+    await page2.locator('.sb-approw').filter({ hasText: '簡易見積' }).click();
+    await page2.getByRole('button', { name: 'レコードを追加', exact: true }).click();
+    await page2.getByLabel('顧客名').fill('試験顧客A');
+    await page2.getByLabel('単価').fill('250');
+    await page2.getByLabel('数量').fill('4');
+    await page2.getByLabel('状態').selectOption({ label: '未対応' });
+    await page2.getByRole('button', { name: '保存する', exact: true }).click();
+    await page2.getByText('試験顧客A').first().waitFor();
+    await page2.getByText('要確認').first().waitFor();
+    await page2.waitForFunction(() => document.body.innerText.includes('1000'));
+    await page2.screenshot({ path: join(shotsDir, '04-member-record.png'), fullPage: true });
+    mark('memberRecorded');
+
+    // Phase 5: the author refreshes into the record list and reads the
+    // same row back with the computed values.
+    await receipt.getByRole('button', { name: 'レコード一覧を開く', exact: true }).click();
+    await page.getByText('試験顧客A').first().waitFor();
+    await page.getByText('要確認').first().waitFor();
+    await page.waitForFunction(() => document.body.innerText.includes('1000'));
+    await page.screenshot({ path: join(shotsDir, '05-author-readback.png'), fullPage: true });
+    mark('authorReadback');
+
+    const totalSeconds = Math.round((Date.now() - t0) / 100) / 10;
+    writeFileSync(join(shotsDir, 'timing.json'), JSON.stringify({
+      gate: 'script-S cold start (scripted strict walk, first-screen information only)',
+      limitSeconds: 600,
+      totalSeconds,
+      phases: marks,
+      executor: 'playwright scripted executor (simulated); human gate not claimed',
+    }, null, 2));
+    assert.ok(totalSeconds <= 600,
+      'cold-start chain finished in ' + totalSeconds + 's, over the 600s gate');
+  } finally {
+    await browser.close();
+  }
+});
