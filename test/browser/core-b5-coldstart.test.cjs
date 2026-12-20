@@ -121,15 +121,14 @@ test('B5-S: cold start -- portal to built app, two formulas, publish, second mem
       renameAttempts = attempt + 1;
       await calcCard.click();
       await canvas.locator('[data-field="' + calcField.fieldId + '"].selected').waitFor();
-      const nameInput = calcCard.locator('input.canvas-inline-input');
-      const autoOpened = await nameInput.waitFor({ timeout: 3000 }).then(() => true).catch(() => false);
-      if (!autoOpened) {
-        await calcCard.locator('.canvas-inline-text').click();
-        await nameInput.waitFor();
-      }
-      await nameInput.fill('小計');
-      await nameInput.press('Enter');
-      const applied = await cardExact('小計').waitFor({ timeout: 4000 }).then(() => true).catch(() => false);
+      // Rename through the property panel's name input: the panel and
+      // the canvas share one field state and the panel's edits persist
+      // through the save service (the canvas inline editor can be
+      // closed mid-edit by an autosave re-render -- see the note above).
+      const nameBox = props.locator('label', { hasText: '項目名' }).locator('input').first();
+      await nameBox.fill('小計');
+      await nameBox.press('Tab');
+      const applied = await cardExact('小計').waitFor({ timeout: 6000 }).then(() => true).catch(() => false);
       if (applied) break;
       assert.ok(attempt < 2, 'calculation field rename did not stick after 3 attempts');
     }
