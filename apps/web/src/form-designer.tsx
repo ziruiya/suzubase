@@ -128,6 +128,19 @@ export function FormDesigner({
   const saveUi = useDraftSaveUiState(saveService);
   const saveStatus = saveUi.status;
 
+  // CORE-B5 (total-gate finding): every refreshDraft in this component
+  // follows one of this session's own writes, and its return carries
+  // the server's new draft revisions. Feed them into the save service
+  // even while a panel edit is unconfirmed -- the adopt-on-reload
+  // effect below is gated on !isDirty() and would otherwise leave the
+  // tracked base behind every add, so the next panel save 409s and
+  // strands the fields channel (see DraftSaveService.noteExternalRevision).
+  const refreshDraftTracked = async () => {
+    const next = await refreshDraft();
+    if (next) saveService.noteExternalRevision({ fields: next.revision, layout: next.layoutRevision });
+    return next;
+  };
+
   // Adopt the server revision after external draft reloads (add/delete field,
   // publish, conflict load-latest) — never while local work is unconfirmed.
   useEffect(() => {
@@ -168,7 +181,7 @@ export function FormDesigner({
   }
 
   async function loadLatest() {
-    const next = await refreshDraft();
+    const next = await refreshDraftTracked();
     if (next) saveService.adoptRevisions({ fields: next.revision, layout: next.layoutRevision });
     // R2-A (A-M03): adopting the latest state must also resynchronize the
     // visible editor content; retained tasks were dropped by
@@ -184,7 +197,7 @@ export function FormDesigner({
     // revision from the 409 body — a third window's newer write is NOT
     // blindly overwritten; the conflict simply remains if it moved.
     await saveService.forceRetry().catch(() => undefined);
-    await refreshDraft();
+    await refreshDraftTracked();
   }
 
   async function flushCanvas() {
@@ -269,7 +282,7 @@ export function FormDesigner({
         ]);
         return insertCanvasField(baseLayout, fieldId, target, nextGroupIds).rows;
       });
-      await refreshDraft();
+      await refreshDraftTracked();
       setPendingAdd(undefined);
       setSelectedFieldId(created.fieldId);
       setJustAddedFieldId(created.fieldId);
@@ -311,7 +324,7 @@ export function FormDesigner({
         ]);
         return insertCanvasField(baseLayout, fieldId, { kind: 'gap' }, nextGroupIds).rows;
       });
-      await refreshDraft();
+      await refreshDraftTracked();
       setSelectedFieldId(created.fieldId);
       setJustAddedFieldId(created.fieldId);
       // '' (not undefined): FormCanvas falls back to justAddedFieldId when the
@@ -345,7 +358,7 @@ export function FormDesigner({
       const groupIds = new Set(definitions.filter((f) => f.layoutElement?.kind === 'group').map((f) => f.fieldId));
       const created = await createFieldWithLayout(payload, pendingAdd.item.type,
         (fieldId) => insertCanvasField(baseLayout, fieldId, pendingAdd.target, groupIds).rows);
-      await refreshDraft();
+      await refreshDraftTracked();
       setPendingAdd(undefined);
       setSelectedFieldId(created.fieldId);
       setJustAddedFieldId(created.fieldId);
@@ -375,7 +388,7 @@ export function FormDesigner({
           : { kind: 'gap' };
         const created = await createFieldWithLayout(payload, source.code, (fieldId) =>
           insertCanvasField(baseLayout, fieldId, target, groupIds).rows);
-        await refreshDraft();
+        await refreshDraftTracked();
         setSelectedFieldId(created.fieldId);
         setJustAddedFieldId(created.fieldId);
         setAutoEditFieldId(created.fieldId);
@@ -461,7 +474,7 @@ export function FormDesigner({
         return { revision: result.revision };
       }, { editKey });
     }
-    await refreshDraft();
+    await refreshDraftTracked();
   }
 
   async function performDeleteField(fieldId: string) {
@@ -470,7 +483,7 @@ export function FormDesigner({
       await api(path + '/draft/fields/' + fieldId, token, json('DELETE'));
       if (selectedFieldId === fieldId) setSelectedFieldId(undefined);
       setDeleteWarning(undefined);
-      await refreshDraft();
+      await refreshDraftTracked();
     });
   }
 
@@ -508,7 +521,7 @@ export function FormDesigner({
       setMigration('');
       setImpact(undefined);
       setUnacknowledged([]);
-      await refreshDraft();
+      await refreshDraftTracked();
       await reload();
       // Answer the sharing question at the moment of completion: who can
       // use this app now, read back from the published ACL.
@@ -554,12 +567,12 @@ export function FormDesigner({
           setImpact(body.impact);
           setUnacknowledged(body.staleImpact ? [] : body.unacknowledgedUnknowns ?? []);
           setError(body.staleImpact ? t('tcImpactStale') : t('publishConflictNotice'));
-          await refreshDraft();
+          await refreshDraftTracked();
           return;
         }
         setPublishProblems(body.problems);
         setMigrationRequired(!!body.migrationRequired);
-        await refreshDraft();
+        await refreshDraftTracked();
         setError(t('publishConflictNotice'));
         return;
       }
@@ -606,7 +619,7 @@ export function FormDesigner({
     // section, not by the checkbox position.
     if (!value) {
       await runAction(async () => {
-        if (await removeColleaguePresetFromDraft(path, token)) await refreshDraft();
+        if (await removeColleaguePresetFromDraft(path, token)) await refreshDraftTracked();
       });
     }
     setShareColleagues(value);
@@ -660,7 +673,7 @@ export function FormDesigner({
             : t('draftConflictNotice')}
         </span>
         {saveStatus === 'error' && <button type="button" data-testid="draft-save-retry" aria-label={t('draftSaveRetryLabel')} onClick={() => {
-          void saveService.retry().then(() => refreshDraft()).catch(() => undefined);
+          void saveService.retry().then(() => refreshDraftTracked()).catch(() => undefined);
         }}>{t('retry')}</button>}
       </div>
       <div className="inline">
@@ -677,7 +690,7 @@ export function FormDesigner({
             expectedTargetVersion: preflight.targetVersion,
           }));
           await reload();
-          await refreshDraft();
+          await refreshDraftTracked();
           setNotice(t('restoredPreviousLayout'));
         })}>{t('restorePreviousLayout')}</button>}
         {hasUnpublished && <button type="button" className="primary" disabled={busy} onClick={() => void handlePublish()}>
@@ -853,7 +866,7 @@ export function FormDesigner({
                   ...json('PUT', value),
                   headers: baseRevision !== undefined ? { 'x-draft-base-revision': String(baseRevision) } : {},
                 }));
-              await refreshDraft();
+              await refreshDraftTracked();
             }}
           />
         </div>
@@ -885,6 +898,6 @@ export function FormDesigner({
       </DragOverlay>
     </DndContext>
     {variantsOpen && <FormVariantsPanel app={app} session={session} definitions={definitions}
-      layout={layout} refreshDraft={refreshDraft} />}
+      layout={layout} refreshDraft={refreshDraftTracked} />}
   </section>;
 }

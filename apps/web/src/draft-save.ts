@@ -190,6 +190,30 @@ export class DraftSaveService {
     this.recompute();
   }
 
+  /**
+   * Advance the known revision after one of THIS session's own writes
+   * whose response the caller just re-read (e.g. refreshDraft after a
+   * field add/delete). Only the counter moves, and only forward:
+   * retained tasks, local edits and conflict state are untouched
+   * (adoptRevisions is for external reloads and drops them). Without
+   * this, a pending local edit blocks the designer's adopt-on-reload
+   * effect, the counter lags every untracked write, and the next
+   * tracked save goes out with a stale base and 409s -- pausing the
+   * whole channel behind a conflict the user never caused (CORE-B5
+   * total-gate finding: check required, add fields, rename one, and
+   * both panel edits strand). */
+  noteExternalRevision(next: Partial<Record<DraftSaveChannel, number>>) {
+    let moved = false;
+    for (const channel of Object.keys(next) as DraftSaveChannel[]) {
+      const value = next[channel];
+      if (typeof value === "number" && value > this.revisions[channel]) {
+        this.revisions[channel] = value;
+        moved = true;
+      }
+    }
+    if (moved) this.recompute();
+  }
+
   save(channel: DraftSaveChannel, task: DraftSaveTask, options: {
     editKey?: string;
     /** Bind the write to this exact base revision instead of the current one. */
