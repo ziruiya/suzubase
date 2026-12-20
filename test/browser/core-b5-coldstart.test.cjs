@@ -155,6 +155,13 @@ test('B5-S: cold start -- portal to built app, two formulas, publish, second mem
     await editor.getByRole('button', { name: '数量', exact: true }).click();
     await editor.locator('.formula-status').getByText('計算式が完成しています').waitFor();
     assert.equal(await editor.locator('.formula-readable code').innerText(), '単価 × 数量');
+    // Same saved-indicator discipline: the formula lives in the panel
+    // until the autosave poller sends it, and moving to the next field
+    // before that strands it server-side (publish then fails its
+    // dependency check with "Calculation formula is not set"). Wait
+    // for the topbar's saved confirmation before building 判定.
+    await page.locator('.designer-topbar').getByText('保存済み', { exact: true })
+      .waitFor({ timeout: 10000 });
 
     // 判定: text field with auto-calculation, IF(小計 >= 1000, 要確認, OK).
     const judgeField = await quickAdd('判定');
