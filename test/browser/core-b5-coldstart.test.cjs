@@ -100,6 +100,14 @@ test('B5-S: cold start -- portal to built app, two formulas, publish, second mem
     await quickAdd('顧客名');
     await selectField('顧客名');
     await props.getByLabel('入力を必須にする').check();
+    // Panel edits autosave on a 700ms poller; switching fields before
+    // the tick can strand the edit (the unmount flush cannot collect
+    // from the detached form -- filed as an observation in the batch
+    // brief). The walk therefore goes by the designer's own on-screen
+    // saved indicator, the same feedback a person watches: wait until
+    // the topbar reads 保存済み before building the next field.
+    await page.locator('.designer-topbar').getByText('保存済み', { exact: true })
+      .waitFor({ timeout: 10000 });
     await quickAdd('単価', '数字');
     await quickAdd('数量', '数字');
     await quickAdd('状態', '選択肢', '未対応\n対応中\n完了');
@@ -171,6 +179,10 @@ test('B5-S: cold start -- portal to built app, two formulas, publish, second mem
     await judgeEditor.getByRole('button', { name: '挿入', exact: true }).click();
     await judgeEditor.locator('.formula-status').getByText('計算式が完成しています').waitFor();
     assert.ok(judgeField.fieldId);
+    // Same saved-indicator discipline as after the required toggle:
+    // publish only once the topbar confirms every edit is saved.
+    await page.locator('.designer-topbar').getByText('保存済み', { exact: true })
+      .waitFor({ timeout: 10000 });
     await page.screenshot({ path: join(shotsDir, '02-fields-and-formulas.png'), fullPage: true });
     mark('fieldsAndFormulas');
 
