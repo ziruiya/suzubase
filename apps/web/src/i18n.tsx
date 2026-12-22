@@ -2120,6 +2120,8 @@ const messages = {
   tcChangeOptionAdded: ['選択肢の追加', '新增选项'],
   tcChangeOptionRemoved: ['選択肢の削除', '删除选项'],
   tcChangeOptionRenamed: ['選択肢名の変更', '选项改名'],
+  tcChangeOptionDisabled: ['選択肢の無効化', '选项停用'],
+  tcChangeOptionEnabled: ['選択肢の有効化', '选项启用'],
   tcChangeRequiredChanged: ['必須設定の変更', '必填设置变更'],
   tcChangeTypeChanged: ['項目の種類の変更', '字段类型变更'],
   tcChangeFormulaChanged: ['計算式の変更', '公式变更'],

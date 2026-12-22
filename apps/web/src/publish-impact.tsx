@@ -66,6 +66,8 @@ const CHANGE_KIND_LABELS: Record<string, MessageKey> = {
   'option-added': 'tcChangeOptionAdded',
   'option-removed': 'tcChangeOptionRemoved',
   'option-renamed': 'tcChangeOptionRenamed',
+  'option-disabled': 'tcChangeOptionDisabled',
+  'option-enabled': 'tcChangeOptionEnabled',
   'required-changed': 'tcChangeRequiredChanged',
   'type-changed': 'tcChangeTypeChanged',
   'formula-changed': 'tcChangeFormulaChanged',

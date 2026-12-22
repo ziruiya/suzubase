@@ -24,6 +24,22 @@ mkdirSync(shotsDir, { recursive: true });
 
 const isFieldAdd = (res) => res.request().method() === 'POST' && res.url().endsWith('/draft/composite') && res.ok();
 
+// F1 rework (review P2-1): the API can emit 25 publish-impact change
+// kinds (every changes.push kind in app-schema.ts, including the
+// option-disabled / option-enabled pair the first B6 pass missed)
+// plus 3 "unchanged" keys. The bare-key scan covers ALL of them --
+// the original 8-key regex could not see an option-disabled leak.
+const ALL_CHANGE_KINDS = [
+  'field-added', 'field-removed', 'field-renamed', 'field-updated',
+  'option-added', 'option-removed', 'option-renamed', 'option-disabled', 'option-enabled',
+  'required-changed', 'type-changed', 'formula-changed', 'lookup-changed',
+  'related-changed', 'table-changed', 'attributes-changed', 'unique-changed',
+  'acl-changed', 'share-colleagues', 'layout-changed', 'views-changed',
+  'notifications-changed', 'actions-changed', 'categories-changed', 'charts-changed',
+  'existing-records', 'charts', 'categories',
+];
+const bareKeyPattern = new RegExp(ALL_CHANGE_KINDS.join('|'));
+
 async function signIn(page, identity) {
   await page.goto(webOrigin);
   await page.getByLabel('メールアドレス').fill(identity.email);
@@ -161,7 +177,7 @@ test('B6 designer: F4/F6 quick-add, F3 cold first clicks, F1/F2 publish panel', 
       // as field-added must never reach the screen.
       const panelText = await panel.innerText();
       assert.match(panelText, /項目の追加/, 'F1: impact panel should label the field addition');
-      assert.doesNotMatch(panelText, /field-added|field-removed|acl-changed|share-colleagues|layout-changed|existing-records|charts-changed|categories-changed/,
+      assert.doesNotMatch(panelText, bareKeyPattern,
         'F1: raw change keys leaked into the publish panel: ' + panelText);
       assert.match(panelText, /公開すると、ワークスペースの全員が閲覧・登録できます。/);
       await page.screenshot({ path: join(shotsDir, '01-publish-panel.png'), fullPage: true });
@@ -174,6 +190,110 @@ test('B6 designer: F4/F6 quick-add, F3 cold first clicks, F1/F2 publish panel', 
     }
     assert.match(await receipt.innerText(), /同僚全員/);
     await page.screenshot({ path: join(shotsDir, '02-publish-receipt.png'), fullPage: true });
+  } finally {
+    await browser.close();
+  }
+});
+
+test('B6 F1 rework: option disable/enable kinds render as labels in the publish panel', async () => {
+  const tenantId = (await provision({})).tenantId;
+  const author = await provision({ tenantId });
+  const token = await login(author);
+  // Published app with a two-option select field, built via the API.
+  const app = await expectRequest(201, '/apps', { method: 'POST', token, body: { code: 'b6kinds', name: 'B6Kinds' } });
+  const field = await expectRequest(201, `/apps/${app.id}/fields`, {
+    method: 'POST', token,
+    body: { name: 'Choice', code: 'choice', type: 'select', options: [{ value: 'x', label: 'X' }, { value: 'y', label: 'Y' }] },
+  });
+  await publish(token, app.id);
+  const setOptions = (options) => expectRequest(200, `/apps/${app.id}/draft/fields/${field.fieldId}`, {
+    method: 'PATCH', token, body: { options },
+  });
+
+  const { browser, page } = await launch();
+  try {
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    await signIn(page, author);
+
+    async function openPublishPanel(appName) {
+      await page.goto(webOrigin);
+      await returnToPortal(page, author);
+      await page.locator('.sb-approw').filter({ hasText: appName }).first().click();
+      await button('その他').click();
+      await page.getByRole('menuitem', { name: '設定', exact: true }).click();
+      await button('公開する').click();
+      const panel = page.locator('.publish-impact');
+      await panel.waitFor();
+      return panel;
+    }
+    async function confirmPublish() {
+      const confirm = button('この内容で公開する');
+      const receipt = page.getByTestId('publish-receipt');
+      await confirm.or(receipt).first().waitFor();
+      if (await confirm.isVisible().catch(() => false)) {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          await confirm.click();
+          const done = await receipt.waitFor({ timeout: 10000 }).then(() => true).catch(() => false);
+          if (done) break;
+        }
+      }
+      await receipt.waitFor({ timeout: 30000 });
+    }
+
+    // Disable option X in the draft: the panel must label the change
+    // 選択肢の無効化 -- before the rework it printed the raw key
+    // "option-disabled" (the mapping and i18n key did not exist).
+    await setOptions([{ value: 'x', label: 'X', disabled: true }, { value: 'y', label: 'Y' }]);
+    const panelOff = await openPublishPanel('B6Kinds');
+    const offText = await panelOff.innerText();
+    assert.match(offText, /選択肢の無効化/, 'F1 rework: option-disabled should render its label: ' + offText);
+    assert.doesNotMatch(offText, bareKeyPattern, 'F1 rework: raw change keys leaked (disable): ' + offText);
+    await page.screenshot({ path: join(shotsDir, '06-option-disabled-panel.png'), fullPage: true });
+    await confirmPublish();
+
+    // option-enabled: deactivation is one-way through every product
+    // write path (the field PATCH rejects re-enabling a disabled
+    // option with a 400, and the designer locks the checkbox), so a
+    // draft carrying an enabled-over-disabled option can only arise
+    // from a stored draft snapshot. Seed exactly that state: a second
+    // app published with X disabled, a draft opened by a name edit
+    // (which stores the full definition in the draft's field_edits),
+    // then the snapshot's disabled flag flipped in SQL.
+    const app2 = await expectRequest(201, '/apps', { method: 'POST', token, body: { code: 'b6kindson', name: 'B6KindsOn' } });
+    const field2 = await expectRequest(201, `/apps/${app2.id}/fields`, {
+      method: 'POST', token,
+      body: { name: 'Choice', code: 'choice', type: 'select', options: [{ value: 'x', label: 'X', disabled: true }, { value: 'y', label: 'Y' }] },
+    });
+    await publish(token, app2.id);
+    await expectRequest(200, `/apps/${app2.id}/draft/fields/${field2.fieldId}`, {
+      method: 'PATCH', token, body: { name: 'Choice' },
+    });
+    const draft2 = await expectRequest(200, `/apps/${app2.id}/draft`, { token });
+    assert.ok(draft2.version, 'a draft version should be open');
+    const seededField = draft2.fields.find((entry) => entry.fieldId === field2.fieldId);
+    assert.equal(seededField.options[0].disabled, true, 'draft should carry the disabled option before the flip');
+    const { createRequire } = require('node:module');
+    const { Client } = createRequire(join(__dirname, '..', '..', 'packages', 'db', 'test', 'support.cjs'))('pg');
+    const client = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
+    await client.connect();
+    try {
+      await client.query(
+        `UPDATE app_versions
+            SET field_edits = jsonb_set(field_edits, ARRAY[$3, 'options', '0', 'disabled'], 'false'::jsonb)
+          WHERE tenant_id = $1 AND app_id = $2 AND version = $4`,
+        [tenantId, app2.id, field2.fieldId, draft2.version]);
+    } finally { await client.end(); }
+    const flipped = await expectRequest(200, `/apps/${app2.id}/draft`, { token });
+    assert.equal(flipped.fields.find((entry) => entry.fieldId === field2.fieldId).options[0].disabled, false,
+      'seeded draft should now carry the option enabled');
+    const panelOn = await openPublishPanel('B6KindsOn');
+    const onText = await panelOn.innerText();
+    assert.match(onText, /選択肢の有効化/, 'F1 rework: option-enabled should render its label: ' + onText);
+    assert.doesNotMatch(onText, bareKeyPattern, 'F1 rework: raw change keys leaked (enable): ' + onText);
+    await page.screenshot({ path: join(shotsDir, '07-option-enabled-panel.png'), fullPage: true });
+    // No confirmPublish here: the seeded draft exists only to display
+    // the panel -- publishing it is outside the product's write paths
+    // by the same one-way deactivation rule, so the flow ends here.
   } finally {
     await browser.close();
   }
