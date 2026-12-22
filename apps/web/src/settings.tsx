@@ -381,7 +381,17 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab, on
           blockingUnknowns?: unknown[]; unacknowledgedUnknowns?: ImpactUnknown[] } | undefined;
         await refreshDraft();
         if (conflict?.impact && (conflict.staleImpact || conflict.blockingUnknowns || conflict.unacknowledgedUnknowns)) {
-          setImpact(conflict.impact);
+          // CORE-B6 (F2): same default rule as the designer -- when the
+          // panel is shown and the projected audience is everyone, the
+          // share checkbox starts ticked and the impact is recomputed
+          // with that value, so the confirm sends the displayed digest.
+          if (!shareColleagues && conflict.impact.audience?.viewEveryone && conflict.impact.audience?.createEveryone) {
+            const shared = await api<PublishImpactData>(path + '/publish/impact', token, json('POST', { shareWithColleagues: true }));
+            setShareColleagues(true);
+            setImpact(shared);
+          } else {
+            setImpact(conflict.impact);
+          }
           setUnacknowledged(conflict.staleImpact ? [] : conflict.unacknowledgedUnknowns ?? []);
           throw new Error(conflict.staleImpact ? t('tcImpactStale') : t('publishConflictNotice'));
         }

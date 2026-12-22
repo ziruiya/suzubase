@@ -601,6 +601,23 @@ export function FormDesigner({
         await doPublish(current, []);
         return;
       }
+      // CORE-B6 (F2): the panel's audience section states the projected
+      // audience truthfully (batch 1 puts the colleague preset on the
+      // draft, so a new app publishes to everyone), but the share
+      // checkbox always started unchecked -- the two contradicted each
+      // other and both Duet gate groups felt they had to tick it by
+      // hand. When the panel is shown, the checkbox DEFAULT is the
+      // projected audience: if this publish will share with everyone,
+      // the box starts ticked. The impact is recomputed with the ticked
+      // value so doPublish still sends exactly the value the displayed
+      // impact was computed with (digest check). Unticking stays an
+      // explicit user act (handleShareChange removes the preset).
+      if (!shareColleagues && current.audience?.viewEveryone && current.audience?.createEveryone) {
+        const shared = await api<PublishImpactData>(path + '/publish/impact', token, json('POST', { shareWithColleagues: true }));
+        setShareColleagues(true);
+        setImpact(shared);
+        return;
+      }
       setImpact(current);
     });
   }
