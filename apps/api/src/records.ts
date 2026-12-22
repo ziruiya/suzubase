@@ -1301,6 +1301,48 @@ export class RecordService {
     });
   }
 
+  /** CORE-B6 (F7): permanent deletion of one recycled record -- the
+   * recycle bin previously offered restore only. Same access bar as the
+   * recycle bin itself (recycle access + app delete access), a revision
+   * check against the bin listing, and the destruction itself runs
+   * inside purge_record_data (migration 0130), which independently
+   * refuses any record that is not in the bin. Audited like the other
+   * record egress surfaces (record.purged; denials recorded too). */
+  async purgeRecord(context: TenantContext, appId: string, id: string, revision: number) {
+    try {
+      const result = await this.purgeRecordInner(context, appId, id, revision);
+      await writeStandaloneTenantAudit(context, 'record.purged', {
+        targetType: 'record', targetId: id,
+        detail: { appId, recordNo: String(result.recordNo) },
+      });
+      return result;
+    } catch (error) {
+      if (error instanceof ForbiddenException || error instanceof NotFoundException) {
+        await writeStandaloneTenantAudit(context, 'record.purged', {
+          targetType: 'record', targetId: id, denied: true, detail: { appId },
+        });
+      }
+      throw error;
+    }
+  }
+
+  private async purgeRecordInner(context: TenantContext, appId: string, id: string, revision: number) {
+    return withTenantTransaction(context, async (tx) => {
+      if (!await this.authorization.requireRecycleAccess(tx, context)) throw new ForbiddenException('无权限');
+      await this.appSchema.access(tx, context, appId, 'delete');
+      const [record] = await tx.select({
+        id: records.id, recordNo: records.recordNo, revision: records.revision, deletedAt: records.deletedAt,
+      }).from(records).where(and(eq(records.tenantId, context.tenantId), eq(records.appId, appId), eq(records.id, id)));
+      if (!record || record.deletedAt == null) throw new NotFoundException('无权限');
+      if (record.revision !== revision) throw new ConflictException('The record changed. Reload the recycle bin and try again.');
+      const { rows } = await tx.execute(sql`
+        SELECT public.purge_record_data(${context.tenantId}::uuid, ${appId}::uuid, ${id}::uuid) AS outcome`);
+      const outcome = (rows[0] as { outcome?: { purged?: boolean; reason?: string } } | undefined)?.outcome;
+      if (!outcome?.purged) throw new Error('Database purge refused: ' + (outcome?.reason ?? 'unknown reason'));
+      return { id: record.id, recordNo: record.recordNo.toString(), purged: true as const };
+    });
+  }
+
   async changeLifecycle(context: TenantContext, appId: string, id: string, revision: number, restore: boolean,
     guard?: (tx: TenantTransaction) => Promise<void>, egressAudit = false) {
     // B2-G X-S9 (difference 1): single-record delete / restore are
@@ -1748,6 +1790,17 @@ export class RecordsController {
     await this.rejectExternal(context, parseInput(identifier, appId));
     const { revision } = parseInput(revisionInput, body);
     return this.service.changeLifecycle(context, parseInput(identifier, appId), parseInput(identifier, id), revision, false, undefined, true);
+  }
+
+  // CORE-B6 (F7): permanent deletion from the recycle bin. Member-only
+  // like restore (deliberately no GuestAccessible / no API-token grant):
+  // destruction is a back-office act, never a guest or token capability.
+  @Delete(':recordId/permanent')
+  async purgeRecord(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string,
+    @Param('recordId') id: string, @Body() body: unknown) {
+    await this.rejectExternal(context, parseInput(identifier, appId));
+    const { revision } = parseInput(revisionInput, body);
+    return this.service.purgeRecord(context, parseInput(identifier, appId), parseInput(identifier, id), revision);
   }
 
   @Post(':recordId/restore')

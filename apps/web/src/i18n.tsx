@@ -872,6 +872,10 @@ const messages = {
   f1DeletePermanently: ["完全に削除", "永久删除"],
   // CORE-B6 (F7): delete-application entry in app settings.
   f1DeleteAppSection: ['アプリの削除', '删除应用'],
+  // CORE-B6 (F7): permanent record deletion from the recycle bin.
+  f1ConfirmPurgeRecord: ['レコード番号 {number} を完全に削除しますか？この操作は取り消せません。', '要永久删除记录编号 {number} 吗？此操作无法撤销。'],
+  f1PurgeRecordSubmit: ['完全に削除する', '确认永久删除'],
+  f1RecordPurged: ['レコード番号 {number} を完全に削除しました', '记录编号 {number} 已永久删除'],
   f1DeleteAppHelp: ['このアプリを削除すると、項目・レコード・設定のすべてがアプリのごみ箱に移り、利用者からは見えなくなります。削除後14日間はアプリのごみ箱から復元できます。完全に削除する場合も、アプリのごみ箱で実行します。', '删除此应用后，全部字段、记录与设置都会移入应用回收站，成员将无法再看到。删除后 14 天内可在应用回收站中恢复；彻底删除也在应用回收站中执行。'],
   f1DeleteApp: ['アプリを削除', '删除应用'],
   f1DeleteAppConfirm: ['「{name}」を削除しますか？', '要删除「{name}」吗？'],

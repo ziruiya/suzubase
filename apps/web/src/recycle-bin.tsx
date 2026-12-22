@@ -14,6 +14,7 @@ export function RecycleBin({ path, session, back }: { path: string; session: Ses
   const [items, setItems] = useState<RecycledRecord[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string>();
+  const [purgeConfirm, setPurgeConfirm] = useState<string>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(true);
@@ -44,7 +45,18 @@ export function RecycleBin({ path, session, back }: { path: string; session: Ses
           setConfirm(undefined);
           await load();
         })}>{t('f1ConfirmDeletedRestore', { number: item.recordNo })}</button><button onClick={() => setConfirm(undefined)}>{t('f1Cancel')}</button>
-      </> : <button onClick={() => setConfirm(item.id)}>{t('f1RestoreDeleted', { number: item.recordNo })}</button>}
+      </> : purgeConfirm === item.id ? <>
+        <span>{t('f1ConfirmPurgeRecord', { number: item.recordNo })}</span>
+        <button className="danger" disabled={busy} onClick={() => void run(async () => {
+          await api(path + '/' + item.id + '/permanent', session.token, json('DELETE', { revision: item.revision }));
+          setNotice(t('f1RecordPurged', { number: item.recordNo }));
+          setPurgeConfirm(undefined);
+          await load();
+        })}>{t('f1PurgeRecordSubmit')}</button><button onClick={() => setPurgeConfirm(undefined)}>{t('f1Cancel')}</button>
+      </> : <>
+        <button onClick={() => setConfirm(item.id)}>{t('f1RestoreDeleted', { number: item.recordNo })}</button>
+        <button className="danger" onClick={() => setPurgeConfirm(item.id)}>{t('f1DeletePermanently')}</button>
+      </>}
     </li>)}</ul>
     {cursor && <button disabled={busy} onClick={() => void run(() => load(cursor))}>{t('f1MoreDeletedRecords')}</button>}
   </section>;
