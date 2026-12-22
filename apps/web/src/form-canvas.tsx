@@ -14,6 +14,7 @@ import { completeLayout, FormGrid, LayoutField } from './form-layout';
 import { RuntimeField, Subtable } from './forms';
 import { LookupPreview } from './lookup';
 import { useLanguage } from './i18n';
+import { formulaPlainText } from './formula-editor';
 import { stableSignature } from './layout-signature';
 import './form-canvas.css';
 
@@ -98,15 +99,15 @@ function InlineText({ value, hint, autoEdit, onCommit, onDraftChange, onDraftDis
     onBlur={commit} />;
 }
 
-function CanvasField({ field, app, session, onInlinePatch, onInlineDraft, onInlineDiscard, autoEditName, selected }: {
-  field: Field; app: App; session: Session;
+function CanvasField({ field, app, session, onInlinePatch, onInlineDraft, onInlineDiscard, autoEditName, selected, allFields }: {
+  field: Field; app: App; session: Session; allFields: Field[];
   onInlinePatch?: InlinePatch;
   onInlineDraft?: (fieldId: string, draft: string) => void;
   onInlineDiscard?: (fieldId: string) => void;
   autoEditName?: boolean; selected?: boolean;
 }) {
   const id = useId();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   if (field.type === 'layout') return <LayoutField field={field} />;
   const canInlineEdit = !!onInlinePatch;
   const nameNode = field.attributes?.hideName ? '' : canInlineEdit
@@ -122,6 +123,7 @@ function CanvasField({ field, app, session, onInlinePatch, onInlineDraft, onInli
         : field.lookup ? <LookupPreview path={appPath(app.id) + '/records/lookup-preview'} token={session.token}
           fieldId={field.fieldId} value="" disabled actionLabel={t('fetchLookup')} />
         : field.related ? <output id={id}>—</output>
+        : field.type === 'calculation' ? <output id={id}>{field.formula ? formulaPlainText(field.formula, allFields, language) ?? '—' : '—'}</output>
         : <RuntimeField controlId={id} field={field} value="" session={session} app={app} disabled
           translate={t} onChange={noChange} onPending={noChange} />}
     </div>
@@ -397,6 +399,7 @@ export function FormCanvas({
 
   const lookupTargets = new Set(fields.flatMap(({ lookup }) => lookup?.copies.map(({ targetFieldId }) => targetFieldId) ?? []));
   const fieldContent = (field: Field) => <CanvasField
+    allFields={fields}
     field={{ ...field, editable: isRecordInput(field.type) && !field.formula && !lookupTargets.has(field.fieldId) }}
     app={app} session={session} onInlinePatch={preview ? undefined : onInlinePatch}
     onInlineDraft={preview ? undefined : onInlineDraft} onInlineDiscard={preview ? undefined : onInlineDiscard}

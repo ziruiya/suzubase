@@ -458,6 +458,36 @@ type Status =
   | { kind: 'invalid'; path: Path; reason: Reason }
   | { kind: 'valid'; kinds: ResultKind[] };
 
+/** CORE-B6 (F5): one-line human rendering of a stored formula for
+ * read-only surfaces (the designer canvas card, which otherwise shows a
+ * bare placeholder dash for calculation fields). Returns null when the
+ * stored sequence is not representable as one expression tree. */
+export function formulaPlainText(formula: Formula, fields: Reference[], language: 'ja' | 'zh'): string | null {
+  if (!expressionInput.safeParse(formula).success) return null;
+  const root = parseSequence(formula);
+  if (!root) return null;
+  const label = (fieldId: string) => fields.find((entry) => entry.fieldId === fieldId)?.name ?? fieldId;
+  const render = (node: Node): string => {
+    switch (node.type) {
+      case 'empty': return '';
+      case 'field': return label(node.fieldId);
+      case 'number': return node.value;
+      case 'text': return `"${node.value}"`;
+      case 'group': return `(${render(node.inner)})`;
+      case 'binary': {
+        const left = needsParens(node.left, node.operator, 'left') ? `(${render(node.left)})` : render(node.left);
+        const right = needsParens(node.right, node.operator, 'right') ? `(${render(node.right)})` : render(node.right);
+        return `${left} ${formulaOperatorPresentation[node.operator].symbol} ${right}`;
+      }
+      case 'function': {
+        const display = formulaFunctionPresentation[node.name];
+        return `${display[language]}(${node.args.map((arg) => render(arg)).join(', ')})`;
+      }
+    }
+  };
+  return render(root);
+}
+
 export function FormulaEditor({ name = 'formula', initial, fields, required }: {
   name?: string; initial: Formula | null; fields: Reference[]; required: boolean;
 }) {

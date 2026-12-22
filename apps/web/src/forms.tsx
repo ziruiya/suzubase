@@ -554,6 +554,28 @@ export function RecordEditor({
   const [selecting, setSelecting] = useState<Field>();
   const [categoryIds, setCategoryIds] = useState<string[]>(record?.categoryIds ?? []);
   const watchedValues = useWatch({ control: form.control });
+  // CORE-B6 (F5): live calculation preview. While the user types, the
+  // current values go to the same shadow engine the designer test-run
+  // uses (POST records/calculate-preview, zero writes) and formula
+  // fields update in place instead of staying blank until save. Guests
+  // keep the previous behavior (the endpoint is member-only).
+  const hasFormulaFields = fields.some((field) => field.formula);
+  const [calcPreview, setCalcPreview] = useState<Record<string, string>>({});
+  const previewSeq = useRef(0);
+  useEffect(() => {
+    if (guest || !hasFormulaFields) return;
+    const handle = setTimeout(() => {
+      const seq = ++previewSeq.current;
+      const values = Object.fromEntries(Object.entries(watchedValues ?? {})
+        .map(([key, value]) => [key, typeof value === 'string' ? value : '']));
+      void api<{ values: Record<string, string> }>(appPath(app.id) + '/records/calculate-preview', token, json('POST', { values }))
+        .then((result) => { if (previewSeq.current === seq) setCalcPreview(result.values); })
+        .catch(() => undefined);
+    }, 300);
+    return () => clearTimeout(handle);
+    // watchedValues is a fresh object per change; app/token/guest are stable per editor instance.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchedValues]);
   const uiByField = new Map((layout as FormVariantLayout).flatMap((row) => row.cells)
     .filter((cell) => cell.ui).map((cell) => [cell.fieldId, cell.ui!] as const));
   function editableValues(values: RecordData): RecordData {
@@ -806,7 +828,7 @@ export function RecordEditor({
         <button type="button" disabled={busy} onClick={() => setSelecting(field)}>{t('f1ChooseReference')}</button>}
       </> :
       <Controller name={field.fieldId} control={form.control} defaultValue="" render={({ field: input, fieldState }) => <>
-        <RuntimeField field={field} value={input.value ?? ''} session={session} app={app} disabled={busy} directory={directory}
+        <RuntimeField field={field} value={!field.editable && field.formula ? calcPreview[field.fieldId] ?? input.value ?? '' : input.value ?? ''} session={session} app={app} disabled={busy} directory={directory}
           translate={t} variantUi={uiByField.get(field.fieldId)}
           onChange={(value) => { input.onChange(value); if (!latest) setState('editing'); }}
           onPending={(names) => pending.current.set(field.fieldId, names)} />

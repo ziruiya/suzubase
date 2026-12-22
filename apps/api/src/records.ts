@@ -34,7 +34,8 @@ import { prepareTableRows, replaceTableRows, tableRowScope } from './table-rows'
 import { attachInitialWorkflow, initialWorkflow } from './workflow-data';
 import { publishedWorkflowStates } from './workflow-graph';
 import { uniqueKey } from './schema-preflight';
-import { formulaTableIds, calculateFields } from './formula';
+import { formulaTableIds, calculateFields, trialCalculateFields } from './formula';
+import { formulaTrialSafety } from './testrun';
 import { applyFieldDefaults, codePointLength, compareDecimals, normalizeDecimal, normalizeValue } from './field-values';
 import { identifier, parseInput } from './validation';
 import { SamplePolicy, clientIp, isFreeTextFieldType, isSampleGuest } from './sample';
@@ -94,11 +95,12 @@ const aggregateQuery = z.strictObject({
     .pipe(z.array(identifier).max(10).refine((values) => new Set(values).size === values.length)).optional(),
 });
 const recycleQuery = pageInput.omit({ view: true });
+const calculatePreviewInput = z.strictObject({ values: z.record(z.string(), z.string()) });
 const batchCreateInput = z.strictObject({ items: z.array(createInput).min(1).max(100) });
 const historyExportQuery = z.strictObject({ includeArchived: z.enum(['true', 'false']).optional() });
 const historyQuery = z.strictObject({ kind: z.string().min(1).max(64).optional(), fieldId: identifier.optional() });
 export const recordHttp = { createInput, updateInput, revisionInput, batchUpdateInput, batchCreateInput, restoreInput, calendarQuery, conditionSearchInput,
-  pageInput, searchInput, aggregateQuery, recycleQuery, historyExportQuery, historyQuery, lookupPreviewInput, lookupRefreshInput, lookupSearchInput, relatedQuery };
+  pageInput, searchInput, aggregateQuery, recycleQuery, historyExportQuery, historyQuery, lookupPreviewInput, lookupRefreshInput, lookupSearchInput, relatedQuery, calculatePreviewInput };
 
 const keyPattern = /^[!-~]{1,128}$/;
 const createKey = z.string().regex(keyPattern).optional();
@@ -1265,6 +1267,40 @@ export class RecordService {
     });
   }
 
+  /** CORE-B6 (F5): live calculation preview for the record form. Runs the
+   * batch-4 shadow engine (trialCalculateFields -- the same evaluation
+   * core as the formal write path) over the values typed so far and
+   * writes nothing. Only trial-safe formulas are evaluated
+   * (formulaTrialSafety: no reference reaches another record); unsafe
+   * ones are omitted from the result so the form keeps its placeholder
+   * for them instead of showing a value the save might not reproduce. */
+  async calculatePreview(context: TenantContext, appId: string, values: RecordData) {
+    return withTenantTransaction(context, async (tx) => {
+      const { app } = await this.appSchema.access(tx, context, appId, 'view');
+      const definitions = await this.appSchema.getFields(tx, context, appId, app.publishedSchemaVersion);
+      const safety = formulaTrialSafety(definitions);
+      const known = new Set(definitions.map((field) => field.fieldId));
+      const data: RecordData = {};
+      for (const [key, value] of Object.entries(values)) if (known.has(key)) data[key] = value;
+      const tables = new Map<string, TableRow[]>();
+      for (const field of definitions) {
+        if (field.type !== 'table' || !data[field.fieldId]) continue;
+        try {
+          const rows: unknown = JSON.parse(data[field.fieldId]);
+          if (Array.isArray(rows)) tables.set(field.fieldId, rows as TableRow[]);
+        } catch { /* an unparseable table value simply yields no column sums */ }
+      }
+      const { values: computed, errors } = trialCalculateFields(definitions, data, tables);
+      const result: Record<string, string> = {};
+      for (const field of definitions) {
+        if (!field.formula || safety.get(field.fieldId) !== true || errors.has(field.fieldId)) continue;
+        const value = computed.get(field.fieldId);
+        if (value != null) result[field.fieldId] = value;
+      }
+      return { values: result };
+    });
+  }
+
   async changeLifecycle(context: TenantContext, appId: string, id: string, revision: number, restore: boolean,
     guard?: (tx: TenantTransaction) => Promise<void>, egressAudit = false) {
     // B2-G X-S9 (difference 1): single-record delete / restore are
@@ -1609,6 +1645,17 @@ export class RecordsController {
   lookupPreview(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Body() body: unknown) {
     const input = parseInput(lookupPreviewInput.extend({ recordId: identifier.optional() }), body);
     return this.service.previewLookup(context, parseInput(identifier, appId), input.fieldId, input.key, input.recordId);
+  }
+
+  // CORE-B6 (F5): live calculation preview for the record form. Member
+  // surface on purpose (no GuestAccessible): the sample guest keeps the
+  // save-time calculation exactly as before.
+  @Post('calculate-preview')
+  @HttpCode(200)
+  async calculatePreview(@AuthenticatedTenant() context: TenantContext, @Param('appId') appId: string, @Body() body: unknown) {
+    await this.rejectExternal(context, parseInput(identifier, appId));
+    const { values } = parseInput(calculatePreviewInput, body);
+    return this.service.calculatePreview(context, parseInput(identifier, appId), values);
   }
 
   @Get(':recordId/lookups/:fieldId/refresh')
