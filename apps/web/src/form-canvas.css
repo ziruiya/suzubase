@@ -5,7 +5,20 @@
 .canvas-row.has-selected .canvas-row-header, .form-canvas.is-dragging .canvas-row-header { opacity: 1; }
 .canvas-inline-text { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: text; text-align: left; }
 .canvas-inline-text:hover { text-decoration: underline dotted; }
-.canvas-inline-input { font: inherit; width: 100%; min-width: 6rem; padding: .1rem .3rem; }
+/* CORE-B6 (F3): the inline rename input must be height-neutral against
+ * the span it replaces. The global input style (min-height 42px +
+ * margin-top) made the canvas card ~25px taller in edit mode, and the
+ * card shrank back the moment the editor lost focus -- which happens on
+ * the user's very next pointerdown anywhere else in the designer. That
+ * reflow moved the click target between pointerdown and pointerup, so
+ * the click was retargeted to the container and silently lost (the 5C
+ * "first click does nothing" reports: formula palette picks, canvas
+ * selections). Zeroing the height contributors keeps the card the same
+ * height in both modes, so committing a rename never moves anything.
+ * The selector needs the .canvas-card prefix: the global input rule
+ * carries :not() specificity (0,1,1), which beats a lone class (0,1,0)
+ * for min-height/margin/padding. */
+.canvas-card .canvas-inline-input { font: inherit; width: 100%; min-width: 6rem; padding: 0 .3rem; margin: 0; min-height: 0; line-height: inherit; }
 .canvas-inline-options { list-style: none; margin: .35rem 0 0; padding: .35rem .5rem; border-top: 1px dashed #ccd3df; display: flex; flex-wrap: wrap; gap: .35rem .9rem; }
 .canvas-width-badge { position: absolute; left: .4rem; bottom: .25rem; background: #eaf2ff; color: #194d99; padding: .15rem .4rem; border-radius: .25rem; font-size: .8rem; opacity: 0; pointer-events: none; transition: opacity 120ms ease; }
 .canvas-cell:hover .canvas-width-badge, .canvas-cell.is-selected .canvas-width-badge, .canvas-cell.is-resizing .canvas-width-badge { opacity: 1; }
