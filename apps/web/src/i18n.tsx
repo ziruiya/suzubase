@@ -870,6 +870,12 @@ const messages = {
   f1DeletedSpaces: ["削除済みスペース", "已删除的空间"],
   f1Restore: ["復元", "恢复"],
   f1DeletePermanently: ["完全に削除", "永久删除"],
+  // CORE-B6 (F7): delete-application entry in app settings.
+  f1DeleteAppSection: ['アプリの削除', '删除应用'],
+  f1DeleteAppHelp: ['このアプリを削除すると、項目・レコード・設定のすべてがアプリのごみ箱に移り、利用者からは見えなくなります。削除後14日間はアプリのごみ箱から復元できます。完全に削除する場合も、アプリのごみ箱で実行します。', '删除此应用后，全部字段、记录与设置都会移入应用回收站，成员将无法再看到。删除后 14 天内可在应用回收站中恢复；彻底删除也在应用回收站中执行。'],
+  f1DeleteApp: ['アプリを削除', '删除应用'],
+  f1DeleteAppConfirm: ['「{name}」を削除しますか？', '要删除「{name}」吗？'],
+  f1DeleteAppSubmit: ['削除する', '确认删除'],
   f1DeletedApps: ["削除済みアプリ", "已删除的应用"],
   f1RestoreExpired: ["復元期限が過ぎました。完全に削除できます。", "恢复期限已过，只能永久删除"],
   f1ConfirmPurging: ["完全削除を確定", "确认永久删除"],

@@ -308,6 +308,40 @@ function CustomizationSettings({ app, session }: { app: App; session: Session })
   </section>;
 }
 
+/** CORE-B6 (F7): the settings page is the natural home for deleting the
+ * application, but it offered no entry at all (5C: all five gate groups
+ * searched the settings tabs in vain). This section soft-deletes the app
+ * through the existing lifecycle endpoint: the app lands in the app
+ * recycle bin, from where it can be restored for 14 days or permanently
+ * purged (the existing purge-task channel). The server enforces the
+ * management scope; this section only renders inside Settings, which
+ * itself requires app.can.manage. */
+function DeleteAppSection({ app, token }: { app: App; token: string }) {
+  const { t } = useLanguage();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function remove() {
+    setBusy(true); setError('');
+    try {
+      await api(appPath(app.id), token, json('DELETE'));
+      window.location.assign('/');
+    } catch (entry) { setError(message(entry)); setBusy(false); }
+  }
+  return <section className="stack danger-zone" aria-label={t('f1DeleteAppSection')}>
+    <h3>{t('f1DeleteAppSection')}</h3>
+    <p className="muted">{t('f1DeleteAppHelp')}</p>
+    {error && <p role="alert" className="error">{error}</p>}
+    {confirming ? <div className="inline">
+      <span>{t('f1DeleteAppConfirm', { name: app.name })}</span>
+      <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>{t('f1DeleteAppSubmit')}</button>
+      <button type="button" disabled={busy} onClick={() => setConfirming(false)}>{t('f1Cancel')}</button>
+    </div> : <div className="inline">
+      <button type="button" className="danger" disabled={busy} onClick={() => setConfirming(true)}>{t('f1DeleteApp')}</button>
+    </div>}
+  </section>;
+}
+
 export function Settings({ app, session, narrow, onClose, reload, initialTab, onAddRecord }: {
   app: App; session: Session; narrow: boolean; onClose: () => void; reload: () => Promise<void>;
   initialTab?: (typeof tabs)[number];
@@ -502,6 +536,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab, on
       <button disabled={busy}>{t('f1DuplicateAppSubmit')}</button>
     </form>}
     {active === 'General' && <AppSpaceSettings appId={app.id} token={token} />}
+    {active === 'General' && <DeleteAppSection app={app} token={token} />}
     {active === 'Actions' && <ActionsSettings app={app} session={session} fields={definitions} />}
     {active === 'Integrations' && <IntegrationsPanel app={app} session={session} openTab={(tab) => setTab(tab as (typeof tabs)[number])} />}
     {active === 'Indexes' && <IndexSettings app={app} session={session} />}
