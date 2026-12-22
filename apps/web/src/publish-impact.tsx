@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { AclConfiguration } from '@suzubase/shared-types';
 import { api, json } from './api';
-import { useLanguage } from './i18n';
+import { useLanguage, type MessageKey } from './i18n';
 
 /** CORE-B1 (contract 4.5/4.7): server-computed audience of a publish --
  * whether the workspace-wide everyone grant will be effective, and
@@ -53,6 +53,42 @@ export type PublishImpactData = {
   audience?: AudienceSummary;
 };
 
+// CORE-B6 (F1): the impact API speaks in machine keys ('field-added',
+// 'existing-records', ...); the panel renders human labels for every key
+// the API can emit. An unmapped future key falls back to the raw key so
+// the panel degrades visibly instead of crashing -- the B6 browser suite
+// scans the rendered panel for every current key.
+const CHANGE_KIND_LABELS: Record<string, MessageKey> = {
+  'field-added': 'tcChangeFieldAdded',
+  'field-removed': 'tcChangeFieldRemoved',
+  'field-renamed': 'tcChangeFieldRenamed',
+  'field-updated': 'tcChangeFieldUpdated',
+  'option-added': 'tcChangeOptionAdded',
+  'option-removed': 'tcChangeOptionRemoved',
+  'option-renamed': 'tcChangeOptionRenamed',
+  'required-changed': 'tcChangeRequiredChanged',
+  'type-changed': 'tcChangeTypeChanged',
+  'formula-changed': 'tcChangeFormulaChanged',
+  'lookup-changed': 'tcChangeLookupChanged',
+  'related-changed': 'tcChangeRelatedChanged',
+  'table-changed': 'tcChangeTableChanged',
+  'attributes-changed': 'tcChangeAttributesChanged',
+  'unique-changed': 'tcChangeUniqueChanged',
+  'acl-changed': 'tcChangeAclChanged',
+  'share-colleagues': 'tcChangeShareColleagues',
+  'layout-changed': 'tcChangeLayoutChanged',
+  'views-changed': 'tcChangeViewsChanged',
+  'notifications-changed': 'tcChangeNotificationsChanged',
+  'actions-changed': 'tcChangeActionsChanged',
+  'categories-changed': 'tcChangeCategoriesChanged',
+  'charts-changed': 'tcChangeChartsChanged',
+};
+const UNCHANGED_LABELS: Record<string, MessageKey> = {
+  'existing-records': 'tcUnchangedExistingRecords',
+  'charts': 'tcUnchangedCharts',
+  'categories': 'tcUnchangedCategories',
+};
+
 // Batch 1 segment B (P2-01): a publish refused with 409
 // unacknowledgedUnknowns hands the exact list back; the panel names each
 // still-unconfirmed item (never only an error code) and marks its row.
@@ -76,7 +112,7 @@ export function PublishImpactPanel({ impact, shareColleagues, onShareChange, onC
       <h4>{t('tcImpactChanges')}</h4>
       {impact.changes.length === 0 ? <p>{t('tcImpactNone')}</p>
         : <ul className="plain">{impact.changes.map((change, index) => <li key={index}>
-          {change.kind}{change.name ? `：${change.name}` : ''}{change.previousName ? `（${change.previousName}）` : ''}{change.optionLabel ? `「${change.optionLabel}」` : ''}
+          {CHANGE_KIND_LABELS[change.kind] ? t(CHANGE_KIND_LABELS[change.kind]) : change.kind}{change.name ? `：${change.name}` : ''}{change.previousName ? `（${change.previousName}）` : ''}{change.optionLabel ? `「${change.optionLabel}」` : ''}
         </li>)}</ul>}
     </section>
     <section>
@@ -92,7 +128,7 @@ export function PublishImpactPanel({ impact, shareColleagues, onShareChange, onC
     </section>
     <section>
       <h4>{t('tcImpactUnchanged')}</h4>
-      <ul className="plain">{impact.unchanged.map((item) => <li key={item}>{item}</li>)}</ul>
+      <ul className="plain">{impact.unchanged.map((item) => <li key={item}>{UNCHANGED_LABELS[item] ? t(UNCHANGED_LABELS[item]) : item}</li>)}</ul>
     </section>
     <section className="impact-unknowns">
       <h4>{t('tcImpactUnknowns')}</h4>
