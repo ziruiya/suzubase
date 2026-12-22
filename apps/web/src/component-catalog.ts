@@ -317,7 +317,7 @@ export function parseOptionLines(text: string): { labels: string[]; duplicates: 
 }
 
 const quickAddTypeIds = [
-  'common-text', 'common-multiline', 'common-number', 'common-date',
+  'common-text', 'common-multiline', 'common-number', 'common-calculation', 'common-date',
   'input-time', 'input-datetime', 'common-select', 'selection-radio',
   'selection-checkbox', 'selection-multiselect', 'common-check', 'common-user',
   'input-phone', 'input-email', 'input-url', 'input-money', 'input-address',
