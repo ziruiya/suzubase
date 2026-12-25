@@ -195,7 +195,11 @@ test('B9-6 app list recordUpdatedAt: follows visible record writes, ignores dele
     method: 'POST', token, body: { data: { [title.fieldId]: 'first' } },
   });
   const afterCreate = (await listRow(app.id)).recordUpdatedAt;
-  assert.equal(afterCreate, record.updatedAt, 'the newest visible record update is reported');
+  // The record payload renders updatedAt in PostgreSQL text form while
+  // the app list renders ISO; compare the instants (the list value is
+  // truncated to milliseconds, the record value carries microseconds).
+  assert.ok(Math.abs(new Date(afterCreate).getTime() - new Date(record.updatedAt).getTime()) < 1000,
+    'the newest visible record update is reported');
 
   const updated = await expectRequest(200, '/apps/' + app.id + '/records/' + record.id, {
     method: 'PUT', token, body: { revision: record.revision, data: { [title.fieldId]: 'second' } },
