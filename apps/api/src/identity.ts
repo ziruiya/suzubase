@@ -231,6 +231,35 @@ export class SessionController {
         identity.userId, { ip: loginIp, method: 'password', reason: perimeter.reason })).catch(() => undefined);
       throw new UnauthorizedException('Invalid credentials');
     }
+    // CORE-B8 (B2A-P3-1): the X-S1 admission verdict that perimeter.check
+    // already computed is APPLIED here, before the membership / SAML /
+    // TOTP transaction below. Previously the refusal was deferred to the
+    // SecureAccess step after that transaction, so a caller who had not
+    // passed admission could still probe the second factor: a correct
+    // password for a TOTP-enrolled administrator answered
+    // { secondFactorRequired: true } and a presented factor was verified
+    // (401 only when wrong), leaking password and TOTP validity from
+    // outside the gate. The refusal here is the same indistinguishable
+    // 401, the same login-history failure and the same
+    // auth.secure_access_denied audit the late step produced; a
+    // break-glass account keeps its failed-use record (with the admission
+    // reason) so an unadmitted emergency-account attempt is still
+    // notified. The late admission re-check below stays as defense in
+    // depth (admission state could change mid-login); it can no longer
+    // be reached by an unadmitted caller who has not passed this point.
+    if (!perimeter.ok && perimeter.kind === 'secure_access') {
+      await this.recordLogin(request, loginId, false, identity).catch(() => undefined);
+      await withTenantTransaction(identity, async (tx) => {
+        const [member] = await tx.select({ breakGlass: tenantMembers.breakGlass }).from(tenantMembers)
+          .where(memberScope(identity));
+        if (member?.breakGlass) {
+          await recordBreakGlassUse(tx, identity, 'failed', { ip: loginIp, reason: 'secure_access_denied' });
+        }
+        await writeTenantAudit(tx, identity, 'auth.secure_access_denied', 'user',
+          identity.userId, { ip: loginIp, method: 'password', code: perimeter.admission.code, reason: perimeter.admission.reason });
+      }).catch(() => undefined);
+      throw new UnauthorizedException('Invalid credentials');
+    }
     const result = await withTenantTransaction(identity, async (tx) => {
       const [member] = await tx.select().from(tenantMembers).where(memberScope(identity)).for('update');
       if (!member || member.disabledAt || member.sessionVersion !== identity.sessionVersion) return 'invalid';
@@ -292,7 +321,10 @@ export class SessionController {
     // (trusted IP, or a valid device certificate OF THIS USER). Like the
     // IP restriction above, the refusal is indistinguishable from a
     // credential failure (no password oracle outside the gate) and is
-    // audited with the real reason.
+    // audited with the real reason. CORE-B8 (B2A-P3-1): the verdict is
+    // primarily applied BEFORE the TOTP transaction (see the perimeter
+    // step above); this late call remains as a re-check in case admission
+    // state changed while the login was in flight.
     const admission = await this.secureAccess.admit(identity.tenantId, request, identity.userId);
     if (!admission.allowed) {
       await this.recordLogin(request, loginId, false, identity).catch(() => undefined);
