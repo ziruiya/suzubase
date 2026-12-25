@@ -842,6 +842,11 @@ h2.sb-form-section {
   background: var(--sb-surface); border: 1px solid var(--sb-divider);
   border-radius: var(--sb-radius-sm); padding: 10px 12px;
 }
+/* CORE-B8 (W6 note 1): the notification a push tap landed on. */
+.sb-notice-focus {
+  border-color: var(--sb-accent, #2563eb);
+  box-shadow: 0 0 0 2px var(--sb-accent, #2563eb) inset;
+}
 .sb-notice-icon {
   flex: 0 0 auto; width: 32px; height: 32px;
   display: inline-flex; align-items: center; justify-content: center;
