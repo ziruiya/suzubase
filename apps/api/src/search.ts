@@ -15,7 +15,7 @@ import { publishedWorkflowStates } from './workflow-graph';
 export const searchInput = z.strictObject({
   field: identifier,
   query: z.string().trim().min(1).max(512).refine((value) => !/[\x00\p{Surrogate}]/u.test(value)),
-  mode: z.enum(['exact', 'prefix', 'tail']).default('exact'),
+  mode: z.enum(['exact', 'prefix', 'tail', 'partial']).default('exact'),
   view: identifier.optional(),
   category: identifier.optional(),
   workflowState: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).optional(),
@@ -49,7 +49,18 @@ export class SearchService {
     if (!field) throw new NotFoundException('无权限');
     const kinds = perFieldSearchKinds(field);
     const kind = input.mode === 'tail' ? 'phone-reverse' : kinds[0];
-    if (!kind || !kinds.includes(kind) || (input.mode === 'prefix' && kind !== 'customer-id')) {
+    // CORE-B8 (U-03 / D-07): 'partial' is a literal substring match over
+    // the same normalized projection values exact/prefix use. It is
+    // offered for the text-shaped kinds (name / kana / email /
+    // customer-id); phone keeps its exact + tail-suffix semantics, so
+    // the phone kinds refuse partial. strpos has no wildcard surface,
+    // and the match runs inside the caller's tenant/field scope (the
+    // field list here is already view-filtered by RecordQueryService),
+    // so partial matching cannot widen visibility. Unlike the range
+    // modes it cannot use the projection btree as a range; the search
+    // statement_timeout in search() bounds the scan.
+    if (!kind || !kinds.includes(kind) || (input.mode === 'prefix' && kind !== 'customer-id')
+      || (input.mode === 'partial' && (kind === 'phone' || kind === 'phone-reverse'))) {
       throw new BadRequestException('Search mode is unavailable for this field');
     }
     const value = normalizeSearch(kind, input.query);
@@ -59,11 +70,13 @@ export class SearchService {
     // LIKE is not leakproof in PostgreSQL, so RLS can prevent the planner from
     // turning it into an index range. The text_pattern_ops comparisons are
     // leakproof and use the same byte ordering as the projection index.
-    const upper = input.mode === 'exact' ? undefined : upperPrefixBound(value);
-    const filter = input.mode === 'exact' ? eq(recordSearchValues.value, value) : and(
-      sql`${recordSearchValues.value} OPERATOR(pg_catalog.~>=~) ${value}`,
-      upper === undefined ? undefined : sql`${recordSearchValues.value} OPERATOR(pg_catalog.~<~) ${upper}`,
-    );
+    const upper = input.mode === 'exact' || input.mode === 'partial' ? undefined : upperPrefixBound(value);
+    const filter = input.mode === 'exact' ? eq(recordSearchValues.value, value)
+      : input.mode === 'partial' ? sql`strpos(${recordSearchValues.value}, ${value}) > 0`
+      : and(
+        sql`${recordSearchValues.value} OPERATOR(pg_catalog.~>=~) ${value}`,
+        upper === undefined ? undefined : sql`${recordSearchValues.value} OPERATOR(pg_catalog.~<~) ${upper}`,
+      );
     return tx.select({ recordId: recordSearchValues.recordId }).from(recordSearchValues).where(and(
       eq(recordSearchValues.tenantId, context.tenantId), eq(recordSearchValues.appId, appId),
       eq(recordSearchValues.fieldId, input.field), eq(recordSearchValues.kind, kind), filter,

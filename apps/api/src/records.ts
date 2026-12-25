@@ -27,8 +27,8 @@ import { fieldChanges, serializeRecord, writeRecordEvent, type EventCausation } 
 import { writeStandaloneTenantAudit } from './tenant-audit';
 import { FileService, fileIds } from './files';
 import { assertCategoryAssignments, categoryIdsInput, recordCategoryIds, replaceRecordCategories } from './categories';
-import { SearchService, searchInput } from './search';
-import { conditions } from './view-input';
+import { SEARCH_WINDOW_MAX, SearchService, searchInput } from './search';
+import { adhocConditions } from './view-input';
 import { enqueueSearchEvent, projectSearchValues } from './search-projection';
 import { prepareTableRows, replaceTableRows, tableRowScope } from './table-rows';
 import { attachInitialWorkflow, initialWorkflow } from './workflow-data';
@@ -76,11 +76,19 @@ const pageInput = z.strictObject({
   // status-chip linkage); validated against the app's published states.
   workflowState: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).optional(),
   after: recordNoCursor.optional(),
+  // CORE-B8 (U-03 / D-07): numbered-page access (1-based) as an
+  // alternative to the keyset cursor. Mutually exclusive with `after`;
+  // the service enforces page * limit <= SEARCH_WINDOW_MAX so a page
+  // request can never become an unbounded offset scan.
+  page: z.string().regex(/^[1-9][0-9]{0,6}$/).transform(Number).optional(),
   limit: z.string().regex(/^[1-9][0-9]{0,2}$/).transform(Number).pipe(z.number().max(100)).optional(),
 });
 const relatedQuery = pageInput.pick({ after: true });
 const conditionSearchInput = z.strictObject({
-  groups: z.array(z.strictObject({ conditions })).min(1).max(5),
+  // CORE-B8 (U-03 / D-07): ad-hoc groups accept the extended condition
+  // set (adhocConditions adds contains / notContains partial matching);
+  // saved views keep the frozen `conditions` set.
+  groups: z.array(z.strictObject({ conditions: adhocConditions })).min(1).max(5),
   after: recordNoCursor.optional(),
   limit: z.number().int().min(1).max(100).optional(),
 });
@@ -94,7 +102,7 @@ const aggregateQuery = z.strictObject({
   fields: z.string().max(369).transform((value) => value.split(','))
     .pipe(z.array(identifier).max(10).refine((values) => new Set(values).size === values.length)).optional(),
 });
-const recycleQuery = pageInput.omit({ view: true });
+const recycleQuery = pageInput.omit({ view: true, page: true });
 const calculatePreviewInput = z.strictObject({ values: z.record(z.string(), z.string()) });
 const batchCreateInput = z.strictObject({ items: z.array(createInput).min(1).max(100) });
 const historyExportQuery = z.strictObject({ includeArchived: z.enum(['true', 'false']).optional() });
@@ -1095,7 +1103,7 @@ export class RecordService {
     });
   }
 
-  async list(context: TenantContext, appId: string, { after, limit = 50, view, category, workflowState }: z.infer<typeof pageInput>,
+  async list(context: TenantContext, appId: string, { after, limit = 50, view, category, workflowState, page }: z.infer<typeof pageInput>,
     preview?: z.infer<typeof viewInput>) {
     return withTenantTransaction(context, async (tx) => {
       const { where, order, sorts, data, fields, view: activeView } = await this.query.scope(tx, context, appId, view, 'view', preview);
@@ -1125,6 +1133,16 @@ export class RecordService {
         )`);
       }
       const scope = and(where, categoryCondition, workflowStateCondition);
+      // CORE-B8 (U-03 / D-07): numbered-page mode is an alternative
+      // window over the SAME scope and order as the keyset cursor mode;
+      // the two windows are mutually exclusive and the page window is
+      // capped exactly like the per-field search window.
+      if (page !== undefined && after !== undefined) {
+        throw new BadRequestException('Specify either page or after, not both');
+      }
+      if (page !== undefined && page * limit > SEARCH_WINDOW_MAX) {
+        throw new BadRequestException('List window exceeds the 10000 record cap');
+      }
       let afterCondition = after === undefined ? undefined : gt(records.recordNo, BigInt(after));
       if (after !== undefined && sorts.length) {
         const cursorValues = sql<unknown[]>`jsonb_build_array(${sql.join(sorts.map(({ value }) => sql`(${value})::text`), sql`, `)})`;
@@ -1140,13 +1158,21 @@ export class RecordService {
               and(sql`${value} = ${argument}`, afterCondition));
         }
       }
-      const rows = await tx.select({
+      const selectPage = () => tx.select({
         id: records.id, tenantId: records.tenantId, appId: records.appId, recordNo: records.recordNo,
         schemaVersion: records.schemaVersion, revision: records.revision, status: records.status,
         createdAt: records.createdAt, createdBy: records.createdBy, updatedAt: records.updatedAt,
         updatedBy: records.updatedBy, deletedAt: records.deletedAt, deletedBy: records.deletedBy, data,
-      }).from(records).where(and(scope, afterCondition)).orderBy(...order).limit(limit + 1);
-      const items = rows.slice(0, limit).map(serializeRecord);
+      }).from(records);
+      // CORE-B8 (U-03 / D-07): in page mode the count runs over the same
+      // scope (record-level ACL included), so totalCount/totalPages can
+      // never leak the size of a record set the caller cannot see.
+      const totalCount = page === undefined ? undefined
+        : Number((await tx.select({ count: sql<string>`count(*)::text` }).from(records).where(scope))[0].count);
+      const rows = page === undefined
+        ? await selectPage().where(and(scope, afterCondition)).orderBy(...order).limit(limit + 1)
+        : await selectPage().where(scope).orderBy(...order).offset((page - 1) * limit).limit(limit);
+      const items = (page === undefined ? rows.slice(0, limit) : rows).map(serializeRecord);
       if (items.length) {
         const categoryMap = await recordCategoryIds(tx, context, appId, items.map(({ id }) => id));
         for (const item of items) {
@@ -1168,6 +1194,15 @@ export class RecordService {
       }
       const totals = activeView?.list && after === undefined
         ? await listTotals(tx, scope, activeView.list.summaries) : undefined;
+      if (page !== undefined) {
+        return {
+          items,
+          ...(totals && { totals }),
+          page, pageSize: limit, totalCount: totalCount!,
+          totalPages: Math.ceil(totalCount! / limit),
+          nextCursor: null,
+        };
+      }
       return {
         items,
         ...(totals && { totals }),
