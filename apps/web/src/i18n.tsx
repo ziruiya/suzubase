@@ -1509,6 +1509,7 @@ const messages = {
   b9MoveDown: ['下へ移動', '下移'],
   b9DragHandle: ['ドラッグで並び替え', '拖拽排序'],
   b9FieldHelpText: ['ヘルプテキスト', '帮助文'],
+  b9MemberSpaces: ['所属スペース', '所属空间'],
   b9FieldHelpHint: ['項目名の下に小さく表示されます', '显示在字段名下方的小字'],
   spCoverPreset: ["カバーのテーマ", "封面主题"],
   spFileSelect: ["ファイルを選択", "选择文件"],

@@ -139,6 +139,43 @@ test('B9-4 field help text: stored on the field, read back, refused on layout fi
   assert.equal(tooLong.status, 400, 'help text is capped at 1000 characters');
 });
 
+test('B9-5 member spaces payload: membership is listed, members-only names never leak to non-members', async () => {
+  const admin = await provision({ isAdmin: true });
+  const adminToken = await login(admin);
+  const alice = await provision({ tenantId: admin.tenantId });
+  const bob = await provision({ tenantId: admin.tenantId });
+  const aliceToken = await login(alice);
+  const bobToken = await login(bob);
+
+  const open = await expectRequest(201, '/spaces', {
+    method: 'POST', token: adminToken, body: { name: 'B9 Open Space' },
+  });
+  const secret = await expectRequest(201, '/spaces', {
+    method: 'POST', token: adminToken, body: { name: 'B9 Secret Space', visibility: 'members-only' },
+  });
+  for (const space of [open, secret]) {
+    await expectRequest(201, '/spaces/' + space.id + '/members', {
+      method: 'POST', token: adminToken,
+      body: { subjectKind: 'user', subjectId: alice.userId, role: 'member' },
+    });
+  }
+
+  const bobIndex = await expectRequest(200, '/people/members', { token: bobToken });
+  const aliceForBob = bobIndex.members.find((member) => member.userId === alice.userId);
+  assert.ok(aliceForBob, 'alice must appear in the member index');
+  assert.deepEqual(aliceForBob.spaces.map((space) => space.name), ['B9 Open Space'],
+    'a non-member viewer sees only the spaces they may enter');
+
+  const aliceIndex = await expectRequest(200, '/people/members', { token: aliceToken });
+  const aliceForAlice = aliceIndex.members.find((member) => member.userId === alice.userId);
+  assert.deepEqual(aliceForAlice.spaces.map((space) => space.name), ['B9 Open Space', 'B9 Secret Space'],
+    'the member herself sees both of her spaces');
+
+  const bobPage = await expectRequest(200, '/people/users/' + alice.userId, { token: bobToken });
+  assert.deepEqual(bobPage.profile.spaces.map((space) => space.name), ['B9 Open Space'],
+    'the member page applies the same restriction');
+});
+
 test('B9-2 app icon: create and settings accept domain keys, reject free text', async () => {
   const admin = await provision({ isAdmin: true });
   const token = await login(admin);

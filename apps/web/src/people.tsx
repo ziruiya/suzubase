@@ -14,6 +14,7 @@ import { ProfileCustomFields } from './profile-fields';
 type Member = {
   userId: string; displayName: string | null; email: string;
   organizationName: string | null; following: boolean;
+  spaces: { id: string; name: string }[];
 };
 type Mention = { userId: string; displayName: string | null; email: string };
 type CommentView = {
@@ -138,6 +139,8 @@ export function PeoplePage({ session, initialTarget, back }: {
                 .filter(Boolean).length > 0 && <small className="sb-member-sub">
                 {[member.organizationName, member.displayName ? member.email : null]
                   .filter(Boolean).join(' · ')}</small>}
+              {member.spaces.length > 0 && <small className="sb-member-sub">
+                {t('b9MemberSpaces')}: {member.spaces.map((space) => space.name).join(' · ')}</small>}
             </button>
           </li>)}
         </ul>
@@ -184,6 +187,7 @@ function MemberPage({ session, page, members, reload, loadMore, openThread }: {
       <strong>{profile.displayName ?? profile.email}</strong>
       <small>{profile.email}</small>
       {profile.organizationName && <small>{t('xcOrganization')}: {profile.organizationName}</small>}
+      {profile.spaces.length > 0 && <small>{t('b9MemberSpaces')}: {profile.spaces.map((space) => space.name).join(' · ')}</small>}
     </div>
     <ProfileCustomFields session={session} userId={profile.userId} isSelf={page.isSelf} />
     <div className="panel stack">
