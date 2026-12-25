@@ -51,3 +51,39 @@ test('B9-1 space description: overlong value is rejected', async () => {
   });
   assert.equal(result.status, 400);
 });
+
+test('B9-2 app icon: create and settings accept domain keys, reject free text', async () => {
+  const admin = await provision({ isAdmin: true });
+  const token = await login(admin);
+  const app = await expectRequest(201, '/apps', {
+    method: 'POST', token,
+    body: { code: 'b9-icon-app', name: 'Icon App', icon: 'calendar', description: 'Wizard fields' },
+  });
+  assert.equal(app.icon, 'calendar');
+  assert.equal(app.description, 'Wizard fields');
+
+  const bad = await request('/apps', {
+    method: 'POST', token, body: { code: 'b9-icon-bad', name: 'Bad Icon', icon: 'rocket' },
+  });
+  assert.equal(bad.status, 400, 'out-of-domain icon must be refused at create');
+
+  const settings = await expectRequest(200, '/apps/' + app.id + '/settings', {
+    method: 'PATCH', token, body: { icon: 'chart' },
+  });
+  assert.equal(settings.icon, 'chart');
+
+  const badSettings = await request('/apps/' + app.id + '/settings', {
+    method: 'PATCH', token, body: { icon: 'not-an-icon' },
+  });
+  assert.equal(badSettings.status, 400, 'out-of-domain icon must be refused at settings');
+
+  const cleared = await expectRequest(200, '/apps/' + app.id + '/settings', {
+    method: 'PATCH', token, body: { icon: null },
+  });
+  assert.equal(cleared.icon, null);
+
+  const listed = await expectRequest(200, '/apps', { token });
+  const row = listed.find((entry) => entry.id === app.id);
+  assert.ok(row, 'created app must appear in the app list');
+  assert.equal(row.icon, null, 'app list payload carries the icon column');
+});

@@ -8,7 +8,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   and, appFavorites, appGroups, appPurgeTasks, apps, appCounters, appVersions, appFormVariants, automationRules, automationRuleVersions, desc, eq, records, fields, isNull, lte, memberGroups, organizations, or, recordReferences, recordUniqueValues, spaceAuditEvents, spaces, sql, tenantMembers, testrunSessions, users, workflowDefinitions, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
-import { AclConfiguration, AppAction, appActions, autoNumberHelp, bucketFieldTypeOk, calculationDisplayFormats, conditionFieldTypeOk, defaultNowSentinel, fieldContract, fieldTypes, groupableFieldType, measureFieldTypeOk, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, notificationPlaceholders, optionFieldTypes, recordActions, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, type FormVariantDefinition, type NotificationRule, SavedView, type AssigneeSource, type WorkflowAction, type WorkflowState, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
+import { AclConfiguration, AppAction, appActions, appIconKeys, autoNumberHelp, bucketFieldTypeOk, calculationDisplayFormats, conditionFieldTypeOk, defaultNowSentinel, fieldContract, fieldTypes, groupableFieldType, measureFieldTypeOk, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, notificationPlaceholders, optionFieldTypes, recordActions, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, type FormVariantDefinition, type NotificationRule, SavedView, type AssigneeSource, type WorkflowAction, type WorkflowState, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
 import {
   buildVersionRow, CARRIED_COMPONENTS, classifyVersionCompleteness, componentDigest, componentHash,
   componentHashesOf, insertVersionRow, isEmptyComponent, lockVersionRow, readDraftChain,
@@ -62,6 +62,10 @@ const createAppInput = appInput.extend({
   template: z.enum(['customers', 'crm', 'daily-report', 'expenses']).optional(),
   spaceId: identifier.optional(),
   acceptRestrictedSpacePlacement: z.boolean().optional(),
+  // CORE-B9 item 2: the creation wizard's step 2 (description + icon)
+  // writes through create directly. Icon is the shared-types domain.
+  description: z.string().max(4000).optional(),
+  icon: z.enum(appIconKeys).nullable().optional(),
 });
 const settingsInput = z.strictObject({
   name: metadata.name.optional(),
@@ -74,7 +78,10 @@ const settingsInput = z.strictObject({
   maintenanceMode: z.boolean().optional(),
   searchExcluded: z.boolean().optional(),
   fiscalYearStartMonth: z.int().min(1).max(12).optional(),
-  icon: z.string().max(64).nullable().optional(),
+  // CORE-B9 item 2: icon writes are restricted to the shared-types
+  // domain (or null). Legacy values stored by package imports remain
+  // readable; they render as the name initial until re-picked here.
+  icon: z.enum(appIconKeys).nullable().optional(),
   themeColor: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(),
   titleFieldId: identifier.nullable().optional(),
   duplicateHint: z.boolean().optional(),
@@ -830,7 +837,8 @@ export class AppSchemaService {
         }
       }
       return tx.select({
-        id: apps.id, code: apps.code, name: apps.name, description: apps.description, archivedAt: apps.archivedAt,
+        id: apps.id, code: apps.code, name: apps.name, description: apps.description, icon: apps.icon,
+        archivedAt: apps.archivedAt,
         deletedAt: apps.deletedAt, spaceId: apps.spaceId,
         groupId: apps.groupId, groupName: appGroups.name,
         isFavorite: sql<boolean>`${appFavorites.appId} IS NOT NULL`,

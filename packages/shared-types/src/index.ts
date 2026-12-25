@@ -57,3 +57,4 @@ export * from './acl';
 
 export * from './workflow';
 export * from './notifications';
+export * from './app-icons';

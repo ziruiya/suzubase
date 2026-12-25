@@ -32,6 +32,7 @@ export interface AppSummary {
   id: string;
   name: string;
   description: string;
+  icon: string | null;
   code: string;
   archivedAt: string | null;
 }
@@ -65,7 +66,6 @@ export interface ResolvedFormVariant {
 }
 
 export interface App extends AppSummary, ViewConfiguration {
-  icon?: string | null;
   schemaVersion: number;
   commentsEnabled: boolean;
   adminMemo?: string;

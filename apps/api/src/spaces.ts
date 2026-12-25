@@ -323,7 +323,7 @@ export class SpacesService {
       let spaceApps: { id: string; code: string; name: string }[] = [];
       let topics: (typeof spaceTopics.$inferSelect)[] = [];
       if (access.canEnter) {
-        spaceApps = await tx.select({ id: apps.id, code: apps.code, name: apps.name }).from(apps).where(and(
+        spaceApps = await tx.select({ id: apps.id, code: apps.code, name: apps.name, icon: apps.icon }).from(apps).where(and(
           this.authorization.appScope(context, undefined), eq(apps.spaceId, spaceId), isNull(apps.deletedAt),
         )).orderBy(apps.name, apps.id);
         topics = await tx.select().from(spaceTopics).where(and(

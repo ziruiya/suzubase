@@ -1,5 +1,6 @@
 import { directoryType, type DirectoryType, type SelectorOptions } from './selector-options';
-import { calculationDisplayFormats, isRecordInput, multiOptionFieldTypes, type FieldAttributes, type FieldType, type FormLayout, type ViewConfiguration } from '@suzubase/shared-types';
+import { calculationDisplayFormats, isAppIconKey, isRecordInput, multiOptionFieldTypes, type FieldAttributes, type FieldType, type FormLayout, type ViewConfiguration } from '@suzubase/shared-types';
+import { AppIconPicker } from './app-icon';
 import { useEffect, useState, type FormEvent } from 'react';
 import { FormDesigner, type DraftStateInfo } from './form-designer';
 import { localizedField, LanguageSwitcher, useLanguage } from './i18n';
@@ -367,6 +368,11 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab, on
   const [impact, setImpact] = useState<PublishImpactData>();
   const [unacknowledged, setUnacknowledged] = useState<ImpactUnknown[]>([]);
   const [shareColleagues, setShareColleagues] = useState(false);
+  // CORE-B9 item 2: app icon selection (domain keys or null). Seeded
+  // from the app row; a legacy out-of-domain value shows as "none" in
+  // the picker and is only replaced when the admin picks a new icon.
+  const [iconChoice, setIconChoice] = useState<string | null>(
+    isAppIconKey(app.icon) ? app.icon : null);
   const definitions = (draft?.version ? draft.fields : draft?.publishedFields ?? app.fields)
     .map((field) => localizedField(field, language));
   const layout = draft?.formLayout ?? app.formLayout;
@@ -491,7 +497,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab, on
       event.preventDefault(); const data = new FormData(event.currentTarget);
       void run(async () => {
         await api(path + '/settings', token, json('PATCH', {
-          name: data.get('name'), description: data.get('description'), localDrafts: data.has('drafts'), commentsEnabled: data.has('commentsEnabled'),
+          name: data.get('name'), description: data.get('description'), icon: iconChoice, localDrafts: data.has('drafts'), commentsEnabled: data.has('commentsEnabled'),
           inlineEditEnabled: data.has('inlineEdit'), thumbnailsEnabled: data.has('thumbnails'), adminMemo: data.get('adminMemo'),
           historyDisabled: data.has('historyDisabled'), maintenanceMode: data.has('maintenanceMode'),
           searchExcluded: data.has('searchExcluded'),
@@ -503,6 +509,7 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab, on
       <p>{t('f1AppCode')} <code>{app.code}</code></p>
       <label>{t('f1Name')} <input name="name" defaultValue={app.name} required /></label>
       <label>{t('f1Description')} <textarea name="description" defaultValue={app.description} /></label>
+      <div><span>{t('b9AppIcon')}</span><AppIconPicker value={iconChoice} onChange={setIconChoice} /></div>
       <label>{t('f1AdminMemo')} <textarea name="adminMemo" defaultValue={app.adminMemo ?? ''} maxLength={4000}
         placeholder={t('f1AdminMemoHelp')} /></label>
       <label className="option"><input type="checkbox" name="drafts" defaultChecked={app.localDrafts} /> {t('f1LocalDrafts')}</label>

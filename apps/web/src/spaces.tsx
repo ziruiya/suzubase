@@ -2,6 +2,7 @@ import { useLanguage, type Translate } from './i18n';
 import { useEffect, useState, type FormEvent } from 'react';
 import { formatMemberTimestamp, api, ApiError, appPath, download, json, message, response, type AppSummary, type Session } from './api';
 import { PostBody, type TopicEmbed } from './portal';
+import { AppGlyph, AppIconPicker } from './app-icon';
 import { ThreadSummaryBox } from './ai-tools';
 import { RichTextEditor, RichTextValue } from './rich-text';
 import { AppIcon, Avatar, Button, EmptyState, Field, FileUpload, IconButton, Modal, Textarea, TextInput } from './design-system/components';
@@ -68,7 +69,7 @@ interface SpacePost {
 interface SpaceDetail {
   space: SpaceRow;
   members: SpaceMemberRow[];
-  apps: { id: string; code: string; name: string }[];
+  apps: { id: string; code: string; name: string; icon: string | null }[];
   topics: SpaceTopic[];
   access: {
     canEnter: boolean;
@@ -545,6 +546,7 @@ function CreateAppWizard({ token, spaceId, spaceName, spaceVisibility, onCancel,
   const [step, setStep] = useState(1);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [icon, setIcon] = useState<string | null>(null);
   const [code, setCode] = useState(generateAppCode);
   const [codeEdited, setCodeEdited] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -570,6 +572,7 @@ function CreateAppWizard({ token, spaceId, spaceName, spaceVisibility, onCancel,
       try {
         const app = await api<AppSummary>('/apps', token, json('POST', {
           name: name.trim(), code: candidate,
+          ...(icon ? { icon } : {}),
           ...(placement === 'outside' ? {} : { spaceId }),
           ...(placement === 'restricted' ? { acceptRestrictedSpacePlacement: true } : {}),
         }));
@@ -632,6 +635,9 @@ function CreateAppWizard({ token, spaceId, spaceName, spaceVisibility, onCancel,
       <Field label={t('spWizDescLabel')}>
         <Textarea value={description} onChange={(event) => setDescription(event.target.value)}
           maxLength={4000} rows={3} />
+      </Field>
+      <Field label={t('b9AppIcon')}>
+        <AppIconPicker value={icon} onChange={setIcon} />
       </Field>
       <div>
         <button type="button" className="sb-textlink" aria-expanded={advancedOpen}
@@ -1049,7 +1055,7 @@ export function SpacePage({ session, spaceId, back, openApp, openAppDesigner }: 
           {canCreateApp && <Button variant="secondary" onClick={() => setWizardOpen(true)}>{t('spCreateApp')}</Button>}</div>
         {detail.apps.length ? <ul className="plain sb-space-apps">{detail.apps.map((app) => <li key={app.id}>
           <button type="button" className="sb-space-approw" onClick={() => openApp(app.id)}>
-            <AppIcon tone="neutral" size={30}>{app.name.slice(0, 1)}</AppIcon>
+            <AppGlyph icon={app.icon} name={app.name} size={30} />
             <span>{app.name}</span>
           </button></li>)}</ul>
           : <EmptyState kind="not-created" title={t('spNoAppsTitle')} description={t('spNoAppsHelp')}
