@@ -29,7 +29,7 @@ export function ConnectorsPanel({ session }: { session: Session }) {
   const { t } = useLanguage();
   const { token } = session;
   const [connections, setConnections] = useState<ConnectorConnectionView[]>([]);
-  const [usage, setUsage] = useState<{ month: string; steps: number; cap: number }>();
+  const [usage, setUsage] = useState<{ month: string; steps: number; cap: number; configured: boolean }>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [unavailable, setUnavailable] = useState(false);
@@ -51,7 +51,7 @@ export function ConnectorsPanel({ session }: { session: Session }) {
       const view = await api<{ connections: ConnectorConnectionView[] }>('/tenant/connector-connections', token);
       setConnections(view.connections);
       setUnavailable(false);
-      const usageView = await api<{ month: string; steps: number; cap: number }>(
+      const usageView = await api<{ month: string; steps: number; cap: number; configured: boolean }>(
         '/tenant/connector-connections/usage', token).catch(() => undefined);
       if (usageView) setUsage(usageView);
     } catch (cause) {
@@ -148,6 +148,7 @@ export function ConnectorsPanel({ session }: { session: Session }) {
   return <section className="stack">
     <h2>{t('j5TabConnectors')}</h2>
     <p className="muted">{t('j5ConnectorsIntro')}</p>
+    {usage && !usage.configured && <p className="error" role="alert">{t('j5NotConfigured')}</p>}
     {usage && <p className="muted">{t('j5Usage', { month: usage.month, steps: usage.steps, cap: usage.cap })}</p>}
     {notice && <p role="status">{notice}</p>}
     {error && <p className="error" role="alert">{error}</p>}
@@ -195,7 +196,8 @@ export function ConnectorsPanel({ session }: { session: Session }) {
         <td>{connection.subject ?? ''}</td>
         <td>{connection.credentialSet ? t('j5Yes') : t('j5No')}</td>
         <td>
-          <button type="button" onClick={() => void startAuthorize(connection)}>{t('j5Authorize')}</button>
+          <button type="button" disabled={usage !== undefined && !usage.configured}
+            onClick={() => void startAuthorize(connection)}>{t('j5Authorize')}</button>
           {connection.service === 'teams'
             ? <button type="button" onClick={() => void loadTargets(connection, 'teams')}>{t('j5LoadTeams')}</button>
             : <button type="button" onClick={() => void loadTargets(connection, 'calendars')}>{t('j5LoadCalendars')}</button>}
