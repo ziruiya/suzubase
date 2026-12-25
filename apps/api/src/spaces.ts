@@ -41,6 +41,15 @@ const patchSpaceInput = z.strictObject({
   onlyAdminsCreateApps: z.boolean().optional(),
   searchExcluded: z.boolean().optional(),
 }).refine((value) => Object.keys(value).length > 0);
+
+// CORE-B9 item 3: the ordered id list of the apps a space manager
+// arranges in space settings app management. Ids are written back as
+// apps.sort_order = position. A partial list is accepted (unlisted
+// apps keep their current sort_order); unknown or foreign ids fail.
+const appOrderInput = z.strictObject({
+  appIds: z.array(identifier).min(1).max(500)
+    .refine((ids) => new Set(ids).size === ids.length),
+});
 const memberInput = z.strictObject({
   subjectKind, subjectId: identifier,
   role: z.enum(['admin', 'member']).default('member'),
@@ -72,7 +81,7 @@ const moveInput = z.strictObject({
 const movePrecheckInput = z.strictObject({ targetSpaceId: identifier.nullable() });
 
 export const spacesHttp = {
-  createSpaceInput, patchSpaceInput, memberInput, coverInput, topicInput, postInput, postPatch, reactionInput,
+  createSpaceInput, patchSpaceInput, appOrderInput, memberInput, coverInput, topicInput, postInput, postPatch, reactionInput,
   notifyInput, moveInput, movePrecheckInput,
 };
 
@@ -323,9 +332,9 @@ export class SpacesService {
       let spaceApps: { id: string; code: string; name: string }[] = [];
       let topics: (typeof spaceTopics.$inferSelect)[] = [];
       if (access.canEnter) {
-        spaceApps = await tx.select({ id: apps.id, code: apps.code, name: apps.name, icon: apps.icon }).from(apps).where(and(
+        spaceApps = await tx.select({ id: apps.id, code: apps.code, name: apps.name, icon: apps.icon, sortOrder: apps.sortOrder }).from(apps).where(and(
           this.authorization.appScope(context, undefined), eq(apps.spaceId, spaceId), isNull(apps.deletedAt),
-        )).orderBy(apps.name, apps.id);
+        )).orderBy(apps.sortOrder, apps.name, apps.id);
         topics = await tx.select().from(spaceTopics).where(and(
           eq(spaceTopics.tenantId, context.tenantId), eq(spaceTopics.spaceId, spaceId),
           isNull(spaceTopics.archivedAt),
@@ -377,6 +386,31 @@ export class SpacesService {
         }
       }
       return row;
+    });
+  }
+
+  /** CORE-B9 item 3: persist the space manager's app order. Every id
+   * must name a live app of this space in this tenant; the position in
+   * the list becomes apps.sort_order. Apps of the space that are not
+   * listed keep their current sort_order. */
+  async reorderSpaceApps(context: TenantContext, spaceId: string, input: z.infer<typeof appOrderInput>) {
+    return withTenantTransaction(context, async (tx) => {
+      const access = await this.authorization.spaceAccess(tx, context, spaceId);
+      if (!access.canManageMetadata || access.space.status !== 'active') throw new NotFoundException('无权限');
+      const members = await tx.select({ id: apps.id }).from(apps).where(and(
+        eq(apps.tenantId, context.tenantId), eq(apps.spaceId, spaceId), isNull(apps.deletedAt),
+      ));
+      const memberIds = new Set(members.map((member) => member.id));
+      if (input.appIds.some((id) => !memberIds.has(id))) {
+        throw new BadRequestException('Every ordered app must belong to this space');
+      }
+      for (const [index, appId] of input.appIds.entries()) {
+        await tx.update(apps).set({ sortOrder: index }).where(and(
+          eq(apps.tenantId, context.tenantId), eq(apps.id, appId), eq(apps.spaceId, spaceId),
+        ));
+      }
+      await this.audit(tx, context, 'space.apps.reorder', { spaceId }, { count: input.appIds.length });
+      return { spaceId, ordered: input.appIds.length };
     });
   }
 
@@ -1079,6 +1113,11 @@ export class SpacesController {
   @Patch('spaces/:id')
   patch(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
     return this.spacesService.patchSpace(context, parseInput(identifier, id), parseInput(patchSpaceInput, body));
+  }
+
+  @Patch('spaces/:id/apps/order')
+  reorderApps(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Body() body: unknown) {
+    return this.spacesService.reorderSpaceApps(context, parseInput(identifier, id), parseInput(appOrderInput, body));
   }
 
   @Post('spaces/:id/cover')

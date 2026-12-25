@@ -753,6 +753,24 @@
 .sb-iconpick:hover { background: var(--sb-surface-muted); }
 .sb-iconpick[data-selected] { border-color: var(--sb-accent, #0b6e63); box-shadow: 0 0 0 1px var(--sb-accent, #0b6e63); }
 .sb-iconpick-none { font-size: 12px; color: var(--sb-text-secondary); }
+.sb-orderlist { gap: 6px; }
+.sb-orderrow {
+  display: flex; align-items: center; gap: 10px; position: relative;
+  background: var(--sb-surface); border: 1px solid var(--sb-divider);
+  border-radius: var(--sb-radius-sm); padding: 8px 10px;
+}
+.sb-orderrow[data-over] { border-color: var(--sb-accent, #0b6e63); }
+.sb-orderhandle {
+  border: 0; background: transparent; cursor: grab; color: var(--sb-text-secondary);
+  font-size: 15px; line-height: 1; padding: 4px 2px; touch-action: none;
+}
+.sb-ordername { flex: 1; min-width: 0; }
+.sb-orderbtns { display: inline-flex; gap: 4px; }
+.sb-orderbtns button {
+  border: 1px solid var(--sb-divider); background: var(--sb-surface); border-radius: 6px;
+  width: 28px; height: 28px; cursor: pointer; color: var(--sb-text-primary);
+}
+.sb-orderbtns button:disabled { opacity: 0.35; cursor: default; }
 .sb-auxline {
   display: flex; gap: 10px; padding: 9px 2px;
   border-bottom: 1px solid var(--sb-divider); font-size: 13.5px;

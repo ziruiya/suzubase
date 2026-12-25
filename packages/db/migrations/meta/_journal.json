@@ -939,6 +939,13 @@
       "when": 1797175057087,
       "tag": "0137_core_b9_space_description",
       "breakpoints": true
+    },
+    {
+      "idx": 134,
+      "version": "7",
+      "when": 1797175057088,
+      "tag": "0138_core_b9_app_sort_order",
+      "breakpoints": true
     }
   ]
 }

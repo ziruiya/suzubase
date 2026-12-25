@@ -52,6 +52,93 @@ test('B9-1 space description: overlong value is rejected', async () => {
   assert.equal(result.status, 400);
 });
 
+test('B9-3 space app order: reorder persists to the space detail and the space app list', async () => {
+  const admin = await provision({ isAdmin: true });
+  const token = await login(admin);
+  const space = await expectRequest(201, '/spaces', {
+    method: 'POST', token, body: { name: 'B9 Order Space' },
+  });
+  const mk = async (code, name) => expectRequest(201, '/apps', {
+    method: 'POST', token, body: { code, name, spaceId: space.id },
+  });
+  const alpha = await mk('b9-ord-alpha', 'Alpha');
+  const beta = await mk('b9-ord-beta', 'Beta');
+  const gamma = await mk('b9-ord-gamma', 'Gamma');
+
+  const before = await expectRequest(200, '/spaces/' + space.id, { token });
+  assert.deepEqual(before.apps.map((app) => app.name), ['Alpha', 'Beta', 'Gamma'],
+    'unordered apps keep the name order');
+  assert.equal(before.apps[0].sortOrder, null);
+
+  const reordered = await expectRequest(200, '/spaces/' + space.id + '/apps/order', {
+    method: 'PATCH', token, body: { appIds: [gamma.id, alpha.id, beta.id] },
+  });
+  assert.equal(reordered.ordered, 3);
+
+  const after = await expectRequest(200, '/spaces/' + space.id, { token });
+  assert.deepEqual(after.apps.map((app) => app.name), ['Gamma', 'Alpha', 'Beta']);
+  assert.deepEqual(after.apps.map((app) => app.sortOrder), [0, 1, 2]);
+
+  // A fresh session reads the same persisted order back (the value
+  // lives in apps.sort_order, not in any client state).
+  const freshToken = await login(admin);
+  const reread = await expectRequest(200, '/spaces/' + space.id, { token: freshToken });
+  assert.deepEqual(reread.apps.map((app) => app.name), ['Gamma', 'Alpha', 'Beta']);
+});
+
+test('B9-3 space app order: foreign ids and non-managers are refused', async () => {
+  const admin = await provision({ isAdmin: true });
+  const token = await login(admin);
+  const space = await expectRequest(201, '/spaces', {
+    method: 'POST', token, body: { name: 'B9 Order Guard Space' },
+  });
+  const inside = await expectRequest(201, '/apps', {
+    method: 'POST', token, body: { code: 'b9-ord-in', name: 'Inside', spaceId: space.id },
+  });
+  const outside = await expectRequest(201, '/apps', {
+    method: 'POST', token, body: { code: 'b9-ord-out', name: 'Outside' },
+  });
+  const foreign = await request('/spaces/' + space.id + '/apps/order', {
+    method: 'PATCH', token, body: { appIds: [inside.id, outside.id] },
+  });
+  assert.equal(foreign.status, 400, 'an app from outside the space must be refused');
+
+  const member = await provision({ tenantId: admin.tenantId });
+  const memberToken = await login(member);
+  await expectRequest(201, '/spaces/' + space.id + '/members', {
+    method: 'POST', token, body: { subjectKind: 'user', subjectId: member.userId, role: 'member' },
+  });
+  const denied = await request('/spaces/' + space.id + '/apps/order', {
+    method: 'PATCH', token: memberToken, body: { appIds: [inside.id] },
+  });
+  assert.equal(denied.status, 404, 'a plain member cannot reorder (metadata managers only)');
+});
+
+test('B9-4 field help text: stored on the field, read back, refused on layout fields', async () => {
+  const admin = await provision({ isAdmin: true });
+  const token = await login(admin);
+  const app = await createApp(token, 'b9-help');
+  const field = await expectRequest(201, '/apps/' + app.id + '/fields', {
+    method: 'POST', token,
+    body: { code: 'subject', name: 'Subject', type: 'text', attributes: { helpText: 'Use the customer code, not the name.' } },
+  });
+  assert.equal(field.attributes.helpText, 'Use the customer code, not the name.');
+
+  await publish(token, app.id);
+
+  const layout = await request('/apps/' + app.id + '/fields', {
+    method: 'POST', token,
+    body: { code: 'sep', name: 'Separator', type: 'layout', layoutElement: { kind: 'separator', text: 'sep' }, attributes: { helpText: 'nope' } },
+  });
+  assert.equal(layout.status, 400, 'layout fields cannot carry help text');
+
+  const tooLong = await request('/apps/' + app.id + '/fields', {
+    method: 'POST', token,
+    body: { code: 'other', name: 'Other', type: 'text', attributes: { helpText: 'x'.repeat(1001) } },
+  });
+  assert.equal(tooLong.status, 400, 'help text is capped at 1000 characters');
+});
+
 test('B9-2 app icon: create and settings accept domain keys, reject free text', async () => {
   const admin = await provision({ isAdmin: true });
   const token = await login(admin);

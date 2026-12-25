@@ -346,6 +346,10 @@ export const apps = pgTable('apps', {
   fiscalYearStartMonth: integer('fiscal_year_start_month').notNull().default(1),
   workflowEnabled: boolean('workflow_enabled').notNull().default(false),
   spaceId: uuid('space_id'),
+  // CORE-B9 item 3 (migration 0138): manual order of this app inside
+  // its space, set from space settings app management. NULL = never
+  // ordered; space app lists sort NULLS LAST, then name, then id.
+  sortOrder: integer('sort_order'),
   adminMemo: text('admin_memo').notNull().default(''),
   archivedAt: time('archived_at'),
   deletedAt: time('deleted_at'),

@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, appFavorites, appGroups, appPurgeTasks, apps, appCounters, appVersions, appFormVariants, automationRules, automationRuleVersions, desc, eq, records, fields, isNull, lte, memberGroups, organizations, or, recordReferences, recordUniqueValues, spaceAuditEvents, spaces, sql, tenantMembers, testrunSessions, users, workflowDefinitions, TenantContext, TenantTransaction, withTenantTransaction,
+  and, appFavorites, appGroups, appPurgeTasks, apps, appCounters, appVersions, appFormVariants, asc, automationRules, automationRuleVersions, desc, eq, records, fields, isNull, lte, memberGroups, organizations, or, recordReferences, recordUniqueValues, spaceAuditEvents, spaces, sql, tenantMembers, testrunSessions, users, workflowDefinitions, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
 import { AclConfiguration, AppAction, appActions, appIconKeys, autoNumberHelp, bucketFieldTypeOk, calculationDisplayFormats, conditionFieldTypeOk, defaultNowSentinel, fieldContract, fieldTypes, groupableFieldType, measureFieldTypeOk, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, notificationPlaceholders, optionFieldTypes, recordActions, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, type FormVariantDefinition, type NotificationRule, SavedView, type AssigneeSource, type WorkflowAction, type WorkflowState, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
 import {
@@ -126,6 +126,8 @@ const moneyAttributes = {
 };
 const fieldAttributes = z.strictObject({
   labels: labelsInput.optional(),
+  // CORE-B9 item 4: field help text (one small line under the label).
+  helpText: z.string().max(1000).optional(),
   ...moneyAttributes,
   selectorCandidates: z.array(identifier.transform((id) => id.toLowerCase())).min(1).optional(),
   hideName: z.boolean().optional(),
@@ -174,6 +176,9 @@ export function validFieldAttributes(
 ): boolean {
   if (!attributes) return true;
   const has = (key: keyof FieldAttributes) => attributes[key] !== undefined;
+  // CORE-B9 item 4: help text belongs to input/display fields; layout
+  // elements have no label-under help line to render it in.
+  if (has('helpText') && type === 'layout') return false;
   if (has('selectorCandidates')) {
     const candidates = attributes.selectorCandidates;
     if (!isSelectorType(type) || !Array.isArray(candidates) || !candidates.length ||
@@ -838,6 +843,7 @@ export class AppSchemaService {
       }
       return tx.select({
         id: apps.id, code: apps.code, name: apps.name, description: apps.description, icon: apps.icon,
+        sortOrder: apps.sortOrder,
         archivedAt: apps.archivedAt,
         deletedAt: apps.deletedAt, spaceId: apps.spaceId,
         groupId: apps.groupId, groupName: appGroups.name,
@@ -856,7 +862,11 @@ export class AppSchemaService {
         filters.spaceId ? eq(apps.spaceId, filters.spaceId) : undefined,
         bin ? binScope : this.authorization.appScope(context, undefined),
         bin ? sql`${apps.deletedAt} IS NOT NULL` : isNull(apps.deletedAt),
-      )).orderBy(apps.name, apps.id);
+        // CORE-B9 item 3: inside one space the manager's persisted order
+        // leads (NULLS LAST under ASC), then the name order used elsewhere.
+      )).orderBy(...(filters.spaceId && !bin
+        ? [asc(apps.sortOrder), asc(apps.name), asc(apps.id)]
+        : [asc(apps.name), asc(apps.id)]));
     });
   }
 
