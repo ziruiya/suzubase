@@ -8,7 +8,7 @@
 // Item 6: app list recordUpdatedAt (B6 section 6-3).
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { createApp, expectRequest, login, provision, request } = require('./support.cjs');
+const { addField, createApp, expectRequest, login, provision, publish, request } = require('./support.cjs');
 
 test('B9-1 space description: create, patch, list and detail read back the same value', async () => {
   const admin = await provision({ isAdmin: true });
@@ -174,6 +174,40 @@ test('B9-5 member spaces payload: membership is listed, members-only names never
   const bobPage = await expectRequest(200, '/people/users/' + alice.userId, { token: bobToken });
   assert.deepEqual(bobPage.profile.spaces.map((space) => space.name), ['B9 Open Space'],
     'the member page applies the same restriction');
+});
+
+test('B9-6 app list recordUpdatedAt: follows visible record writes, ignores deleted records', async () => {
+  const admin = await provision({ isAdmin: true });
+  const token = await login(admin);
+  const app = await createApp(token, 'b9-updated');
+  const empty = await createApp(token, 'b9-never-written');
+  const title = await addField(token, app.id, 'title', 'text');
+  await publish(token, app.id);
+
+  const listRow = async (id) => {
+    const listed = await expectRequest(200, '/apps', { token });
+    return listed.find((entry) => entry.id === id);
+  };
+  assert.equal((await listRow(app.id)).recordUpdatedAt, null, 'no records yet: null, not the app creation time');
+  assert.equal((await listRow(empty.id)).recordUpdatedAt, null);
+
+  const record = await expectRequest(201, '/apps/' + app.id + '/records', {
+    method: 'POST', token, body: { data: { [title.fieldId]: 'first' } },
+  });
+  const afterCreate = (await listRow(app.id)).recordUpdatedAt;
+  assert.equal(afterCreate, record.updatedAt, 'the newest visible record update is reported');
+
+  const updated = await expectRequest(200, '/apps/' + app.id + '/records/' + record.id, {
+    method: 'PUT', token, body: { revision: record.revision, data: { [title.fieldId]: 'second' } },
+  });
+  const afterPatch = (await listRow(app.id)).recordUpdatedAt;
+  assert.ok(afterPatch >= afterCreate, 'a record edit advances the timestamp');
+
+  await expectRequest(200, '/apps/' + app.id + '/records/' + record.id, {
+    method: 'DELETE', token, body: { revision: updated.revision },
+  });
+  assert.equal((await listRow(app.id)).recordUpdatedAt, null,
+    'soft-deleted records no longer count');
 });
 
 test('B9-2 app icon: create and settings accept domain keys, reject free text', async () => {

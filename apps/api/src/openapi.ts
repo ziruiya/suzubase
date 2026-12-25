@@ -119,7 +119,7 @@ const grant = z.object({ allowed: flag, matched: z.array(text), allowedRecords: 
 const preview = z.object({
   app: z.record(text, grant), record: z.record(text, grant), fields: z.record(text, z.record(text, grant)), matchedRecords: recordNo.optional(),
 });
-const appSummary = z.object({ id, name: text, code: text, description: text, archivedAt: dateOrNull, deletedAt: dateOrNull });
+const appSummary = z.object({ id, name: text, code: text, description: text, icon: text.nullable(), sortOrder: z.int().nullable(), recordUpdatedAt: dateOrNull, archivedAt: dateOrNull, deletedAt: dateOrNull });
 const draftStatus = z.enum(['editing', 'validation-failed', 'publishable']).nullable();
 const app = appSummary.extend({
   tenantId: id, icon: text.nullable(), themeColor: text.nullable(), titleFieldId: nullableId, duplicateHint: flag,

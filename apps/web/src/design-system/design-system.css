@@ -731,6 +731,7 @@
 .sb-approw-space { font-size: 13px; color: var(--sb-text-secondary); }
 .sb-approw-meta { margin-left: auto; text-align: right; flex: none; }
 .sb-approw-count { font-size: 14.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.sb-approw-updated { display: block; font-size: 12px; color: var(--sb-text-secondary); }
 .sb-approw-fav { position: static; align-self: center; flex: none; margin-right: 10px; }
 .sb-spacecards { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sb-space-4); }
 .sb-spacecard {

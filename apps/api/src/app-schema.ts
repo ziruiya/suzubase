@@ -841,7 +841,7 @@ export class AppSchemaService {
           ))!;
         }
       }
-      return tx.select({
+      const rows = await tx.select({
         id: apps.id, code: apps.code, name: apps.name, description: apps.description, icon: apps.icon,
         sortOrder: apps.sortOrder,
         archivedAt: apps.archivedAt,
@@ -867,6 +867,29 @@ export class AppSchemaService {
       )).orderBy(...(filters.spaceId && !bin
         ? [asc(apps.sortOrder), asc(apps.name), asc(apps.id)]
         : [asc(apps.name), asc(apps.id)]));
+      // CORE-B9 item 6 (audit U-06 / B6 section 6-3): each live app's
+      // newest record update VISIBLE TO THIS CALLER (record-level view
+      // scope, not the manage-scope statistics figure). Apps the
+      // caller cannot open for viewing (maintenance mode for
+      // non-managers, ACL misses) report null, never another scope's
+      // timestamp. The bin list skips the enrichment entirely.
+      if (bin) return rows.map((row) => ({ ...row, recordUpdatedAt: null }));
+      const enriched = [];
+      for (const row of rows) {
+        let recordUpdatedAt: string | null = null;
+        try {
+          const { access } = await this.access(tx, context, row.id, 'view');
+          const [latest] = await tx.select({
+            updatedAt: sql<string | null>`max(${records.updatedAt})`,
+          }).from(records).where(and(
+            eq(records.tenantId, context.tenantId), eq(records.appId, row.id),
+            isNull(records.deletedAt), this.authorization.recordScope(access, 'view'),
+          ));
+          recordUpdatedAt = latest?.updatedAt ? new Date(latest.updatedAt).toISOString() : null;
+        } catch { recordUpdatedAt = null; }
+        enriched.push({ ...row, recordUpdatedAt });
+      }
+      return enriched;
     });
   }
 

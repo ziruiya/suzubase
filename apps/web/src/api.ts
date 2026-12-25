@@ -33,6 +33,10 @@ export interface AppSummary {
   name: string;
   description: string;
   icon: string | null;
+  /** CORE-B9 item 6: newest record update visible to the caller;
+   * present on app-list payloads only, null when no visible record
+   * has ever been written (or the app cannot be opened for viewing). */
+  recordUpdatedAt?: string | null;
   code: string;
   archivedAt: string | null;
 }

@@ -462,7 +462,7 @@ function AppGridView({ session, widget, data, navigate, favorites }: {
       <div className="app-grid-item" key={app.id}>
         <button type="button" className="app-card" onClick={() => navigate(app.id)}>
           <span className="app-icon" aria-hidden="true">{appIconGlyph(app.icon) ?? app.name.slice(0, 1)}</span>
-          <span><strong>{app.name}</strong><small>{app.description || app.code}</small>{app.archivedAt && <small>{t('f1Archived')}</small>}</span>
+          <span><strong>{app.name}</strong><small>{app.description || app.code}</small>{app.recordUpdatedAt && <small>{t('b9RecordUpdated', { at: formatMemberTimestamp(app.recordUpdatedAt, profile) })}</small>}{app.archivedAt && <small>{t('f1Archived')}</small>}</span>
         </button>
         {canFavorite && <button type="button" className="app-favorite"
           aria-label={t('f1cFavoriteApp', { name: app.name })} aria-pressed={app.isFavorite} disabled={favorites.pending[app.id]}
@@ -795,6 +795,7 @@ function PortalAppsSection({ session, widget, data, navigate, favorites, spaceNa
                 {app.archivedAt && <span className="sb-approw-space">{t('f1Archived')}</span>}
               </span>
               <span className="sb-approw-meta">
+                {app.recordUpdatedAt && <span className="sb-approw-updated">{t('b9RecordUpdated', { at: formatMemberTimestamp(app.recordUpdatedAt, profile) })}</span>}
                 {count !== undefined && <span className="sb-approw-count">{t('phRecordCount', { count })}</span>}
               </span>
             </button>
