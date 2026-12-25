@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
 import { NotFoundException } from '@nestjs/common';
-import { and, eq, isNull, mailSendFailures, notifications, outbox, recordEvents, records, sql, tenantMailConfigs, tenantMembers, tenants, users,
+import { and, eq, isNull, mailSendFailures, notifications, or, outbox, recordEvents, records, sql, tenantMailConfigs, tenantMembers, tenants, users,
   withTenantTransaction, type TenantContext } from '@suzubase/db';
 import { decryptWebhookSecret } from './automation-webhook';
 import { AppSchemaService } from './app-schema';
@@ -250,45 +250,62 @@ export async function deliverNotificationEmail(context: TenantContext, send: Non
       .innerJoin(tenantMembers, and(eq(tenantMembers.tenantId, notifications.tenantId),
         eq(tenantMembers.userId, notifications.userId)))
       .innerJoin(tenants, eq(tenants.id, notifications.tenantId))
-      .where(and(eq(notifications.tenantId, context.tenantId), eq(notifications.sourceType, 'RECORD'), eq(notifications.emailState, 'pending'),
+      .where(and(eq(notifications.tenantId, context.tenantId),
+        // RECORD mail, plus the single SYSTEM class that carries mail:
+        // the J5-2 Q9 connector authorization-expiry notice. Every
+        // other SYSTEM row stays center-only, as before.
+        or(eq(notifications.sourceType, 'RECORD'),
+          and(eq(notifications.sourceType, 'SYSTEM'),
+            eq(notifications.ruleKey, 'CONNECTOR_AUTHORIZATION_EXPIRED'))),
+        eq(notifications.emailState, 'pending'),
         sql`${notifications.emailNextAt} <= clock_timestamp()`))
       .orderBy(notifications.emailNextAt, notifications.id).limit(1).for('update', { of: notifications, skipLocked: true });
     if (!row) return false;
     const scope = and(eq(notifications.tenantId, context.tenantId), eq(notifications.id, row.id));
     const skip = () => tx.update(notifications).set({ emailState: 'skipped' }).where(scope);
-    if (row.sourceType === 'SYSTEM' || !row.appId) {
+    // J5-2 Q9: the connector authorization-expiry notice is the one
+    // SYSTEM class that reaches this worker (see the selection above).
+    // It carries no app or record content, so the send-time
+    // authorization re-check below does not apply to it; its gates are
+    // the tenant-wide kill switch and the member's own mail switch
+    // (the direct-only scope preference governs record mail and does
+    // not suppress administrator operational alerts).
+    const isConnectorExpiry = row.sourceType === 'SYSTEM';
+    if (!isConnectorExpiry && !row.appId) {
       await skip();
       return true;
     }
     // R6 L4: tenant-wide kill switch and personal preferences gate the send.
     if (row.tenantEmailDisabled || !row.emailEnabled ||
-      (row.emailScope === 'direct' && !(row.purpose && DIRECT_PURPOSES.has(row.purpose)))) {
+      (!isConnectorExpiry && row.emailScope === 'direct' && !(row.purpose && DIRECT_PURPOSES.has(row.purpose)))) {
       await skip();
       return true;
     }
-    const recipient = { tenantId: context.tenantId, userId: row.userId };
-    const grant = await schema.access(tx, recipient, row.appId, 'view').catch((error: unknown) => {
-      if (error instanceof NotFoundException) return undefined;
-      throw error;
-    });
-    if (!grant) {
-      await skip();
-      return true;
-    }
-    // Send-time authorization re-check (GPT R6 6A P0-01): the stored body
-    // embeds the values of its template fields as rendered; if the record
-    // is no longer visible to the recipient, or any template field has
-    // been revoked since, the email must not carry the content out.
-    // App-level rows (import completion) have no record or field content:
-    // the app view grant above is their gate (GPT R6 6A import ruling).
     let blocked = false;
-    if (row.recordId) {
-      const [visible] = await tx.select({ id: records.id }).from(records).where(and(
-        eq(records.tenantId, context.tenantId), eq(records.appId, row.appId), eq(records.id, row.recordId), isNull(records.deletedAt),
-        auth.recordScope(grant.access, 'view')));
-      const templateFieldIds = (row.payload as { templateFieldIds?: string[] } | null)?.templateFieldIds ?? [];
-      blocked = !visible || templateFieldIds.some((fieldId) =>
-        !grant.access.types.has(fieldId) || !auth.fieldDecision(grant.access, fieldId, 'view').allowed);
+    if (!isConnectorExpiry) {
+      const recipient = { tenantId: context.tenantId, userId: row.userId };
+      const grant = await schema.access(tx, recipient, row.appId as string, 'view').catch((error: unknown) => {
+        if (error instanceof NotFoundException) return undefined;
+        throw error;
+      });
+      if (!grant) {
+        await skip();
+        return true;
+      }
+      // Send-time authorization re-check (GPT R6 6A P0-01): the stored body
+      // embeds the values of its template fields as rendered; if the record
+      // is no longer visible to the recipient, or any template field has
+      // been revoked since, the email must not carry the content out.
+      // App-level rows (import completion) have no record or field content:
+      // the app view grant above is their gate (GPT R6 6A import ruling).
+      if (row.recordId) {
+        const [visible] = await tx.select({ id: records.id }).from(records).where(and(
+          eq(records.tenantId, context.tenantId), eq(records.appId, row.appId as string), eq(records.id, row.recordId), isNull(records.deletedAt),
+          auth.recordScope(grant.access, 'view')));
+        const templateFieldIds = (row.payload as { templateFieldIds?: string[] } | null)?.templateFieldIds ?? [];
+        blocked = !visible || templateFieldIds.some((fieldId) =>
+          !grant.access.types.has(fieldId) || !auth.fieldDecision(grant.access, fieldId, 'view').allowed);
+      }
     }
     if (blocked) await skip();
     else {
