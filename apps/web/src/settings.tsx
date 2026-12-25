@@ -65,7 +65,6 @@ export function AttributeFields({ type, initial, path, token }: {
   const defaultText = Array.isArray(attributes?.defaultValue) ? attributes.defaultValue.join('\n')
     : attributes?.defaultValue === '$$now' ? '' : attributes?.defaultValue ?? '';
   return <fieldset><legend>{t('f1FieldAttributes')}</legend>
-    {type !== 'layout' && <label>{t('b9FieldHelpText')} <input name="attr.helpText" maxLength={1000} defaultValue={attributes?.helpText ?? ''} /></label>}
     {isRecordInput(type) && <label className="option"><input type="checkbox" name="attr.hideName" defaultChecked={attributes?.hideName} /> {t('f1HideFieldName')}</label>}
     {directoryType(type) && <SelectorCandidatePicker key={type} type={type} selected={attributes?.selectorCandidates} path={path} token={token} />}
     {attributeDefaultTypes.has(type) && <>
@@ -111,7 +110,6 @@ export function attributesFromForm(input: FormData, type: FieldType): FieldAttri
   const attributes: FieldAttributes = {};
   const text = (name: string) => { const value = String(input.get('attr.' + name) ?? '').trim(); return value || undefined; };
   const int = (name: string) => { const value = text(name); return value === undefined ? undefined : Number(value); };
-  if (type !== 'layout') { const help = text('helpText'); if (help) attributes.helpText = help; }
   if (directoryType(type)) {
     const candidates = input.getAll('attr.selectorCandidates').map(String);
     if (candidates.length) attributes.selectorCandidates = candidates;
