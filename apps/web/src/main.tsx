@@ -44,6 +44,8 @@ const Tasks = lazy(() => import('./workflow-runtime.js').then(({ Tasks }) => ({ 
 const WorkflowDetail = lazy(() => import('./workflow-runtime.js').then(({ WorkflowDetail }) => ({ default: WorkflowDetail })));
 const SamlHandoff = lazy(() => import('./saml.js').then(({ SamlHandoff }) => ({ default: SamlHandoff })));
 const ChangePasswordRequired = lazy(() => import('./password-policy.js').then(({ ChangePasswordRequired }) => ({ default: ChangePasswordRequired })));
+const PasswordResetRequest = lazy(() => import('./password-reset.js').then(({ PasswordResetRequest }) => ({ default: PasswordResetRequest })));
+const PasswordResetConfirm = lazy(() => import('./password-reset.js').then(({ PasswordResetConfirm }) => ({ default: PasswordResetConfirm })));
 const AccountSecurity = lazy(() => import('./account-security.js').then(({ AccountSecurity }) => ({ default: AccountSecurity })));
 const OAuthConsent = lazy(() => import('./oauth-consent.js').then(({ OAuthConsent }) => ({ default: OAuthConsent })));
 const GlobalSearchPage = lazy(() => import('./search.js').then(({ GlobalSearchPage }) => ({ default: GlobalSearchPage })));
@@ -111,9 +113,9 @@ function useNarrow() {
   return narrow;
 }
 
-function Login({ onLogin, notice, variant, onBack, onHelp }: {
+function Login({ onLogin, notice, variant, onBack, onHelp, onForgot }: {
   onLogin: (session: Session) => void; notice: string;
-  variant: 'formal' | 'demo'; onBack?: () => void; onHelp: () => void;
+  variant: 'formal' | 'demo'; onBack?: () => void; onHelp: () => void; onForgot: () => void;
 }) {
   const { t, choose } = useLanguage();
   const [error, setError] = useState('');
@@ -199,7 +201,7 @@ function Login({ onLogin, notice, variant, onBack, onHelp }: {
         </form>
         {error && <p className="sb-field-error" role="alert">{error}</p>}
         <div className="sb-login-help">
-          <a href="#" className="sb-textlink" onClick={(event) => { event.preventDefault(); onHelp(); }}>{t('lgForgot')}</a>
+          <a href="#" className="sb-textlink" onClick={(event) => { event.preventDefault(); onForgot(); }}>{t('lgForgot')}</a>
           <a href="#" className="sb-textlink" onClick={(event) => { event.preventDefault(); onHelp(); }}>{t('lgHelp')}</a>
         </div>
       </section>
@@ -1114,13 +1116,17 @@ function Root() {
   // B2-G X-W6: Web Push click deep link (/#notice=<notificationId>)
   // lands on the notification center once a session exists.
   const [noticeLink] = useState(() => new URLSearchParams(location.hash.replace(/^#/, '')).get('notice'));
+  // CORE-B8 (U-02 / P-04): the password-reset mail link lands here
+  // (/#reset-password=<sbr1_ token>); the confirm surface renders
+  // before any session exists and the fragment is stripped on mount.
+  const [resetToken] = useState(() => new URLSearchParams(location.hash.replace(/^#/, '')).get('reset-password'));
   const [session, setSession] = useState<Session>();
   const [sample, setSample] = useState<SampleInfo>();
   // B2: unauthenticated surface state — the landing is the front door
   // whenever the public sample site is enabled; the login carries its
   // entry context as a variant (formal / demo) for the environment
   // badge and purpose line (Contract C C-P02).
-  const [authView, setAuthView] = useState<'landing' | 'login' | 'help'>('landing');
+  const [authView, setAuthView] = useState<'landing' | 'login' | 'help' | 'reset'>('landing');
   const [loginVariant, setLoginVariant] = useState<'formal' | 'demo'>('formal');
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [current, setCurrent] = useState<{ appId: string; recordId?: string; prefill?: RecordData; settingsTab?: 'Notifications' | 'Automation' | 'Form' }>();
@@ -1163,13 +1169,24 @@ function Root() {
     if (session && current?.appId) recordRecentApp(session, current.appId);
   }, [session, current?.appId]);
   useEffect(() => {
-    if (samlHandoff || samlFailed) history.replaceState(null, '', location.pathname + location.search);
+    if (samlHandoff || samlFailed || resetToken) history.replaceState(null, '', location.pathname + location.search);
   }, []);
   useEffect(() => {
     if (noticeLink) history.replaceState(null, '', location.pathname + location.search);
   }, []);
+  const noticeLinkHandled = useRef(false);
   useEffect(() => {
-    if (session && noticeLink) setNotificationOpen(true);
+    if (!session || !noticeLink || noticeLinkHandled.current) return;
+    noticeLinkHandled.current = true;
+    setNotificationOpen(true);
+    // CORE-B8 (W6 real-device notes, 2026-12-13): the push tap used to
+    // open the center without ever marking the tapped notification
+    // read (note 2: notifications.read_at stayed null) and without
+    // locating it in the list (note 1: the tapped item was not
+    // surfaced). The tap IS the read event: mark it read here (best
+    // effort -- a failure leaves the row unread, never blocks the
+    // landing) and hand the id to the center as its focus target.
+    void api(`/notifications/${noticeLink}/read`, session.token, json('POST')).catch(() => undefined);
   }, [session, noticeLink]);
   const openNotificationCenter = useCallback(() => setNotificationOpen(true), []);
   // Batch 4: the People entry point exists only while the tenant's
@@ -1293,7 +1310,7 @@ function Root() {
       : portalAdmin ? <PortalManager session={session} back={() => setPortalAdmin(false)} />
         : mailOpen ? <MailPage session={session} initialTarget={mailTarget} back={() => setMailOpen(false)} />
         : peopleOpen ? <PeoplePage session={session} initialTarget={peopleTarget} back={() => setPeopleOpen(false)} />
-        : notificationOpen ? <NotificationCenter session={session} onRead={unread.reload} onOpenMail={(target) => {
+        : notificationOpen ? <NotificationCenter session={session} focusId={noticeLink ?? undefined} onRead={unread.reload} onOpenMail={(target) => {
         setMailTarget(target);
         setMailOpen(true);
         setNotificationOpen(false);
@@ -1332,12 +1349,18 @@ function Root() {
       onLogin={() => { setLoginVariant('formal'); setAuthView('login'); }}
       onDemoAdmin={() => { setLoginVariant('demo'); setAuthView('login'); }}
       onSession={(value) => { setSession(value); setNotice(''); }} />
+    : resetToken && !session
+      ? <PasswordResetConfirm token={resetToken}
+        onDone={() => { setNotice(t('prDone')); setAuthView('login'); }} />
     : authView === 'help'
       ? <LoginHelp onBack={() => setAuthView('login')} />
-      : <Login notice={notice} variant={loginVariant}
-        onBack={sample?.enabled ? () => setAuthView('landing') : undefined}
-        onHelp={() => setAuthView('help')}
-        onLogin={(value) => { setSession(value); setNotice(''); }} />;
+      : authView === 'reset'
+        ? <PasswordResetRequest onBack={() => setAuthView('login')} />
+        : <Login notice={notice} variant={loginVariant}
+          onBack={sample?.enabled ? () => setAuthView('landing') : undefined}
+          onHelp={() => setAuthView('help')}
+          onForgot={() => setAuthView('reset')}
+          onLogin={(value) => { setSession(value); setNotice(''); }} />;
 }
 
 createRoot(document.getElementById('root')!).render(

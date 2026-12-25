@@ -29,7 +29,7 @@ export {
   tenantSamlConfigs, tenantSamlIdpCertificates, samlAuthnRequests, samlLoginHandoffs, samlIdentityLinks,
   tenantSecureAccessConfigs, tenantClientCaAnchors, userDeviceCertificates, tenantBasicGates,
   directoryTokens, directoryCsvJobs, directoryScopes, type DirectoryScope, type DirectoryCsvTarget,
-  scimConnectors, scimTokens, scimUsers, memberLocalLoginInvitations,
+  scimConnectors, scimTokens, scimUsers, memberLocalLoginInvitations, passwordResetTokens,
   organizationReservations, tenantBrandingAssets, mailSendFailures, tenantMailConfigs, type OrganizationReservationStatus, type OrganizationReservationOperation, type OrganizationReservationBaseline,
   appRequestCountersMinute, appRequestCountersHourly, appRequestCountersDaily, statisticsMeteringState, NO_APP_ID, type RequestAttribution,
   portalDisplayTargets, type PortalDisplayItemKind, type PortalDisplayPrincipalKind,
@@ -339,6 +339,22 @@ export interface LocalLoginInvitationLookup {
 export async function findLocalLoginInvitation(tokenHash: string): Promise<LocalLoginInvitationLookup | undefined> {
   const result = await pool.query<LocalLoginInvitationLookup>(
     'SELECT tenant_id AS "tenantId", id, user_id AS "userId", status, expires_at AS "expiresAt", invited_by AS "invitedBy" FROM authentication.local_login_invitation_by_hash($1)',
+    [tokenHash],
+  );
+  return result.rows[0];
+}
+
+export interface PasswordResetLookup {
+  tenantId: string; id: string; userId: string; status: string; expiresAt: string;
+}
+// CORE-B8 (U-02 / P-04): cross-tenant lookup of a password reset token
+// by its sha256 hash (migration 0135 definer function). The confirm
+// endpoint holds no session yet, so this is the only read path; the
+// service re-checks status and expiry under a row lock inside the
+// tenant transaction before consuming the token.
+export async function findPasswordReset(tokenHash: string): Promise<PasswordResetLookup | undefined> {
+  const result = await pool.query<PasswordResetLookup>(
+    'SELECT tenant_id AS "tenantId", id, user_id AS "userId", status, expires_at AS "expiresAt" FROM authentication.password_reset_by_hash($1)',
     [tokenHash],
   );
   return result.rows[0];

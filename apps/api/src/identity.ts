@@ -4,8 +4,8 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { and, eq, findLoginAccount, getMemberKind, isSystemPrincipal, loginCredentials, loginEvents, oauthClients, oauthGrants, oauthTokens, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyDirectoryToken, verifyLogin, verifyOAuthToken, verifyScimToken, verifySearchToken, verifySiemToken, withTenantTransaction, type DirectoryScope } from '@suzubase/db';
-import { randomUUID } from 'node:crypto';
+import { and, eq, apiTokenHash, findLoginAccount, findPasswordReset, getMemberKind, isSystemPrincipal, loginCredentials, loginEvents, mailSendFailures, oauthClients, oauthGrants, oauthTokens, passwordResetTokens, tenantAuditEvents, tenantMembers, tenants, users, sql, TenantContext, verifyApiToken, verifyDirectoryToken, verifyLogin, verifyOAuthToken, verifyScimToken, verifySearchToken, verifySiemToken, withTenantTransaction, type DirectoryScope } from '@suzubase/db';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { ApiTokenAction } from '@suzubase/shared-types';
 import { identifier, parseInput } from './validation';
@@ -15,7 +15,9 @@ import { clientIp, isSampleGuest } from './sample';
 import { IpPolicyService } from './ip-policy';
 import { commitPasswordChange, passwordState, preparePassword } from './password-policy';
 import { writeTenantAudit } from './tenant-audit';
-import { breakGlassSourceAllowed, passwordGate, recordBreakGlassUse, samlConfigFor } from './saml-policy';
+import { breakGlassSourceAllowed, passwordGate, publicBase, recordBreakGlassUse, samlConfigFor } from './saml-policy';
+import { WindowLimiter } from './window-limiter';
+import { resolveTenantSender, smtpSender } from './mail-sender';
 import { refuseSessionOnMachineHost, SecureAccessService } from './secure-access-gate';
 import { PerimeterService } from './basic-gate';
 
@@ -31,6 +33,20 @@ const loginInput = z.strictObject({
 const enrollTotpInput = z.strictObject({ password: passwordInput });
 const changeTotpInput = enrollTotpInput.extend({ factor: factorInput });
 const changePasswordInput = z.strictObject({ currentPassword: passwordInput, newPassword: passwordInput });
+// CORE-B8 (U-02 / P-04): self-service password reset. The token is an
+// sbr1_ secret (256 bits, base64url) whose sha256 hash is the only
+// stored form (migration 0135), mirroring the sbi1_ local-login
+// invitation family.
+const passwordResetRequestInput = z.strictObject({ email: z.email().max(254) });
+const passwordResetConfirmInput = z.strictObject({
+  token: z.string().regex(/^sbr1_[A-Za-z0-9_-]{43}$/),
+  newPassword: passwordInput,
+});
+export const PASSWORD_RESET_TTL_MS = 30 * 60_000;
+const passwordResetLimiter = new WindowLimiter();
+const PASSWORD_RESET_IP_LIMIT = 10;
+const PASSWORD_RESET_EMAIL_LIMIT = 5;
+const PASSWORD_RESET_CONFIRM_IP_LIMIT = 20;
 const localeInput = z.strictObject({
   language: z.enum(['ja', 'zh']).nullable().optional(),
   // N4 N1-16: per-member time-format override; null clears back to
@@ -51,7 +67,7 @@ const localeReply = z.object({
   timeZone: z.string(), displayTimeZone: z.string().nullable(), systemTimeZone: z.string(),
   timeFormat: z.enum(['12h', '24h']), memberTimeFormat: z.enum(['12h', '24h']).nullable(),
 });
-export const authHttp = { loginInput, enrollTotpInput, changeTotpInput, changePasswordInput, localeInput, localeReply };
+export const authHttp = { loginInput, enrollTotpInput, changeTotpInput, changePasswordInput, localeInput, localeReply, passwordResetRequestInput, passwordResetConfirmInput };
 
 // Batch2-A X-S3: `restricted` marks a password-change-only session. The
 // claim can only narrow a session; the guard additionally re-derives the
@@ -362,6 +378,176 @@ export class SessionController {
       accessToken: await this.sessions.signAsync({ tenantId: identity.tenantId, sessionVersion: identity.sessionVersion }, { subject: identity.userId }),
       expiresIn: 3600,
     };
+  }
+
+  // CORE-B8 (U-02 / P-04): self-service password reset, request arm.
+  // The response is IDENTICAL whether the address is unknown, belongs
+  // to a disabled member, belongs to a SAML-only or break-glass
+  // account, or actually produced a token (anti-enumeration, the same
+  // discipline as the login refusals above). Only a local-password
+  // member in good standing (passwordGate === 'allow') gets a token;
+  // SAML-enforced members have no local password to reset and the
+  // break-glass account's recovery stays an administrator action.
+  // Issuance supersedes every still-pending token of the member, so at
+  // most one live link exists. The audit event is written only when a
+  // token is actually issued (it names the account; the response never
+  // does). Rate limits are per client IP and per submitted address;
+  // hitting one silently degrades to the same generic response.
+  @Post('password-reset/request')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  async requestPasswordReset(@Body() body: unknown, @Req() request: { ip?: string; headers: Record<string, string | string[] | undefined> }) {
+    refuseSessionOnMachineHost(request);
+    const { email } = parseInput(passwordResetRequestInput, body);
+    const address = email.toLowerCase();
+    const ip = clientIp(request);
+    const ipKey = `pwreset-req-ip:${ip}`;
+    const emailKey = `pwreset-req-email:${address}`;
+    if (passwordResetLimiter.blocked(ipKey, PASSWORD_RESET_IP_LIMIT)
+      || passwordResetLimiter.blocked(emailKey, PASSWORD_RESET_EMAIL_LIMIT)) {
+      return { accepted: true as const };
+    }
+    passwordResetLimiter.exceeded(ipKey, PASSWORD_RESET_IP_LIMIT);
+    passwordResetLimiter.exceeded(emailKey, PASSWORD_RESET_EMAIL_LIMIT);
+    const account = await findLoginAccount(address);
+    if (account) {
+      const issued = await withTenantTransaction(account, async (tx) => {
+        const [member] = await tx.select().from(tenantMembers).where(memberScope(account)).for('update');
+        if (!member || member.disabledAt || member.status !== 'active') return undefined;
+        const config = await samlConfigFor(tx, account.tenantId);
+        if (passwordGate(config, member) !== 'allow') return undefined;
+        const [user] = await tx.select({ email: users.email }).from(users)
+          .where(and(eq(users.tenantId, account.tenantId), eq(users.id, account.userId)));
+        if (!user) return undefined;
+        await tx.update(passwordResetTokens).set({ status: 'superseded' }).where(and(
+          eq(passwordResetTokens.tenantId, account.tenantId), eq(passwordResetTokens.userId, account.userId),
+          eq(passwordResetTokens.status, 'pending')));
+        const token = 'sbr1_' + randomBytes(32).toString('base64url');
+        const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MS).toISOString();
+        const [row] = await tx.insert(passwordResetTokens).values({
+          tenantId: account.tenantId, userId: account.userId,
+          tokenHash: apiTokenHash(token), expiresAt,
+        }).returning({ id: passwordResetTokens.id });
+        await writeTenantAudit(tx, account, 'auth.password.reset_requested', 'user', account.userId,
+          { ip, tokenId: row.id, expiresAt });
+        return { token, tokenId: row.id, recipient: user.email, base: publicBase(config) };
+      }).catch(() => undefined);
+      if (issued) await this.sendPasswordResetMail(account, issued, ip);
+    }
+    return { accepted: true as const };
+  }
+
+  // The reset mail goes through the tenant's own sender resolution
+  // (tenant SMTP when configured, platform relay otherwise) exactly
+  // like notification mail. No configured sender or no public base URL
+  // means no mail can be formed; the token then simply expires unused
+  // (the requester cannot tell, by design). A send FAILURE is recorded
+  // in the tenant's mail failure history with a null notification id,
+  // the same shape as the mail-settings test send.
+  private async sendPasswordResetMail(account: TenantContext,
+    issued: { token: string; tokenId: string; recipient: string; base: string | undefined }, ip: string) {
+    if (!issued.base) return;
+    const sender = await resolveTenantSender(account, smtpSender()).catch(() => undefined);
+    if (!sender) return;
+    const link = `${issued.base}/#reset-password=${issued.token}`;
+    try {
+      await sender(issued.recipient, issued.tokenId, {
+        subject: 'SuzuBase パスワード再設定 / Password reset',
+        text: [
+          'SuzuBase のパスワード再設定を受け付けました。',
+          '下記のリンクから30分以内に新しいパスワードを設定してください。',
+          link,
+          'このメールに心当たりがない場合は、リンクを開かずに破棄してください。パスワードは変更されません。',
+          '',
+          'A password reset was requested for your SuzuBase account.',
+          'Set a new password within 30 minutes using the link above.',
+          'If you did not request this, ignore this email; your password will not change.',
+        ].join('\n'),
+      });
+    } catch (error) {
+      const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+      await withTenantTransaction(account, async (tx) => {
+        await tx.insert(mailSendFailures).values({
+          tenantId: account.tenantId, notificationId: null,
+          recipient: issued.recipient, server: sender.server, error: message,
+        });
+      }).catch(() => undefined);
+    }
+  }
+
+  // CORE-B8 (U-02 / P-04): self-service password reset, confirm arm.
+  // Every failure -- unknown, superseded, used or expired token,
+  // disabled member, vanished credential -- is the same 401 (no token
+  // oracle). The token row is re-read under a row lock inside the
+  // tenant transaction, so a token can be consumed exactly once even
+  // under concurrent submits. The new password goes through the
+  // tenant's role policy (preparePassword) and is committed as a
+  // self-set credential (mustChange = false, the member chose it --
+  // the same rule as invitation acceptance); a policy rejection rolls
+  // the transaction back and leaves the token pending so the member
+  // can retry with a compliant password. Consuming the token bumps
+  // sessionVersion, invalidating every existing session exactly like
+  // an administrator reset or a signed-in password change, and
+  // supersedes any other pending token of the member.
+  @Post('password-reset/confirm')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  async confirmPasswordReset(@Body() body: unknown, @Req() request: { ip?: string; headers: Record<string, string | string[] | undefined> }) {
+    refuseSessionOnMachineHost(request);
+    const { token, newPassword } = parseInput(passwordResetConfirmInput, body);
+    const ip = clientIp(request);
+    const ipKey = `pwreset-confirm-ip:${ip}`;
+    const refuse = () => new UnauthorizedException('Invalid or expired token');
+    if (passwordResetLimiter.blocked(ipKey, PASSWORD_RESET_CONFIRM_IP_LIMIT)) throw refuse();
+    const found = await findPasswordReset(apiTokenHash(token));
+    if (!found || found.status !== 'pending' || Date.parse(found.expiresAt) <= Date.now()) {
+      // A live-but-expired token is marked expired on encounter, so the
+      // status column tells the truth instead of leaving it pending
+      // forever; the refusal is identical either way.
+      if (found && found.status === 'pending' && Date.parse(found.expiresAt) <= Date.now()) {
+        const stale: TenantContext = { tenantId: found.tenantId, userId: found.userId };
+        await withTenantTransaction(stale, async (tx) => {
+          await tx.update(passwordResetTokens).set({ status: 'expired' }).where(and(
+            eq(passwordResetTokens.tenantId, found.tenantId), eq(passwordResetTokens.id, found.id),
+            eq(passwordResetTokens.status, 'pending')));
+        }).catch(() => undefined);
+      }
+      passwordResetLimiter.exceeded(ipKey, PASSWORD_RESET_CONFIRM_IP_LIMIT);
+      throw refuse();
+    }
+    const account: TenantContext = { tenantId: found.tenantId, userId: found.userId };
+    const consumed = await withTenantTransaction(account, async (tx) => {
+      const [row] = await tx.select().from(passwordResetTokens).where(and(
+        eq(passwordResetTokens.tenantId, found.tenantId), eq(passwordResetTokens.id, found.id))).for('update');
+      if (!row || row.status !== 'pending' || Date.parse(row.expiresAt) <= Date.now()) return undefined;
+      const scope = memberScope(account);
+      const [member] = await tx.select().from(tenantMembers).where(scope).for('update');
+      if (!member || member.disabledAt || member.status !== 'active') return undefined;
+      const [settings] = await tx.select().from(tenants).where(eq(tenants.id, account.tenantId));
+      const [user] = await tx.select({ loginName: users.loginName, email: users.email }).from(users)
+        .where(and(eq(users.tenantId, account.tenantId), eq(users.id, account.userId)));
+      if (!settings || !user) return undefined;
+      const target = { tenantId: account.tenantId, userId: account.userId, isAdmin: member.isAdmin };
+      const passwordHash = await preparePassword(tx, settings,
+        { ...target, loginName: user.loginName, email: user.email }, newPassword);
+      const updated = await tx.update(loginCredentials).set({ passwordHash }).where(and(
+        eq(loginCredentials.tenantId, account.tenantId), eq(loginCredentials.userId, account.userId)));
+      if (!updated.rowCount) return undefined;
+      await commitPasswordChange(tx, settings, target, false);
+      await tx.update(tenantMembers).set({ sessionVersion: sql`${tenantMembers.sessionVersion} + 1` }).where(scope);
+      await tx.update(passwordResetTokens).set({ status: 'used', usedAt: new Date().toISOString() })
+        .where(and(eq(passwordResetTokens.tenantId, found.tenantId), eq(passwordResetTokens.id, found.id)));
+      await tx.update(passwordResetTokens).set({ status: 'superseded' }).where(and(
+        eq(passwordResetTokens.tenantId, account.tenantId), eq(passwordResetTokens.userId, account.userId),
+        eq(passwordResetTokens.status, 'pending')));
+      await writeTenantAudit(tx, account, 'auth.password.reset_completed', 'user', account.userId, { ip });
+      return true;
+    });
+    if (!consumed) {
+      passwordResetLimiter.exceeded(ipKey, PASSWORD_RESET_CONFIRM_IP_LIMIT);
+      throw refuse();
+    }
+    return { reset: true as const };
   }
 
   // Batch2-A W3: a wrong password for a break-glass account is a use of

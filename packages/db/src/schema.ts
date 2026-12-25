@@ -3102,6 +3102,27 @@ export const memberLocalLoginInvitations = pgTable('member_local_login_invitatio
   primaryKey({ columns: [t.tenantId, t.id] }),
 ]);
 
+// CORE-B8 (U-02 / P-04, migration 0135): self-service password reset
+// tokens. Same storage contract as the local-login invitations above
+// (sha256 hash only, single live token per member enforced by the
+// service superseding prior pending rows); 'used' is terminal and
+// usedAt stamps the consumption.
+export const passwordResetTokens = pgTable('password_reset_tokens', {
+  tenantId: tenantId(),
+  id: uuid().notNull().defaultRandom(),
+  userId: uuid('user_id').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  status: text().$type<'pending' | 'used' | 'superseded' | 'expired'>().notNull().default('pending'),
+  expiresAt: time('expires_at').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  usedAt: time('used_at'),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  foreignKey({ columns: [t.tenantId, t.userId], foreignColumns: [tenantMembers.tenantId, tenantMembers.userId] }),
+  index('password_reset_tokens_user_idx').on(t.tenantId, t.userId, t.status),
+  check('password_reset_tokens_status_check', sql`${t.status} IN ('pending','used','superseded','expired')`),
+]);
+
 
 // B2-B seg4 (X-S8, migration 0099): organization advance scheduling. One
 // active reservation per tenant (partial unique index in the migration).
