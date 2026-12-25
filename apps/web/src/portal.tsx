@@ -844,6 +844,7 @@ function PortalSpacesSection({ session, data, openSpace, reload }: {
   const renderCards = (list: SpaceSummary[]) => <div className="sb-spacecards">{list.map((space) => (
     <button type="button" className="sb-spacecard" key={space.id} onClick={() => openSpace(space.id)}>
       <span className="sb-spacecard-name">{space.name}</span>
+      {space.description && <span className="sb-spacecard-desc">{space.description}</span>}
       <span className="sb-spacecard-meta">
         {space.visibility === 'members-only' && <>{t('f1MembersOnly')} · </>}
         {t('phSpaceCounts', { apps: space.appCount, members: space.memberSubjects })}

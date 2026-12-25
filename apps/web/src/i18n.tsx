@@ -3078,6 +3078,7 @@ const messages = {
   b3cTargetsSaved: ['表示対象を保存しました。', '显示对象已保存。'],
   b3cIncludeDescendants: ['配下の組織を含む', '包含下级组织'],
   b3cCategory: ['カテゴリー', '类别'],
+  b9SpaceDescription: ['説明', '说明'],
   b3cUncategorized: ['未分類', '未分类'],
   b3cPerformance: ['性能', '性能'],
   b3cPerformanceIntro: ['API リクエストの応答時間と負荷の状況です。分単位の計量は 7 日間、時間単位の集計は 90 日間保持されます。サーバーの CPU・メモリはプラットフォーム運用専用のため、ここには表示されません。', 'API 请求的响应时间与负载情况。分钟级计量保留 7 天，小时级聚合保留 90 天。服务器 CPU 与内存属于平台运维专用数据，不在此显示。'],

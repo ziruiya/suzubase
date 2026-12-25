@@ -27,10 +27,13 @@ const createSpaceInput = z.strictObject({
   visibility: z.enum(['public', 'members-only']).default('public'),
   // BATCH3-C X-W1: portal display category (migration 0111).
   category: z.string().trim().max(60).nullable().optional(),
+  // CORE-B9 item 1: space description (migration 0137).
+  description: z.string().max(2000).default(''),
 });
 const patchSpaceInput = z.strictObject({
   name: z.string().trim().min(1).max(120).optional(),
   category: z.string().trim().max(60).nullable().optional(),
+  description: z.string().max(2000).optional(),
   visibility: z.enum(['public', 'members-only']).optional(),
   coverRef: z.string().max(64).nullable().optional(),
   portalMultiTopic: z.boolean().optional(),
@@ -224,7 +227,7 @@ export class SpacesService {
       }
       const [space] = await tx.insert(spaces).values({
         tenantId: context.tenantId, name: input.name, visibility: input.visibility,
-        category: input.category ?? null,
+        category: input.category ?? null, description: input.description ?? '',
         createdBy: context.userId,
       }).returning();
       await tx.insert(spaceMembers).values({

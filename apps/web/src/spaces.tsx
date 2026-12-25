@@ -11,6 +11,7 @@ export interface SpaceRow {
   id: string;
   name: string;
   category: string | null;
+  description: string;
   visibility: 'public' | 'members-only';
   coverRef: string | null;
   portalMultiTopic: boolean;
@@ -726,6 +727,7 @@ function SpaceSettingsPage({ session, detail, directory, myApps, allSpaces, run,
               await api('/spaces/' + space.id, token, json('PATCH', {
                 name: data.get('name'), visibility: data.get('visibility'),
                 category: String(data.get('category') ?? '').trim() || null,
+                description: String(data.get('description') ?? ''),
                 portalMultiTopic: data.has('multiTopic'),
                 searchExcluded: data.has('searchExcluded'),
                 ...(coverRef === 'upload' ? {} : { coverRef: coverRef === '' ? null : coverRef }),
@@ -733,6 +735,7 @@ function SpaceSettingsPage({ session, detail, directory, myApps, allSpaces, run,
             }, t('f1SpaceSettingsSaved'));
           }}>
             <label>{t('f1Name')}<input name="name" defaultValue={space.name} required maxLength={120} /></label>
+            <label>{t('b9SpaceDescription')}<Textarea name="description" defaultValue={space.description ?? ''} maxLength={2000} rows={3} /></label>
             <label>{t('b3cCategory')}<input name="category" defaultValue={space.category ?? ''} maxLength={60} /></label>
             <fieldset className="stack">
               <legend>{t('f1Visibility')}</legend>
@@ -1026,6 +1029,7 @@ export function SpacePage({ session, spaceId, back, openApp, openAppDesigner }: 
       {access.canManageMetadata && <IconButton label={t('spSettings')}
         onClick={() => setView('settings')}><IconSettings size={20} /></IconButton>}
     </div>
+    {space.description && <p className="sb-space-desc">{space.description}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {!access.canEnter && <div className="panel stack">

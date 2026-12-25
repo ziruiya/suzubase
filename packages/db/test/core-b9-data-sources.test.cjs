@@ -1,0 +1,53 @@
+'use strict';
+// CORE-B9 -- audit U-06 data-source completion batch (six items).
+// Item 1: spaces.description (B3 section 7 item 1 / B6 section 6-2).
+// Item 2: app icon value domain (B3 section 7 item 2).
+// Item 3: per-space app ordering persistence (B3 section 7 item 3).
+// Item 4: field help text slot (B5 section 6-2).
+// Item 5: member -> spaces payload on the people directory (B5 section 6-1).
+// Item 6: app list recordUpdatedAt (B6 section 6-3).
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { createApp, expectRequest, login, provision, request } = require('./support.cjs');
+
+test('B9-1 space description: create, patch, list and detail read back the same value', async () => {
+  const admin = await provision({ isAdmin: true });
+  const token = await login(admin);
+  const created = await expectRequest(201, '/spaces', {
+    method: 'POST', token,
+    body: { name: 'B9 Space', description: 'Orders and invoices live here.' },
+  });
+  assert.equal(created.description, 'Orders and invoices live here.');
+
+  const listed = await expectRequest(200, '/spaces', { token });
+  const row = listed.find((space) => space.id === created.id);
+  assert.ok(row, 'created space must appear in the list');
+  assert.equal(row.description, 'Orders and invoices live here.');
+
+  const patched = await expectRequest(200, '/spaces/' + created.id, {
+    method: 'PATCH', token, body: { description: 'Updated description.' },
+  });
+  assert.equal(patched.description, 'Updated description.');
+
+  const detail = await expectRequest(200, '/spaces/' + created.id, { token });
+  assert.equal(detail.space.description, 'Updated description.');
+
+  const cleared = await expectRequest(200, '/spaces/' + created.id, {
+    method: 'PATCH', token, body: { description: '' },
+  });
+  assert.equal(cleared.description, '');
+
+  const plain = await expectRequest(201, '/spaces', {
+    method: 'POST', token, body: { name: 'B9 Plain Space' },
+  });
+  assert.equal(plain.description, '', 'description defaults to empty string, never null');
+});
+
+test('B9-1 space description: overlong value is rejected', async () => {
+  const admin = await provision({ isAdmin: true });
+  const token = await login(admin);
+  const result = await request('/spaces', {
+    method: 'POST', token, body: { name: 'B9 Long', description: 'x'.repeat(2001) },
+  });
+  assert.equal(result.status, 400);
+});

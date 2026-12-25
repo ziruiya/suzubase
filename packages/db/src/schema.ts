@@ -220,6 +220,10 @@ export const spaces = pgTable('spaces', {
   // space list (the official portal extension classifies spaces by
   // category); null = uncategorized.
   category: text(),
+  // CORE-B9 item 1 (migration 0137): free-text space description shown
+  // in the space settings basic tab and on portal space cards. '' means
+  // no description written; category is NOT a substitute for this.
+  description: text().notNull().default(''),
   // N4 N1-20 (migration 0112): exclude this space's applications
   // from the global-search index (index-layer designation, consumed
   // by the search indexer; orthogonal to authorization).
