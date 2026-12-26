@@ -26,7 +26,10 @@ A first-class connector framework for automation scenarios:
 
 Wave 1 is action-only. J5-3 adds the OneDrive service, two file
 actions (upload / download) and a polling differential-detection
-trigger (`connector.fileChanged`); there is still no bidirectional
+trigger (`connector.fileChanged`); J5-4 adds the SharePoint service
+on the same Graph drives model (upload / download addressed by drive
+id, folder creation, list-item append) and extends the detection
+trigger to SharePoint site drives; there is still no bidirectional
 synchronization.
 
 ## The two-layer model (U-J-17 stand-in)
@@ -102,6 +105,7 @@ Delegated scopes:
 - Teams: `openid profile offline_access User.Read Team.ReadBasic.All Channel.ReadBasic.All ChannelMessage.Send`
 - Outlook: `openid profile offline_access User.Read Calendars.ReadWrite Mail.Send`
 - OneDrive: `openid profile offline_access User.Read Files.ReadWrite`
+- SharePoint: `openid profile offline_access User.Read Sites.ReadWrite.All`
 
 ## Actions
 
@@ -112,6 +116,10 @@ Delegated scopes:
 | `CONNECTOR_OUTLOOK_MAIL` | outlook | `POST /v1.0/me/sendMail` |
 | `CONNECTOR_ONEDRIVE_UPLOAD` | onedrive | `PUT /v1.0/me/drive/root:/{path}:/content` (simple upload, ≤ 4 MiB per file) for every attachment of the trigger record's source field; `folderPath` is template-rendered |
 | `CONNECTOR_ONEDRIVE_DOWNLOAD` | onedrive | `GET /v1.0/me/drive/items/{id}` + `GET .../content` (redirect followed without the bearer token, per the Graph contract) for the item addressed by `itemId` or `itemPath`; the bytes land as a new tenant file attached to the trigger record's target field |
+| `CONNECTOR_SHAREPOINT_UPLOAD` | sharepoint | the OneDrive upload body under the named drive: `PUT /v1.0/drives/{driveId}/root:/{path}:/content`; same `file_references` binding check, same 4 MiB simple-upload ceiling |
+| `CONNECTOR_SHAREPOINT_DOWNLOAD` | sharepoint | the OneDrive download body under the named drive: `GET /v1.0/drives/{driveId}/items/{id}` + `GET .../content`; same traversal-segment refusal at the validation layer |
+| `CONNECTOR_SHAREPOINT_CREATE_FOLDER` | sharepoint | `POST /v1.0/drives/{driveId}/items/{parentId\|root}/children` with conflict behavior `fail`; `folderName` is template-rendered |
+| `CONNECTOR_SHAREPOINT_APPEND_ITEM` | sharepoint | `POST /v1.0/sites/{siteId}/lists/{listId}/items` with a `fields` set whose values resolve from the trigger record (source mode, under the run's readable-field grant) or from constants |
 
 Message, subject and body support the automation template syntax
 (`{{fieldId}}`) and render under the same field-masking rules as the
@@ -128,6 +136,11 @@ Target pickers (teams, channels, calendars, drives) enumerate through
 `GET /tenant/connector-connections/:id/teams`,
 `.../teams/:teamId/channels`, `.../calendars` and `.../drives`, i.e.
 only what the authorized account itself can see in Microsoft Graph.
+SharePoint adds `.../sites`, `.../sites/:siteId/drives` and
+`.../sites/:siteId/lists` with the same property: the provider's site
+search only returns sites the authorized account can access, and a
+site outside that visibility answers exactly like a site that does
+not exist, so enumeration can neither list it nor leak its existence.
 There is no way to enumerate another tenant's connections or targets
 outside the authorized account's own visibility.
 
@@ -138,6 +151,12 @@ The trigger configuration (`trigger.connectorFileWatch`) names a
 OneDrive connection, an optional folder item id (default: the drive
 root), the change kinds to fire on (`added`, `changed`; default both)
 and `fileMappings` that shape the record each change materializes.
+J5-4: naming a `driveId` instead binds the watch to that SharePoint
+site drive on a SharePoint connection — the delta feed, cursor,
+ledger and backoff semantics are the same, only the drive addressing
+changes (`/drives/{driveId}` instead of `/me/drive`). Preflight
+requires the pairing to be consistent: a watch with a drive id needs
+a SharePoint connection, a watch without one needs OneDrive.
 
 Semantics (frozen for this wave):
 

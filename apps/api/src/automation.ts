@@ -55,6 +55,9 @@ export const CONNECTOR_FILE_SOURCE_KEYS = [
 const connectorFileWatch = z.strictObject({
   connectionId: identifier,
   folderItemId: z.string().trim().min(1).max(500).optional(),
+  // J5-4: a SharePoint watch names the site drive it polls; OneDrive
+  // watches omit it and keep polling the account's own drive.
+  driveId: z.string().trim().min(1).max(200).optional(),
   kinds: z.array(z.enum(['added', 'changed'])).min(1).max(2).optional(),
   fileMappings: z.array(z.strictObject({
     targetFieldId: identifier,
@@ -201,7 +204,9 @@ const config = z.strictObject({
     actionId: identifier,
     type: z.enum(['NOTIFY', 'UPDATE_FIELDS', 'CREATE_RECORD', 'ADVANCE_WORKFLOW', 'WEBHOOK',
       'CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL',
-      'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD']),
+      'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD',
+      'CONNECTOR_SHAREPOINT_UPLOAD', 'CONNECTOR_SHAREPOINT_DOWNLOAD',
+      'CONNECTOR_SHAREPOINT_CREATE_FOLDER', 'CONNECTOR_SHAREPOINT_APPEND_ITEM']),
     targetAppId: identifier.optional(),
     targetFieldIds: z.array(identifier).max(100).optional(),
     notify: z.strictObject({
@@ -247,6 +252,21 @@ const config = z.strictObject({
       itemId: z.string().trim().min(1).max(500).optional(),
       itemPath: z.string().max(1000).optional(),
       targetFieldId: identifier.optional(),
+      // SharePoint (J5-4): the named site drive for the file actions,
+      // the site/list for the append, the parent + name for folder
+      // creation, and the list field values for the append (column
+      // names are Graph list column internal names, never app fields).
+      driveId: z.string().trim().min(1).max(200).optional(),
+      siteId: z.string().trim().min(1).max(500).optional(),
+      listId: z.string().trim().min(1).max(500).optional(),
+      parentItemId: z.string().trim().min(1).max(500).optional(),
+      folderName: z.string().max(255).optional(),
+      itemFields: z.array(z.strictObject({
+        name: z.string().trim().min(1).max(200),
+        mode: z.enum(['constant', 'source']),
+        value: z.unknown().optional(),
+        sourceFieldId: identifier.optional(),
+      })).min(1).max(50).optional(),
     }).optional(),
   })).max(50).refine((actions) => new Set(actions.map(({ actionId }) => actionId)).size === actions.length),
 }).superRefine((value, ctx) => {
@@ -427,6 +447,50 @@ const config = z.strictObject({
         if (Boolean(connector.itemId) === Boolean(connector.itemPath)) {
           ctx.addIssue({ code: 'custom', message: 'OneDrive download actions take exactly one of an item id or an item path' });
         }
+      } else if (action.type === 'CONNECTOR_SHAREPOINT_UPLOAD') {
+        if (!connector.driveId) {
+          ctx.addIssue({ code: 'custom', message: 'SharePoint upload actions require a drive id' });
+        }
+        if (!connector.sourceFieldId) {
+          ctx.addIssue({ code: 'custom', message: 'SharePoint upload actions require a source attachment field' });
+        }
+      } else if (action.type === 'CONNECTOR_SHAREPOINT_DOWNLOAD') {
+        if (!connector.driveId) {
+          ctx.addIssue({ code: 'custom', message: 'SharePoint download actions require a drive id' });
+        }
+        if (!connector.targetFieldId) {
+          ctx.addIssue({ code: 'custom', message: 'SharePoint download actions require a target attachment field' });
+        }
+        if (Boolean(connector.itemId) === Boolean(connector.itemPath)) {
+          ctx.addIssue({ code: 'custom', message: 'SharePoint download actions take exactly one of an item id or an item path' });
+        }
+      } else if (action.type === 'CONNECTOR_SHAREPOINT_CREATE_FOLDER') {
+        if (!connector.driveId) {
+          ctx.addIssue({ code: 'custom', message: 'SharePoint create-folder actions require a drive id' });
+        }
+        if (!connector.folderName?.trim()) {
+          ctx.addIssue({ code: 'custom', message: 'SharePoint create-folder actions require a folder name' });
+        } else if (/[/\\]/.test(connector.folderName)) {
+          ctx.addIssue({ code: 'custom', message: 'A SharePoint folder name must not contain path separators' });
+        }
+      } else if (action.type === 'CONNECTOR_SHAREPOINT_APPEND_ITEM') {
+        if (!connector.siteId || !connector.listId) {
+          ctx.addIssue({ code: 'custom', message: 'SharePoint append-item actions require a site id and a list id' });
+        }
+        if (!connector.itemFields?.length) {
+          ctx.addIssue({ code: 'custom', message: 'SharePoint append-item actions require at least one field value' });
+        }
+        for (const field of connector.itemFields ?? []) {
+          if (field.mode === 'source' && !field.sourceFieldId) {
+            ctx.addIssue({ code: 'custom', message: 'SharePoint append-item source values require a source field' });
+          }
+          if (field.mode === 'constant' && !('value' in field)) {
+            ctx.addIssue({ code: 'custom', message: 'SharePoint append-item constant values require a value' });
+          }
+          if (field.mode === 'constant' && field.sourceFieldId) {
+            ctx.addIssue({ code: 'custom', message: 'Only source append-item values take a source field' });
+          }
+        }
       }
     }
     if (!action.type.startsWith('CONNECTOR_') && action.connector) {
@@ -444,7 +508,9 @@ const grantInput = z.strictObject({
   writableFieldIds: z.array(identifier).max(500),
   allowedOperations: z.array(z.enum(['NOTIFY', 'UPDATE_FIELDS', 'CREATE_RECORD', 'ADVANCE_WORKFLOW', 'WEBHOOK',
     'CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL',
-    'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD'])).max(12),
+    'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD',
+    'CONNECTOR_SHAREPOINT_UPLOAD', 'CONNECTOR_SHAREPOINT_DOWNLOAD',
+    'CONNECTOR_SHAREPOINT_CREATE_FOLDER', 'CONNECTOR_SHAREPOINT_APPEND_ITEM'])).max(16),
 });
 const versionInput = z.strictObject({ version: z.number().int().positive() });
 const enableInput = z.strictObject({ enabled: z.boolean() });
@@ -623,6 +689,15 @@ function fieldsFor(configValue: AutomationRuleConfig) {
     // configOf), not a read. File-watch mapping sources are reserved
     // item keys, never fields, and stay out of this set by design.
     if (action.connector?.sourceFieldId) ids.add(action.connector.sourceFieldId);
+    // J5-4: SharePoint append-item source values read trigger-record
+    // fields, so they join the readable set (and the grant surface)
+    // exactly like CREATE_RECORD mapping sources.
+    for (const field of action.connector?.itemFields ?? []) {
+      if (field.mode === 'source' && field.sourceFieldId) ids.add(field.sourceFieldId);
+    }
+    for (const text of [action.connector?.folderName]) {
+      for (const match of text?.matchAll(/\{\{([A-Za-z0-9_-]+)\}\}/g) ?? []) ids.add(match[1].toLowerCase());
+    }
     for (const update of action.updates ?? []) if (update.sourceFieldId) ids.add(update.sourceFieldId);
     for (const mapping of action.mappings ?? []) if (mapping.sourceFieldId) ids.add(mapping.sourceFieldId);
   }
@@ -2036,13 +2111,15 @@ export class AutomationService {
       if (!existing) {
         await tx.insert(connectorFileWatches).values({
           tenantId: context.tenantId, appId: rule.appId, ruleId: rule.id, ruleVersion: version.version,
-          connectionId: watchCfg.connectionId, folderItemId: watchCfg.folderItemId ?? 'root', configHash,
+          connectionId: watchCfg.connectionId, folderItemId: watchCfg.folderItemId ?? 'root',
+          driveId: watchCfg.driveId ?? null, configHash,
         }).onConflictDoNothing();
       } else if (existing.configHash !== configHash || existing.connectionId !== watchCfg.connectionId) {
         // The watch configuration changed: restart detection from a
         // fresh baseline under the new configuration.
         await tx.update(connectorFileWatches).set({
-          connectionId: watchCfg.connectionId, folderItemId: watchCfg.folderItemId ?? 'root', configHash,
+          connectionId: watchCfg.connectionId, folderItemId: watchCfg.folderItemId ?? 'root',
+          driveId: watchCfg.driveId ?? null, configHash,
           deltaCursor: null, consecutiveFailures: 0, status: 'ACTIVE', lastError: null,
           nextPollAt: sql`clock_timestamp()`, updatedAt: sql`clock_timestamp()`,
         }).where(and(eq(connectorFileWatches.tenantId, context.tenantId),
@@ -2096,7 +2173,7 @@ export class AutomationService {
       const env = connectorEnvironment();
       const { accessToken } = await acquireConnectorAccessToken(this.connectorDeps, context, watch.connectionId);
       const { items, deltaLink } = await graphDriveDelta(deps, env, accessToken,
-        watch.folderItemId, watch.deltaCursor);
+        watch.folderItemId, watch.deltaCursor, watch.driveId ?? undefined);
       const baseline = watch.deltaCursor === null;
       // J53-F2: dedup the WHOLE window against the event ledger
       // before the per-pass cap is spent. Entries already ledgered
@@ -2213,7 +2290,7 @@ export class AutomationService {
             'The file source key requires an attachment target field: ' + mapping.targetFieldId);
         }
         const { bytes, contentType } = await graphDownloadDriveItem(provider.deps, provider.env,
-          provider.accessToken, item.id);
+          provider.accessToken, item.id, watch.driveId ?? undefined);
         const fileId = randomUUID();
         const stored = await localAttachmentStorage()
           .put(attachmentKey(context.tenantId, watch.appId, fileId), bytes);
@@ -3018,7 +3095,11 @@ export class AutomationService {
       case 'CONNECTOR_OUTLOOK_EVENT':
       case 'CONNECTOR_OUTLOOK_MAIL':
       case 'CONNECTOR_ONEDRIVE_UPLOAD':
-      case 'CONNECTOR_ONEDRIVE_DOWNLOAD': return this.executeConnector(tx, delegated, args);
+      case 'CONNECTOR_ONEDRIVE_DOWNLOAD':
+      case 'CONNECTOR_SHAREPOINT_UPLOAD':
+      case 'CONNECTOR_SHAREPOINT_DOWNLOAD':
+      case 'CONNECTOR_SHAREPOINT_CREATE_FOLDER':
+      case 'CONNECTOR_SHAREPOINT_APPEND_ITEM': return this.executeConnector(tx, delegated, args);
       default: throw codedError('ACTION_TYPE_UNSUPPORTED', 'Unsupported action type: ' + args.action.type);
     }
   }
@@ -3050,6 +3131,18 @@ export class AutomationService {
         itemId: connector.itemId, itemPath: render(connector.itemPath),
         targetFieldId: connector.targetFieldId,
         recordId: args.record.id, recordData: args.record.data,
+        driveId: connector.driveId,
+        siteId: connector.siteId, listId: connector.listId,
+        parentItemId: connector.parentItemId,
+        folderName: render(connector.folderName),
+        // Append-item values resolve here, from the trigger record,
+        // under the same readable-field masking as every other
+        // record-sourced connector input (the fields are part of
+        // fieldsFor, hence of the grant's readable set).
+        itemFields: (connector.itemFields ?? []).map((field) => ({
+          name: field.name,
+          value: field.mode === 'source' ? args.record.data[field.sourceFieldId as string] : field.value,
+        })),
       },
     });
     if (result.createdFileId && connector.targetFieldId) {
@@ -3941,8 +4034,14 @@ export class AutomationService {
       }
       if (action.type.startsWith('CONNECTOR_') && action.connector) {
         for (const id of [...templateFieldIds(action.connector.message),
-          ...templateFieldIds(action.connector.subject), ...templateFieldIds(action.connector.body)]) {
+          ...templateFieldIds(action.connector.subject), ...templateFieldIds(action.connector.body),
+          ...templateFieldIds(action.connector.folderName)]) {
           if (!byId.has(id)) throw new BadRequestException('Connector template references an unknown field: ' + id);
+        }
+        for (const field of action.connector.itemFields ?? []) {
+          if (field.mode === 'source' && !byId.has(field.sourceFieldId!)) {
+            throw new BadRequestException('SharePoint append-item source field is unknown: ' + field.sourceFieldId);
+          }
         }
       }
       if (action.type === 'UPDATE_FIELDS') {
@@ -4148,7 +4247,25 @@ export class AutomationService {
       }
     };
     if (cfg.trigger.connectorFileWatch) {
-      await checkConnection(cfg.trigger.connectorFileWatch.connectionId, 'onedrive', 'CONNECTOR_WATCH');
+      // J5-4: a file watch binds to a drive-owning service. A watch
+      // naming a drive id watches a SharePoint site drive; without
+      // one it watches the OneDrive account's own drive (J5-3 shape).
+      const watchCfg = cfg.trigger.connectorFileWatch;
+      const [watchConnection] = await tx.select({
+        id: connectorConnections.id, service: connectorConnections.service,
+        status: connectorConnections.status,
+      }).from(connectorConnections).where(and(
+        eq(connectorConnections.tenantId, context.tenantId),
+        eq(connectorConnections.id, watchCfg.connectionId)));
+      if (!watchConnection) {
+        findings.push({ code: 'CONNECTOR_WATCH_CONNECTION_NOT_FOUND', severity: 'BLOCKING' });
+      } else if (watchCfg.driveId && watchConnection.service !== 'sharepoint') {
+        findings.push({ code: 'CONNECTOR_WATCH_SERVICE_MISMATCH', severity: 'BLOCKING' });
+      } else if (!watchCfg.driveId && watchConnection.service !== 'onedrive') {
+        findings.push({ code: 'CONNECTOR_WATCH_SERVICE_MISMATCH', severity: 'BLOCKING' });
+      } else if (watchConnection.status !== 'active') {
+        findings.push({ code: 'CONNECTOR_WATCH_CONNECTION_NOT_ACTIVE', severity: 'BLOCKING' });
+      }
     }
     for (const action of cfg.actions) {
       if (!action.type.startsWith('CONNECTOR_')) continue;
@@ -4158,7 +4275,8 @@ export class AutomationService {
         continue;
       }
       const expectedService = action.type === 'CONNECTOR_TEAMS_POST' ? 'teams'
-        : action.type.startsWith('CONNECTOR_ONEDRIVE_') ? 'onedrive' : 'outlook';
+        : action.type.startsWith('CONNECTOR_ONEDRIVE_') ? 'onedrive'
+          : action.type.startsWith('CONNECTOR_SHAREPOINT_') ? 'sharepoint' : 'outlook';
       await checkConnection(connectionId, expectedService, 'CONNECTOR');
     }
     const [grant] = await tx.select().from(automationGrants).where(and(
@@ -4206,7 +4324,8 @@ export class AutomationService {
       if (action.type === 'CREATE_RECORD' && !action.targetFieldIds && action.mappings) {
         action.targetFieldIds = [...new Set(action.mappings.map(({ targetFieldId }) => targetFieldId))];
       }
-      if (action.type === 'CONNECTOR_ONEDRIVE_DOWNLOAD' && !action.targetFieldIds && action.connector?.targetFieldId) {
+      if ((action.type === 'CONNECTOR_ONEDRIVE_DOWNLOAD' || action.type === 'CONNECTOR_SHAREPOINT_DOWNLOAD') &&
+        !action.targetFieldIds && action.connector?.targetFieldId) {
         action.targetFieldIds = [action.connector.targetFieldId];
       }
     }

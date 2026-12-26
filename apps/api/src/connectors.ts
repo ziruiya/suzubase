@@ -255,12 +255,14 @@ const SERVICE_SCOPES: Record<ConnectorServiceKind, string> = {
   teams: 'openid profile offline_access User.Read Team.ReadBasic.All Channel.ReadBasic.All ChannelMessage.Send',
   outlook: 'openid profile offline_access User.Read Calendars.ReadWrite Mail.Send',
   onedrive: 'openid profile offline_access User.Read Files.ReadWrite',
+  sharepoint: 'openid profile offline_access User.Read Sites.ReadWrite.All',
 };
 
 export const CONNECTOR_SERVICE_LABELS: Record<ConnectorServiceKind, string> = {
   teams: 'Microsoft Teams',
   outlook: 'Microsoft Outlook',
   onedrive: 'Microsoft OneDrive',
+  sharepoint: 'Microsoft SharePoint',
 };
 
 // ------------------------------------------------------------ Entra OAuth
@@ -445,12 +447,83 @@ export async function graphListDrives(deps: Required<ConnectorDeps>, env: Connec
     : []);
 }
 
+// ------------------------------------------------- SharePoint plane
+// (J5-4: SharePoint rides the SAME Graph drives model as OneDrive --
+// sites own drives (document libraries), and drive items behave
+// identically once addressed by drive id. Enumeration is whatever the
+// authorized account itself can see in Graph: the sites search only
+// returns sites the account has access to, and a site the account
+// cannot see answers exactly like a site that does not exist, so no
+// surface here can enumerate or leak beyond the authorized identity.)
+
+export async function graphListSites(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string): Promise<{ id: string; displayName: string }[]> {
+  const { json } = await graphCall(deps, env, accessToken, 'GET', '/v1.0/sites?search=*');
+  const value = Array.isArray(json?.value) ? json.value as Record<string, unknown>[] : [];
+  return value.flatMap((entry) => typeof entry?.id === 'string'
+    ? [{
+      id: entry.id,
+      displayName: typeof entry.displayName === 'string' ? entry.displayName
+        : typeof entry.name === 'string' ? entry.name : entry.id,
+    }]
+    : []);
+}
+
+export async function graphListSiteDrives(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string, siteId: string): Promise<{ id: string; displayName: string }[]> {
+  const { json } = await graphCall(deps, env, accessToken, 'GET',
+    `/v1.0/sites/${encodeURIComponent(siteId)}/drives`);
+  const value = Array.isArray(json?.value) ? json.value as Record<string, unknown>[] : [];
+  return value.flatMap((entry) => typeof entry?.id === 'string'
+    ? [{ id: entry.id, displayName: typeof entry.name === 'string' ? entry.name : entry.id }]
+    : []);
+}
+
+export function graphListSiteLists(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string, siteId: string) {
+  return graphList(deps, env, accessToken, `/v1.0/sites/${encodeURIComponent(siteId)}/lists`);
+}
+
 // ------------------------------------------------- OneDrive file plane
 // (J5-3: upload / download actions + the polling delta feed behind the
 // connector.fileChanged trigger. All calls stay inside the authorized
 // account of the connection; item ids and paths come from the rule
 // configuration or from delta responses, never from record data the
 // executing user could not already read.)
+//
+// J5-4: the same plane serves SharePoint when a drive id is named --
+// Graph addresses a site drive's items identically under
+// /drives/{driveId}; without a drive id the calls keep the J5-3 shape
+// under /me/drive (the authorized account's own drive).
+
+/** Base path of a drive: the account's own drive, or one named drive
+ * (a SharePoint document library) when driveId is given. */
+function driveBasePath(driveId?: string): string {
+  return driveId ? `/v1.0/drives/${encodeURIComponent(driveId)}` : '/v1.0/me/drive';
+}
+
+/**
+ * J53-F3 (shared by the OneDrive and SharePoint download paths and the
+ * SharePoint upload folder path): reject traversal segments explicitly
+ * at the validation layer -- raw or percent-encoded -- instead of
+ * relying on downstream URL normalization to collapse them.
+ * Normalization resolves '..' against the request URL and can carry
+ * the path outside the drive prefix before the request ever leaves; an
+ * encoded spelling must not slip past by decoding later, either. A
+ * decoded segment that contains a separator is rejected for the same
+ * reason. Throws a configuration ConnectorFailure; no request is made.
+ */
+export function assertDrivePathHasNoTraversal(rawPath: string, label: string): void {
+  const segments = rawPath.replace(/^\/+|\/+$/g, '').split('/');
+  for (const segment of segments) {
+    let decoded = segment;
+    try { decoded = decodeURIComponent(segment); } catch { /* keep the raw segment */ }
+    const parts = decoded.split(/[\\/]+/);
+    if (parts.some((part) => part === '..' || part === '.')) {
+      throw new ConnectorFailure('configuration', `${label} must not contain traversal segments`);
+    }
+  }
+}
 
 export interface DriveItem {
   id: string;
@@ -518,11 +591,11 @@ async function graphAbsoluteGet(deps: Required<ConnectorDeps>, env: ConnectorEnv
  * baseline and fires nothing).
  */
 export async function graphDriveDelta(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
-  accessToken: string, folderItemId: string, cursor: string | null,
+  accessToken: string, folderItemId: string, cursor: string | null, driveId?: string,
 ): Promise<{ items: DriveItem[]; deltaLink: string }> {
   const scope = !folderItemId || folderItemId === 'root'
     ? 'root' : `items/${encodeURIComponent(folderItemId)}`;
-  let url = cursor ?? `${env.graphBaseUrl}/v1.0/me/drive/${scope}/delta`;
+  let url = cursor ?? `${env.graphBaseUrl}${driveBasePath(driveId)}/${scope}/delta`;
   const items: DriveItem[] = [];
   for (let page = 0; page < 50; page += 1) {
     const { json } = await graphAbsoluteGet(deps, env, accessToken, url);
@@ -541,9 +614,23 @@ export async function graphDriveDelta(deps: Required<ConnectorDeps>, env: Connec
 }
 
 export async function graphGetDriveItem(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
-  accessToken: string, itemId: string): Promise<DriveItem> {
+  accessToken: string, itemId: string, driveId?: string): Promise<DriveItem> {
   const { json } = await graphCall(deps, env, accessToken, 'GET',
-    `/v1.0/me/drive/items/${encodeURIComponent(itemId)}`);
+    `${driveBasePath(driveId)}/items/${encodeURIComponent(itemId)}`);
+  const item = json ? driveItemFromJson(json) : undefined;
+  if (!item) throw new ConnectorFailure('upstream', 'Microsoft Graph returned a malformed drive item');
+  return item;
+}
+
+/** Resolve a root-relative path inside a drive to its item (the
+ * by-path twin of graphGetDriveItem). The caller must already have run
+ * the path through assertDrivePathHasNoTraversal. */
+export async function graphGetDriveItemByPath(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string, itemPath: string, driveId?: string): Promise<DriveItem> {
+  const encodedPath = itemPath.replace(/^\/+|\/+$/g, '').split('/')
+    .map((segment) => encodeURIComponent(segment)).join('/');
+  const { json } = await graphCall(deps, env, accessToken, 'GET',
+    `${driveBasePath(driveId)}/root:/${encodedPath}`);
   const item = json ? driveItemFromJson(json) : undefined;
   if (!item) throw new ConnectorFailure('upstream', 'Microsoft Graph returned a malformed drive item');
   return item;
@@ -555,8 +642,8 @@ export async function graphGetDriveItem(deps: Required<ConnectorDeps>, env: Conn
  * still passes the endpoint policy. A direct 200 (some stand-ins) is
  * accepted as-is. */
 export async function graphDownloadDriveItem(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
-  accessToken: string, itemId: string): Promise<{ bytes: Buffer; contentType?: string }> {
-  const url = `${env.graphBaseUrl}/v1.0/me/drive/items/${encodeURIComponent(itemId)}/content`;
+  accessToken: string, itemId: string, driveId?: string): Promise<{ bytes: Buffer; contentType?: string }> {
+  const url = `${env.graphBaseUrl}${driveBasePath(driveId)}/items/${encodeURIComponent(itemId)}/content`;
   assertEndpointAllowed(url, env);
   let response: ConnectorHttpResponse;
   try {
@@ -599,13 +686,14 @@ export async function graphDownloadDriveItem(deps: Required<ConnectorDeps>, env:
  * J5-3 scope freeze). `drivePath` is a root-relative path such as
  * "Reports/2026/summary.pdf". */
 export async function graphUploadDriveItem(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
-  accessToken: string, drivePath: string, bytes: Buffer, contentType: string): Promise<DriveItem> {
+  accessToken: string, drivePath: string, bytes: Buffer, contentType: string,
+  driveId?: string): Promise<DriveItem> {
   if (bytes.length > 4 * 1024 * 1024) {
     throw new ConnectorFailure('configuration',
-      'OneDrive simple upload is limited to 4 MiB per file in this version');
+      'Drive simple upload is limited to 4 MiB per file in this version');
   }
   const encodedPath = drivePath.split('/').map((segment) => encodeURIComponent(segment)).join('/');
-  const url = `${env.graphBaseUrl}/v1.0/me/drive/root:/${encodedPath}:/content`;
+  const url = `${env.graphBaseUrl}${driveBasePath(driveId)}/root:/${encodedPath}:/content`;
   assertEndpointAllowed(url, env);
   let response: ConnectorHttpResponse;
   try {
@@ -626,6 +714,37 @@ export async function graphUploadDriveItem(deps: Required<ConnectorDeps>, env: C
   const item = json ? driveItemFromJson(json) : undefined;
   if (!item) throw new ConnectorFailure('upstream', 'Microsoft Graph returned a malformed upload result');
   return item;
+}
+
+/** Create a folder inside a drive (J5-4, SharePoint document
+ * libraries; the Graph shape is drive-generic). The parent is an item
+ * id or 'root'. A name collision fails instead of renaming, so a
+ * scenario never silently writes into an unexpected folder. */
+export async function graphCreateDriveFolder(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string, driveId: string, parentItemId: string, folderName: string): Promise<DriveItem> {
+  const parent = !parentItemId || parentItemId === 'root' ? 'root' : encodeURIComponent(parentItemId);
+  const { json } = await graphCall(deps, env, accessToken, 'POST',
+    `${driveBasePath(driveId)}/items/${parent}/children`, {
+      name: folderName, folder: {}, '@microsoft.graph.conflictBehavior': 'fail',
+    });
+  const item = json ? driveItemFromJson(json) : undefined;
+  if (!item) throw new ConnectorFailure('upstream', 'Microsoft Graph returned a malformed folder result');
+  return item;
+}
+
+/** Append one item to a SharePoint list (J5-4 条目追加). Field values
+ * are resolved by the automation engine from the trigger record under
+ * the run's grant before they reach this call; the list and its
+ * columns are the rule author's configuration, never record data. */
+export async function graphAppendListItem(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string, siteId: string, listId: string,
+  fields: { name: string; value: unknown }[]): Promise<string> {
+  const fieldSet: Record<string, unknown> = {};
+  for (const field of fields) fieldSet[field.name] = field.value;
+  const { json } = await graphCall(deps, env, accessToken, 'POST',
+    `/v1.0/sites/${encodeURIComponent(siteId)}/lists/${encodeURIComponent(listId)}/items`,
+    { fields: fieldSet });
+  return graphId(json, 'list-item');
 }
 
 async function graphProfile(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
@@ -804,7 +923,7 @@ export async function countConnectorStepsThisMonth(tx: TenantTransaction, tenant
       AND EXISTS (
         SELECT 1 FROM jsonb_array_elements(v.actions_json) AS elem
         WHERE elem->>'actionId' = a.action_id::text
-          AND elem->>'type' IN ('CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL', 'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD')
+          AND elem->>'type' IN ('CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL', 'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD', 'CONNECTOR_SHAREPOINT_UPLOAD', 'CONNECTOR_SHAREPOINT_DOWNLOAD', 'CONNECTOR_SHAREPOINT_CREATE_FOLDER', 'CONNECTOR_SHAREPOINT_APPEND_ITEM')
       )`);
   const first = (rows as unknown as { rows?: Record<string, unknown>[] }).rows?.[0]
     ?? (rows as unknown as Record<string, unknown>[])[0];
@@ -815,7 +934,9 @@ export async function countConnectorStepsThisMonth(tx: TenantTransaction, tenant
 
 export type ConnectorActionType =
   | 'CONNECTOR_TEAMS_POST' | 'CONNECTOR_OUTLOOK_EVENT' | 'CONNECTOR_OUTLOOK_MAIL'
-  | 'CONNECTOR_ONEDRIVE_UPLOAD' | 'CONNECTOR_ONEDRIVE_DOWNLOAD';
+  | 'CONNECTOR_ONEDRIVE_UPLOAD' | 'CONNECTOR_ONEDRIVE_DOWNLOAD'
+  | 'CONNECTOR_SHAREPOINT_UPLOAD' | 'CONNECTOR_SHAREPOINT_DOWNLOAD'
+  | 'CONNECTOR_SHAREPOINT_CREATE_FOLDER' | 'CONNECTOR_SHAREPOINT_APPEND_ITEM';
 
 export interface ConnectorActionInput {
   type: ConnectorActionType;
@@ -845,6 +966,19 @@ export interface ConnectorActionInput {
   targetFieldId?: string;
   recordId?: string;
   recordData?: Record<string, unknown>;
+  // SharePoint (J5-4). driveId names the site drive (document
+  // library) every file action addresses; siteId/listId address the
+  // list plane of the append-item action.
+  driveId?: string;
+  siteId?: string;
+  listId?: string;
+  /** Parent item id for create-folder ('root' when omitted). */
+  parentItemId?: string;
+  /** Template-rendered folder name for create-folder. */
+  folderName?: string;
+  /** List field values for append-item, resolved by the engine from
+   * the trigger record under the run's readable-field grant. */
+  itemFields?: { name: string; value: unknown }[];
 }
 
 /**
@@ -885,11 +1019,24 @@ export async function executeConnectorAction(deps: ConnectorDeps,
       });
       return { resultRef: `teams-message:${resultRef}` };
     }
-    if (input.type === 'CONNECTOR_ONEDRIVE_UPLOAD' || input.type === 'CONNECTOR_ONEDRIVE_DOWNLOAD') {
-      if (connection.service !== 'onedrive') {
-        throw new ConnectorFailure('configuration', 'The selected connection is not a OneDrive connection');
+    if (input.type === 'CONNECTOR_ONEDRIVE_UPLOAD' || input.type === 'CONNECTOR_ONEDRIVE_DOWNLOAD' ||
+      input.type.startsWith('CONNECTOR_SHAREPOINT_')) {
+      // J5-4: the SharePoint file actions run through this same body,
+      // parameterized by the service label and the named drive id --
+      // there is deliberately no second, weaker file path for
+      // SharePoint. The list-item append is SharePoint-only and has no
+      // drive plane.
+      const sharepoint = input.type.startsWith('CONNECTOR_SHAREPOINT_');
+      if (sharepoint ? connection.service !== 'sharepoint' : connection.service !== 'onedrive') {
+        throw new ConnectorFailure('configuration',
+          `The selected connection is not a ${sharepoint ? 'SharePoint' : 'OneDrive'} connection`);
       }
-      if (input.type === 'CONNECTOR_ONEDRIVE_UPLOAD') {
+      const label = sharepoint ? 'SharePoint' : 'OneDrive';
+      const driveId = sharepoint ? (input.driveId ?? '') : undefined;
+      if (sharepoint && !driveId && input.type !== 'CONNECTOR_SHAREPOINT_APPEND_ITEM') {
+        throw new ConnectorFailure('configuration', 'SharePoint file actions require a drive id');
+      }
+      if (input.type.endsWith('_UPLOAD')) {
         // The file ids come from the trigger record's attachment field
         // (already field-masked by the engine). Every id must be bound
         // to THIS record by file_references -- the engine-maintained
@@ -907,7 +1054,7 @@ export async function executeConnectorAction(deps: ConnectorDeps,
           ? parsed.filter((value): value is string => typeof value === 'string') : [])];
         if (!input.recordId || !fileIds.length) {
           throw new ConnectorFailure('configuration',
-            'OneDrive upload needs a trigger record carrying at least one attachment in the source field');
+            `${label} upload needs a trigger record carrying at least one attachment in the source field`);
         }
         const refs = await tx.select({ fileId: fileReferences.fileId }).from(fileReferences).where(and(
           eq(fileReferences.tenantId, delegated.tenantId), eq(fileReferences.appId, args.appId),
@@ -915,7 +1062,7 @@ export async function executeConnectorAction(deps: ConnectorDeps,
           inArray(fileReferences.fileId, fileIds)));
         if (refs.length !== fileIds.length) {
           throw new ConnectorFailure('configuration',
-            'OneDrive upload source field references a file that is not attached to the trigger record');
+            `${label} upload source field references a file that is not attached to the trigger record`);
         }
         const rows = await tx.select().from(files).where(and(
           eq(files.tenantId, delegated.tenantId), eq(files.appId, args.appId),
@@ -923,69 +1070,71 @@ export async function executeConnectorAction(deps: ConnectorDeps,
         const byId = new Map(rows.map((row) => [row.id, row]));
         const storage = localAttachmentStorage();
         const folder = (input.folderPath ?? '').replace(/^\/+|\/+$/g, '');
+        if (sharepoint && folder) assertDrivePathHasNoTraversal(folder, 'SharePoint upload folder path');
         const uploaded: string[] = [];
         for (const fileId of fileIds) {
           const row = byId.get(fileId);
           if (!row || row.state === 'DELETED' || !row.sha256) {
-            throw new ConnectorFailure('configuration', 'OneDrive upload source file is not available');
+            throw new ConnectorFailure('configuration', `${label} upload source file is not available`);
           }
           const bytes = await storage.read(attachmentKey(delegated.tenantId, args.appId, fileId), row.sha256);
           const item = await graphUploadDriveItem(resolved, env, accessToken,
-            folder ? `${folder}/${row.name}` : row.name, bytes, row.contentType);
+            folder ? `${folder}/${row.name}` : row.name, bytes, row.contentType, driveId);
           uploaded.push(item.id);
         }
-        return { resultRef: `onedrive-upload:${uploaded.join(',')}` };
+        return { resultRef: `${sharepoint ? 'sharepoint' : 'onedrive'}-upload:${uploaded.join(',')}` };
       }
-      // CONNECTOR_ONEDRIVE_DOWNLOAD: fetch the item into a NEW tenant
-      // file (owned by the delegated actor). The engine attaches it to
-      // the trigger record's target field after this returns, through
-      // the normal record-write funnel.
-      let item: DriveItem;
-      if (input.itemId) {
-        item = await graphGetDriveItem(resolved, env, accessToken, input.itemId);
-      } else if (input.itemPath) {
-        const rawSegments = input.itemPath.replace(/^\/+|\/+$/g, '').split('/');
-        // J53-F3: reject traversal segments explicitly at this
-        // validation layer -- raw or percent-encoded -- instead of
-        // relying on downstream URL normalization to collapse them.
-        // Normalization resolves '..' against the request URL and
-        // can carry the path outside the drive prefix before the
-        // request ever leaves; an encoded spelling must not slip
-        // past by decoding later, either. A decoded segment that
-        // contains a separator is rejected for the same reason.
-        for (const segment of rawSegments) {
-          let decoded = segment;
-          try { decoded = decodeURIComponent(segment); } catch { /* keep the raw segment */ }
-          const parts = decoded.split(/[\\/]+/);
-          if (parts.some((part) => part === '..' || part === '.')) {
-            throw new ConnectorFailure('configuration',
-              'OneDrive download path must not contain traversal segments');
-          }
+      if (input.type.endsWith('_DOWNLOAD')) {
+        // Download: fetch the item into a NEW tenant file (owned by
+        // the delegated actor). The engine attaches it to the trigger
+        // record's target field after this returns, through the normal
+        // record-write funnel.
+        let item: DriveItem;
+        if (input.itemId) {
+          item = await graphGetDriveItem(resolved, env, accessToken, input.itemId, driveId);
+        } else if (input.itemPath) {
+          // J53-F3: traversal segments are refused at this validation
+          // layer (shared helper), before any request is made.
+          assertDrivePathHasNoTraversal(input.itemPath, `${label} download path`);
+          item = await graphGetDriveItemByPath(resolved, env, accessToken, input.itemPath, driveId);
+        } else {
+          throw new ConnectorFailure('configuration', `${label} download needs an item id or an item path`);
         }
-        const encodedPath = rawSegments
-          .map((segment) => encodeURIComponent(segment)).join('/');
-        const { json } = await graphCall(resolved, env, accessToken, 'GET',
-          `/v1.0/me/drive/root:/${encodedPath}`);
-        const found = json ? driveItemFromJson(json) : undefined;
-        if (!found) throw new ConnectorFailure('upstream', 'Microsoft Graph returned a malformed drive item');
-        item = found;
-      } else {
-        throw new ConnectorFailure('configuration', 'OneDrive download needs an item id or an item path');
+        if (item.folder || item.deleted) {
+          throw new ConnectorFailure('configuration', `${label} download target is not a downloadable file`);
+        }
+        const { bytes, contentType } = await graphDownloadDriveItem(resolved, env, accessToken, item.id, driveId);
+        const storage = localAttachmentStorage();
+        const fileId = randomUUID();
+        const stored = await storage.put(attachmentKey(delegated.tenantId, args.appId, fileId), bytes);
+        await tx.insert(files).values({
+          tenantId: delegated.tenantId, appId: args.appId, id: fileId,
+          uploadedBy: delegated.userId, name: item.name,
+          contentType: item.mimeType ?? contentType ?? 'application/octet-stream',
+          bytes: stored.bytes, sha256: stored.sha256, state: 'READY',
+        });
+        return { resultRef: `${sharepoint ? 'sharepoint' : 'onedrive'}-download:${item.id}`, createdFileId: fileId };
       }
-      if (item.folder || item.deleted) {
-        throw new ConnectorFailure('configuration', 'OneDrive download target is not a downloadable file');
+      if (input.type === 'CONNECTOR_SHAREPOINT_CREATE_FOLDER') {
+        const folderName = (input.folderName ?? '').trim();
+        if (!folderName || folderName.includes('/') || folderName.includes('\\')) {
+          throw new ConnectorFailure('configuration', 'SharePoint create-folder needs a single folder name');
+        }
+        assertDrivePathHasNoTraversal(folderName, 'SharePoint folder name');
+        const item = await graphCreateDriveFolder(resolved, env, accessToken,
+          driveId as string, input.parentItemId ?? 'root', folderName);
+        return { resultRef: `sharepoint-folder:${item.id}` };
       }
-      const { bytes, contentType } = await graphDownloadDriveItem(resolved, env, accessToken, item.id);
-      const storage = localAttachmentStorage();
-      const fileId = randomUUID();
-      const stored = await storage.put(attachmentKey(delegated.tenantId, args.appId, fileId), bytes);
-      await tx.insert(files).values({
-        tenantId: delegated.tenantId, appId: args.appId, id: fileId,
-        uploadedBy: delegated.userId, name: item.name,
-        contentType: item.mimeType ?? contentType ?? 'application/octet-stream',
-        bytes: stored.bytes, sha256: stored.sha256, state: 'READY',
-      });
-      return { resultRef: `onedrive-download:${item.id}`, createdFileId: fileId };
+      // CONNECTOR_SHAREPOINT_APPEND_ITEM: the engine has already
+      // resolved every field value from the trigger record under the
+      // run's grant; this executor only shapes the Graph call.
+      if (!input.siteId || !input.listId || !input.itemFields?.length) {
+        throw new ConnectorFailure('configuration',
+          'SharePoint append-item needs a site, a list and at least one field value');
+      }
+      const itemId = await graphAppendListItem(resolved, env, accessToken,
+        input.siteId, input.listId, input.itemFields);
+      return { resultRef: `sharepoint-item:${itemId}` };
     }
     if (connection.service !== 'outlook') {
       throw new ConnectorFailure('configuration', 'The selected connection is not an Outlook connection');
@@ -1093,7 +1242,7 @@ export async function applyConnectorFailureSideEffects(tx: TenantTransaction,
 // ------------------------------------------------------------ service + API
 
 const connectionInput = z.strictObject({
-  service: z.enum(['teams', 'outlook', 'onedrive']),
+  service: z.enum(['teams', 'outlook', 'onedrive', 'sharepoint']),
   name: z.string().trim().min(1).max(120),
   externalTenantId: z.string().trim().min(1).max(200).optional(),
 });
@@ -1129,7 +1278,7 @@ function connectionView(row: ConnectionRow) {
 
 
 const connectionViewSchema = z.object({
-  id: z.string(), service: z.enum(['teams', 'outlook', 'onedrive']), name: z.string(),
+  id: z.string(), service: z.enum(['teams', 'outlook', 'onedrive', 'sharepoint']), name: z.string(),
   externalTenantId: z.string().nullable(),
   status: z.enum(['pending_auth', 'active', 'expired', 'revoked', 'error']),
   subject: z.string().nullable(), credentialSet: z.boolean(),
@@ -1148,6 +1297,8 @@ export const connectorHttp = {
   channelsReply: z.object({ channels: z.array(targetEntrySchema) }),
   calendarsReply: z.object({ calendars: z.array(targetEntrySchema) }),
   drivesReply: z.object({ drives: z.array(targetEntrySchema) }),
+  sitesReply: z.object({ sites: z.array(targetEntrySchema) }),
+  listsReply: z.object({ lists: z.array(targetEntrySchema) }),
 };
 
 /** Translate a classified connector failure into the HTTP surface:
@@ -1257,7 +1408,7 @@ export class ConnectorService {
           AND (
             EXISTS (
               SELECT 1 FROM jsonb_array_elements(v.actions_json) AS elem
-              WHERE elem->>'type' IN ('CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL', 'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD')
+              WHERE elem->>'type' IN ('CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL', 'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD', 'CONNECTOR_SHAREPOINT_UPLOAD', 'CONNECTOR_SHAREPOINT_DOWNLOAD', 'CONNECTOR_SHAREPOINT_CREATE_FOLDER', 'CONNECTOR_SHAREPOINT_APPEND_ITEM')
                 AND elem->'connector'->>'connectionId' = ${existing.id}
             )
             OR v.trigger_json->'connectorFileWatch'->>'connectionId' = ${existing.id}
@@ -1484,6 +1635,33 @@ export class ConnectorService {
       return { drives: await graphListDrives(resolveDeps(deps), connectorEnvironment(), accessToken) };
     } catch (error) { throw connectorHttpError(error); }
   }
+
+  async sites(context: TenantContext, id: string, deps: ConnectorDeps = {}) {
+    await this.targetsGuard(context, id);
+    try {
+      const { connection, accessToken } = await acquireConnectorAccessToken(deps, context, id);
+      if (connection.service !== 'sharepoint') throw new BadRequestException('Connection is not a SharePoint connection');
+      return { sites: await graphListSites(resolveDeps(deps), connectorEnvironment(), accessToken) };
+    } catch (error) { throw connectorHttpError(error); }
+  }
+
+  async siteDrives(context: TenantContext, id: string, siteId: string, deps: ConnectorDeps = {}) {
+    await this.targetsGuard(context, id);
+    try {
+      const { connection, accessToken } = await acquireConnectorAccessToken(deps, context, id);
+      if (connection.service !== 'sharepoint') throw new BadRequestException('Connection is not a SharePoint connection');
+      return { drives: await graphListSiteDrives(resolveDeps(deps), connectorEnvironment(), accessToken, siteId) };
+    } catch (error) { throw connectorHttpError(error); }
+  }
+
+  async siteLists(context: TenantContext, id: string, siteId: string, deps: ConnectorDeps = {}) {
+    await this.targetsGuard(context, id);
+    try {
+      const { connection, accessToken } = await acquireConnectorAccessToken(deps, context, id);
+      if (connection.service !== 'sharepoint') throw new BadRequestException('Connection is not a SharePoint connection');
+      return { lists: await graphListSiteLists(resolveDeps(deps), connectorEnvironment(), accessToken, siteId) };
+    } catch (error) { throw connectorHttpError(error); }
+  }
 }
 
 @ApiTags('connectors')
@@ -1551,5 +1729,20 @@ export class ConnectorController {
   @Get(':id/drives')
   drives(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
     return this.connectors.drives(context, parseInput(identifier, id));
+  }
+
+  @Get(':id/sites')
+  sites(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.connectors.sites(context, parseInput(identifier, id));
+  }
+
+  @Get(':id/sites/:siteId/drives')
+  siteDrives(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Param('siteId') siteId: string) {
+    return this.connectors.siteDrives(context, parseInput(identifier, id), siteId);
+  }
+
+  @Get(':id/sites/:siteId/lists')
+  siteLists(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string, @Param('siteId') siteId: string) {
+    return this.connectors.siteLists(context, parseInput(identifier, id), siteId);
   }
 }

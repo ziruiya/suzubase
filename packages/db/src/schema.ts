@@ -923,6 +923,9 @@ export type AutomationRuleConfig = {
     connectorFileWatch?: {
       connectionId: string;
       folderItemId?: string;
+      /** J5-4: the SharePoint site drive this watch polls; omitted for
+       * OneDrive watches (the account's own drive). */
+      driveId?: string;
       kinds?: ('added' | 'changed')[];
       fileMappings: {
         targetFieldId: string;
@@ -961,6 +964,19 @@ export type AutomationRuleConfig = {
        * attachment field; download item addressed by id or by path. */
       sourceFieldId?: string; folderPath?: string;
       itemId?: string; itemPath?: string; targetFieldId?: string;
+      /** J5-4 SharePoint: named site drive (file actions), site/list
+       * (append item), parent item + folder name (create folder), and
+       * the list field values of the append (column names are Graph
+       * list column internal names, never app fields). */
+      driveId?: string;
+      siteId?: string; listId?: string;
+      parentItemId?: string; folderName?: string;
+      itemFields?: {
+        name: string;
+        mode: 'constant' | 'source';
+        value?: unknown;
+        sourceFieldId?: string;
+      }[];
     };
   }[];
 };
@@ -4001,7 +4017,7 @@ export interface ExternalConflictDetection {
   externalName?: string;
 }
 
-export const CONNECTOR_SERVICES = ['teams', 'outlook', 'onedrive'] as const;
+export const CONNECTOR_SERVICES = ['teams', 'outlook', 'onedrive', 'sharepoint'] as const;
 export type ConnectorService = (typeof CONNECTOR_SERVICES)[number];
 export const CONNECTOR_CONNECTION_STATUSES = ['pending_auth', 'active', 'expired', 'revoked', 'error'] as const;
 export type ConnectorConnectionStatus = (typeof CONNECTOR_CONNECTION_STATUSES)[number];
@@ -4037,7 +4053,7 @@ export const connectorConnections = pgTable('connector_connections', {
 }, (table) => [
   primaryKey({ columns: [table.tenantId, table.id] }),
   index('connector_connections_tenant_idx').on(table.tenantId),
-  check('connector_connections_service_check', sql`${table.service} IN ('teams', 'outlook', 'onedrive')`),
+  check('connector_connections_service_check', sql`${table.service} IN ('teams', 'outlook', 'onedrive', 'sharepoint')`),
   check('connector_connections_status_check', sql`${table.status} IN ('pending_auth', 'active', 'expired', 'revoked', 'error')`),
 ]);
 
@@ -4060,6 +4076,11 @@ export const connectorFileWatches = pgTable('connector_file_watches', {
   ruleVersion: integer('rule_version').notNull(),
   connectionId: uuid('connection_id').notNull(),
   folderItemId: text('folder_item_id').default('root').notNull(),
+  /** J5-4 (migration 0151): the drive a SharePoint watch polls. NULL
+   * keeps the J5-3 shape — the authorized account's own drive through
+   * /me/drive; a SharePoint watch always names its site drive here,
+   * and the delta feed is then read through /drives/{driveId}. */
+  driveId: text('drive_id'),
   configHash: text('config_hash').notNull(),
   deltaCursor: text('delta_cursor'),
   status: text('status').$type<ConnectorFileWatchStatus>().default('ACTIVE').notNull(),

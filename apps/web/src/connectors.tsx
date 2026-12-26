@@ -11,7 +11,7 @@ import { useLanguage } from './i18n';
 // the API only reports whether credentials are stored.
 interface ConnectorConnectionView {
   id: string;
-  service: 'teams' | 'outlook' | 'onedrive';
+  service: 'teams' | 'outlook' | 'onedrive' | 'sharepoint';
   name: string;
   externalTenantId: string | null;
   status: 'pending_auth' | 'active' | 'expired' | 'revoked' | 'error';
@@ -33,7 +33,7 @@ export function ConnectorsPanel({ session }: { session: Session }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [unavailable, setUnavailable] = useState(false);
-  const [service, setService] = useState<'teams' | 'outlook' | 'onedrive'>('teams');
+  const [service, setService] = useState<'teams' | 'outlook' | 'onedrive' | 'sharepoint'>('teams');
   const [name, setName] = useState('');
   const [externalTenantId, setExternalTenantId] = useState('');
   const [authorizeUrl, setAuthorizeUrl] = useState('');
@@ -122,11 +122,19 @@ export function ConnectorsPanel({ session }: { session: Session }) {
     });
   }
 
-  async function loadTargets(connection: ConnectorConnectionView, kind: 'teams' | 'calendars' | 'drives') {
+  async function loadTargets(connection: ConnectorConnectionView, kind: 'teams' | 'calendars' | 'drives' | 'sites') {
     await run(async () => {
       const view = await api<Record<string, TargetEntry[]>>(
         `/tenant/connector-connections/${connection.id}/${kind}`, token);
       setTargets((current) => ({ ...current, [`${connection.id}:${kind}`]: view[kind] }));
+    });
+  }
+
+  async function loadSiteTargets(connection: ConnectorConnectionView, siteId: string, kind: 'drives' | 'lists') {
+    await run(async () => {
+      const view = await api<Record<string, TargetEntry[]>>(
+        `/tenant/connector-connections/${connection.id}/sites/${encodeURIComponent(siteId)}/${kind}`, token);
+      setTargets((current) => ({ ...current, [`${connection.id}:site:${siteId}:${kind}`]: view[kind] }));
     });
   }
 
@@ -154,10 +162,11 @@ export function ConnectorsPanel({ session }: { session: Session }) {
     {error && <p className="error" role="alert">{error}</p>}
 
     <form className="stack" onSubmit={(event) => { event.preventDefault(); void create(); }}>
-      <label>{t('j5Service')} <select value={service} onChange={(event) => setService(event.target.value as 'teams' | 'outlook' | 'onedrive')}>
+      <label>{t('j5Service')} <select value={service} onChange={(event) => setService(event.target.value as 'teams' | 'outlook' | 'onedrive' | 'sharepoint')}>
         <option value="teams">{t('j5ServiceTeams')}</option>
         <option value="outlook">{t('j5ServiceOutlook')}</option>
         <option value="onedrive">{t('j5ServiceOneDrive')}</option>
+        <option value="sharepoint">{t('j5ServiceSharePoint')}</option>
       </select></label>
       <label>{t('j5Name')} <input value={name} onChange={(event) => setName(event.target.value)} required /></label>
       <label>{t('j5ExternalTenant')} <input value={externalTenantId}
@@ -193,9 +202,19 @@ export function ConnectorsPanel({ session }: { session: Session }) {
             <div key={calendar.id} className="muted">{calendar.displayName} ({calendar.id})</div>)}
           {(targets[`${connection.id}:drives`] ?? []).map((drive) =>
             <div key={drive.id} className="muted">{drive.displayName} ({drive.id})</div>)}
+          {(targets[`${connection.id}:sites`] ?? []).map((site) => <div key={site.id}>
+            {site.displayName} ({site.id})
+            <button type="button" onClick={() => void loadSiteTargets(connection, site.id, 'drives')}>{t('j5LoadDrives')}</button>
+            <button type="button" onClick={() => void loadSiteTargets(connection, site.id, 'lists')}>{t('j5LoadLists')}</button>
+            {(targets[`${connection.id}:site:${site.id}:drives`] ?? []).map((drive) =>
+              <div key={drive.id} className="muted">{drive.displayName} ({drive.id})</div>)}
+            {(targets[`${connection.id}:site:${site.id}:lists`] ?? []).map((list) =>
+              <div key={list.id} className="muted">{list.displayName} ({list.id})</div>)}
+          </div>)}
         </td>
         <td>{connection.service === 'teams' ? t('j5ServiceTeams')
-          : connection.service === 'onedrive' ? t('j5ServiceOneDrive') : t('j5ServiceOutlook')}</td>
+          : connection.service === 'onedrive' ? t('j5ServiceOneDrive')
+            : connection.service === 'sharepoint' ? t('j5ServiceSharePoint') : t('j5ServiceOutlook')}</td>
         <td>{statusLabel(connection.status)}</td>
         <td>{connection.subject ?? ''}</td>
         <td>{connection.credentialSet ? t('j5Yes') : t('j5No')}</td>
@@ -206,7 +225,9 @@ export function ConnectorsPanel({ session }: { session: Session }) {
             ? <button type="button" onClick={() => void loadTargets(connection, 'teams')}>{t('j5LoadTeams')}</button>
             : connection.service === 'onedrive'
               ? <button type="button" onClick={() => void loadTargets(connection, 'drives')}>{t('j5LoadDrives')}</button>
-              : <button type="button" onClick={() => void loadTargets(connection, 'calendars')}>{t('j5LoadCalendars')}</button>}
+              : connection.service === 'sharepoint'
+                ? <button type="button" onClick={() => void loadTargets(connection, 'sites')}>{t('j5LoadSites')}</button>
+                : <button type="button" onClick={() => void loadTargets(connection, 'calendars')}>{t('j5LoadCalendars')}</button>}
           <button type="button" onClick={() => void revoke(connection)}>{t('j5Revoke')}</button>
           <button type="button" onClick={() => void remove(connection)}>{t('j5Delete')}</button>
         </td>
