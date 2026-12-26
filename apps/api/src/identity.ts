@@ -432,7 +432,16 @@ export class SessionController {
           { ip, tokenId: row.id, expiresAt });
         return { token, tokenId: row.id, recipient: user.email, base: publicBase(config) };
       }).catch(() => undefined);
-      if (issued) await this.sendPasswordResetMail(account, issued, ip);
+      // CORE-B8 B8-F1: the mail is sent OFF the response path. Awaiting
+      // it here would put the SMTP round trip (100-700ms in practice)
+      // on this response only when a token was actually issued,
+      // making known and unknown addresses distinguishable by timing
+      // even though the response bodies are identical. The send still
+      // records failures in mail_send_failures (inside
+      // sendPasswordResetMail); an in-flight send lost to a process
+      // restart simply lets the token expire unused, and the member
+      // can request a fresh link.
+      if (issued) void this.sendPasswordResetMail(account, issued, ip).catch(() => undefined);
     }
     return { accepted: true as const };
   }
@@ -443,7 +452,10 @@ export class SessionController {
   // means no mail can be formed; the token then simply expires unused
   // (the requester cannot tell, by design). A send FAILURE is recorded
   // in the tenant's mail failure history with a null notification id,
-  // the same shape as the mail-settings test send.
+  // the same shape as the mail-settings test send. The caller never
+  // awaits this (B8-F1, timing anti-enumeration); every failure mode
+  // inside is caught and recorded or swallowed, so the returned
+  // promise does not reject in practice.
   private async sendPasswordResetMail(account: TenantContext,
     issued: { token: string; tokenId: string; recipient: string; base: string | undefined }, ip: string) {
     if (!issued.base) return;

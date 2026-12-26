@@ -69,8 +69,8 @@ export function PasswordResetRequest({ onBack }: { onBack: () => void }) {
   </ResetShell>;
 }
 
-export function PasswordResetConfirm({ token, onDone }: {
-  token: string; onDone: () => void;
+export function PasswordResetConfirm({ token, onDone, onBack }: {
+  token: string; onDone: () => void; onBack: () => void;
 }) {
   const { t } = useLanguage();
   const [busy, setBusy] = useState(false);
@@ -93,7 +93,11 @@ export function PasswordResetConfirm({ token, onDone }: {
       setBusy(false);
     }
   }
-  return <ResetShell onBack={onDone}>
+  // CORE-B8 B8-F2: the shell's back link takes onBack (plain return
+  // to the login view); onDone is reserved for a completed reset, so
+  // merely leaving this page never shows the "password changed"
+  // success notice.
+  return <ResetShell onBack={onBack}>
     <p className="sb-body">{t('prConfirmIntro')}</p>
     <form className="sb-loginform" onSubmit={(event) => void submit(event)}>
       <label className="sb-login-label">{t('xs3NewPassword')}

@@ -1119,7 +1119,7 @@ function Root() {
   // CORE-B8 (U-02 / P-04): the password-reset mail link lands here
   // (/#reset-password=<sbr1_ token>); the confirm surface renders
   // before any session exists and the fragment is stripped on mount.
-  const [resetToken] = useState(() => new URLSearchParams(location.hash.replace(/^#/, '')).get('reset-password'));
+  const [resetToken, setResetToken] = useState(() => new URLSearchParams(location.hash.replace(/^#/, '')).get('reset-password'));
   const [session, setSession] = useState<Session>();
   const [sample, setSample] = useState<SampleInfo>();
   // B2: unauthenticated surface state — the landing is the front door
@@ -1351,7 +1351,8 @@ function Root() {
       onSession={(value) => { setSession(value); setNotice(''); }} />
     : resetToken && !session
       ? <PasswordResetConfirm token={resetToken}
-        onDone={() => { setNotice(t('prDone')); setAuthView('login'); }} />
+        onDone={() => { setResetToken(null); setNotice(t('prDone')); setAuthView('login'); }}
+        onBack={() => { setResetToken(null); setAuthView('login'); }} />
     : authView === 'help'
       ? <LoginHelp onBack={() => setAuthView('login')} />
       : authView === 'reset'
