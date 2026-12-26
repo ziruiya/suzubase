@@ -26,8 +26,10 @@ A first-class connector framework for automation scenarios:
 
 Wave 1 is action-only. J5-3 adds the OneDrive service, two file
 actions (upload / download) and a polling differential-detection
-trigger (`connector.fileChanged`); there is still no bidirectional
-synchronization.
+trigger (`connector.fileChanged`); J5-5 adds the Excel service,
+three workbook actions (append row / update row / set cell) and a
+polling new-row detection trigger (`connector.excelRowAdded`); there
+is still no bidirectional synchronization.
 
 ## The two-layer model (U-J-17 stand-in)
 
@@ -102,6 +104,7 @@ Delegated scopes:
 - Teams: `openid profile offline_access User.Read Team.ReadBasic.All Channel.ReadBasic.All ChannelMessage.Send`
 - Outlook: `openid profile offline_access User.Read Calendars.ReadWrite Mail.Send`
 - OneDrive: `openid profile offline_access User.Read Files.ReadWrite`
+- Excel: `openid profile offline_access User.Read Files.ReadWrite`
 
 ## Actions
 
@@ -112,6 +115,9 @@ Delegated scopes:
 | `CONNECTOR_OUTLOOK_MAIL` | outlook | `POST /v1.0/me/sendMail` |
 | `CONNECTOR_ONEDRIVE_UPLOAD` | onedrive | `PUT /v1.0/me/drive/root:/{path}:/content` (simple upload, ≤ 4 MiB per file) for every attachment of the trigger record's source field; `folderPath` is template-rendered |
 | `CONNECTOR_ONEDRIVE_DOWNLOAD` | onedrive | `GET /v1.0/me/drive/items/{id}` + `GET .../content` (redirect followed without the bearer token, per the Graph contract) for the item addressed by `itemId` or `itemPath`; the bytes land as a new tenant file attached to the trigger record's target field |
+| `CONNECTOR_EXCEL_APPEND_ROW` | excel | Reads the workbook table (`headerRowRange` + `dataBodyRange`), then `POST .../workbook/tables/{table}/rows/add` with the configured column values in header order; refuses when a row with the same key already exists |
+| `CONNECTOR_EXCEL_UPDATE_ROW` | excel | Reads the table, locates the single row carrying the configured key, then `PATCH .../workbook/tables/{table}/rows/itemAt(index=N)` with the mapped columns replaced and every unmapped column preserved |
+| `CONNECTOR_EXCEL_SET_CELL` | excel | `PATCH .../workbook/worksheets/{sheet}/range(address='A1')` with the template-rendered value; the address must be plain A1 notation |
 
 Message, subject and body support the automation template syntax
 (`{{fieldId}}`) and render under the same field-masking rules as the
@@ -124,12 +130,91 @@ run's readable-field set, and every id must be bound to that record by
 byte leaves — a crafted record payload cannot exfiltrate an unrelated
 tenant file through the connection.
 
+Path safety: every in-drive path a scenario can address (the download
+`itemPath`, the Excel workbook `itemPath`, and — since J53-FIX-F1,
+closed inside J5-5 — the upload drive path formed from the rendered
+folder path and the stored file name) passes one shared
+traversal-segment validation before any request URL is built: raw or
+percent-encoded `.` / `..` segments, including segments that decode
+into a separator plus a dot segment, are refused as a configuration
+error.
+
 Target pickers (teams, channels, calendars, drives) enumerate through
 `GET /tenant/connector-connections/:id/teams`,
 `.../teams/:teamId/channels`, `.../calendars` and `.../drives`, i.e.
 only what the authorized account itself can see in Microsoft Graph.
-There is no way to enumerate another tenant's connections or targets
-outside the authorized account's own visibility.
+Excel adds `.../workbook-items/:itemId/tables` and
+`.../workbook-items/:itemId/worksheets` under the same rule. There is
+no way to enumerate another tenant's connections or targets outside
+the authorized account's own visibility.
+
+## Excel workbooks (J5-5)
+
+An Excel connection is a separate connection row riding the same
+delegated identity and the same scopes as OneDrive: a workbook is a
+drive item, located by `itemId` or by in-drive `itemPath` through the
+same resolvers (and the same path validation) as the OneDrive
+actions. Tables and worksheets are addressed by name.
+
+**Key identity (frozen semantics).** Cell values are normalized to a
+canonical string form at the connector boundary (empty stays empty,
+numbers use their plain decimal spelling, booleans use the
+spreadsheet spelling `TRUE`/`FALSE`); identity comparisons trim.
+The configured **key column** gives a row its identity:
+
+- A row whose key cell is empty has no identity: row actions never
+  match it, and row detection never fires for it.
+- `APPEND` requires the key to be absent from the table; an existing
+  row with the same key fails the action with
+  `CONNECTOR_EXCEL_KEY_CONFLICT`.
+- `UPDATE` requires exactly one row carrying the key: none fails
+  with `CONNECTOR_EXCEL_KEY_NOT_FOUND`, more than one with
+  `CONNECTOR_EXCEL_KEY_CONFLICT`. The update is a read-modify-write
+  of the whole row: mapped columns are replaced, unmapped columns
+  keep their values.
+- A key value must be supplied by the action's column values
+  (`CONNECTOR_EXCEL_KEY_REQUIRED`), the key column and every valued
+  column must exist in the table header
+  (`CONNECTOR_EXCEL_KEY_COLUMN_NOT_FOUND` /
+  `CONNECTOR_EXCEL_COLUMN_NOT_FOUND`). All of these are
+  configuration-category failures: the scenario is pointed at a
+  table state it cannot safely write.
+
+Column values resolve under the engine's field-masking rules exactly
+like templates: a source field outside the run's readable set
+resolves to the empty string.
+
+## New-row detection (J5-5): the `connector.excelRowAdded` trigger
+
+A rule may trigger on new rows appearing in a workbook table. The
+trigger configuration (`trigger.connectorExcelWatch`) names an Excel
+connection, the workbook (exactly one of `itemId` / `itemPath`), a
+table, the key column, and `rowMappings` that shape the record each
+new row materializes (sources are table column names, or the
+reserved keys `rowkey` / `rownumber`).
+
+Semantics (frozen for this wave), mirroring the file watch:
+
+- **Polling, no webhooks, no provider cursor.** The worker re-reads
+  the table on the shared connector poll interval; the per-key event
+  ledger (`connector_excel_row_events`) is itself the detection
+  state.
+- **Baseline first.** The first poll snapshots every current key
+  and fires nothing; only keys that appear afterwards fire.
+- **Materialization and dedup.** A fired key creates exactly one
+  record in the rule's own app (as the grant approver, through the
+  normal record-write funnel) and runs the rule's actions on it.
+  The ledger row is written before materialization in the same
+  transaction, and the run carries a key-bound idempotency key, so
+  a key materializes at most once across poll retries and worker
+  restarts. A second row carrying an already-known key is not a new
+  row. One pass fires at most 200 new rows; the remainder is picked
+  up by the next pass (the ledger makes that safe).
+- **Failure handling.** Identical to the file watch: a failed poll
+  backs off exponentially (interval ×2^n, capped at ×16) with the
+  failure recorded on the watch row; a rule whose grant no longer
+  covers execution latches into authorization-paused and its watch
+  pauses with it.
 
 ## Change detection (J5-3): the `connector.fileChanged` trigger
 
