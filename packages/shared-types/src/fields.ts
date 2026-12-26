@@ -188,6 +188,10 @@ export const defaultNowSentinel = '$$now';
  */
 export interface FieldAttributes {
   labels?: { ja: string; zh: string };
+  /** CORE-B9 item 4 (audit U-06 / B5 section 6-2): one line of help
+   * text rendered under the field label on record forms. Absent or
+   * empty = no help line. Layout fields cannot carry one. */
+  helpText?: string;
   /** Allowed tenant directory IDs for a user, organization, or group field. */
   selectorCandidates?: string[];
   hideName?: boolean;

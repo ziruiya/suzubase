@@ -119,7 +119,7 @@ const grant = z.object({ allowed: flag, matched: z.array(text), allowedRecords: 
 const preview = z.object({
   app: z.record(text, grant), record: z.record(text, grant), fields: z.record(text, z.record(text, grant)), matchedRecords: recordNo.optional(),
 });
-const appSummary = z.object({ id, name: text, code: text, description: text, archivedAt: dateOrNull, deletedAt: dateOrNull });
+const appSummary = z.object({ id, name: text, code: text, description: text, icon: text.nullable(), sortOrder: z.int().nullable(), recordUpdatedAt: dateOrNull, archivedAt: dateOrNull, deletedAt: dateOrNull });
 const draftStatus = z.enum(['editing', 'validation-failed', 'publishable']).nullable();
 const app = appSummary.extend({
   tenantId: id, icon: text.nullable(), themeColor: text.nullable(), titleFieldId: nullableId, duplicateHint: flag,
@@ -1039,6 +1039,8 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
     get: { download: ['application/octet-stream'] },
     post: { body: spacesHttp.coverInput, reply: z.looseObject({ coverRef: text, bytes: integer }) },
   },
+  '/spaces/{id}/apps/order': { patch: { body: spacesHttp.appOrderInput, reply: z.looseObject({ spaceId: id, ordered: integer }),
+    description: 'CORE-B9 item 3: persist the space app order (apps.sort_order = list position). Space metadata managers only; every id must be a live app of the space.' } },
   '/spaces/{id}/members': { post: { body: spacesHttp.memberInput, reply: z.looseObject({ subjectKind: text, subjectId: id, role: text }), conflict: errorSchema } },
   '/spaces/{id}/members/{kind}/{subjectId}': { delete: { reply: result('removed') } },
   '/spaces/{id}/join': { post: { reply: z.looseObject({ joined: flag }) } },

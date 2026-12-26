@@ -1,7 +1,12 @@
 import { useLanguage, type Translate } from './i18n';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  DndContext, KeyboardSensor, PointerSensor, closestCenter, useDraggable, useDroppable,
+  useSensor, useSensors,
+} from '@dnd-kit/core';
 import { formatMemberTimestamp, api, ApiError, appPath, download, json, message, response, type AppSummary, type Session } from './api';
 import { PostBody, type TopicEmbed } from './portal';
+import { AppGlyph, AppIconPicker } from './app-icon';
 import { ThreadSummaryBox } from './ai-tools';
 import { RichTextEditor, RichTextValue } from './rich-text';
 import { AppIcon, Avatar, Button, EmptyState, Field, FileUpload, IconButton, Modal, Textarea, TextInput } from './design-system/components';
@@ -11,6 +16,7 @@ export interface SpaceRow {
   id: string;
   name: string;
   category: string | null;
+  description: string;
   visibility: 'public' | 'members-only';
   coverRef: string | null;
   portalMultiTopic: boolean;
@@ -67,7 +73,7 @@ interface SpacePost {
 interface SpaceDetail {
   space: SpaceRow;
   members: SpaceMemberRow[];
-  apps: { id: string; code: string; name: string }[];
+  apps: { id: string; code: string; name: string; icon: string | null; sortOrder: number | null }[];
   topics: SpaceTopic[];
   access: {
     canEnter: boolean;
@@ -544,6 +550,7 @@ function CreateAppWizard({ token, spaceId, spaceName, spaceVisibility, onCancel,
   const [step, setStep] = useState(1);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [icon, setIcon] = useState<string | null>(null);
   const [code, setCode] = useState(generateAppCode);
   const [codeEdited, setCodeEdited] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -569,6 +576,7 @@ function CreateAppWizard({ token, spaceId, spaceName, spaceVisibility, onCancel,
       try {
         const app = await api<AppSummary>('/apps', token, json('POST', {
           name: name.trim(), code: candidate,
+          ...(icon ? { icon } : {}),
           ...(placement === 'outside' ? {} : { spaceId }),
           ...(placement === 'restricted' ? { acceptRestrictedSpacePlacement: true } : {}),
         }));
@@ -632,6 +640,9 @@ function CreateAppWizard({ token, spaceId, spaceName, spaceVisibility, onCancel,
         <Textarea value={description} onChange={(event) => setDescription(event.target.value)}
           maxLength={4000} rows={3} />
       </Field>
+      <Field label={t('b9AppIcon')}>
+        <AppIconPicker value={icon} onChange={setIcon} />
+      </Field>
       <div>
         <button type="button" className="sb-textlink" aria-expanded={advancedOpen}
           onClick={() => setAdvancedOpen(!advancedOpen)}>{t('spWizAdvanced')}</button>
@@ -664,6 +675,31 @@ function CreateAppWizard({ token, spaceId, spaceName, spaceVisibility, onCancel,
    D-09 migration matrix in REDESIGN-DESIGN §2.4 is the checklist). */
 type SpaceSettingsSection = 'basic' | 'members' | 'guests' | 'apps' | 'template' | 'danger';
 
+/** CORE-B9 item 3: one row of the space settings app-order list. The
+ * row is both the drag source and the drop target (dnd-kit core only);
+ * the up/down buttons give the same reorder without a pointer drag. */
+function SpaceAppOrderRow({ app, index, count, onMove }: {
+  app: SpaceDetail['apps'][number]; index: number; count: number;
+  onMove: (appId: string, delta: number) => void;
+}) {
+  const { t } = useLanguage();
+  const drag = useDraggable({ id: app.id });
+  const drop = useDroppable({ id: app.id });
+  const setRefs = (node: HTMLElement | null) => { drag.setNodeRef(node); drop.setNodeRef(node); };
+  return <li ref={setRefs} className="sb-orderrow" data-over={drop.isOver || undefined}
+    style={drag.transform ? { transform: `translate3d(${drag.transform.x}px, ${drag.transform.y}px, 0)`, zIndex: 2 } : undefined}>
+    <button type="button" className="sb-orderhandle" aria-label={t('b9DragHandle')}
+      {...drag.listeners} {...drag.attributes}>⠿</button>
+    <span className="sb-ordername">{app.name} <small className="muted">{app.code}</small></span>
+    <span className="sb-orderbtns">
+      <button type="button" disabled={index === 0} aria-label={t('b9MoveUp')}
+        onClick={() => onMove(app.id, -1)}>↑</button>
+      <button type="button" disabled={index === count - 1} aria-label={t('b9MoveDown')}
+        onClick={() => onMove(app.id, 1)}>↓</button>
+    </span>
+  </li>;
+}
+
 function SpaceSettingsPage({ session, detail, directory, myApps, allSpaces, run, backToSpace, leaveSpace, onCreateApp }: {
   session: Session; detail: SpaceDetail; directory?: DirectoryData;
   myApps: (AppSummary & { spaceId?: string | null })[]; allSpaces: SpaceSummary[];
@@ -674,6 +710,24 @@ function SpaceSettingsPage({ session, detail, directory, myApps, allSpaces, run,
   const { token } = session;
   const { space, access } = detail;
   const [section, setSection] = useState<SpaceSettingsSection>('basic');
+  // CORE-B9 item 3: working copy of the space app order; seeded from
+  // the detail payload (already sort_order-ordered by the API) and
+  // re-seeded whenever the parent reloads the detail.
+  const [orderedApps, setOrderedApps] = useState(detail.apps);
+  useEffect(() => { setOrderedApps(detail.apps); }, [detail]);
+  const orderSensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor));
+  const orderDirty = orderedApps.some((app, index) => app.id !== detail.apps[index]?.id);
+  function moveOrderedApp(appId: string, delta: number) {
+    setOrderedApps((current) => {
+      const index = current.findIndex((app) => app.id === appId);
+      const target = index + delta;
+      if (index < 0 || target < 0 || target >= current.length) return current;
+      const next = [...current];
+      const [moved] = next.splice(index, 1);
+      next.splice(target, 0, moved!);
+      return next;
+    });
+  }
   const [lockMembership, setLockMembership] = useState(space.lockMembership);
   const [onlyAdmins, setOnlyAdmins] = useState(space.onlyAdminsCreateApps);
   const [moveInAppId, setMoveInAppId] = useState('');
@@ -726,6 +780,7 @@ function SpaceSettingsPage({ session, detail, directory, myApps, allSpaces, run,
               await api('/spaces/' + space.id, token, json('PATCH', {
                 name: data.get('name'), visibility: data.get('visibility'),
                 category: String(data.get('category') ?? '').trim() || null,
+                description: String(data.get('description') ?? ''),
                 portalMultiTopic: data.has('multiTopic'),
                 searchExcluded: data.has('searchExcluded'),
                 ...(coverRef === 'upload' ? {} : { coverRef: coverRef === '' ? null : coverRef }),
@@ -733,6 +788,7 @@ function SpaceSettingsPage({ session, detail, directory, myApps, allSpaces, run,
             }, t('f1SpaceSettingsSaved'));
           }}>
             <label>{t('f1Name')}<input name="name" defaultValue={space.name} required maxLength={120} /></label>
+            <label>{t('b9SpaceDescription')}<Textarea name="description" defaultValue={space.description ?? ''} maxLength={2000} rows={3} /></label>
             <label>{t('b3cCategory')}<input name="category" defaultValue={space.category ?? ''} maxLength={60} /></label>
             <fieldset className="stack">
               <legend>{t('f1Visibility')}</legend>
@@ -791,11 +847,34 @@ function SpaceSettingsPage({ session, detail, directory, myApps, allSpaces, run,
         </section>}
         {section === 'apps' && <section className="stack" aria-label={t('spSectionApps')}>
           <div><Button variant="secondary" onClick={onCreateApp}>{t('spCreateApp')}</Button></div>
-          <ul className="plain stack">{detail.apps.map((app) => <li key={app.id}>
-            <span>{app.name} <small className="muted">{app.code}</small></span></li>)}
-          </ul>
+          <DndContext sensors={orderSensors} collisionDetection={closestCenter}
+            onDragEnd={(event) => {
+              const { active, over } = event;
+              if (!over || active.id === over.id) return;
+              setOrderedApps((current) => {
+                const from = current.findIndex((app) => app.id === active.id);
+                const to = current.findIndex((app) => app.id === over.id);
+                if (from < 0 || to < 0) return current;
+                const next = [...current];
+                const [moved] = next.splice(from, 1);
+                next.splice(to, 0, moved!);
+                return next;
+              });
+            }}>
+            <ul className="plain stack sb-orderlist">{orderedApps.map((app, index) =>
+              <SpaceAppOrderRow key={app.id} app={app} index={index} count={orderedApps.length}
+                onMove={moveOrderedApp} />)}
+            </ul>
+          </DndContext>
           {!detail.apps.length && <p className="muted">{t('f1NoSpaceApps')}</p>}
           <p className="muted">{t('spAppsReorderNote')}</p>
+          {orderDirty && <div><button type="button" className="primary" onClick={() => {
+            void run(async () => {
+              await api('/spaces/' + space.id + '/apps/order', token, json('PATCH', {
+                appIds: orderedApps.map((app) => app.id),
+              }));
+            }, t('b9AppOrderSaved'));
+          }}>{t('b9AppOrderSave')}</button></div>}
           <form className="stack" onSubmit={(event) => {
             event.preventDefault();
             void run(async () => {
@@ -1026,6 +1105,7 @@ export function SpacePage({ session, spaceId, back, openApp, openAppDesigner }: 
       {access.canManageMetadata && <IconButton label={t('spSettings')}
         onClick={() => setView('settings')}><IconSettings size={20} /></IconButton>}
     </div>
+    {space.description && <p className="sb-space-desc">{space.description}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {!access.canEnter && <div className="panel stack">
@@ -1045,7 +1125,7 @@ export function SpacePage({ session, spaceId, back, openApp, openAppDesigner }: 
           {canCreateApp && <Button variant="secondary" onClick={() => setWizardOpen(true)}>{t('spCreateApp')}</Button>}</div>
         {detail.apps.length ? <ul className="plain sb-space-apps">{detail.apps.map((app) => <li key={app.id}>
           <button type="button" className="sb-space-approw" onClick={() => openApp(app.id)}>
-            <AppIcon tone="neutral" size={30}>{app.name.slice(0, 1)}</AppIcon>
+            <AppGlyph icon={app.icon} name={app.name} size={30} />
             <span>{app.name}</span>
           </button></li>)}</ul>
           : <EmptyState kind="not-created" title={t('spNoAppsTitle')} description={t('spNoAppsHelp')}

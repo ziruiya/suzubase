@@ -242,6 +242,10 @@ function SelectedFieldEditor({
 
   // Advanced attributes state
   const [hideName, setHideName] = useState(!!initialAttrs.hideName);
+  // CORE-B9 item 4: field help text, edited here in the real designer
+  // property panel (the legacy AttributeFields form in settings.tsx is
+  // not mounted by any surface).
+  const [helpText, setHelpText] = useState(initialAttrs.helpText ?? '');
   const [uniqueValue, setUniqueValue] = useState(field.uniqueValue);
   const [searchMode, setSearchMode] = useState(field.searchMode ?? '');
   // CORE-B4: text fields gain an explicit auto-calculation entry point.
@@ -290,6 +294,7 @@ function SelectedFieldEditor({
       attrs.selectorCandidates = selectorCandidates;
     }
     if (isRecordInput(editedType) && hideName) attrs.hideName = true;
+    if (isRecordInput(editedType) && helpText.trim()) attrs.helpText = helpText.trim();
     if (defaultTypes.has(editedType)) {
       if (['date', 'time', 'datetime'].includes(editedType) && defaultNow) {
         attrs.defaultValue = '$$now';
@@ -645,6 +650,11 @@ function SelectedFieldEditor({
 
           {isRecordInput(editedType) && <label className="option">
             <input type="checkbox" checked={hideName} onChange={(event) => setHideName(event.target.checked)} /> {t('hideNameLabel')}
+          </label>}
+
+          {isRecordInput(editedType) && <label>{t('b9FieldHelpText')}
+            <input name="helpText" maxLength={1000} value={helpText}
+              onChange={(event) => setHelpText(event.target.value)} />
           </label>}
 
           {fieldContract[editedType].unique && !(editedType === 'text' && (Boolean(field.formula) || autoCalc)) && <label className="option">

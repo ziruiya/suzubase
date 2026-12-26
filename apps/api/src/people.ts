@@ -36,12 +36,13 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import {
-  and, eq, inArray, isNull, notifications, organizations, peopleCommentMentions, peopleComments,
+  and, eq, groupMembers, inArray, isNull, notifications, organizations, peopleCommentMentions, peopleComments,
   peopleConversations, peopleFiles, peopleFollows, peopleLikes, peopleMessageAttachments,
-  peopleMessageHides, peopleMessages, peoplePostMentions, peoplePosts, sql, tenantMembers, users,
+  peopleMessageHides, peopleMessages, peoplePostMentions, peoplePosts, spaceMembers, spaces, sql, tenantMembers, users,
   withTenantTransaction, type TenantContext, type TenantTransaction,
 } from '@suzubase/db';
 import { z } from 'zod';
+import { AuthorizationService } from './authorization';
 import { FeatureGateService } from './feature-gates';
 import { attachmentTypes, hasSignature, maxAttachmentBytes } from './files';
 import { AuthenticatedTenant, SessionGuard } from './identity';
@@ -68,6 +69,10 @@ const uploadInput = z.strictObject({
 const memberView = z.object({
   userId: identifier, displayName: z.string().nullable(), email: z.string(),
   organizationName: z.string().nullable(), following: z.boolean(),
+  // CORE-B9 item 5 (audit U-06 / B5 section 6-1): the spaces this
+  // member belongs to, restricted to spaces the viewer may enter (a
+  // members-only space the viewer cannot enter is never named here).
+  spaces: z.array(z.object({ id: identifier, name: z.string() })),
 });
 const mentionView = z.object({ userId: identifier, displayName: z.string().nullable() });
 const commentView = z.object({
@@ -117,12 +122,13 @@ export const peopleHttp = {
 
 type MemberRow = {
   userId: string; displayName: string | null; email: string;
+  organizationId: string | null;
   organizationName: string | null; disabledAt: string | null;
 };
 
 @Injectable()
 export class PeopleService {
-  constructor(private readonly gates: FeatureGateService) {}
+  constructor(private readonly gates: FeatureGateService, private readonly authorization: AuthorizationService) {}
 
   /** The one gate for both surfaces: off means invisible (404). */
   private async requireGate(tx: TenantTransaction, context: TenantContext) {
@@ -154,6 +160,7 @@ export class PeopleService {
   private async memberRow(tx: TenantTransaction, tenantId: string, userId: string): Promise<MemberRow | undefined> {
     const [row] = await tx.select({
       userId: users.id, displayName: users.displayName, email: users.email,
+      organizationId: tenantMembers.organizationId,
       organizationName: organizations.name, disabledAt: tenantMembers.disabledAt,
       memberKind: tenantMembers.memberKind, principalType: users.principalType,
     }).from(tenantMembers)
@@ -164,6 +171,7 @@ export class PeopleService {
     if (!row || row.memberKind !== 'member' || row.principalType !== 'human') return undefined;
     return {
       userId: row.userId, displayName: row.displayName, email: row.email,
+      organizationId: row.organizationId,
       organizationName: row.organizationName, disabledAt: row.disabledAt,
     };
   }
@@ -183,11 +191,80 @@ export class PeopleService {
     return Boolean(row);
   }
 
-  private memberView(row: MemberRow, following: boolean) {
+  private memberView(row: MemberRow, following: boolean, spaces: { id: string; name: string }[] = []) {
     return {
       userId: row.userId, displayName: row.displayName, email: row.email,
-      organizationName: row.organizationName, following,
+      organizationName: row.organizationName, following, spaces,
     };
+  }
+
+  /**
+   * CORE-B9 item 5: each target member's spaces (所属スペース) for the
+   * member directory and member pages. A target belongs to a space
+   * when a space_members row matches their principal (user / group /
+   * organization with descendants, the AuthorizationService semantics).
+   * The result is intersected with the spaces the VIEWER may enter
+   * (active, and public or viewer-matched): the directory never names
+   * a members-only space to someone who cannot enter it.
+   */
+  private async memberSpaces(tx: TenantTransaction, context: TenantContext,
+    targets: { userId: string; organizationId: string | null }[]) {
+    const result = new Map<string, { id: string; name: string }[]>();
+    for (const target of targets) result.set(target.userId, []);
+    if (!targets.length) return result;
+    const tenantId = context.tenantId;
+    const activeSpaces = await tx.select({
+      id: spaces.id, name: spaces.name, visibility: spaces.visibility,
+    }).from(spaces).where(and(
+      eq(spaces.tenantId, tenantId), eq(spaces.status, 'active'), isNull(spaces.deletedAt),
+    ));
+    if (!activeSpaces.length) return result;
+    const memberships = await tx.select().from(spaceMembers)
+      .where(eq(spaceMembers.tenantId, tenantId));
+    const bySpace = new Map<string, typeof memberships>();
+    for (const row of memberships) {
+      const list = bySpace.get(row.spaceId) ?? [];
+      list.push(row);
+      bySpace.set(row.spaceId, list);
+    }
+    const viewer = await this.authorization.principal(tx, context);
+    const viewerAncestors = await this.authorization
+      .organizationAncestors(tx, tenantId, viewer.organizationId);
+    const enterable = new Set(activeSpaces.filter((space) => space.visibility === 'public'
+      || this.authorization.matchedSpaceSubjects(viewer, bySpace.get(space.id) ?? [], viewerAncestors).length > 0)
+      .map((space) => space.id));
+    const groupRows = await tx.select({
+      userId: groupMembers.userId, groupId: groupMembers.groupId,
+    }).from(groupMembers).where(and(
+      eq(groupMembers.tenantId, tenantId),
+      inArray(groupMembers.userId, targets.map((target) => target.userId)),
+    ));
+    const groupsByUser = new Map<string, string[]>();
+    for (const row of groupRows) {
+      const list = groupsByUser.get(row.userId) ?? [];
+      list.push(row.groupId);
+      groupsByUser.set(row.userId, list);
+    }
+    const ancestorCache = new Map<string, Set<string>>();
+    for (const target of targets) {
+      const cacheKey = target.organizationId ?? '';
+      let ancestors = ancestorCache.get(cacheKey);
+      if (!ancestors) {
+        ancestors = await this.authorization
+          .organizationAncestors(tx, tenantId, target.organizationId);
+        ancestorCache.set(cacheKey, ancestors);
+      }
+      const principal = {
+        userId: target.userId, organizationId: target.organizationId,
+        groups: groupsByUser.get(target.userId) ?? [],
+      };
+      result.set(target.userId, activeSpaces
+        .filter((space) => enterable.has(space.id)
+          && this.authorization.matchedSpaceSubjects(principal, bySpace.get(space.id) ?? [], ancestors).length > 0)
+        .map((space) => ({ id: space.id, name: space.name }))
+        .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)));
+    }
+    return result;
   }
 
   /**
@@ -294,6 +371,7 @@ export class PeopleService {
       if (after && !anchor) throw new BadRequestException('Invalid member cursor');
       const rows = await tx.select({
         userId: users.id, displayName: users.displayName, email: users.email,
+        organizationId: tenantMembers.organizationId,
         organizationName: organizations.name,
       }).from(tenantMembers)
         .innerJoin(users, and(eq(users.tenantId, tenantMembers.tenantId), eq(users.id, tenantMembers.userId)))
@@ -311,10 +389,12 @@ export class PeopleService {
         inArray(peopleFollows.followeeId, page.map((row) => row.userId)),
       ));
       const followingSet = new Set(follows.map((row) => row.followeeId));
+      const spacesByMember = await this.memberSpaces(tx, context, page);
       return {
         members: page.map((row) => ({
           userId: row.userId, displayName: row.displayName, email: row.email,
           organizationName: row.organizationName, following: followingSet.has(row.userId),
+          spaces: spacesByMember.get(row.userId) ?? [],
         })),
         next: rows.length > 50 ? page[page.length - 1].userId : null,
       };
@@ -337,8 +417,9 @@ export class PeopleService {
       const page = rows.slice(0, 30);
       const following = userId === context.userId
         ? false : await this.following(tx, context.tenantId, context.userId, userId);
+      const spacesByMember = await this.memberSpaces(tx, context, [target]);
       return {
-        profile: this.memberView(target, following),
+        profile: this.memberView(target, following, spacesByMember.get(target.userId) ?? []),
         isSelf: userId === context.userId, following,
         posts: await this.postViews(tx, context, page),
         next: rows.length > 30 ? page[page.length - 1].id : null,
@@ -605,10 +686,11 @@ export class PeopleService {
       const peer = await this.memberRow(tx, context.tenantId, peerId);
       if (!peer) throw new NotFoundException('无权限');
       const following = await this.following(tx, context.tenantId, context.userId, peerId);
+      const peerSpaces = (await this.memberSpaces(tx, context, [peer])).get(peer.userId) ?? [];
       const conversation = await this.conversationOf(tx, context.tenantId, context.userId, peerId);
       if (!conversation) {
         return {
-          peer: this.memberView(peer, following), canSend: !peer.disabledAt,
+          peer: this.memberView(peer, following, peerSpaces), canSend: !peer.disabledAt,
           conversationId: null, messages: [], next: null,
         };
       }
@@ -632,7 +714,7 @@ export class PeopleService {
       )).orderBy(sql`${peopleMessages.createdAt} DESC, ${peopleMessages.id} DESC`).limit(51);
       const page = rows.slice(0, 50);
       return {
-        peer: this.memberView(peer, following), canSend: !peer.disabledAt,
+        peer: this.memberView(peer, following, peerSpaces), canSend: !peer.disabledAt,
         conversationId: conversation.id,
         messages: await this.messageViews(tx, context, page),
         next: rows.length > 50 ? page[page.length - 1].id : null,

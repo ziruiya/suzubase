@@ -83,6 +83,7 @@ legend { font-weight: 600; padding: 0 .4rem; }
 .value-row { display: grid; grid-template-columns: minmax(6rem, 1fr) minmax(0, 3fr); padding: .4rem 0; border-top: 1px solid #e0e8ef; }
 .editor { width: min(100%, 1024px); scroll-padding-bottom: 5rem; gap: 1.1rem; }
 .form-field { display: grid; gap: .3rem; min-width: 0; scroll-margin-bottom: 6rem; }
+.sb-field-help { display: block; font-size: .78rem; font-weight: 400; color: #5a6d82; overflow-wrap: anywhere; }
 .form-field output { padding: .45rem 0; color: #42566c; overflow-wrap: anywhere; }
 .save-bar {
   z-index: 2; position: sticky; justify-content: flex-end; background: #fff;

@@ -471,7 +471,7 @@ export function RecordValues({ fields, layout, record, session, app, directory, 
       fallbackSections={{ basic: t('d5BasicInfo'), detail: t('d5DetailInfo') }}
       fallbackTrailing={metaTrailing}
       render={(field) => <dl className="value-row">
-      <dt>{field.attributes?.hideName ? '' : field.name}</dt>
+      <dt>{field.attributes?.hideName ? '' : field.name}{field.attributes?.helpText && <small className="sb-field-help">{field.attributes.helpText}</small>}</dt>
       <dd>{field.table ? <Subtable field={field} value={record.data[field.fieldId] ?? ''} session={session} app={app} directory={directory} />
         : field.related ? <RelatedRecords token={session.token} appId={app.id} recordId={record.id} fieldId={field.fieldId} /> : field.lookup ? <>
         {lookupDisplay(field, record.data)}
@@ -816,6 +816,7 @@ export function RecordEditor({
       fallbackSections={{ basic: t('d5BasicInfo'), detail: t('d5DetailInfo') }}
       render={(field) => <div className="form-field">
       <label htmlFor={'field-' + field.fieldId} id={'field-' + field.fieldId + '-label'}>{field.attributes?.hideName ? '' : field.name}{field.required && <span className="sb-required">{t('d5Required')}</span>}</label>
+      {field.attributes?.helpText && <small className="sb-field-help">{field.attributes.helpText}</small>}
       {field.table ? <Controller name={field.fieldId} control={form.control} defaultValue="" render={({ field: input, fieldState }) => <>
         <Subtable field={field} value={input.value ?? ''} session={session} app={app} directory={directory} disabled={busy} creating={!record}
           onChange={(value) => { input.onChange(value); if (!latest) setState('editing'); }} />

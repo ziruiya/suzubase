@@ -8,7 +8,8 @@ import { displayValue } from './forms';
 import { localizeNoticeText } from './notification-center';
 import { RichTextEditor, RichTextValue } from './rich-text';
 import type { SpaceSummary } from './spaces';
-import { AppIcon, Button, EmptyState } from './design-system/components';
+import { AppGlyph, appIconGlyph } from './app-icon';
+import { Button, EmptyState } from './design-system/components';
 
 export interface PortalWidgetInstance {
   instanceId: string;
@@ -460,8 +461,8 @@ function AppGridView({ session, widget, data, navigate, favorites }: {
     <div className="app-grid">{visible.map((app) =>
       <div className="app-grid-item" key={app.id}>
         <button type="button" className="app-card" onClick={() => navigate(app.id)}>
-          <span className="app-icon" aria-hidden="true">{app.name.slice(0, 1)}</span>
-          <span><strong>{app.name}</strong><small>{app.description || app.code}</small>{app.archivedAt && <small>{t('f1Archived')}</small>}</span>
+          <span className="app-icon" aria-hidden="true">{appIconGlyph(app.icon) ?? app.name.slice(0, 1)}</span>
+          <span><strong>{app.name}</strong><small>{app.description || app.code}</small>{app.recordUpdatedAt && <small>{t('b9RecordUpdated', { at: formatMemberTimestamp(app.recordUpdatedAt, profile) })}</small>}{app.archivedAt && <small>{t('f1Archived')}</small>}</span>
         </button>
         {canFavorite && <button type="button" className="app-favorite"
           aria-label={t('f1cFavoriteApp', { name: app.name })} aria-pressed={app.isFavorite} disabled={favorites.pending[app.id]}
@@ -787,13 +788,14 @@ function PortalAppsSection({ session, widget, data, navigate, favorites, spaceNa
           const count = counts?.get(app.id);
           return <div className="sb-approw-wrap" key={app.id}>
             <button type="button" className="sb-approw" onClick={() => navigate(app.id)}>
-              <AppIcon tone="neutral" size={36}>{app.name.slice(0, 1)}</AppIcon>
+              <AppGlyph icon={app.icon} name={app.name} size={36} />
               <span className="sb-approw-main">
                 <span className="sb-approw-name">{app.name}</span>
                 {spaceName && <span className="sb-approw-space">{spaceName}</span>}
                 {app.archivedAt && <span className="sb-approw-space">{t('f1Archived')}</span>}
               </span>
               <span className="sb-approw-meta">
+                {app.recordUpdatedAt && <span className="sb-approw-updated">{t('b9RecordUpdated', { at: formatMemberTimestamp(app.recordUpdatedAt, profile) })}</span>}
                 {count !== undefined && <span className="sb-approw-count">{t('phRecordCount', { count })}</span>}
               </span>
             </button>
@@ -844,6 +846,7 @@ function PortalSpacesSection({ session, data, openSpace, reload }: {
   const renderCards = (list: SpaceSummary[]) => <div className="sb-spacecards">{list.map((space) => (
     <button type="button" className="sb-spacecard" key={space.id} onClick={() => openSpace(space.id)}>
       <span className="sb-spacecard-name">{space.name}</span>
+      {space.description && <span className="sb-spacecard-desc">{space.description}</span>}
       <span className="sb-spacecard-meta">
         {space.visibility === 'members-only' && <>{t('f1MembersOnly')} · </>}
         {t('phSpaceCounts', { apps: space.appCount, members: space.memberSubjects })}

@@ -220,6 +220,10 @@ export const spaces = pgTable('spaces', {
   // space list (the official portal extension classifies spaces by
   // category); null = uncategorized.
   category: text(),
+  // CORE-B9 item 1 (migration 0137): free-text space description shown
+  // in the space settings basic tab and on portal space cards. '' means
+  // no description written; category is NOT a substitute for this.
+  description: text().notNull().default(''),
   // N4 N1-20 (migration 0112): exclude this space's applications
   // from the global-search index (index-layer designation, consumed
   // by the search indexer; orthogonal to authorization).
@@ -342,6 +346,10 @@ export const apps = pgTable('apps', {
   fiscalYearStartMonth: integer('fiscal_year_start_month').notNull().default(1),
   workflowEnabled: boolean('workflow_enabled').notNull().default(false),
   spaceId: uuid('space_id'),
+  // CORE-B9 item 3 (migration 0138): manual order of this app inside
+  // its space, set from space settings app management. NULL = never
+  // ordered; space app lists sort NULLS LAST, then name, then id.
+  sortOrder: integer('sort_order'),
   adminMemo: text('admin_memo').notNull().default(''),
   archivedAt: time('archived_at'),
   deletedAt: time('deleted_at'),
