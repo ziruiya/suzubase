@@ -58,11 +58,15 @@ export const FEATURE_GATE_REGISTRY: readonly FeatureGateDefinition[] = [
   // deferred: every J2 surface answers as nonexistent until a tenant
   // administrator explicitly enables the gate.
   { id: 'j2-public-forms', factoryState: 'deferred' },
-  // J5 wave 1: the integration-connector framework (Teams + Outlook).
-  // Factory state deferred: real Microsoft 365 live verification is a
-  // later gate (2026-12-13 ledger ruling), so every connector surface
-  // answers as nonexistent until a tenant administrator enables it.
-  { id: 'j5-connectors', factoryState: 'deferred' },
+  // J5 wave 1 + J5-2: the integration-connector framework (Teams +
+  // Outlook). Factory state preview (J5 scope verdict 2026-12-25):
+  // tenant administrators see and can configure the surface and may
+  // promote their tenant to available; members still see nothing
+  // until then. Real Microsoft 365 live verification is still a later
+  // gate -- preview here means "configurable by administrators", and
+  // nothing may be described as connected to Microsoft 365 until the
+  // live gate passes.
+  { id: 'j5-connectors', factoryState: 'preview' },
   // J1: form variants (Web-side scene forms). Factory state
   // deferred: variant definitions stay inert and every variant
   // surface answers as nonexistent until a tenant administrator

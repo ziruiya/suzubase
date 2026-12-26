@@ -7,8 +7,11 @@ const { addField, configureRuntime, createApp, expectRequest, login, provision, 
 // J5 wave 1: connector framework + Teams + Outlook, closed on mock
 // contract proof against the Entra/Graph stand-in on 127.0.0.1:18781
 // (sbj5-graph-stub.cjs, harness-side). Real Microsoft 365 live
-// verification is deferred by the 2026-12-13 ledger ruling; the factory
-// gate state stays deferred and nothing here claims a live connection.
+// verification is deferred by the 2026-12-13 ledger ruling and nothing
+// here claims a live connection. J5-2 (scope verdict 2026-12-25)
+// raises the factory gate state to preview, surfaces the deployment
+// configuration state on the usage reply, and adds the Q9 expiry
+// notice (notification + default email) on transitions into expired.
 const STUB = 'http://127.0.0.1:18781';
 const emptyGroup = { operator: 'and', groups: [] };
 const ruleConfig = (actions, extra = {}) => ({
@@ -86,16 +89,23 @@ test('J5-1 gate three states; every endpoint is tenant-admin only', async () => 
   const adminToken = await login(admin);
   const memberToken = await login(member);
 
-  // Factory state is deferred: the surface does not exist for anyone.
-  assert.equal((await request('/tenant/connector-connections', { token: adminToken })).status, 404);
+  // Factory state is preview (J5-2): administrators pass, members
+  // still see nothing, and the registry reports the factory state.
+  assert.equal((await request('/tenant/connector-connections', { token: adminToken })).status, 200);
   assert.equal((await request('/tenant/connector-connections', { token: memberToken })).status, 404);
   const availability = await expectRequest(200, '/tenant/feature-gates/availability', { token: memberToken });
   const gate = availability.features.find((feature) => feature.id === 'j5-connectors');
   assert.ok(gate, 'j5-connectors must be registered');
-  assert.equal(gate.state, 'deferred');
+  assert.equal(gate.state, 'preview');
   assert.equal(gate.usable, false);
+  const adminAvailability = await expectRequest(200, '/tenant/feature-gates/availability', { token: adminToken });
+  const adminGate = adminAvailability.features.find((feature) => feature.id === 'j5-connectors');
+  assert.equal(adminGate.state, 'preview');
+  assert.equal(adminGate.usable, true);
+  const registry = await expectRequest(200, '/tenant/feature-gates', { token: adminToken });
+  assert.equal(registry.features.find((feature) => feature.id === 'j5-connectors').factoryState, 'preview');
 
-  // Preview: administrators pass, members still see nothing.
+  // An explicit preview override changes nothing.
   await setGate(adminToken, 'preview');
   assert.equal((await request('/tenant/connector-connections', { token: adminToken })).status, 200);
   assert.equal((await request('/tenant/connector-connections', { token: memberToken })).status, 404);
@@ -238,6 +248,27 @@ test('J5-3 consent-missing is its own category; refresh expiry is detected and v
   assert.equal(view.status, 'expired');
   assert.equal(view.lastErrorCategory, 'auth_expired');
 
+  // Q9 (J5-2): the transition into expired lands exactly one expiry
+  // notice for the administrator, its mail copy queued by default.
+  const expiryNotices = async () => {
+    const client = await dbClient();
+    try {
+      return (await client.query(
+        "SELECT email_state FROM notifications WHERE tenant_id = $1 AND rule_key = 'CONNECTOR_AUTHORIZATION_EXPIRED'",
+        [admin.tenantId])).rows;
+    } finally { await client.end(); }
+  };
+  let notices = await expiryNotices();
+  assert.equal(notices.length, 1, 'one expiry notice for the single admin');
+  assert.equal(notices[0].email_state, 'pending', 'expiry mail is queued by default (Q9)');
+
+  // A repeat call against the already-expired connection fails the
+  // same way but is not a transition: no second notice.
+  const repeat = await request(`/tenant/connector-connections/${expiring.id}/teams`, { token });
+  assert.equal(repeat.status, 401, JSON.stringify(repeat.body));
+  notices = await expiryNotices();
+  assert.equal(notices.length, 1, 'no duplicate expiry notice without a new transition');
+
   // (d) With a healthy refresh path the same flow succeeds and the stub
   // saw exactly one refresh_token grant.
   await stubReset();
@@ -360,6 +391,8 @@ test('J5-5 scenario execution: Teams post + Outlook event + Outlook mail; usage 
   const usage = await expectRequest(200, '/tenant/connector-connections/usage', { token });
   assert.equal(usage.steps, 3);
   assert.equal(usage.cap, 3);
+  assert.equal(usage.configured, true,
+    'the test stack wires the Entra environment, so usage must report configured (J5-2)');
 
   // The cap is now exhausted for this tenant: the next connector step
   // fails closed with its own code and lands exactly one monthly
@@ -453,6 +486,15 @@ test('J5-6 six directed failure categories land as run errors plus notifications
   const listA = await expectRequest(200, '/tenant/connector-connections', { token: tokenA });
   assert.equal(listA.connections.find((entry) => entry.id === teamsA.id).status, 'expired',
     'the run failure must flip the connection to expired');
+  // Q9 (J5-2): the run-path flip notifies the administrator exactly
+  // once, whichever of the two flip points persisted the transition.
+  const expiryClient = await dbClient();
+  try {
+    const notices = await expiryClient.query(
+      "SELECT count(*)::int AS n FROM notifications WHERE tenant_id = $1 AND rule_key = 'CONNECTOR_AUTHORIZATION_EXPIRED'",
+      [adminA.tenantId]);
+    assert.equal(notices.rows[0].n, 1, 'one expiry notice for the run-path flip');
+  } finally { await expiryClient.end(); }
 
   // internal: undecryptable stored credential material.
   await stubReset();

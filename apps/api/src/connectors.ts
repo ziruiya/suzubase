@@ -30,9 +30,12 @@ import { FeatureGateService } from './feature-gates';
  * message) and Outlook (create a calendar event, send mail) against the
  * Microsoft Graph contract. REAL Microsoft 365 live verification is
  * deferred by the 2026-12-13 ledger ruling: this batch closes on mock
- * contract proof, the factory FeatureGate state stays `deferred`, and
- * nothing here may be described as "connected to Microsoft 365" until
- * the live gate passes.
+ * contract proof, and nothing here may be described as "connected to
+ * Microsoft 365" until the live gate passes. J5-2 (scope verdict
+ * 2026-12-25) raises the factory FeatureGate state to `preview` so
+ * tenant administrators can configure the surface, wires the operator
+ * environment through the deployment, and adds the Q9 expiry email;
+ * the live gate itself remains open.
  *
  * Credential material lives only in connector_connections
  * .credential_encrypted (the gcm1 envelope shared with webhook secrets);
@@ -49,6 +52,7 @@ export interface ConnectorEnvironment {
   redirectUri: string;
   allowLocalEndpoints: boolean;
   monthlyStepCap: number;
+  expiryEmailEnabled: boolean;
 }
 
 export function connectorEnvironment(): ConnectorEnvironment {
@@ -60,7 +64,24 @@ export function connectorEnvironment(): ConnectorEnvironment {
     redirectUri: process.env.SUZUBASE_CONNECTOR_REDIRECT_URI ?? '',
     allowLocalEndpoints: process.env.SUZUBASE_CONNECTOR_ALLOW_LOCAL_ENDPOINTS === '1',
     monthlyStepCap: Number(process.env.SUZUBASE_CONNECTOR_MONTHLY_STEP_CAP ?? 1000),
+    // Q9 (J5 scope verdict 2026-12-25): when a connection flips to
+    // expired, tenant administrators receive one email by default.
+    // The operator turns it off with SUZUBASE_CONNECTOR_EXPIRY_EMAIL=0;
+    // the tenant-wide and per-member mail switches still apply at
+    // delivery time (see notification-worker).
+    expiryEmailEnabled: process.env.SUZUBASE_CONNECTOR_EXPIRY_EMAIL !== '0',
   };
+}
+
+/**
+ * Whether this deployment can run the delegated OAuth flow at all:
+ * the Entra application credentials and the redirect URI must ALL be
+ * configured. Anything less fails closed -- authorization cannot
+ * start, and the administration surface reports the deployment as
+ * not configured instead of pretending connections can be authorized.
+ */
+export function connectorOAuthConfigured(env: ConnectorEnvironment): boolean {
+  return Boolean(env.clientId && env.clientSecret && env.redirectUri);
 }
 
 function assertEndpointAllowed(rawUrl: string, env: ConnectorEnvironment) {
@@ -481,18 +502,64 @@ export async function acquireConnectorAccessToken(deps: ConnectorDeps,
     if (!tx && failure?.category === 'auth_expired' && failure.connectionId) {
       // Persist the expiry in a SEPARATE transaction: the failed one
       // above has already rolled back, and an in-transaction update
-      // would have been rolled back with it.
+      // would have been rolled back with it. The update is conditional
+      // on the row not already being expired, so the Q9 expiry notice
+      // lands exactly once per transition into the expired state.
       await withTenantTransaction(context, async (handle) => {
-        await handle.update(connectorConnections).set({
+        const [flipped] = await handle.update(connectorConnections).set({
           status: 'expired' as ConnectorConnectionStatus,
           lastErrorCategory: failure.category,
           lastErrorMessage: failure.message.slice(0, 1000),
           updatedAt: sql`clock_timestamp()`,
         }).where(and(eq(connectorConnections.tenantId, context.tenantId),
-          eq(connectorConnections.id, failure.connectionId as string)));
+          eq(connectorConnections.id, failure.connectionId as string),
+          sql`${connectorConnections.status} <> 'expired'`))
+          .returning({ id: connectorConnections.id, service: connectorConnections.service,
+            name: connectorConnections.name });
+        if (flipped) await notifyConnectionExpired(handle, context.tenantId, flipped);
       }).catch(() => undefined);
     }
     throw error;
+  }
+}
+
+/**
+ * Q9 (J5 scope verdict 2026-12-25, aligning with the kintone
+ * connector's 2026-12 expiry notice): when a connection TRANSITIONS
+ * into the expired state, every tenant administrator receives one
+ * notification-center notice whose email copy is queued by default
+ * (emailState 'pending'; the operator can turn the mail off with
+ * SUZUBASE_CONNECTOR_EXPIRY_EMAIL=0, and the tenant-wide / per-member
+ * mail switches still apply at delivery). Callers must invoke this
+ * only on an actual transition -- both flip points guard on the
+ * previous status, and the dedup key additionally collapses repeats
+ * within a day. Re-authorization followed by a later expiry is a new
+ * transition and notifies again.
+ */
+export async function notifyConnectionExpired(tx: TenantTransaction, tenantId: string, connection: {
+  id: string; service: ConnectorServiceKind; name: string;
+}): Promise<void> {
+  const admins = await tx.select({ userId: tenantMembers.userId }).from(tenantMembers).where(and(
+    eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.isAdmin, true),
+    isNull(tenantMembers.disabledAt)));
+  if (!admins.length) return;
+  const day = new Date().toISOString().slice(0, 10);
+  const sourceEventId = randomUUID();
+  const serviceLabel = connection.service === 'teams' ? 'Microsoft Teams' : 'Microsoft Outlook';
+  for (const { userId } of admins) {
+    await tx.insert(notifications).values({
+      tenantId, userId, sourceType: 'SYSTEM',
+      ruleKey: 'CONNECTOR_AUTHORIZATION_EXPIRED',
+      title: 'Connector authorization expired',
+      body: `The ${serviceLabel} connection "${connection.name}" lost its authorization and is now expired. `
+        + 'Scenarios using it will fail until a tenant administrator authorizes it again.',
+      dedupKey: `connector-expired:${connection.id}:${day}`,
+      eventType: 'CONNECTOR_AUTHORIZATION_EXPIRED',
+      targetRole: 'TENANT_ADMIN',
+      sourceEventId,
+      payload: { connectionId: connection.id, service: connection.service },
+      emailState: connectorEnvironment().expiryEmailEnabled ? 'pending' : 'skipped',
+    }).onConflictDoNothing();
   }
 }
 
@@ -629,12 +696,25 @@ export async function applyConnectorFailureSideEffects(tx: TenantTransaction,
   if (!failure) return;
   const now = new Date();
   if (failure.category === 'auth_expired' && failure.connectionId) {
+    // Q9: the expiry notice fires only on the transition into the
+    // expired state. The token-acquisition path may already have
+    // flipped (and notified) in its own transaction; then this update
+    // is a no-op reaffirmation and must not notify twice.
+    const [existing] = await tx.select({
+      id: connectorConnections.id, service: connectorConnections.service,
+      name: connectorConnections.name, status: connectorConnections.status,
+    }).from(connectorConnections).where(and(
+      eq(connectorConnections.tenantId, delegated.tenantId),
+      eq(connectorConnections.id, failure.connectionId)));
     await tx.update(connectorConnections).set({
       status: 'expired' as ConnectorConnectionStatus,
       lastErrorCategory: failure.category, lastErrorMessage: failure.message.slice(0, 1000),
       updatedAt: sql`clock_timestamp()`,
     }).where(and(eq(connectorConnections.tenantId, delegated.tenantId),
       eq(connectorConnections.id, failure.connectionId)));
+    if (existing && existing.status !== 'expired') {
+      await notifyConnectionExpired(tx, delegated.tenantId, existing);
+    }
   }
   const admins = await tx.select({ userId: tenantMembers.userId }).from(tenantMembers).where(and(
     eq(tenantMembers.tenantId, delegated.tenantId), eq(tenantMembers.isAdmin, true),
@@ -722,7 +802,7 @@ export const connectorHttp = {
   connectionReply: z.object({ connection: connectionViewSchema }),
   connectionListReply: z.object({ connections: z.array(connectionViewSchema) }),
   authorizeStartReply: z.object({ authorizeUrl: z.string(), state: z.string() }),
-  usageReply: z.object({ month: z.string(), steps: z.number(), cap: z.number() }),
+  usageReply: z.object({ month: z.string(), steps: z.number(), cap: z.number(), configured: z.boolean() }),
   teamsReply: z.object({ teams: z.array(targetEntrySchema) }),
   channelsReply: z.object({ channels: z.array(targetEntrySchema) }),
   calendarsReply: z.object({ calendars: z.array(targetEntrySchema) }),
@@ -859,7 +939,7 @@ export class ConnectorService {
 
   async authorizeStart(context: TenantContext, id: string, deps: ConnectorDeps = {}) {
     const env = connectorEnvironment();
-    if (!env.clientId || !env.redirectUri) {
+    if (!connectorOAuthConfigured(env)) {
       throw new BadRequestException(
         'Connector OAuth is not configured on this deployment (operator must set the Entra application credentials and redirect URI)');
     }
@@ -1004,6 +1084,12 @@ export class ConnectorService {
     return {
       month: `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`,
       steps, cap: env.monthlyStepCap,
+      // J5-2: the administration surface renders the deployment's
+      // configuration state honestly from this flag -- when the
+      // operator has not wired the Entra application, the panel
+      // presents "not configured" instead of letting administrators
+      // walk into an authorization that cannot start.
+      configured: connectorOAuthConfigured(env),
     };
   }
 

@@ -27,7 +27,7 @@ const operatorLabels = {"eq": "eq", "ne": "ne", "gt": "f1GreaterThan", "lt": "f1
 const actionTypes = ['NOTIFY', 'UPDATE_FIELDS', 'CREATE_RECORD', 'ADVANCE_WORKFLOW', 'WEBHOOK',
   'CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL'] as const;
 type ActionType = typeof actionTypes[number];
-const actionLabels = {"NOTIFY": "f1SendNotice", "UPDATE_FIELDS": "f1AutomationUpdateFields", "CREATE_RECORD": "f1AddRecord", "ADVANCE_WORKFLOW": "f1AutomationAdvanceWorkflow", "WEBHOOK": "f1AutomationSendWebhook", "CONNECTOR_TEAMS_POST": "j5AutomationTeamsPost", "CONNECTOR_OUTLOOK_EVENT": "j5AutomationOutlookEvent", "CONNECTOR_OUTLOOK_MAIL": "j5AutomationOutlookMail"} as const;
+const actionLabels = {"NOTIFY": "f1SendNotice", "UPDATE_FIELDS": "f1AutomationUpdateFields", "CREATE_RECORD": "f1AutomationCreateRecord", "ADVANCE_WORKFLOW": "f1AutomationAdvanceWorkflow", "WEBHOOK": "f1AutomationSendWebhook", "CONNECTOR_TEAMS_POST": "j5AutomationTeamsPost", "CONNECTOR_OUTLOOK_EVENT": "j5AutomationOutlookEvent", "CONNECTOR_OUTLOOK_MAIL": "j5AutomationOutlookMail"} as const;
 
 type ActionDraft = {
   key: number; type: ActionType;
@@ -382,6 +382,7 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
               : draft.updateMode !== 'clear' && <label>{t('viewValue')} <input value={draft.updateValue} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, updateValue: e.target.value } : a))} /></label>}
           </>}
           {draft.type === 'CREATE_RECORD' && <>
+            <p className="muted">{t('f1AutomationCreateRecordHelp')}</p>
             <label>{t('f1TargetApp')} <select value={draft.targetAppId} onChange={(e) => { const v = e.target.value; setActions(actions.map((a) => a.key === draft.key ? { ...a, targetAppId: v } : a)); void loadTargetFields(v); }}>
               <option value="">{t('f1ChooseAnApp')}</option>{apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select></label>
