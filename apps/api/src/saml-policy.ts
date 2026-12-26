@@ -12,6 +12,29 @@ import { writeTenantAudit } from './tenant-audit';
 export type SamlConfigRow = typeof tenantSamlConfigs.$inferSelect;
 type MemberRow = typeof tenantMembers.$inferSelect;
 
+const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
+/** Absolute https URL (plain http only for loopback development hosts). */
+export function acceptableUrl(raw: string): URL | null {
+  let url: URL;
+  try { url = new URL(raw); } catch { return null; }
+  if (url.username || url.password) return null;
+  if (url.protocol === 'https:') return url;
+  if (url.protocol === 'http:' && loopbackHosts.has(url.hostname)) return url;
+  return null;
+}
+
+/** Public origin the service lives at (tenant setting, else platform
+ * setting). Never the request Host. (Moved here from saml.ts in CORE-B8
+ * so the password-reset mail in identity.ts can resolve the same base
+ * without an import cycle; saml.ts re-exports it.) */
+export function publicBase(config: Pick<SamlConfigRow, 'publicBaseUrl'> | undefined): string | undefined {
+  const raw = config?.publicBaseUrl ?? process.env.SUZUBASE_PUBLIC_BASE_URL;
+  if (!raw) return undefined;
+  const url = acceptableUrl(raw);
+  if (!url || (url.pathname !== '/' && url.pathname !== '') || url.search || url.hash) return undefined;
+  return url.origin;
+}
+
 export async function samlConfigFor(tx: TenantTransaction, tenantId: string): Promise<SamlConfigRow | undefined> {
   const [config] = await tx.select().from(tenantSamlConfigs).where(eq(tenantSamlConfigs.tenantId, tenantId));
   return config;

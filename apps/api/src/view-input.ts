@@ -2,12 +2,26 @@ import { listSummaryMethods } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { identifier } from './validation';
 
-export const conditions = z.array(z.union([
-  z.strictObject({
-    fieldId: identifier, operator: z.enum(['eq', 'ne']),
-    value: z.string().max(4000).refine((value) => !/[\x00\p{Surrogate}]/u.test(value)),
-  }),
-  z.strictObject({ fieldId: identifier, operator: z.enum(['empty', 'nonempty', 'current-user', 'current-user-group']) }),
+const conditionValue = z.string().max(4000).refine((value) => !/[\x00\p{Surrogate}]/u.test(value));
+const valueCondition = z.strictObject({
+  fieldId: identifier, operator: z.enum(['eq', 'ne']), value: conditionValue,
+});
+const flagCondition = z.strictObject({
+  fieldId: identifier, operator: z.enum(['empty', 'nonempty', 'current-user', 'current-user-group']),
+});
+export const conditions = z.array(z.union([valueCondition, flagCondition])).max(20);
+
+// CORE-B8 (U-03 / D-07): the ad-hoc condition-search surface additionally
+// accepts literal substring matching (contains / notContains), the
+// partial-match arm of the kintone query language. It is deliberately NOT
+// part of the saved-view `conditions` above: view conditions also feed
+// ACL record rules and reference presentations, whose semantics stay
+// frozen. Ad-hoc search evaluates the new operators locally in
+// RecordQueryService.adhocScope with the same strpos semantics as the
+// shipped list filters (list-view.ts), restricted to text-kind fields.
+export const adhocConditions = z.array(z.union([
+  valueCondition, flagCondition,
+  z.strictObject({ fieldId: identifier, operator: z.enum(['contains', 'notContains']), value: conditionValue }),
 ])).max(20);
 
 const sort = z.strictObject({ fieldId: identifier, direction: z.enum(['asc', 'desc']) });

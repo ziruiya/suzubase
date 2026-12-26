@@ -145,10 +145,15 @@ export function EmailPreferences({ token }: { token: string }) {
   </fieldset>;
 }
 
-export function NotificationCenter({ session, appId, onOpen, onRead, onOpenPeople, onOpenMail }: {
+export function NotificationCenter({ session, appId, onOpen, onRead, onOpenPeople, onOpenMail, focusId }: {
   session: Session; appId?: string; onOpen: (appId: string, recordId: string) => void; onRead: () => void;
   onOpenPeople?: (target: { userId?: string; threadWith?: string }) => void;
   onOpenMail?: (target: { applicationId?: string; threadId?: string }) => void;
+  // CORE-B8 (W6 note 1): the notification a Web Push tap landed on
+  // (/#notice=<id>). The center walks the cursor chain until the item
+  // is in the loaded list, then highlights and scrolls to it, so the
+  // tapped notification is always visibly present in the center.
+  focusId?: string;
 }) {
   const { t } = useLanguage();
   const { token } = session;
@@ -213,6 +218,44 @@ export function NotificationCenter({ session, appId, onOpen, onRead, onOpenPeopl
     return () => abort.abort();
   }, [appId, token]);
 
+  // CORE-B8 (W6 note 1): focus walk. If the tapped notification is not
+  // on the first page, keep fetching cursor pages (same filters, at
+  // most 10 pages) and merge them into the loaded list until it is
+  // present; the render below highlights it and scrolls it into view.
+  const focusHandled = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!focusId || !page || focusHandled.current === focusId) return;
+    if (page.items.some((item) => item.id === focusId) || !page.next) {
+      focusHandled.current = focusId;
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      let items = page.items;
+      let cursor: string | null = page.next;
+      for (let depth = 0; depth < 10 && cursor; depth += 1) {
+        const parameters = new URLSearchParams();
+        if (selectedApp) parameters.set('appId', selectedApp);
+        if (read) parameters.set('read', read);
+        parameters.set('after', cursor);
+        const nextPage = await api<Page>(path + '?' + parameters, token);
+        if (cancelled) return;
+        items = [...items, ...nextPage.items];
+        cursor = nextPage.next;
+        if (nextPage.items.some((item) => item.id === focusId)) break;
+      }
+      if (!cancelled) {
+        focusHandled.current = focusId;
+        setPage({ items, next: cursor });
+      }
+    })().catch(() => { focusHandled.current = focusId; });
+    return () => { cancelled = true; };
+  }, [focusId, page, selectedApp, read, token]);
+  useEffect(() => {
+    if (!focusId || !page?.items.some((item) => item.id === focusId)) return;
+    document.querySelector('[data-notice-focus="true"]')?.scrollIntoView({ block: 'center' });
+  }, [focusId, page]);
+
   async function mark(id?: string) {
     const suffix = id ? '/' + id + '/read' : '/read-all' + (selectedApp ? '?appId=' + selectedApp : '');
     await mutate(async () => {
@@ -249,7 +292,8 @@ export function NotificationCenter({ session, appId, onOpen, onRead, onOpenPeopl
       </div>}
       <ul className="plain stack">{page.items.map((item) => {
         const display = localizeNoticeText(item, t);
-        return <li className="sb-notice-item" key={item.id}>
+        return <li className={'sb-notice-item' + (item.id === focusId ? ' sb-notice-focus' : '')}
+          data-notice-focus={item.id === focusId || undefined} key={item.id}>
           <span className="sb-notice-icon">{typeIcon(item.sourceType.toLowerCase())}</span>
           <div className="sb-notice-main">
           <div className="sb-notice-title"><strong>{display.title}</strong>{!item.readAt && <span className="sb-unread-dot"><span className="sr-only">{t('f1Unread')}</span></span>}</div>

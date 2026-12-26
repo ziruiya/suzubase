@@ -180,12 +180,12 @@ export function Landing({ info, notice, onLogin, onDemoAdmin, onSession }: {
   );
 }
 
-/* P-04 login help. Pre-construction check (B2): the API has no
-   self-service password-reset flow (no request/token endpoints), and R3
-   §6 invariant 1 keeps API additions out of this redesign — so this
-   surface gives the factual route that exists today (a workspace
-   administrator resets the password; tenant-admin password_reset) and
-   never presents a fictitious send form. */
+/* P-04 login help. CORE-B8 (U-02) delivered the self-service
+   password-reset flow (request/token endpoints + the login card's
+   reset surface), so this help page now documents that flow as the
+   primary route and keeps the administrator reset (tenant-admin
+   password_reset) as the fallback for members whose mail is
+   unavailable. */
 export function LoginHelp({ onBack }: { onBack: () => void }) {
   const { t } = useLanguage();
   return (

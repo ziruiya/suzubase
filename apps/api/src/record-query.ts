@@ -13,6 +13,13 @@ import { uniqueKey } from './schema-preflight';
 import { ExternalDataService } from './external-apps';
 import { postgresErrorCode } from './validation';
 
+/** CORE-B8 (U-03 / D-07): saved-view conditions plus the ad-hoc-only
+ * partial-match operators. Kept out of the shared ViewCondition type so
+ * saved views, ACL rules and reference presentations cannot acquire the
+ * new operators by accident. */
+export type AdhocCondition = ViewCondition
+  | { fieldId: string; operator: 'contains' | 'notContains'; value: string };
+
 export function workflowStatePredicate(code: string) {
   return and(eq(records.status, code), sql`EXISTS (
     SELECT 1 FROM ${recordWorkflowState} WHERE ${recordWorkflowState.tenantId} = ${records.tenantId}
@@ -93,8 +100,19 @@ export class RecordQueryService {
   // the SAME AuthorizationService.condition evaluator the view path uses;
   // groups are AND-ed internally and OR-ed across groups (DNF), so a
   // single group is exactly equivalent to a view with those conditions.
+  // CORE-B8 (U-03 / D-07): the ad-hoc surface additionally accepts
+  // contains / notContains (AdhocCondition). Those two are evaluated
+  // locally here -- AuthorizationService.condition and the saved-view /
+  // ACL condition semantics stay frozen -- with the exact predicate the
+  // shipped list filters use (list-view.ts listPredicate: strpos over
+  // the raw stored text, value verbatim, no LIKE wildcards), restricted
+  // to fields whose listFilterKind is 'text'. The field-visibility gate
+  // above (fields the caller may not view are refused before any
+  // predicate is built) and recordScope below apply unchanged, so a
+  // partial match can never reach a field or record the caller cannot
+  // already see.
   async adhocScope(tx: TenantTransaction, context: TenantContext, appId: string,
-    groups: ViewCondition[][]) {
+    groups: AdhocCondition[][]) {
     const { fields: definitions, access } = await this.schema.access(tx, context, appId, 'view');
     const visible = new Map(definitions
       .filter(({ fieldId }) => this.authorization.fieldDecision(access, fieldId, 'view').allowed)
@@ -103,6 +121,15 @@ export class RecordQueryService {
       const field = visible.get(raw.fieldId);
       if (!field || !fieldContract[field.type].filter) {
         throw new BadRequestException('Condition field is not searchable');
+      }
+      if (raw.operator === 'contains' || raw.operator === 'notContains') {
+        if (listFilterKind(field.type) !== 'text') {
+          throw new BadRequestException('Partial match requires a text field');
+        }
+        const rawText = sql`(${records.data} ->> ${raw.fieldId}::text)`;
+        return raw.operator === 'contains'
+          ? sql`strpos(${rawText}, ${raw.value}) > 0`
+          : sql`strpos(${rawText}, ${raw.value}) = 0`;
       }
       if (raw.operator === 'current-user' && field.type !== 'user') {
         throw new BadRequestException('current-user requires a user field');

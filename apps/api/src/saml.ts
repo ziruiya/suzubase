@@ -18,7 +18,7 @@ import { IpPolicyService, normalizeCidr, SYSTEM_PRINCIPAL_ID } from './ip-policy
 import { WindowLimiter } from './oauth';
 import { passwordState } from './password-policy';
 import { clientIp } from './client-ip';
-import { samlConfigFor, type SamlConfigRow } from './saml-policy';
+import { acceptableUrl, publicBase, samlConfigFor, type SamlConfigRow } from './saml-policy';
 import { refuseSessionOnMachineHost, SecureAccessService, secureAccessRefusal } from './secure-access-gate';
 import { perimeterRefusal, PerimeterService, type ReplyLike } from './basic-gate';
 import { writeTenantAudit } from './tenant-audit';
@@ -88,25 +88,11 @@ function sameUrl(received: string, expected: string): boolean {
   try { return new URL(received).href === new URL(expected).href; } catch { return false; }
 }
 
-const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
-/** Absolute https URL (plain http only for loopback development hosts). */
-export function acceptableUrl(raw: string): URL | null {
-  let url: URL;
-  try { url = new URL(raw); } catch { return null; }
-  if (url.username || url.password) return null;
-  if (url.protocol === 'https:') return url;
-  if (url.protocol === 'http:' && loopbackHosts.has(url.hostname)) return url;
-  return null;
-}
-
-/** Public origin the SP lives at (tenant setting, else platform setting). Never the request Host. */
-export function publicBase(config: Pick<SamlConfigRow, 'publicBaseUrl'> | undefined): string | undefined {
-  const raw = config?.publicBaseUrl ?? process.env.SUZUBASE_PUBLIC_BASE_URL;
-  if (!raw) return undefined;
-  const url = acceptableUrl(raw);
-  if (!url || (url.pathname !== '/' && url.pathname !== '') || url.search || url.hash) return undefined;
-  return url.origin;
-}
+// CORE-B8: acceptableUrl / publicBase moved to saml-policy.ts (which
+// exists to be importable from identity.ts without a cycle); they are
+// imported above for local use and re-exported here so existing
+// callers keep their import surface.
+export { acceptableUrl, publicBase };
 
 // The SPA reaches the API under <origin>/api (apps/web/src/api.ts), so
 // that is the SP's public endpoint root.
