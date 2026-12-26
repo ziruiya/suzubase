@@ -4,7 +4,7 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   and, apps, automationAuditEvents, automationCadencePlans, automationCadenceSlots, automationDateBackfills, automationGrants, automationRuleVersions, automationRunActions, automationRuns,
-  automationRules, automationProblemChains, automationSchedules, automationWebhookAttempts, automationWebhookDeliveries, automationWebhookEndpoints, connectorConnections, connectorFileEvents, connectorFileWatches, eq, files, groupMembers, inArray, isNull, notifications, outbox, recordEvents, records, sql, tenantMembers, TenantContext, TenantTransaction, withTenantTransaction, workflowAssignments,
+  automationRules, automationProblemChains, automationSchedules, automationWebhookAttempts, automationWebhookDeliveries, automationWebhookEndpoints, connectorConnections, connectorExcelRowEvents, connectorExcelWatches, connectorFileEvents, connectorFileWatches, eq, files, groupMembers, inArray, isNull, notifications, outbox, recordEvents, records, sql, tenantMembers, TenantContext, TenantTransaction, withTenantTransaction, workflowAssignments,
   type AutomationRuleConfig,
 } from '@suzubase/db';
 import {
@@ -31,8 +31,10 @@ import {
 } from './automation-webhook';
 import {
   acquireConnectorAccessToken, applyConnectorFailureSideEffects, asConnectorFailure,
-  connectorEnvironment, executeConnectorAction, graphDownloadDriveItem, graphDriveDelta,
-  resolveConnectorDeps, type ConnectorActionType, type ConnectorDeps, type DriveItem,
+  connectorEnvironment, ConnectorFailure, excelCellKey, excelCellToString, EXCEL_CELL_ADDRESS, executeConnectorAction,
+  graphDownloadDriveItem, graphDriveDelta, graphGetDriveItem, graphGetWorkbookTable,
+  graphResolveDriveItemByPath, resolveConnectorDeps,
+  type ConnectorActionType, type ConnectorDeps, type DriveItem,
 } from './connectors';
 import { attachmentKey, localAttachmentStorage } from './storage';
 
@@ -43,7 +45,7 @@ export interface AutomationWebhookDeps {
 }
 import { identifier, parseInput } from './validation';
 
-const eventTypes = ['record.created', 'record.updated', 'record.deleted', 'workflow.transitioned', 'workflow.rejected', 'schedule.fixed', 'schedule.dateRelative', 'connector.fileChanged'] as const;
+const eventTypes = ['record.created', 'record.updated', 'record.deleted', 'workflow.transitioned', 'workflow.rejected', 'schedule.fixed', 'schedule.dateRelative', 'connector.fileChanged', 'connector.excelRowAdded'] as const;
 
 /** J5-3: reserved source keys a file-watch mapping may read from the
  * changed drive item. They are item metadata, never app fields, so the
@@ -61,6 +63,26 @@ const connectorFileWatch = z.strictObject({
     mode: z.enum(['constant', 'source']),
     value: z.unknown().optional(),
     sourceFieldId: z.string().trim().min(1).max(100).optional(),
+  })).min(1).max(50),
+});
+
+/** J5-5: reserved source keys an Excel row-watch mapping may read
+ * besides table column names: the row's key value and its 1-based
+ * data-body row number. Like the file keys they are row metadata,
+ * never app fields. */
+export const CONNECTOR_EXCEL_SOURCE_KEYS = ['rowkey', 'rownumber'] as const;
+
+const connectorExcelWatch = z.strictObject({
+  connectionId: identifier,
+  itemId: z.string().trim().min(1).max(500).optional(),
+  itemPath: z.string().max(1000).optional(),
+  tableName: z.string().trim().min(1).max(200),
+  keyColumn: z.string().trim().min(1).max(200),
+  rowMappings: z.array(z.strictObject({
+    targetFieldId: identifier,
+    mode: z.enum(['constant', 'source']),
+    value: z.unknown().optional(),
+    sourceFieldId: z.string().trim().min(1).max(200).optional(),
   })).min(1).max(50),
 });
 
@@ -192,6 +214,7 @@ const config = z.strictObject({
     schedule: fixedSchedule.optional(),
     dateRelative: dateRelativeSchedule.optional(),
     connectorFileWatch: connectorFileWatch.optional(),
+    connectorExcelWatch: connectorExcelWatch.optional(),
   }),
   conditions: z.strictObject({
     eventSnapshot: conditionGroup,
@@ -201,7 +224,8 @@ const config = z.strictObject({
     actionId: identifier,
     type: z.enum(['NOTIFY', 'UPDATE_FIELDS', 'CREATE_RECORD', 'ADVANCE_WORKFLOW', 'WEBHOOK',
       'CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL',
-      'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD']),
+      'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD',
+      'CONNECTOR_EXCEL_APPEND_ROW', 'CONNECTOR_EXCEL_UPDATE_ROW', 'CONNECTOR_EXCEL_SET_CELL']),
     targetAppId: identifier.optional(),
     targetFieldIds: z.array(identifier).max(100).optional(),
     notify: z.strictObject({
@@ -247,6 +271,17 @@ const config = z.strictObject({
       itemId: z.string().trim().min(1).max(500).optional(),
       itemPath: z.string().max(1000).optional(),
       targetFieldId: identifier.optional(),
+      tableName: z.string().trim().min(1).max(200).optional(),
+      keyColumn: z.string().trim().min(1).max(200).optional(),
+      worksheet: z.string().trim().min(1).max(200).optional(),
+      cellAddress: z.string().trim().min(1).max(16).optional(),
+      cellValue: z.string().max(4000).optional(),
+      excelColumns: z.array(z.strictObject({
+        column: z.string().trim().min(1).max(200),
+        mode: z.enum(['constant', 'source']),
+        value: z.unknown().optional(),
+        sourceFieldId: identifier.optional(),
+      })).min(1).max(100).optional(),
     }).optional(),
   })).max(50).refine((actions) => new Set(actions.map(({ actionId }) => actionId)).size === actions.length),
 }).superRefine((value, ctx) => {
@@ -355,6 +390,37 @@ const config = z.strictObject({
   } else if (trigger.connectorFileWatch) {
     ctx.addIssue({ code: 'custom', message: 'Only connector file-change triggers take a connectorFileWatch configuration' });
   }
+  if (trigger.eventType === 'connector.excelRowAdded') {
+    if (!trigger.connectorExcelWatch) {
+      ctx.addIssue({ code: 'custom', message: 'Connector Excel row triggers require a connectorExcelWatch configuration' });
+    } else {
+      if (trigger.fieldId || trigger.fromStateId || trigger.toStateId ||
+        'oldValue' in trigger && trigger.oldValue !== undefined || 'newValue' in trigger && trigger.newValue !== undefined) {
+        ctx.addIssue({ code: 'custom', message: 'Connector Excel row triggers do not take event selectors' });
+      }
+      const watch = trigger.connectorExcelWatch;
+      if (Boolean(watch.itemId) === Boolean(watch.itemPath)) {
+        ctx.addIssue({ code: 'custom', message: 'Excel row watches take exactly one of a workbook item id or an item path' });
+      }
+      const mappedTargets = watch.rowMappings.map(({ targetFieldId }) => targetFieldId);
+      if (new Set(mappedTargets).size !== mappedTargets.length) {
+        ctx.addIssue({ code: 'custom', message: 'Row mappings must target each field at most once' });
+      }
+      for (const mapping of watch.rowMappings) {
+        if (mapping.mode === 'source' && !mapping.sourceFieldId) {
+          ctx.addIssue({ code: 'custom', message: 'source row mappings require a column name or a reserved key' });
+        }
+        if (mapping.mode === 'constant' && !('value' in mapping)) {
+          ctx.addIssue({ code: 'custom', message: 'constant row mappings require a value' });
+        }
+        if (mapping.mode === 'constant' && mapping.sourceFieldId) {
+          ctx.addIssue({ code: 'custom', message: 'Only source row mappings take a source column' });
+        }
+      }
+    }
+  } else if (trigger.connectorExcelWatch) {
+    ctx.addIssue({ code: 'custom', message: 'Only connector Excel row triggers take a connectorExcelWatch configuration' });
+  }
   const sameIds = (left: string[], right: string[]) =>
     left.length === right.length && left.every((id) => right.includes(id));
   for (const action of value.actions) {
@@ -427,6 +493,44 @@ const config = z.strictObject({
         if (Boolean(connector.itemId) === Boolean(connector.itemPath)) {
           ctx.addIssue({ code: 'custom', message: 'OneDrive download actions take exactly one of an item id or an item path' });
         }
+      } else if (action.type === 'CONNECTOR_EXCEL_APPEND_ROW' || action.type === 'CONNECTOR_EXCEL_UPDATE_ROW') {
+        if (!connector.tableName || !connector.keyColumn) {
+          ctx.addIssue({ code: 'custom', message: 'Excel row actions require a table name and a key column' });
+        }
+        if (Boolean(connector.itemId) === Boolean(connector.itemPath)) {
+          ctx.addIssue({ code: 'custom', message: 'Excel actions take exactly one of a workbook item id or an item path' });
+        }
+        if (!connector.excelColumns?.length) {
+          ctx.addIssue({ code: 'custom', message: 'Excel row actions require at least one column value' });
+        }
+        const columns = (connector.excelColumns ?? []).map(({ column }) => column.trim());
+        if (new Set(columns).size !== columns.length) {
+          ctx.addIssue({ code: 'custom', message: 'Excel column values must name each column at most once' });
+        }
+        if (connector.keyColumn && !columns.includes(connector.keyColumn.trim())) {
+          ctx.addIssue({ code: 'custom', message: 'Excel row actions must carry a value for the key column' });
+        }
+        for (const entry of connector.excelColumns ?? []) {
+          if (entry.mode === 'source' && !entry.sourceFieldId) {
+            ctx.addIssue({ code: 'custom', message: 'source Excel column values require a source field' });
+          }
+          if (entry.mode === 'constant' && !('value' in entry)) {
+            ctx.addIssue({ code: 'custom', message: 'constant Excel column values require a value' });
+          }
+          if (entry.mode === 'constant' && entry.sourceFieldId) {
+            ctx.addIssue({ code: 'custom', message: 'Only source Excel column values take a source field' });
+          }
+        }
+      } else if (action.type === 'CONNECTOR_EXCEL_SET_CELL') {
+        if (!connector.worksheet || !connector.cellAddress || connector.cellValue === undefined) {
+          ctx.addIssue({ code: 'custom', message: 'Excel cell actions require a worksheet, a cell address and a value' });
+        }
+        if (connector.cellAddress && !EXCEL_CELL_ADDRESS.test(connector.cellAddress)) {
+          ctx.addIssue({ code: 'custom', message: 'Excel cell address must be in A1 notation' });
+        }
+        if (Boolean(connector.itemId) === Boolean(connector.itemPath)) {
+          ctx.addIssue({ code: 'custom', message: 'Excel actions take exactly one of a workbook item id or an item path' });
+        }
       }
     }
     if (!action.type.startsWith('CONNECTOR_') && action.connector) {
@@ -444,7 +548,8 @@ const grantInput = z.strictObject({
   writableFieldIds: z.array(identifier).max(500),
   allowedOperations: z.array(z.enum(['NOTIFY', 'UPDATE_FIELDS', 'CREATE_RECORD', 'ADVANCE_WORKFLOW', 'WEBHOOK',
     'CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL',
-    'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD'])).max(12),
+    'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD',
+    'CONNECTOR_EXCEL_APPEND_ROW', 'CONNECTOR_EXCEL_UPDATE_ROW', 'CONNECTOR_EXCEL_SET_CELL'])).max(15),
 });
 const versionInput = z.strictObject({ version: z.number().int().positive() });
 const enableInput = z.strictObject({ enabled: z.boolean() });
@@ -614,7 +719,7 @@ function fieldsFor(configValue: AutomationRuleConfig) {
       for (const match of text?.matchAll(/\{\{([A-Za-z0-9_-]+)\}\}/g) ?? []) ids.add(match[1].toLowerCase());
     }
     for (const text of [action.connector?.message, action.connector?.subject, action.connector?.body,
-      action.connector?.folderPath, action.connector?.itemPath]) {
+      action.connector?.folderPath, action.connector?.itemPath, action.connector?.cellValue]) {
       for (const match of text?.matchAll(/\{\{([A-Za-z0-9_-]+)\}\}/g) ?? []) ids.add(match[1].toLowerCase());
     }
     // J5-3: the OneDrive upload reads the trigger record's attachment
@@ -623,6 +728,13 @@ function fieldsFor(configValue: AutomationRuleConfig) {
     // configOf), not a read. File-watch mapping sources are reserved
     // item keys, never fields, and stay out of this set by design.
     if (action.connector?.sourceFieldId) ids.add(action.connector.sourceFieldId);
+    // J5-5: Excel column values in source mode read the trigger
+    // record's fields, so they belong to the readable set exactly
+    // like CREATE_RECORD mapping sources. Row-watch mapping sources
+    // are table column names / reserved keys, never fields.
+    for (const entry of action.connector?.excelColumns ?? []) {
+      if (entry.sourceFieldId) ids.add(entry.sourceFieldId);
+    }
     for (const update of action.updates ?? []) if (update.sourceFieldId) ids.add(update.sourceFieldId);
     for (const mapping of action.mappings ?? []) if (mapping.sourceFieldId) ids.add(mapping.sourceFieldId);
   }
@@ -2313,6 +2425,323 @@ export class AutomationService {
   }
 
   // ---------------------------------------------------------------------
+  // J5-5 polling new-row detection (connector.excelRowAdded): the
+  // Excel counterpart of the file watch above. The worker polls each
+  // published row-watch rule's workbook table; a row's identity is
+  // the value of the configured key column (canonical string form,
+  // trimmed). Detection state lives in connector_excel_watches
+  // (baseline flag, backoff) and connector_excel_row_events (the
+  // per-key ledger -- there is no provider cursor; the ledger IS the
+  // detection state). The first poll only snapshots the existing
+  // keys as the baseline and fires nothing; a later poll fires
+  // exactly once per NEW key, materializing one record in the rule's
+  // own app from the row mappings and running the rule's actions on
+  // it through the shared engine.
+  // ---------------------------------------------------------------------
+
+  /** One detection pass for a tenant: ensure watch rows for published
+   * Excel row-watch rules, then poll every due ACTIVE watch. */
+  async processConnectorExcelWatches(context: TenantContext, options: { now?: Date } = {}) {
+    const now = options.now ?? new Date();
+    await withTenantTransaction(context, async (tx) => { await this.ensureConnectorExcelWatches(tx, context); });
+    const due = await withTenantTransaction(context, async (tx) => tx.select().from(connectorExcelWatches)
+      .where(and(eq(connectorExcelWatches.tenantId, context.tenantId),
+        eq(connectorExcelWatches.status, 'ACTIVE'),
+        sql`(${connectorExcelWatches.nextPollAt} <= ${now.toISOString()}::timestamptz
+          OR ${connectorExcelWatches.nextPollAt} <= clock_timestamp())`))
+      .orderBy(connectorExcelWatches.nextPollAt).limit(AUTOMATION_CONNECTOR_WATCH_BATCH));
+    let fired = 0;
+    for (const watch of due) {
+      fired += await this.pollConnectorExcelWatch(context, watch, now);
+    }
+    return { watches: due.length, fired };
+  }
+
+  private async ensureConnectorExcelWatches(tx: TenantTransaction, context: TenantContext) {
+    const candidates = await tx.select({ rule: automationRules, version: automationRuleVersions })
+      .from(automationRules).innerJoin(automationRuleVersions, and(
+        eq(automationRuleVersions.tenantId, automationRules.tenantId),
+        eq(automationRuleVersions.appId, automationRules.appId),
+        eq(automationRuleVersions.ruleId, automationRules.id),
+        eq(automationRuleVersions.version, automationRules.currentVersion),
+      )).innerJoin(automationGrants, and(
+        eq(automationGrants.tenantId, automationRules.tenantId),
+        eq(automationGrants.ruleId, automationRules.id),
+        eq(automationGrants.ruleVersion, automationRuleVersions.version),
+        isNull(automationGrants.revokedAt),
+      )).where(and(eq(automationRules.tenantId, context.tenantId),
+        eq(automationRules.enabled, true), isNull(automationRules.archivedAt),
+        isNull(automationRules.authPausedAt),
+        eq(automationRuleVersions.status, 'published'),
+        sql`${automationRuleVersions.trigger}->>'eventType' = 'connector.excelRowAdded'`));
+    for (const { rule, version } of candidates) {
+      const cfg = this.configOf(version);
+      const watchCfg = cfg.trigger.connectorExcelWatch;
+      if (!watchCfg) continue;
+      const configHash = createHash('sha256').update(JSON.stringify(watchCfg)).digest('hex');
+      const [existing] = await tx.select().from(connectorExcelWatches).where(and(
+        eq(connectorExcelWatches.tenantId, context.tenantId),
+        eq(connectorExcelWatches.ruleId, rule.id),
+        eq(connectorExcelWatches.ruleVersion, version.version)));
+      if (!existing) {
+        await tx.insert(connectorExcelWatches).values({
+          tenantId: context.tenantId, appId: rule.appId, ruleId: rule.id, ruleVersion: version.version,
+          connectionId: watchCfg.connectionId, itemId: watchCfg.itemId ?? null,
+          itemPath: watchCfg.itemPath ?? null, tableName: watchCfg.tableName,
+          keyColumn: watchCfg.keyColumn, configHash,
+        }).onConflictDoNothing();
+      } else if (existing.configHash !== configHash || existing.connectionId !== watchCfg.connectionId) {
+        // The watch configuration changed: the ledger belongs to the
+        // old configuration's key space, so detection restarts from a
+        // fresh baseline under the new configuration.
+        await tx.delete(connectorExcelRowEvents).where(and(
+          eq(connectorExcelRowEvents.tenantId, context.tenantId),
+          eq(connectorExcelRowEvents.watchId, existing.id)));
+        await tx.update(connectorExcelWatches).set({
+          connectionId: watchCfg.connectionId, itemId: watchCfg.itemId ?? null,
+          itemPath: watchCfg.itemPath ?? null, tableName: watchCfg.tableName,
+          keyColumn: watchCfg.keyColumn, configHash, baselineDone: false,
+          consecutiveFailures: 0, status: 'ACTIVE', lastError: null,
+          nextPollAt: sql`clock_timestamp()`, updatedAt: sql`clock_timestamp()`,
+        }).where(and(eq(connectorExcelWatches.tenantId, context.tenantId),
+          eq(connectorExcelWatches.id, existing.id)));
+      } else if (existing.status === 'PAUSED') {
+        await tx.update(connectorExcelWatches).set({
+          status: 'ACTIVE', nextPollAt: sql`clock_timestamp()`, updatedAt: sql`clock_timestamp()`,
+        }).where(and(eq(connectorExcelWatches.tenantId, context.tenantId),
+          eq(connectorExcelWatches.id, existing.id)));
+      }
+    }
+  }
+
+  private async pollConnectorExcelWatch(context: TenantContext,
+    watch: typeof connectorExcelWatches.$inferSelect, now: Date): Promise<number> {
+    const intervalSeconds = connectorPollIntervalSeconds();
+    const prepared = await withTenantTransaction(context, async (tx) => {
+      const [rule] = await tx.select().from(automationRules).where(and(
+        eq(automationRules.tenantId, context.tenantId), eq(automationRules.id, watch.ruleId)));
+      const version = rule?.currentVersion === watch.ruleVersion
+        ? await this.readVersion(tx, context, watch.appId, watch.ruleId, watch.ruleVersion).catch(() => null) : null;
+      const cfg = version ? this.configOf(version) : null;
+      const pauseWatch = async (latch: boolean) => {
+        if (latch) await this.latchAuthorizationPause(tx, context, watch.appId, watch.ruleId, watch.ruleVersion);
+        await tx.update(connectorExcelWatches).set({ status: 'PAUSED', updatedAt: sql`clock_timestamp()` })
+          .where(and(eq(connectorExcelWatches.tenantId, context.tenantId),
+            eq(connectorExcelWatches.id, watch.id)));
+      };
+      if (!rule?.enabled || rule.archivedAt || !version || version.status !== 'published' ||
+        !cfg?.trigger.connectorExcelWatch) {
+        await pauseWatch(false);
+        return null;
+      }
+      const [grant] = await tx.select().from(automationGrants).where(and(
+        eq(automationGrants.tenantId, context.tenantId), eq(automationGrants.ruleId, watch.ruleId),
+        eq(automationGrants.ruleVersion, watch.ruleVersion), isNull(automationGrants.revokedAt)));
+      if (!grant || !await this.grantCoversExecution(tx, context.tenantId, watch.appId, cfg, grant)) {
+        await pauseWatch(true);
+        return null;
+      }
+      return { cfg, grant };
+    });
+    if (!prepared) return 0;
+    const { cfg, grant } = prepared;
+    const watchCfg = cfg.trigger.connectorExcelWatch!;
+    try {
+      const deps = resolveConnectorDeps(this.connectorDeps);
+      const env = connectorEnvironment();
+      const { accessToken } = await acquireConnectorAccessToken(this.connectorDeps, context, watch.connectionId);
+      const workbook = watch.itemId
+        ? await graphGetDriveItem(deps, env, accessToken, watch.itemId)
+        : await graphResolveDriveItemByPath(deps, env, accessToken, watch.itemPath ?? '');
+      if (workbook.folder || workbook.deleted) {
+        throw new ConnectorFailure('configuration', 'Excel watch target is not a workbook file');
+      }
+      const table = await graphGetWorkbookTable(deps, env, accessToken, workbook.id, watch.tableName);
+      const keyIndex = table.headers.findIndex((header) => header.trim() === watch.keyColumn.trim());
+      if (keyIndex < 0) {
+        throw new ConnectorFailure('configuration',
+          `Excel table "${watch.tableName}" has no "${watch.keyColumn}" column`,
+          'CONNECTOR_EXCEL_KEY_COLUMN_NOT_FOUND');
+      }
+      // Row identities in table order; a row whose key cell is empty
+      // has no identity and is invisible to detection by design.
+      const identities: { key: string; rowNumber: number; row: string[] }[] = [];
+      for (const [index, row] of table.rows.entries()) {
+        const key = excelCellKey(row[keyIndex]);
+        if (key) identities.push({ key, rowNumber: index + 1, row });
+      }
+      if (!watch.baselineDone) {
+        // Baseline first: snapshot every current key, fire nothing.
+        await withTenantTransaction(context, async (tx) => {
+          for (const { key } of identities) {
+            await tx.insert(connectorExcelRowEvents).values({
+              tenantId: context.tenantId, watchId: watch.id, rowKey: `k:${key}`,
+              changeKind: 'baseline', fired: false,
+            }).onConflictDoNothing();
+          }
+          await tx.update(connectorExcelWatches).set({
+            baselineDone: true, lastPolledAt: now, consecutiveFailures: 0, lastError: null,
+            nextPollAt: new Date(now.getTime() + intervalSeconds * 1000),
+            updatedAt: sql`clock_timestamp()`,
+          }).where(and(eq(connectorExcelWatches.tenantId, context.tenantId),
+            eq(connectorExcelWatches.id, watch.id)));
+        });
+        return 0;
+      }
+      const ledgered = await withTenantTransaction(context, async (tx) => {
+        const rows = await tx.select({ rowKey: connectorExcelRowEvents.rowKey })
+          .from(connectorExcelRowEvents).where(and(
+            eq(connectorExcelRowEvents.tenantId, context.tenantId),
+            eq(connectorExcelRowEvents.watchId, watch.id)));
+        return new Set(rows.map((row) => row.rowKey));
+      });
+      let fired = 0;
+      let processedNew = 0;
+      const seenThisPass = new Set<string>();
+      for (const identity of identities) {
+        const ledgerKey = `k:${identity.key}`;
+        // A key identifies a row: a second row carrying an already
+        // known key in the same table is not a new row.
+        if (ledgered.has(ledgerKey) || seenThisPass.has(ledgerKey)) continue;
+        seenThisPass.add(ledgerKey);
+        if (processedNew >= AUTOMATION_CONNECTOR_DELTA_ITEM_LIMIT) break;
+        processedNew += 1;
+        const didFire = await withTenantTransaction(context, async (tx) => {
+          const [event] = await tx.insert(connectorExcelRowEvents).values({
+            tenantId: context.tenantId, watchId: watch.id, rowKey: ledgerKey,
+            changeKind: 'added', fired: false,
+          }).onConflictDoNothing().returning();
+          if (!event) return false; // a racing pass ledgered this key first
+          const headerIndex = new Map(table.headers.map((header, index) => [header.trim(), index]));
+          const cells = new Map<string, string>();
+          for (const [name, index] of headerIndex) cells.set(name, identity.row[index] ?? '');
+          return this.materializeConnectorExcelRow(tx, context, watch, cfg, grant,
+            { key: identity.key, rowNumber: identity.rowNumber, cells, itemId: workbook.id },
+            now, event.id);
+        });
+        if (didFire) fired++;
+      }
+      await withTenantTransaction(context, async (tx) => {
+        await tx.update(connectorExcelWatches).set({
+          lastPolledAt: now, consecutiveFailures: 0, lastError: null,
+          nextPollAt: new Date(now.getTime() + intervalSeconds * 1000),
+          updatedAt: sql`clock_timestamp()`,
+        }).where(and(eq(connectorExcelWatches.tenantId, context.tenantId),
+          eq(connectorExcelWatches.id, watch.id)));
+      });
+      return fired;
+    } catch (error) {
+      // Poll failure: nothing was ledgered by the failed step itself
+      // (each fired row commits in its own transaction), the failure
+      // count drives exponential backoff (interval x2^n, capped at
+      // x16), and the next successful pass resumes from the ledger --
+      // re-presentation is duplicate-safe.
+      const failure = asConnectorFailure(error);
+      const message = (failure?.message ?? (error instanceof Error ? error.message : String(error))).slice(0, 1000);
+      const failures = watch.consecutiveFailures + 1;
+      const backoffSeconds = intervalSeconds * 2 ** Math.min(failures, 4);
+      await withTenantTransaction(context, async (tx) => {
+        await tx.update(connectorExcelWatches).set({
+          consecutiveFailures: failures, lastError: message,
+          nextPollAt: new Date(now.getTime() + backoffSeconds * 1000),
+          updatedAt: sql`clock_timestamp()`,
+        }).where(and(eq(connectorExcelWatches.tenantId, context.tenantId),
+          eq(connectorExcelWatches.id, watch.id)));
+      }).catch(() => undefined);
+      return 0;
+    }
+  }
+
+  private async materializeConnectorExcelRow(tx: TenantTransaction, context: TenantContext,
+    watch: typeof connectorExcelWatches.$inferSelect, cfg: AutomationRuleConfig,
+    grant: typeof automationGrants.$inferSelect,
+    detected: { key: string; rowNumber: number; cells: Map<string, string>; itemId: string },
+    now: Date, eventRowId: string): Promise<boolean> {
+    const watchCfg = cfg.trigger.connectorExcelWatch!;
+    const delegated = { tenantId: context.tenantId, userId: grant.approvedBy };
+    const target = await this.schema.writable(tx, delegated, watch.appId, 'create');
+    const byId = new Map(target.fields.map((field) => [field.fieldId, field]));
+    const data: RecordData = {};
+    for (const mapping of watchCfg.rowMappings) {
+      const field = byId.get(mapping.targetFieldId);
+      if (!field) {
+        throw codedError('CONNECTOR_EXCEL_TARGET_FIELD_NOT_FOUND',
+          'Row mapping target field is not in the application schema: ' + mapping.targetFieldId);
+      }
+      if (mapping.mode === 'constant') {
+        const rawConstant = typeof mapping.value === 'string' ? mapping.value
+          : typeof mapping.value === 'object' ? JSON.stringify(mapping.value) : String(mapping.value);
+        const normalized = normalizeValue(field.type, rawConstant, field.options);
+        if (normalized === undefined) throw codedError('INVALID_FIELD_VALUE', 'Value is not valid for field ' + mapping.targetFieldId);
+        data[mapping.targetFieldId] = normalized;
+        continue;
+      }
+      const source = mapping.sourceFieldId!;
+      const raw = source === 'rowkey' ? detected.key
+        : source === 'rownumber' ? String(detected.rowNumber)
+          : (detected.cells.get(source.trim()) ?? '');
+      const normalized = normalizeValue(field.type, raw, field.options);
+      if (normalized === undefined) throw codedError('INVALID_FIELD_VALUE', 'Value is not valid for field ' + mapping.targetFieldId);
+      data[mapping.targetFieldId] = normalized;
+    }
+    const runId = randomUUID();
+    const batchId = randomUUID();
+    // The run identity binds the row KEY (hashed: keys are free-form
+    // cell text), so the same detected row can never materialize
+    // twice even if the ledger row were lost.
+    const keyDigest = createHash('sha256').update(detected.key).digest('hex');
+    const identity = `${watch.appId}:connector-excel:${watch.ruleId}:${watch.ruleVersion}:${watch.id}:${keyDigest}`;
+    const [priorRun] = await tx.select({ id: automationRuns.id }).from(automationRuns)
+      .where(and(eq(automationRuns.tenantId, context.tenantId),
+        eq(automationRuns.idempotencyKey, identity))).limit(1);
+    if (priorRun) {
+      await tx.update(connectorExcelRowEvents).set({ runId: priorRun.id, fired: true })
+        .where(and(eq(connectorExcelRowEvents.tenantId, context.tenantId),
+          eq(connectorExcelRowEvents.id, eventRowId)));
+      return true;
+    }
+    // The record is created WITHOUT automation causation, exactly as
+    // in the file watch: the watch run below carries the provenance.
+    const created = await this.recordWrites.persistCreate(tx, delegated, watch.appId, data, target, 'api',
+      identity, undefined, undefined, undefined);
+    const [run] = await tx.insert(automationRuns).values({
+      id: runId, tenantId: context.tenantId, appId: watch.appId, ruleId: watch.ruleId,
+      ruleVersion: watch.ruleVersion, eventId: null,
+      triggerIdentity: `connector-excel:added:${detected.itemId}`, idempotencyKey: identity,
+      recordId: created.id, batchId, rootCausationId: batchId, parentRunId: null,
+      causationDepth: 1, originRuleId: watch.ruleId, originActionId: null,
+      status: 'RUNNING', startedAt: now.toISOString(),
+    }).onConflictDoNothing().returning();
+    if (!run) return false; // defensive: the event ledger already claimed this row
+    await tx.update(connectorExcelRowEvents).set({ runId: run.id, fired: true })
+      .where(and(eq(connectorExcelRowEvents.tenantId, context.tenantId),
+        eq(connectorExcelRowEvents.id, eventRowId)));
+    const actionRows: { action: AutomationRuleConfig['actions'][number];
+      row: { actionId: string; idempotencyKey: string } }[] = [];
+    for (const [position, action] of cfg.actions.entries()) {
+      const [row] = await tx.insert(automationRunActions).values({
+        tenantId: context.tenantId, appId: watch.appId, runId: run.id, actionId: action.actionId,
+        position, status: 'PENDING', idempotencyKey: `${identity}:${action.actionId}`,
+      }).onConflictDoNothing().returning();
+      if (row) actionRows.push({ action, row: { actionId: row.actionId, idempotencyKey: row.idempotencyKey } });
+    }
+    const matches = evaluateGroup(created.data, cfg.conditions.eventSnapshot, []) &&
+      evaluateGroup(created.data, cfg.conditions.currentState, []);
+    if (!matches) {
+      await tx.update(automationRuns).set({
+        status: 'SKIPPED_CONDITION', completedAt: sql`clock_timestamp()`,
+      }).where(and(eq(automationRuns.tenantId, context.tenantId), eq(automationRuns.id, run.id)));
+      return true;
+    }
+    await this.executeActions(tx, delegated, {
+      runId: run.id, appId: watch.appId, ruleId: watch.ruleId,
+      rootCausationId: batchId, causationDepth: 1, cfg, record: created, eventId: null,
+      actionRows, readableFieldIds: grant.readableFieldIds,
+    });
+    return true;
+  }
+
+  // ---------------------------------------------------------------------
   // P3-C date-relative (T-3 lower half): per-record persistent plans in
   // automation_schedules, maintained by record lifecycle events and by a
   // checkpointed backfill, consumed by the same worker loop and the same
@@ -2823,6 +3252,10 @@ export class AutomationService {
     // exactly like action target fields.
     if (cfg.trigger.connectorFileWatch &&
       !cfg.trigger.connectorFileWatch.fileMappings.every(({ targetFieldId }) => grant.writableFieldIds.includes(targetFieldId))) return false;
+    // J5-5: the Excel row watch materializes records the same way;
+    // its row-mapping targets are grant surface too.
+    if (cfg.trigger.connectorExcelWatch &&
+      !cfg.trigger.connectorExcelWatch.rowMappings.every(({ targetFieldId }) => grant.writableFieldIds.includes(targetFieldId))) return false;
     if (!cfg.actions.every((action) => grant.allowedOperations.includes(action.type) &&
       (!action.targetAppId || grant.targetAppIds.includes(action.targetAppId)) &&
       (action.targetFieldIds ?? []).every((id) => grant.writableFieldIds.includes(id)))) return false;
@@ -3018,7 +3451,10 @@ export class AutomationService {
       case 'CONNECTOR_OUTLOOK_EVENT':
       case 'CONNECTOR_OUTLOOK_MAIL':
       case 'CONNECTOR_ONEDRIVE_UPLOAD':
-      case 'CONNECTOR_ONEDRIVE_DOWNLOAD': return this.executeConnector(tx, delegated, args);
+      case 'CONNECTOR_ONEDRIVE_DOWNLOAD':
+      case 'CONNECTOR_EXCEL_APPEND_ROW':
+      case 'CONNECTOR_EXCEL_UPDATE_ROW':
+      case 'CONNECTOR_EXCEL_SET_CELL': return this.executeConnector(tx, delegated, args);
       default: throw codedError('ACTION_TYPE_UNSUPPORTED', 'Unsupported action type: ' + args.action.type);
     }
   }
@@ -3035,6 +3471,16 @@ export class AutomationService {
     const readable = new Set(args.readableFieldIds);
     const render = (template: string | undefined) => template === undefined
       ? undefined : renderTemplate(template, args.record.data, readable);
+    // J5-5: Excel column values resolve HERE, under the same masking
+    // rules as templates: a source field outside the run's readable
+    // set resolves to the empty string, never to the stored value.
+    const excelValues = connector.excelColumns?.map((entry) => ({
+      column: entry.column,
+      value: entry.mode === 'source'
+        ? (entry.sourceFieldId && readable.has(entry.sourceFieldId)
+          ? excelCellToString(args.record.data[entry.sourceFieldId]) : '')
+        : excelCellToString(entry.value),
+    }));
     const result = await executeConnectorAction(this.connectorDeps, tx, delegated, {
       appId: args.appId, runId: args.runId, ruleId: args.ruleId,
       input: {
@@ -3050,6 +3496,10 @@ export class AutomationService {
         itemId: connector.itemId, itemPath: render(connector.itemPath),
         targetFieldId: connector.targetFieldId,
         recordId: args.record.id, recordData: args.record.data,
+        tableName: connector.tableName, keyColumn: connector.keyColumn,
+        worksheet: connector.worksheet, cellAddress: connector.cellAddress,
+        cellValue: render(connector.cellValue),
+        excelValues,
       },
     });
     if (result.createdFileId && connector.targetFieldId) {
@@ -4150,6 +4600,9 @@ export class AutomationService {
     if (cfg.trigger.connectorFileWatch) {
       await checkConnection(cfg.trigger.connectorFileWatch.connectionId, 'onedrive', 'CONNECTOR_WATCH');
     }
+    if (cfg.trigger.connectorExcelWatch) {
+      await checkConnection(cfg.trigger.connectorExcelWatch.connectionId, 'excel', 'CONNECTOR_EXCEL_WATCH');
+    }
     for (const action of cfg.actions) {
       if (!action.type.startsWith('CONNECTOR_')) continue;
       const connectionId = action.connector?.connectionId;
@@ -4158,7 +4611,8 @@ export class AutomationService {
         continue;
       }
       const expectedService = action.type === 'CONNECTOR_TEAMS_POST' ? 'teams'
-        : action.type.startsWith('CONNECTOR_ONEDRIVE_') ? 'onedrive' : 'outlook';
+        : action.type.startsWith('CONNECTOR_ONEDRIVE_') ? 'onedrive'
+          : action.type.startsWith('CONNECTOR_EXCEL_') ? 'excel' : 'outlook';
       await checkConnection(connectionId, expectedService, 'CONNECTOR');
     }
     const [grant] = await tx.select().from(automationGrants).where(and(
@@ -4175,6 +4629,11 @@ export class AutomationService {
         for (const id of action.targetFieldIds ?? []) if (!grant.writableFieldIds.includes(id)) findings.push({ code: 'WRITE_GRANT_MISSING', severity: 'BLOCKING', fieldId: id });
       }
       for (const mapping of cfg.trigger.connectorFileWatch?.fileMappings ?? []) {
+        if (!grant.writableFieldIds.includes(mapping.targetFieldId)) {
+          findings.push({ code: 'WRITE_GRANT_MISSING', severity: 'BLOCKING', fieldId: mapping.targetFieldId });
+        }
+      }
+      for (const mapping of cfg.trigger.connectorExcelWatch?.rowMappings ?? []) {
         if (!grant.writableFieldIds.includes(mapping.targetFieldId)) {
           findings.push({ code: 'WRITE_GRANT_MISSING', severity: 'BLOCKING', fieldId: mapping.targetFieldId });
         }
