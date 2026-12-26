@@ -892,7 +892,7 @@ export type AutomationRuleConfig = {
   /** J5 / U-J-17 stand-in: free-text scenario group label. */
   group?: string;
   trigger: {
-    eventType: 'record.created' | 'record.updated' | 'record.deleted' | 'workflow.transitioned' | 'workflow.rejected' | 'schedule.fixed' | 'schedule.dateRelative' | 'connector.fileChanged';
+    eventType: 'record.created' | 'record.updated' | 'record.deleted' | 'workflow.transitioned' | 'workflow.rejected' | 'schedule.fixed' | 'schedule.dateRelative' | 'connector.fileChanged' | 'connector.excelRowAdded';
     fieldId?: string;
     oldValue?: unknown;
     newValue?: unknown;
@@ -931,6 +931,26 @@ export type AutomationRuleConfig = {
         sourceFieldId?: string;
       }[];
     };
+    /** J5-5: polling new-row detection over an Excel workbook table.
+     * When a row whose key-column value was not present at the
+     * previous poll appears, the engine materializes one record in
+     * the rule's own app from rowMappings and runs the rule's actions
+     * on it. `source` mappings read a table COLUMN by header name (or
+     * the reserved keys rowkey / rownumber), never app fields. The
+     * workbook is addressed by exactly one of itemId / itemPath. */
+    connectorExcelWatch?: {
+      connectionId: string;
+      itemId?: string;
+      itemPath?: string;
+      tableName: string;
+      keyColumn: string;
+      rowMappings: {
+        targetFieldId: string;
+        mode: 'constant' | 'source';
+        value?: unknown;
+        sourceFieldId?: string;
+      }[];
+    };
   };
   conditions: {
     eventSnapshot: { operator: 'and' | 'or'; groups: { conditions: {
@@ -961,6 +981,20 @@ export type AutomationRuleConfig = {
        * attachment field; download item addressed by id or by path. */
       sourceFieldId?: string; folderPath?: string;
       itemId?: string; itemPath?: string; targetFieldId?: string;
+      /** J5-5 Excel: workbook table actions address the workbook by
+       * itemId / itemPath (shared with OneDrive above) plus a table
+       * name and the key column that gives rows their identity;
+       * excelColumns carries the per-column values (record field or
+       * constant). The cell action names a worksheet, an A1 address
+       * and a templated value. */
+      tableName?: string; keyColumn?: string;
+      worksheet?: string; cellAddress?: string; cellValue?: string;
+      excelColumns?: {
+        column: string;
+        mode: 'constant' | 'source';
+        value?: unknown;
+        sourceFieldId?: string;
+      }[];
     };
   }[];
 };
@@ -4001,7 +4035,7 @@ export interface ExternalConflictDetection {
   externalName?: string;
 }
 
-export const CONNECTOR_SERVICES = ['teams', 'outlook', 'onedrive'] as const;
+export const CONNECTOR_SERVICES = ['teams', 'outlook', 'onedrive', 'excel'] as const;
 export type ConnectorService = (typeof CONNECTOR_SERVICES)[number];
 export const CONNECTOR_CONNECTION_STATUSES = ['pending_auth', 'active', 'expired', 'revoked', 'error'] as const;
 export type ConnectorConnectionStatus = (typeof CONNECTOR_CONNECTION_STATUSES)[number];
@@ -4037,7 +4071,7 @@ export const connectorConnections = pgTable('connector_connections', {
 }, (table) => [
   primaryKey({ columns: [table.tenantId, table.id] }),
   index('connector_connections_tenant_idx').on(table.tenantId),
-  check('connector_connections_service_check', sql`${table.service} IN ('teams', 'outlook', 'onedrive')`),
+  check('connector_connections_service_check', sql`${table.service} IN ('teams', 'outlook', 'onedrive', 'excel')`),
   check('connector_connections_status_check', sql`${table.status} IN ('pending_auth', 'active', 'expired', 'revoked', 'error')`),
 ]);
 
@@ -4074,6 +4108,64 @@ export const connectorFileWatches = pgTable('connector_file_watches', {
   uniqueIndex('connector_file_watches_rule_uidx').on(table.tenantId, table.ruleId, table.ruleVersion),
   index('connector_file_watches_due_idx').on(table.tenantId, table.nextPollAt),
   check('connector_file_watches_status_check', sql`${table.status} IN ('ACTIVE', 'PAUSED')`),
+]);
+
+export const CONNECTOR_EXCEL_WATCH_STATUSES = ['ACTIVE', 'PAUSED'] as const;
+export type ConnectorExcelWatchStatus = (typeof CONNECTOR_EXCEL_WATCH_STATUSES)[number];
+export const CONNECTOR_EXCEL_ROW_EVENT_KINDS = ['baseline', 'added'] as const;
+export type ConnectorExcelRowEventKind = (typeof CONNECTOR_EXCEL_ROW_EVENT_KINDS)[number];
+
+/** J5-5 (migration 0151): polling new-row detection state for the
+ * `connector.excelRowAdded` automation trigger. The Excel counterpart
+ * of the file-watch pair: one watch row per published rule version
+ * carrying the trigger; the per-key event ledger (unique on watch +
+ * row key) is the dedup spine. Row identity is the value of the
+ * configured key column (frozen semantics in docs/connectors.md):
+ * a row whose key cell is empty has no identity, is never ledgered
+ * and never fires. There is no provider cursor -- the ledger itself
+ * is the detection state, and the baseline flag records that the
+ * first poll has snapshotted the pre-existing rows. */
+export const connectorExcelWatches = pgTable('connector_excel_watches', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').defaultRandom().notNull(),
+  appId: uuid('app_id').notNull(),
+  ruleId: uuid('rule_id').notNull(),
+  ruleVersion: integer('rule_version').notNull(),
+  connectionId: uuid('connection_id').notNull(),
+  itemId: text('item_id'),
+  itemPath: text('item_path'),
+  tableName: text('table_name').notNull(),
+  keyColumn: text('key_column').notNull(),
+  configHash: text('config_hash').notNull(),
+  baselineDone: boolean('baseline_done').default(false).notNull(),
+  status: text('status').$type<ConnectorExcelWatchStatus>().default('ACTIVE').notNull(),
+  consecutiveFailures: integer('consecutive_failures').default(0).notNull(),
+  nextPollAt: timestamp('next_poll_at', { withTimezone: true }).defaultNow().notNull(),
+  lastPolledAt: timestamp('last_polled_at', { withTimezone: true }),
+  lastError: text('last_error'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.tenantId, table.id] }),
+  uniqueIndex('connector_excel_watches_rule_uidx').on(table.tenantId, table.ruleId, table.ruleVersion),
+  index('connector_excel_watches_due_idx').on(table.tenantId, table.nextPollAt),
+  check('connector_excel_watches_status_check', sql`${table.status} IN ('ACTIVE','PAUSED')`),
+]);
+
+export const connectorExcelRowEvents = pgTable('connector_excel_row_events', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').defaultRandom().notNull(),
+  watchId: uuid('watch_id').notNull(),
+  rowKey: text('row_key').notNull(),
+  changeKind: text('change_kind').$type<ConnectorExcelRowEventKind>().notNull(),
+  fired: boolean('fired').default(false).notNull(),
+  runId: uuid('run_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.tenantId, table.id] }),
+  uniqueIndex('connector_excel_row_events_key_uidx').on(table.tenantId, table.watchId, table.rowKey),
+  index('connector_excel_row_events_watch_idx').on(table.tenantId, table.watchId),
+  check('connector_excel_row_events_kind_check', sql`${table.changeKind} IN ('baseline','added')`),
 ]);
 
 export const connectorFileEvents = pgTable('connector_file_events', {
