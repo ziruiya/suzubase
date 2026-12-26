@@ -25,9 +25,11 @@ const emptyGroup = { operator: 'and' as const, groups: [] as never[] };
 const operators = ['eq', 'ne', 'gt', 'lt', 'gte', 'lte', 'contains', 'not_contains', 'empty', 'nonempty', 'in', 'contains_any', 'contains_all', 'changed_to'] as const;
 const operatorLabels = {"eq": "eq", "ne": "ne", "gt": "f1GreaterThan", "lt": "f1LessThan", "gte": "gte", "lte": "lte", "contains": "contains", "not_contains": "notContains", "empty": "empty", "nonempty": "nonempty", "in": "f1ValueIn", "contains_any": "any", "contains_all": "f1ContainsAll", "changed_to": "f1ChangedTo"} as const;
 const actionTypes = ['NOTIFY', 'UPDATE_FIELDS', 'CREATE_RECORD', 'ADVANCE_WORKFLOW', 'WEBHOOK',
-  'CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL'] as const;
+  'CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL',
+  'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD'] as const;
 type ActionType = typeof actionTypes[number];
-const actionLabels = {"NOTIFY": "f1SendNotice", "UPDATE_FIELDS": "f1AutomationUpdateFields", "CREATE_RECORD": "f1AutomationCreateRecord", "ADVANCE_WORKFLOW": "f1AutomationAdvanceWorkflow", "WEBHOOK": "f1AutomationSendWebhook", "CONNECTOR_TEAMS_POST": "j5AutomationTeamsPost", "CONNECTOR_OUTLOOK_EVENT": "j5AutomationOutlookEvent", "CONNECTOR_OUTLOOK_MAIL": "j5AutomationOutlookMail"} as const;
+const actionLabels = {"NOTIFY": "f1SendNotice", "UPDATE_FIELDS": "f1AutomationUpdateFields", "CREATE_RECORD": "f1AutomationCreateRecord", "ADVANCE_WORKFLOW": "f1AutomationAdvanceWorkflow", "WEBHOOK": "f1AutomationSendWebhook", "CONNECTOR_TEAMS_POST": "j5AutomationTeamsPost", "CONNECTOR_OUTLOOK_EVENT": "j5AutomationOutlookEvent", "CONNECTOR_OUTLOOK_MAIL": "j5AutomationOutlookMail", "CONNECTOR_ONEDRIVE_UPLOAD": "j5AutomationOneDriveUpload", "CONNECTOR_ONEDRIVE_DOWNLOAD": "j5AutomationOneDriveDownload"} as const;
+const fileSourceKeys = ['filename', 'fileid', 'fileurl', 'filesize', 'filemodified', 'changekind', 'file'] as const;
 
 type ActionDraft = {
   key: number; type: ActionType;
@@ -40,6 +42,8 @@ type ActionDraft = {
   connectorBody: string; connectorStart: string; connectorEnd: string;
   connectorDuration: string; connectorTimeZone: string; connectorRecipients: string;
   connectorErrorEmail: boolean;
+  connectorSourceFieldId: string; connectorFolderPath: string; connectorItemId: string;
+  connectorItemPath: string; connectorTargetFieldId: string;
 };
 const newAction = (key: number): ActionDraft => ({
   key, type: 'NOTIFY',
@@ -52,6 +56,8 @@ const newAction = (key: number): ActionDraft => ({
   connectorBody: '', connectorStart: '', connectorEnd: '',
   connectorDuration: '', connectorTimeZone: 'Asia/Tokyo', connectorRecipients: '',
   connectorErrorEmail: false,
+  connectorSourceFieldId: '', connectorFolderPath: '', connectorItemId: '',
+  connectorItemPath: '', connectorTargetFieldId: '',
 });
 
 let actionKey = 1;
@@ -85,6 +91,14 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
   const [timezone, setTimezone] = useState('Asia/Tokyo');
   const [offsetDays, setOffsetDays] = useState('-3');
   const [missedRunPolicy, setMissedRunPolicy] = useState('');
+  const [watchConnectionId, setWatchConnectionId] = useState('');
+  const [watchFolderItemId, setWatchFolderItemId] = useState('');
+  const [watchKindAdded, setWatchKindAdded] = useState(true);
+  const [watchKindChanged, setWatchKindChanged] = useState(true);
+  const [watchMapTargetFieldId, setWatchMapTargetFieldId] = useState('');
+  const [watchMapMode, setWatchMapMode] = useState('source');
+  const [watchMapValue, setWatchMapValue] = useState('');
+  const [watchMapSourceKey, setWatchMapSourceKey] = useState('filename');
   const [condFieldId, setCondFieldId] = useState('');
   const [condOperator, setCondOperator] = useState('eq');
   const [condValue, setCondValue] = useState('');
@@ -149,6 +163,18 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
         source: 'field', fieldId: triggerFieldId, offsetDays: Number(offsetDays), localTime, timezone,
       };
     }
+    if (triggerType === 'connector.fileChanged') {
+      const kinds = [...(watchKindAdded ? ['added'] : []), ...(watchKindChanged ? ['changed'] : [])];
+      trigger.connectorFileWatch = {
+        connectionId: watchConnectionId,
+        ...(watchFolderItemId.trim() ? { folderItemId: watchFolderItemId.trim() } : {}),
+        ...(kinds.length && kinds.length < 2 ? { kinds } : {}),
+        fileMappings: [{
+          targetFieldId: watchMapTargetFieldId, mode: watchMapMode,
+          ...(watchMapMode === 'source' ? { sourceFieldId: watchMapSourceKey } : { value: watchMapValue }),
+        }],
+      };
+    }
     const conditionGroup = condFieldId
       ? { operator: 'and', groups: [{ conditions: [{ fieldId: condFieldId, operator: condOperator, ...(condOperator !== 'empty' && condOperator !== 'nonempty' && { value: condValue }) }] }] }
       : emptyGroup;
@@ -196,6 +222,11 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
             ...(draft.connectorTimeZone ? { timeZone: draft.connectorTimeZone } : {}),
             ...(draft.connectorRecipients.trim() ? { toRecipients: draft.connectorRecipients.split(',').map((v) => v.trim()).filter(Boolean) } : {}),
             ...(draft.connectorErrorEmail ? { errorNotifyEmail: true } : {}),
+            ...(draft.connectorSourceFieldId ? { sourceFieldId: draft.connectorSourceFieldId } : {}),
+            ...(draft.connectorFolderPath ? { folderPath: draft.connectorFolderPath } : {}),
+            ...(draft.connectorItemId ? { itemId: draft.connectorItemId } : {}),
+            ...(draft.connectorItemPath ? { itemPath: draft.connectorItemPath } : {}),
+            ...(draft.connectorTargetFieldId ? { targetFieldId: draft.connectorTargetFieldId } : {}),
           },
         };
         return { actionId, type: draft.type, webhook: { endpointId: draft.endpointId } };
@@ -219,16 +250,20 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
       if (condFieldId) readableIds.add(condFieldId);
       for (const a of actions) {
         if (a.type.startsWith('CONNECTOR_')) {
-          for (const text of [a.connectorMessage, a.connectorSubject, a.connectorBody]) {
+          for (const text of [a.connectorMessage, a.connectorSubject, a.connectorBody,
+            a.connectorFolderPath, a.connectorItemPath]) {
             for (const match of text.matchAll(/\{\{([0-9a-f-]{36})\}\}/gi)) readableIds.add(match[1].toLowerCase());
           }
+          if (a.type === 'CONNECTOR_ONEDRIVE_UPLOAD' && a.connectorSourceFieldId) readableIds.add(a.connectorSourceFieldId);
         }
         if (a.type === 'NOTIFY' && a.recipientFieldId) readableIds.add(a.recipientFieldId);
         if (a.type === 'UPDATE_FIELDS' && a.updateSourceFieldId) readableIds.add(a.updateSourceFieldId);
         if (a.type === 'CREATE_RECORD' && a.mapSourceFieldId) readableIds.add(a.mapSourceFieldId);
       }
       setReadable([...readableIds]);
-      setWritable(actions.filter((a) => a.type === 'UPDATE_FIELDS').map((a) => a.updateFieldId).filter(Boolean));
+      setWritable([...actions.filter((a) => a.type === 'UPDATE_FIELDS').map((a) => a.updateFieldId).filter(Boolean),
+        ...actions.filter((a) => a.type === 'CONNECTOR_ONEDRIVE_DOWNLOAD').map((a) => a.connectorTargetFieldId).filter(Boolean),
+        ...(triggerType === 'connector.fileChanged' && watchMapTargetFieldId ? [watchMapTargetFieldId] : [])]);
       setGrantTargets(actions.filter((a) => a.type === 'CREATE_RECORD').map((a) => a.targetAppId).filter(Boolean));
       setGrantOps([...new Set(config.actions.map((a) => a.type))]);
       await loadRules();
@@ -309,7 +344,27 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
         <option value="workflow.rejected">{t('f1TriggerSentBack')}</option>
         <option value="schedule.fixed">{t('f1FixedSchedule')}</option>
         <option value="schedule.dateRelative">{t('f1FieldSchedule')}</option>
+        <option value="connector.fileChanged">{t('j5TriggerFileChanged')}</option>
       </select></label>
+      {triggerType === 'connector.fileChanged' && <>
+        <label>{t('j5ConnectorConnection')} <select value={watchConnectionId} onChange={(e) => setWatchConnectionId(e.target.value)} required>
+          <option value=""></option>{connections.filter((c) => c.service === 'onedrive').map((c) => <option key={c.id} value={c.id}>{c.name} ({c.status})</option>)}
+        </select></label>
+        <label>{t('j5WatchFolder')} <input value={watchFolderItemId} onChange={(e) => setWatchFolderItemId(e.target.value)} /></label>
+        <label className="option"><input type="checkbox" checked={watchKindAdded} onChange={(e) => setWatchKindAdded(e.target.checked)} /> {t('j5WatchKindAdded')}</label>
+        <label className="option"><input type="checkbox" checked={watchKindChanged} onChange={(e) => setWatchKindChanged(e.target.checked)} /> {t('j5WatchKindChanged')}</label>
+        <label>{t('f1TargetField')} <select value={watchMapTargetFieldId} onChange={(e) => setWatchMapTargetFieldId(e.target.value)} required>
+          <option value="">{t('f1ChooseField')}</option>{fieldOptions(fields)}
+        </select></label>
+        <label>{t('f1ValueFrom')} <select value={watchMapMode} onChange={(e) => setWatchMapMode(e.target.value)}>
+          <option value="source">{t('j5WatchSourceKey')}</option><option value="constant">{t('f1Constant')}</option>
+        </select></label>
+        {watchMapMode === 'source'
+          ? <label>{t('j5WatchSourceKey')} <select value={watchMapSourceKey} onChange={(e) => setWatchMapSourceKey(e.target.value)}>
+              {fileSourceKeys.map((key) => <option key={key} value={key}>{key}</option>)}
+            </select></label>
+          : <label>{t('f1Constant')} <input value={watchMapValue} onChange={(e) => setWatchMapValue(e.target.value)} /></label>}
+      </>}
       {(triggerType === 'record.updated' || triggerType === 'schedule.dateRelative') &&
         <label>{t('f1Field')} <select value={triggerFieldId} onChange={(e) => setTriggerFieldId(e.target.value)} required>
           <option value="">{t('f1ChooseField')}</option>{fieldOptions(fields)}
@@ -409,7 +464,7 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
             </select></label>}
           {draft.type.startsWith('CONNECTOR_') && <>
             <label>{t('j5ConnectorConnection')} <select value={draft.connectorConnectionId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorConnectionId: e.target.value } : a))}>
-              <option value=""></option>{connections.filter((c) => c.service === (draft.type === 'CONNECTOR_TEAMS_POST' ? 'teams' : 'outlook')).map((c) => <option key={c.id} value={c.id}>{c.name} ({c.status})</option>)}
+              <option value=""></option>{connections.filter((c) => c.service === (draft.type === 'CONNECTOR_TEAMS_POST' ? 'teams' : draft.type.startsWith('CONNECTOR_ONEDRIVE_') ? 'onedrive' : 'outlook')).map((c) => <option key={c.id} value={c.id}>{c.name} ({c.status})</option>)}
             </select></label>
             {draft.type === 'CONNECTOR_TEAMS_POST' && <>
               <label>{t('j5ConnectorTeam')} <input value={draft.connectorTeamId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorTeamId: e.target.value } : a))} /></label>
@@ -429,6 +484,19 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
               <label>{t('j5ConnectorRecipients')} <input value={draft.connectorRecipients} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorRecipients: e.target.value } : a))} /></label>
               <label>{t('j5ConnectorSubject')} <input value={draft.connectorSubject} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorSubject: e.target.value } : a))} /></label>
               <label>{t('j5ConnectorBody')} <input value={draft.connectorBody} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorBody: e.target.value } : a))} /></label>
+            </>}
+            {draft.type === 'CONNECTOR_ONEDRIVE_UPLOAD' && <>
+              <label>{t('j5ConnectorSourceField')} <select value={draft.connectorSourceFieldId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorSourceFieldId: e.target.value } : a))}>
+                <option value="">{t('f1ChooseField')}</option>{fieldOptions(fields.filter((f) => f.type === 'attachment'))}
+              </select></label>
+              <label>{t('j5ConnectorFolderPath')} <input value={draft.connectorFolderPath} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorFolderPath: e.target.value } : a))} /></label>
+            </>}
+            {draft.type === 'CONNECTOR_ONEDRIVE_DOWNLOAD' && <>
+              <label>{t('j5ConnectorItemId')} <input value={draft.connectorItemId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorItemId: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorItemPath')} <input value={draft.connectorItemPath} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorItemPath: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorTargetField')} <select value={draft.connectorTargetFieldId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorTargetFieldId: e.target.value } : a))}>
+                <option value="">{t('f1ChooseField')}</option>{fieldOptions(fields.filter((f) => f.type === 'attachment'))}
+              </select></label>
             </>}
             <label className="option"><input type="checkbox" checked={draft.connectorErrorEmail} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorErrorEmail: e.target.checked } : a))} /> {t('j5ConnectorErrorEmail')}</label>
           </>}

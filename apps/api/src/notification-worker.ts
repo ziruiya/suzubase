@@ -79,6 +79,7 @@ export async function deliverNotificationEmail(context: TenantContext, send: Non
       id: notifications.id, sourceType: notifications.sourceType, userId: notifications.userId, appId: notifications.appId,
       recordId: notifications.recordId, attempts: notifications.emailAttempts, email: users.email,
       title: notifications.title, body: notifications.body, purpose: notifications.purpose,
+      ruleKey: notifications.ruleKey, eventType: notifications.eventType,
       payload: notifications.payload,
       emailEnabled: tenantMembers.notificationEmailEnabled, emailScope: tenantMembers.notificationEmailScope,
       emailFormat: tenantMembers.notificationEmailFormat, tenantEmailDisabled: tenants.notificationEmailDisabled,
@@ -106,7 +107,22 @@ export async function deliverNotificationEmail(context: TenantContext, send: Non
     // the tenant-wide kill switch and the member's own mail switch
     // (the direct-only scope preference governs record mail and does
     // not suppress administrator operational alerts).
-    const isConnectorExpiry = row.sourceType === 'SYSTEM';
+    //
+    // F-2 (J5-3, defense in depth from the J5-2 review): the SYSTEM
+    // exemption is bound to the FULL identity of the genuine notice --
+    // rule key AND event type AND a payload carrying the connection id
+    // the notice is about. The selection above filters on ruleKey
+    // alone, so a forged SYSTEM row that merely reuses the rule key
+    // (wrong event type, or a payload without a connectionId) must not
+    // inherit the exemption: it falls through to the ordinary path,
+    // which skips it for lack of an app. Only rows the connector
+    // module itself mints (notifyConnectionExpired) satisfy all three.
+    const expiryPayload = row.payload as { connectionId?: unknown } | null;
+    const isConnectorExpiry = row.sourceType === 'SYSTEM'
+      && row.ruleKey === 'CONNECTOR_AUTHORIZATION_EXPIRED'
+      && row.eventType === 'CONNECTOR_AUTHORIZATION_EXPIRED'
+      && typeof expiryPayload?.connectionId === 'string'
+      && expiryPayload.connectionId.length > 0;
     if (!isConnectorExpiry && !row.appId) {
       await skip();
       return true;

@@ -892,7 +892,7 @@ export type AutomationRuleConfig = {
   /** J5 / U-J-17 stand-in: free-text scenario group label. */
   group?: string;
   trigger: {
-    eventType: 'record.created' | 'record.updated' | 'record.deleted' | 'workflow.transitioned' | 'workflow.rejected' | 'schedule.fixed' | 'schedule.dateRelative';
+    eventType: 'record.created' | 'record.updated' | 'record.deleted' | 'workflow.transitioned' | 'workflow.rejected' | 'schedule.fixed' | 'schedule.dateRelative' | 'connector.fileChanged';
     fieldId?: string;
     oldValue?: unknown;
     newValue?: unknown;
@@ -913,6 +913,23 @@ export type AutomationRuleConfig = {
       offsetDays: number;
       localTime: string;
       timezone: string;
+    };
+    /** J5-3: polling differential detection over a OneDrive connection.
+     * When an external file is added/changed, the engine materializes
+     * one record in the rule's own app from fileMappings and runs the
+     * rule's actions on it. `source` mappings read RESERVED keys of the
+     * changed item (filename / fileid / fileurl / filesize /
+     * filemodified / changekind / file), never app fields. */
+    connectorFileWatch?: {
+      connectionId: string;
+      folderItemId?: string;
+      kinds?: ('added' | 'changed')[];
+      fileMappings: {
+        targetFieldId: string;
+        mode: 'constant' | 'source';
+        value?: unknown;
+        sourceFieldId?: string;
+      }[];
     };
   };
   conditions: {
@@ -940,6 +957,10 @@ export type AutomationRuleConfig = {
       message?: string; subject?: string; body?: string;
       start?: string; end?: string; durationMinutes?: number;
       timeZone?: string; toRecipients?: string[]; errorNotifyEmail?: boolean;
+      /** J5-3 OneDrive: upload source attachment field; download target
+       * attachment field; download item addressed by id or by path. */
+      sourceFieldId?: string; folderPath?: string;
+      itemId?: string; itemPath?: string; targetFieldId?: string;
     };
   }[];
 };
@@ -3980,7 +4001,7 @@ export interface ExternalConflictDetection {
   externalName?: string;
 }
 
-export const CONNECTOR_SERVICES = ['teams', 'outlook'] as const;
+export const CONNECTOR_SERVICES = ['teams', 'outlook', 'onedrive'] as const;
 export type ConnectorService = (typeof CONNECTOR_SERVICES)[number];
 export const CONNECTOR_CONNECTION_STATUSES = ['pending_auth', 'active', 'expired', 'revoked', 'error'] as const;
 export type ConnectorConnectionStatus = (typeof CONNECTOR_CONNECTION_STATUSES)[number];
@@ -4004,14 +4025,73 @@ export const connectorConnections = pgTable('connector_connections', {
   pendingAuthEncrypted: text('pending_auth_encrypted'),
   lastErrorCategory: text('last_error_category'),
   lastErrorMessage: text('last_error_message'),
+  /** J5-3 (F-1): authorization generation. authorize-complete increments
+   * it on every successful (re-)authorization; the Q9 expiry dedup key
+   * binds to it, so dedup collapses only repeats of the SAME transition
+   * into expired -- a later re-authorization followed by a new expiry is
+   * a new generation and notifies again, even on the same UTC day. */
+  authEpoch: integer('auth_epoch').default(0).notNull(),
   createdBy: uuid('created_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   primaryKey({ columns: [table.tenantId, table.id] }),
   index('connector_connections_tenant_idx').on(table.tenantId),
-  check('connector_connections_service_check', sql`${table.service} IN ('teams', 'outlook')`),
+  check('connector_connections_service_check', sql`${table.service} IN ('teams', 'outlook', 'onedrive')`),
   check('connector_connections_status_check', sql`${table.status} IN ('pending_auth', 'active', 'expired', 'revoked', 'error')`),
+]);
+
+export const CONNECTOR_FILE_WATCH_STATUSES = ['ACTIVE', 'PAUSED'] as const;
+export type ConnectorFileWatchStatus = (typeof CONNECTOR_FILE_WATCH_STATUSES)[number];
+export const CONNECTOR_FILE_CHANGE_KINDS = ['baseline', 'added', 'changed'] as const;
+export type ConnectorFileChangeKind = (typeof CONNECTOR_FILE_CHANGE_KINDS)[number];
+
+/** J5-3 (migration 0150): polling differential detection state for the
+ * `connector.fileChanged` automation trigger. One watch row exists per
+ * published rule version carrying the trigger; it owns the provider
+ * delta cursor so detection survives restarts, and the per-item event
+ * ledger (unique on watch + item + etag) is the dedup spine: a provider
+ * change is materialized at most once, even across poll retries. */
+export const connectorFileWatches = pgTable('connector_file_watches', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').defaultRandom().notNull(),
+  appId: uuid('app_id').notNull(),
+  ruleId: uuid('rule_id').notNull(),
+  ruleVersion: integer('rule_version').notNull(),
+  connectionId: uuid('connection_id').notNull(),
+  folderItemId: text('folder_item_id').default('root').notNull(),
+  configHash: text('config_hash').notNull(),
+  deltaCursor: text('delta_cursor'),
+  status: text('status').$type<ConnectorFileWatchStatus>().default('ACTIVE').notNull(),
+  consecutiveFailures: integer('consecutive_failures').default(0).notNull(),
+  nextPollAt: timestamp('next_poll_at', { withTimezone: true }).defaultNow().notNull(),
+  lastPolledAt: timestamp('last_polled_at', { withTimezone: true }),
+  lastError: text('last_error'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.tenantId, table.id] }),
+  uniqueIndex('connector_file_watches_rule_uidx').on(table.tenantId, table.ruleId, table.ruleVersion),
+  index('connector_file_watches_due_idx').on(table.tenantId, table.nextPollAt),
+  check('connector_file_watches_status_check', sql`${table.status} IN ('ACTIVE', 'PAUSED')`),
+]);
+
+export const connectorFileEvents = pgTable('connector_file_events', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').defaultRandom().notNull(),
+  watchId: uuid('watch_id').notNull(),
+  itemId: text('item_id').notNull(),
+  etag: text('etag').notNull(),
+  changeKind: text('change_kind').$type<ConnectorFileChangeKind>().notNull(),
+  fired: boolean('fired').default(false).notNull(),
+  runId: uuid('run_id'),
+  itemName: text('item_name'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.tenantId, table.id] }),
+  uniqueIndex('connector_file_events_item_uidx').on(table.tenantId, table.watchId, table.itemId, table.etag),
+  index('connector_file_events_watch_idx').on(table.tenantId, table.watchId),
+  check('connector_file_events_kind_check', sql`${table.changeKind} IN ('baseline', 'added', 'changed')`),
 ]);
 
 export const externalConnections = pgTable('external_connections', {

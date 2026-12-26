@@ -24,8 +24,10 @@ A first-class connector framework for automation scenarios:
   A connector connection is a long-lived, revocable, delegated identity
   with target enumeration; neither of the other two has that shape.
 
-Wave 1 is action-only. Change detection (polling triggers) is a later
-wave; there is no bidirectional synchronization.
+Wave 1 is action-only. J5-3 adds the OneDrive service, two file
+actions (upload / download) and a polling differential-detection
+trigger (`connector.fileChanged`); there is still no bidirectional
+synchronization.
 
 ## The two-layer model (U-J-17 stand-in)
 
@@ -48,6 +50,15 @@ No project table, no project CRUD.
   the returned `code`/`state` to `POST /:id/authorize-complete`, which
   exchanges the code, reads the account profile (`GET /me`) and marks
   the connection `active` with the authorized account as `subject`.
+  The completion step is a **manual paste**: the administrator copies
+  the full redirect URL from the browser address bar into the panel,
+  which extracts `code`/`state` from it. There is deliberately **no
+  served `/connector-callback` page** on the web surface (F-3 note,
+  J5-3 — this corrects the Entra preparation package §5.2, which must
+  not promise one): the registered redirect URI only has to match
+  `SUZUBASE_CONNECTOR_REDIRECT_URI` verbatim, and any page the browser
+  lands on after consent — including an error page of the web app
+  itself — is fine, because only the URL in the address bar is used.
 - Connection states: `pending_auth`, `active`, `expired`, `revoked`,
   `error`. Expiry is **visible**: when a refresh fails with
   `invalid_grant`, the connection flips to `expired` with
@@ -59,6 +70,13 @@ No project table, no project CRUD.
   switch and each member's own mail switch still apply at delivery.
   Repeated failures against an already-expired connection do not
   notify again; a re-authorization followed by a new expiry does.
+  Mechanically (F-1, J5-3): every successful authorize-complete bumps
+  the connection's authorization generation (`auth_epoch`), and the
+  notification dedup key binds to that generation — dedup collapses
+  only duplicate firings of the SAME transition (for example both
+  expiry flip points racing one expiry, which still notifies exactly
+  once), while a genuine second transition later the same day carries
+  the new generation and notifies again.
 - **Admin consent**: if the connected organization has not granted admin
   consent for the application, the failure is classified separately as
   `consent_required` (HTTP 422) and the response carries an
@@ -83,6 +101,7 @@ Delegated scopes:
 
 - Teams: `openid profile offline_access User.Read Team.ReadBasic.All Channel.ReadBasic.All ChannelMessage.Send`
 - Outlook: `openid profile offline_access User.Read Calendars.ReadWrite Mail.Send`
+- OneDrive: `openid profile offline_access User.Read Files.ReadWrite`
 
 ## Actions
 
@@ -91,18 +110,69 @@ Delegated scopes:
 | `CONNECTOR_TEAMS_POST` | teams | `POST /v1.0/teams/{teamId}/channels/{channelId}/messages` with a text body |
 | `CONNECTOR_OUTLOOK_EVENT` | outlook | `POST /v1.0/me/calendars/{calendarId}/events` (or `/me/events`) |
 | `CONNECTOR_OUTLOOK_MAIL` | outlook | `POST /v1.0/me/sendMail` |
+| `CONNECTOR_ONEDRIVE_UPLOAD` | onedrive | `PUT /v1.0/me/drive/root:/{path}:/content` (simple upload, ≤ 4 MiB per file) for every attachment of the trigger record's source field; `folderPath` is template-rendered |
+| `CONNECTOR_ONEDRIVE_DOWNLOAD` | onedrive | `GET /v1.0/me/drive/items/{id}` + `GET .../content` (redirect followed without the bearer token, per the Graph contract) for the item addressed by `itemId` or `itemPath`; the bytes land as a new tenant file attached to the trigger record's target field |
 
 Message, subject and body support the automation template syntax
 (`{{fieldId}}`) and render under the same field-masking rules as the
 NOTIFY action (the run's readable field set). Each action type is its
 own grant operation: a rule only runs connector actions its grant lists.
 
-Target pickers (teams, channels, calendars) enumerate through
+Upload safety: the file ids are read from the trigger record under the
+run's readable-field set, and every id must be bound to that record by
+`file_references` (the engine-maintained attachment ledger) before any
+byte leaves — a crafted record payload cannot exfiltrate an unrelated
+tenant file through the connection.
+
+Target pickers (teams, channels, calendars, drives) enumerate through
 `GET /tenant/connector-connections/:id/teams`,
-`.../teams/:teamId/channels` and `.../calendars`, i.e. only what the
-authorized account itself can see in Microsoft Graph. There is no way
-to enumerate another tenant's connections or targets outside the
-authorized account's own visibility.
+`.../teams/:teamId/channels`, `.../calendars` and `.../drives`, i.e.
+only what the authorized account itself can see in Microsoft Graph.
+There is no way to enumerate another tenant's connections or targets
+outside the authorized account's own visibility.
+
+## Change detection (J5-3): the `connector.fileChanged` trigger
+
+A rule may trigger on external file changes instead of record events.
+The trigger configuration (`trigger.connectorFileWatch`) names a
+OneDrive connection, an optional folder item id (default: the drive
+root), the change kinds to fire on (`added`, `changed`; default both)
+and `fileMappings` that shape the record each change materializes.
+
+Semantics (frozen for this wave):
+
+- **Polling delta, no webhooks.** The worker polls the folder's Graph
+  delta feed. The interval is `SUZUBASE_CONNECTOR_POLL_INTERVAL_SECONDS`
+  (default 900, floor 300 — values below the floor are clamped up).
+- **Baseline first.** The first poll of a watch only records the
+  current folder contents as the baseline and fires nothing; only
+  changes after the baseline fire.
+- **Materialization.** A fired change creates exactly one record in
+  the rule's own app (as the grant approver, through the normal
+  record-write funnel) and runs the rule's actions on it. Mapping
+  sources are reserved item keys — `filename`, `fileid`, `fileurl`,
+  `filesize`, `filemodified`, `changekind`, and `file` (the item's
+  bytes, downloaded into an attachment field) — never app fields, so
+  detection cannot read or leak record data. The mapped target fields
+  are part of the rule's grant surface (writable fields), revalidated
+  on every poll exactly like action grants; a rule whose grant no
+  longer covers execution latches into authorization-paused and its
+  watch pauses with it.
+- **Dedup / idempotency.** Every observed (item, etag) pair is
+  ledgered in `connector_file_events` under a unique constraint before
+  anything fires; a change is materialized at most once, across poll
+  retries, worker restarts and delta re-presentations. One pass fires
+  at most 200 changes; beyond that the cursor does not advance and the
+  remainder is re-presented next pass (dedup makes that safe).
+- **Failure handling.** A failed poll does not advance the cursor; the
+  watch backs off exponentially (interval ×2^n, capped at ×16) with
+  the failure recorded on the watch row, and the next successful pass
+  resumes exactly where the failed one stopped. Folder items and
+  deletion markers are ledgered-skipped (they never materialize).
+- **Visibility.** Detection only ever sees what the connection's
+  authorized account can see in its own drive; watch state is
+  tenant-scoped (RLS) and no surface enumerates another tenant's
+  watches, items or connections.
 
 ## Failure taxonomy
 

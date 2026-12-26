@@ -927,7 +927,7 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   },
   '/tenant/connector-connections': {
     get: { reply: connectorHttp.connectionListReply, description: 'J5: connector connections (tenant administrators only, feature-gated j5-connectors). Credentials are never returned; credentialSet only.' },
-    post: { body: connectorHttp.connectionInput, reply: connectorHttp.connectionReply, description: 'J5: register a Teams or Outlook connector connection; it starts pending authorization.' },
+    post: { body: connectorHttp.connectionInput, reply: connectorHttp.connectionReply, description: 'J5: register a Teams, Outlook or OneDrive connector connection; it starts pending authorization.' },
   },
   '/tenant/connector-connections/usage': {
     get: { reply: connectorHttp.usageReply, description: 'J5: current-month connector step usage against the operator-configured tenant cap.' },
@@ -953,6 +953,9 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   },
   '/tenant/connector-connections/{id}/calendars': {
     get: { reply: connectorHttp.calendarsReply, description: 'J5: calendars visible to the authorized account.' },
+  },
+  '/tenant/connector-connections/{id}/drives': {
+    get: { reply: connectorHttp.drivesReply, description: 'J5-3: drives visible to the authorized OneDrive account; enumeration never leaves the authorized identity.' },
   },
   '/tenant/external-apps': {
     get: { reply: externalAppsHttp.externalAppListReply, description: 'X-W5: external application definitions (tenant administrators only, feature-gated).' },

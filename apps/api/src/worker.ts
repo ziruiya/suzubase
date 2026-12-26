@@ -230,6 +230,10 @@ async function main() {
           if (dateRelative.backfilledRecords || dateRelative.claimed || dateRelative.missed || dateRelative.invalidated) {
             console.info('Automation date-relative schedules', { tenantId: context.tenantId, ...dateRelative });
           }
+          const fileWatches = await automation.processConnectorFileWatches(context);
+          if (fileWatches.watches || fileWatches.fired) {
+            console.info('Automation connector file watches', { tenantId: context.tenantId, ...fileWatches });
+          }
           const webhookDeliveries = await automation.processWebhookDeliveries(context);
           if (webhookDeliveries.attempted) {
             console.info("Automation webhook deliveries", { tenantId: context.tenantId, ...webhookDeliveries });

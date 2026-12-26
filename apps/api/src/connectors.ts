@@ -5,8 +5,8 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
-  and, desc, eq, isNull, sql,
-  connectorConnections, notifications, tenantMembers, withTenantTransaction,
+  and, desc, eq, inArray, isNull, sql,
+  connectorConnections, fileReferences, files, notifications, tenantMembers, withTenantTransaction,
   type ConnectorConnectionStatus, type ConnectorService as ConnectorServiceKind,
   type TenantContext, type TenantTransaction,
 } from '@suzubase/db';
@@ -14,6 +14,7 @@ import { AuthenticatedTenant, SessionGuard } from './identity';
 import { identifier, parseInput } from './validation';
 import { z } from 'zod';
 import { decryptWebhookSecret, encryptWebhookSecret } from './automation-webhook';
+import { attachmentKey, localAttachmentStorage } from './storage';
 import { writeTenantAudit } from './tenant-audit';
 import { FeatureGateService } from './feature-gates';
 
@@ -145,16 +146,22 @@ export function asConnectorFailure(error: unknown): ConnectorFailure | undefined
 // ------------------------------------------------------------- transport
 
 export interface ConnectorHttpRequest {
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'PUT';
   url: string;
   headers?: Record<string, string>;
   body?: string;
+  /** Raw payload for binary transfers (OneDrive content upload); when
+   * present it wins over `body`. */
+  bodyBytes?: Buffer;
 }
 
 export interface ConnectorHttpResponse {
   status: number;
   headers: Record<string, string>;
   bodyText: string;
+  /** Authoritative payload bytes (bodyText is a UTF-8 view of them and
+   * is lossy for binary content). */
+  bodyBytes?: Buffer;
 }
 
 export type ConnectorHttp = (request: ConnectorHttpRequest) => Promise<ConnectorHttpResponse>;
@@ -169,12 +176,14 @@ const defaultConnectorHttp: ConnectorHttp = async (request) => {
   const timer = setTimeout(() => controller.abort(), 20_000);
   try {
     const response = await fetch(request.url, {
-      method: request.method, headers: request.headers, body: request.body,
+      method: request.method, headers: request.headers,
+      body: request.bodyBytes ? new Uint8Array(request.bodyBytes) : request.body,
       redirect: 'manual', signal: controller.signal,
     });
     const headers: Record<string, string> = {};
     response.headers.forEach((value, key) => { headers[key.toLowerCase()] = value; });
-    return { status: response.status, headers, bodyText: await response.text() };
+    const bytes = Buffer.from(await response.arrayBuffer());
+    return { status: response.status, headers, bodyText: bytes.toString('utf8'), bodyBytes: bytes };
   } finally {
     clearTimeout(timer);
   }
@@ -245,6 +254,13 @@ function decryptBlob<T>(encrypted: string | null): T {
 const SERVICE_SCOPES: Record<ConnectorServiceKind, string> = {
   teams: 'openid profile offline_access User.Read Team.ReadBasic.All Channel.ReadBasic.All ChannelMessage.Send',
   outlook: 'openid profile offline_access User.Read Calendars.ReadWrite Mail.Send',
+  onedrive: 'openid profile offline_access User.Read Files.ReadWrite',
+};
+
+export const CONNECTOR_SERVICE_LABELS: Record<ConnectorServiceKind, string> = {
+  teams: 'Microsoft Teams',
+  outlook: 'Microsoft Outlook',
+  onedrive: 'Microsoft OneDrive',
 };
 
 // ------------------------------------------------------------ Entra OAuth
@@ -418,6 +434,200 @@ export function graphListCalendars(deps: Required<ConnectorDeps>, env: Connector
   return graphList(deps, env, accessToken, '/v1.0/me/calendars');
 }
 
+/** OneDrive drives of the authorized account (J5-3). Graph names the
+ * display field `name` on drives, unlike teams/calendars. */
+export async function graphListDrives(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string): Promise<{ id: string; displayName: string }[]> {
+  const { json } = await graphCall(deps, env, accessToken, 'GET', '/v1.0/me/drives');
+  const value = Array.isArray(json?.value) ? json.value as Record<string, unknown>[] : [];
+  return value.flatMap((entry) => typeof entry?.id === 'string'
+    ? [{ id: entry.id, displayName: typeof entry.name === 'string' ? entry.name : entry.id }]
+    : []);
+}
+
+// ------------------------------------------------- OneDrive file plane
+// (J5-3: upload / download actions + the polling delta feed behind the
+// connector.fileChanged trigger. All calls stay inside the authorized
+// account of the connection; item ids and paths come from the rule
+// configuration or from delta responses, never from record data the
+// executing user could not already read.)
+
+export interface DriveItem {
+  id: string;
+  name: string;
+  size?: number;
+  mimeType?: string;
+  eTag?: string;
+  cTag?: string;
+  lastModifiedDateTime?: string;
+  createdDateTime?: string;
+  webUrl?: string;
+  folder: boolean;
+  deleted: boolean;
+  parentId?: string;
+}
+
+function driveItemFromJson(entry: Record<string, unknown>): DriveItem | undefined {
+  if (typeof entry?.id !== 'string' || typeof entry?.name !== 'string') return undefined;
+  const file = entry.file as Record<string, unknown> | undefined;
+  const parent = entry.parentReference as Record<string, unknown> | undefined;
+  return {
+    id: entry.id,
+    name: entry.name,
+    size: typeof entry.size === 'number' ? entry.size : undefined,
+    mimeType: typeof file?.mimeType === 'string' ? file.mimeType : undefined,
+    eTag: typeof entry.eTag === 'string' ? entry.eTag : undefined,
+    cTag: typeof entry.cTag === 'string' ? entry.cTag : undefined,
+    lastModifiedDateTime: typeof entry.lastModifiedDateTime === 'string' ? entry.lastModifiedDateTime : undefined,
+    createdDateTime: typeof entry.createdDateTime === 'string' ? entry.createdDateTime : undefined,
+    webUrl: typeof entry.webUrl === 'string' ? entry.webUrl : undefined,
+    folder: Boolean(entry.folder),
+    deleted: Boolean(entry.deleted),
+    parentId: typeof parent?.id === 'string' ? parent.id : undefined,
+  };
+}
+
+/** GET an absolute provider URL (delta next/delta links are absolute).
+ * The URL still passes the endpoint policy, so a hostile or corrupted
+ * link cannot steer the client off the provider surface. */
+async function graphAbsoluteGet(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string, url: string): Promise<{ status: number; headers: Record<string, string>; json: Record<string, unknown> | undefined; bodyBytes: Buffer }> {
+  assertEndpointAllowed(url, env);
+  let response: ConnectorHttpResponse;
+  try {
+    response = await deps.http({ method: 'GET', url, headers: { authorization: `Bearer ${accessToken}` } });
+  } catch (error) {
+    if (error instanceof ConnectorFailure) throw error;
+    throw new ConnectorFailure('upstream', 'Microsoft Graph is unreachable: ' +
+      (error instanceof Error ? error.message : String(error)));
+  }
+  if (response.status < 200 || response.status >= 300) {
+    throw classifyHttpFailure(response.status, response.bodyText, response.headers);
+  }
+  return {
+    status: response.status, headers: response.headers,
+    json: parseJsonObject(response.bodyText),
+    bodyBytes: response.bodyBytes ?? Buffer.from(response.bodyText, 'utf8'),
+  };
+}
+
+/**
+ * One delta pass over a drive folder (or the root): follows nextLink
+ * pages and returns the terminal deltaLink as the next cursor. With no
+ * cursor this is the initial enumeration (the caller treats it as the
+ * baseline and fires nothing).
+ */
+export async function graphDriveDelta(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string, folderItemId: string, cursor: string | null,
+): Promise<{ items: DriveItem[]; deltaLink: string }> {
+  const scope = !folderItemId || folderItemId === 'root'
+    ? 'root' : `items/${encodeURIComponent(folderItemId)}`;
+  let url = cursor ?? `${env.graphBaseUrl}/v1.0/me/drive/${scope}/delta`;
+  const items: DriveItem[] = [];
+  for (let page = 0; page < 50; page += 1) {
+    const { json } = await graphAbsoluteGet(deps, env, accessToken, url);
+    const value = Array.isArray(json?.value) ? json.value as Record<string, unknown>[] : [];
+    for (const entry of value) {
+      const item = driveItemFromJson(entry);
+      if (item) items.push(item);
+    }
+    const nextLink = typeof json?.['@odata.nextLink'] === 'string' ? json['@odata.nextLink'] : undefined;
+    const deltaLink = typeof json?.['@odata.deltaLink'] === 'string' ? json['@odata.deltaLink'] : undefined;
+    if (nextLink) { url = nextLink; continue; }
+    if (!deltaLink) throw new ConnectorFailure('upstream', 'Microsoft Graph delta response carried no delta link');
+    return { items, deltaLink };
+  }
+  throw new ConnectorFailure('upstream', 'Microsoft Graph delta response paged beyond the safety bound');
+}
+
+export async function graphGetDriveItem(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string, itemId: string): Promise<DriveItem> {
+  const { json } = await graphCall(deps, env, accessToken, 'GET',
+    `/v1.0/me/drive/items/${encodeURIComponent(itemId)}`);
+  const item = json ? driveItemFromJson(json) : undefined;
+  if (!item) throw new ConnectorFailure('upstream', 'Microsoft Graph returned a malformed drive item');
+  return item;
+}
+
+/** Download an item's bytes. Graph answers the content GET with a
+ * redirect to a pre-authenticated URL; the follow-up request must NOT
+ * carry the bearer token (the URL itself is the credential), and it
+ * still passes the endpoint policy. A direct 200 (some stand-ins) is
+ * accepted as-is. */
+export async function graphDownloadDriveItem(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string, itemId: string): Promise<{ bytes: Buffer; contentType?: string }> {
+  const url = `${env.graphBaseUrl}/v1.0/me/drive/items/${encodeURIComponent(itemId)}/content`;
+  assertEndpointAllowed(url, env);
+  let response: ConnectorHttpResponse;
+  try {
+    response = await deps.http({ method: 'GET', url, headers: { authorization: `Bearer ${accessToken}` } });
+  } catch (error) {
+    if (error instanceof ConnectorFailure) throw error;
+    throw new ConnectorFailure('upstream', 'Microsoft Graph is unreachable: ' +
+      (error instanceof Error ? error.message : String(error)));
+  }
+  if (response.status >= 300 && response.status < 400 && response.headers.location) {
+    const location = response.headers.location;
+    assertEndpointAllowed(location, env);
+    let followed: ConnectorHttpResponse;
+    try {
+      followed = await deps.http({ method: 'GET', url: location });
+    } catch (error) {
+      throw new ConnectorFailure('upstream', 'OneDrive download target is unreachable: ' +
+        (error instanceof Error ? error.message : String(error)));
+    }
+    if (followed.status < 200 || followed.status >= 300) {
+      throw classifyHttpFailure(followed.status, followed.bodyText, followed.headers);
+    }
+    return {
+      bytes: followed.bodyBytes ?? Buffer.from(followed.bodyText, 'utf8'),
+      contentType: followed.headers['content-type'],
+    };
+  }
+  if (response.status < 200 || response.status >= 300) {
+    throw classifyHttpFailure(response.status, response.bodyText, response.headers);
+  }
+  return {
+    bytes: response.bodyBytes ?? Buffer.from(response.bodyText, 'utf8'),
+    contentType: response.headers['content-type'],
+  };
+}
+
+/** Simple upload (PUT content) for payloads up to the Graph simple-upload
+ * ceiling of 4 MiB; larger payloads fail as a configuration error rather
+ * than silently truncating (resumable upload sessions are out of the
+ * J5-3 scope freeze). `drivePath` is a root-relative path such as
+ * "Reports/2026/summary.pdf". */
+export async function graphUploadDriveItem(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string, drivePath: string, bytes: Buffer, contentType: string): Promise<DriveItem> {
+  if (bytes.length > 4 * 1024 * 1024) {
+    throw new ConnectorFailure('configuration',
+      'OneDrive simple upload is limited to 4 MiB per file in this version');
+  }
+  const encodedPath = drivePath.split('/').map((segment) => encodeURIComponent(segment)).join('/');
+  const url = `${env.graphBaseUrl}/v1.0/me/drive/root:/${encodedPath}:/content`;
+  assertEndpointAllowed(url, env);
+  let response: ConnectorHttpResponse;
+  try {
+    response = await deps.http({
+      method: 'PUT', url,
+      headers: { authorization: `Bearer ${accessToken}`, 'content-type': contentType },
+      bodyBytes: bytes,
+    });
+  } catch (error) {
+    if (error instanceof ConnectorFailure) throw error;
+    throw new ConnectorFailure('upstream', 'Microsoft Graph is unreachable: ' +
+      (error instanceof Error ? error.message : String(error)));
+  }
+  if (response.status < 200 || response.status >= 300) {
+    throw classifyHttpFailure(response.status, response.bodyText, response.headers);
+  }
+  const json = parseJsonObject(response.bodyText);
+  const item = json ? driveItemFromJson(json) : undefined;
+  if (!item) throw new ConnectorFailure('upstream', 'Microsoft Graph returned a malformed upload result');
+  return item;
+}
+
 async function graphProfile(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
   accessToken: string): Promise<{ subject: string }> {
   const { json } = await graphCall(deps, env, accessToken, 'GET', '/v1.0/me');
@@ -433,6 +643,12 @@ type ConnectionRow = typeof connectorConnections.$inferSelect;
 
 function resolveDeps(deps: ConnectorDeps): Required<ConnectorDeps> {
   return { http: deps.http ?? defaultConnectorHttp, now: deps.now ?? (() => new Date()) };
+}
+
+/** Public view of resolveDeps for the automation engine's detection
+ * layer, which drives the same transport with injected test doubles. */
+export function resolveConnectorDeps(deps: ConnectorDeps): Required<ConnectorDeps> {
+  return resolveDeps(deps);
 }
 
 /**
@@ -515,7 +731,7 @@ export async function acquireConnectorAccessToken(deps: ConnectorDeps,
           eq(connectorConnections.id, failure.connectionId as string),
           sql`${connectorConnections.status} <> 'expired'`))
           .returning({ id: connectorConnections.id, service: connectorConnections.service,
-            name: connectorConnections.name });
+            name: connectorConnections.name, authEpoch: connectorConnections.authEpoch });
         if (flipped) await notifyConnectionExpired(handle, context.tenantId, flipped);
       }).catch(() => undefined);
     }
@@ -532,20 +748,26 @@ export async function acquireConnectorAccessToken(deps: ConnectorDeps,
  * SUZUBASE_CONNECTOR_EXPIRY_EMAIL=0, and the tenant-wide / per-member
  * mail switches still apply at delivery). Callers must invoke this
  * only on an actual transition -- both flip points guard on the
- * previous status, and the dedup key additionally collapses repeats
- * within a day. Re-authorization followed by a later expiry is a new
- * transition and notifies again.
+ * previous status.
+ *
+ * F-1 (J5-3, semantics ruling of the J5-2 review): the dedup key binds
+ * to the connection's authorization generation (auth_epoch, bumped by
+ * every successful authorize-complete), NOT to the UTC day. Dedup
+ * therefore collapses only duplicate firings of the SAME transition
+ * (e.g. both flip points racing one expiry), while a genuine second
+ * transition -- the connection was re-authorized and later expired
+ * again, even on the same UTC day -- carries a new generation and
+ * notifies again, exactly as docs/connectors.md states.
  */
 export async function notifyConnectionExpired(tx: TenantTransaction, tenantId: string, connection: {
-  id: string; service: ConnectorServiceKind; name: string;
+  id: string; service: ConnectorServiceKind; name: string; authEpoch: number;
 }): Promise<void> {
   const admins = await tx.select({ userId: tenantMembers.userId }).from(tenantMembers).where(and(
     eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.isAdmin, true),
     isNull(tenantMembers.disabledAt)));
   if (!admins.length) return;
-  const day = new Date().toISOString().slice(0, 10);
   const sourceEventId = randomUUID();
-  const serviceLabel = connection.service === 'teams' ? 'Microsoft Teams' : 'Microsoft Outlook';
+  const serviceLabel = CONNECTOR_SERVICE_LABELS[connection.service];
   for (const { userId } of admins) {
     await tx.insert(notifications).values({
       tenantId, userId, sourceType: 'SYSTEM',
@@ -553,7 +775,7 @@ export async function notifyConnectionExpired(tx: TenantTransaction, tenantId: s
       title: 'Connector authorization expired',
       body: `The ${serviceLabel} connection "${connection.name}" lost its authorization and is now expired. `
         + 'Scenarios using it will fail until a tenant administrator authorizes it again.',
-      dedupKey: `connector-expired:${connection.id}:${day}`,
+      dedupKey: `connector-expired:${connection.id}:e${connection.authEpoch}`,
       eventType: 'CONNECTOR_AUTHORIZATION_EXPIRED',
       targetRole: 'TENANT_ADMIN',
       sourceEventId,
@@ -582,7 +804,7 @@ export async function countConnectorStepsThisMonth(tx: TenantTransaction, tenant
       AND EXISTS (
         SELECT 1 FROM jsonb_array_elements(v.actions_json) AS elem
         WHERE elem->>'actionId' = a.action_id::text
-          AND elem->>'type' IN ('CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL')
+          AND elem->>'type' IN ('CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL', 'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD')
       )`);
   const first = (rows as unknown as { rows?: Record<string, unknown>[] }).rows?.[0]
     ?? (rows as unknown as Record<string, unknown>[])[0];
@@ -591,8 +813,12 @@ export async function countConnectorStepsThisMonth(tx: TenantTransaction, tenant
 
 // ------------------------------------------------------------ the executor
 
+export type ConnectorActionType =
+  | 'CONNECTOR_TEAMS_POST' | 'CONNECTOR_OUTLOOK_EVENT' | 'CONNECTOR_OUTLOOK_MAIL'
+  | 'CONNECTOR_ONEDRIVE_UPLOAD' | 'CONNECTOR_ONEDRIVE_DOWNLOAD';
+
 export interface ConnectorActionInput {
-  type: 'CONNECTOR_TEAMS_POST' | 'CONNECTOR_OUTLOOK_EVENT' | 'CONNECTOR_OUTLOOK_MAIL';
+  type: ConnectorActionType;
   connectionId: string;
   teamId?: string;
   channelId?: string;
@@ -607,6 +833,18 @@ export interface ConnectorActionInput {
   timeZone?: string;
   toRecipients?: string[];
   errorNotifyEmail?: boolean;
+  // OneDrive (J5-3). sourceFieldId / recordId / recordData serve the
+  // upload (the engine passes the trigger record; the file ids are read
+  // from its attachment field under the engine's field-masking rules).
+  sourceFieldId?: string;
+  /** Template-rendered target folder path (upload) -- plain text. */
+  folderPath?: string;
+  itemId?: string;
+  /** Template-rendered root-relative item path (download alternative). */
+  itemPath?: string;
+  targetFieldId?: string;
+  recordId?: string;
+  recordData?: Record<string, unknown>;
 }
 
 /**
@@ -620,7 +858,7 @@ export interface ConnectorActionInput {
 export async function executeConnectorAction(deps: ConnectorDeps,
   tx: TenantTransaction, delegated: TenantContext,
   args: { appId: string; runId: string; ruleId: string; input: ConnectorActionInput },
-): Promise<{ resultRef: string }> {
+): Promise<{ resultRef: string; createdFileId?: string }> {
   const resolved = resolveDeps(deps);
   const env = connectorEnvironment();
   const { input } = args;
@@ -646,6 +884,108 @@ export async function executeConnectorAction(deps: ConnectorDeps,
         teamId: input.teamId ?? '', channelId: input.channelId ?? '', message: input.message ?? '',
       });
       return { resultRef: `teams-message:${resultRef}` };
+    }
+    if (input.type === 'CONNECTOR_ONEDRIVE_UPLOAD' || input.type === 'CONNECTOR_ONEDRIVE_DOWNLOAD') {
+      if (connection.service !== 'onedrive') {
+        throw new ConnectorFailure('configuration', 'The selected connection is not a OneDrive connection');
+      }
+      if (input.type === 'CONNECTOR_ONEDRIVE_UPLOAD') {
+        // The file ids come from the trigger record's attachment field
+        // (already field-masked by the engine). Every id must be bound
+        // to THIS record by file_references -- the engine-maintained
+        // attachment ledger -- so a crafted record payload can never
+        // exfiltrate an unrelated tenant file through the connection.
+        const fieldId = input.sourceFieldId ?? '';
+        const raw = input.recordData?.[fieldId];
+        // Attachment values are stored as a JSON string of file ids;
+        // accept a live array too (in-memory record shapes).
+        let parsed: unknown = raw;
+        if (typeof raw === 'string') {
+          try { parsed = JSON.parse(raw); } catch { parsed = undefined; }
+        }
+        const fileIds = [...new Set(Array.isArray(parsed)
+          ? parsed.filter((value): value is string => typeof value === 'string') : [])];
+        if (!input.recordId || !fileIds.length) {
+          throw new ConnectorFailure('configuration',
+            'OneDrive upload needs a trigger record carrying at least one attachment in the source field');
+        }
+        const refs = await tx.select({ fileId: fileReferences.fileId }).from(fileReferences).where(and(
+          eq(fileReferences.tenantId, delegated.tenantId), eq(fileReferences.appId, args.appId),
+          eq(fileReferences.recordId, input.recordId), eq(fileReferences.fieldId, fieldId),
+          inArray(fileReferences.fileId, fileIds)));
+        if (refs.length !== fileIds.length) {
+          throw new ConnectorFailure('configuration',
+            'OneDrive upload source field references a file that is not attached to the trigger record');
+        }
+        const rows = await tx.select().from(files).where(and(
+          eq(files.tenantId, delegated.tenantId), eq(files.appId, args.appId),
+          inArray(files.id, fileIds)));
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        const storage = localAttachmentStorage();
+        const folder = (input.folderPath ?? '').replace(/^\/+|\/+$/g, '');
+        const uploaded: string[] = [];
+        for (const fileId of fileIds) {
+          const row = byId.get(fileId);
+          if (!row || row.state === 'DELETED' || !row.sha256) {
+            throw new ConnectorFailure('configuration', 'OneDrive upload source file is not available');
+          }
+          const bytes = await storage.read(attachmentKey(delegated.tenantId, args.appId, fileId), row.sha256);
+          const item = await graphUploadDriveItem(resolved, env, accessToken,
+            folder ? `${folder}/${row.name}` : row.name, bytes, row.contentType);
+          uploaded.push(item.id);
+        }
+        return { resultRef: `onedrive-upload:${uploaded.join(',')}` };
+      }
+      // CONNECTOR_ONEDRIVE_DOWNLOAD: fetch the item into a NEW tenant
+      // file (owned by the delegated actor). The engine attaches it to
+      // the trigger record's target field after this returns, through
+      // the normal record-write funnel.
+      let item: DriveItem;
+      if (input.itemId) {
+        item = await graphGetDriveItem(resolved, env, accessToken, input.itemId);
+      } else if (input.itemPath) {
+        const rawSegments = input.itemPath.replace(/^\/+|\/+$/g, '').split('/');
+        // J53-F3: reject traversal segments explicitly at this
+        // validation layer -- raw or percent-encoded -- instead of
+        // relying on downstream URL normalization to collapse them.
+        // Normalization resolves '..' against the request URL and
+        // can carry the path outside the drive prefix before the
+        // request ever leaves; an encoded spelling must not slip
+        // past by decoding later, either. A decoded segment that
+        // contains a separator is rejected for the same reason.
+        for (const segment of rawSegments) {
+          let decoded = segment;
+          try { decoded = decodeURIComponent(segment); } catch { /* keep the raw segment */ }
+          const parts = decoded.split(/[\\/]+/);
+          if (parts.some((part) => part === '..' || part === '.')) {
+            throw new ConnectorFailure('configuration',
+              'OneDrive download path must not contain traversal segments');
+          }
+        }
+        const encodedPath = rawSegments
+          .map((segment) => encodeURIComponent(segment)).join('/');
+        const { json } = await graphCall(resolved, env, accessToken, 'GET',
+          `/v1.0/me/drive/root:/${encodedPath}`);
+        const found = json ? driveItemFromJson(json) : undefined;
+        if (!found) throw new ConnectorFailure('upstream', 'Microsoft Graph returned a malformed drive item');
+        item = found;
+      } else {
+        throw new ConnectorFailure('configuration', 'OneDrive download needs an item id or an item path');
+      }
+      if (item.folder || item.deleted) {
+        throw new ConnectorFailure('configuration', 'OneDrive download target is not a downloadable file');
+      }
+      const { bytes, contentType } = await graphDownloadDriveItem(resolved, env, accessToken, item.id);
+      const storage = localAttachmentStorage();
+      const fileId = randomUUID();
+      const stored = await storage.put(attachmentKey(delegated.tenantId, args.appId, fileId), bytes);
+      await tx.insert(files).values({
+        tenantId: delegated.tenantId, appId: args.appId, id: fileId,
+        uploadedBy: delegated.userId, name: item.name,
+        contentType: item.mimeType ?? contentType ?? 'application/octet-stream',
+        bytes: stored.bytes, sha256: stored.sha256, state: 'READY',
+      });
+      return { resultRef: `onedrive-download:${item.id}`, createdFileId: fileId };
     }
     if (connection.service !== 'outlook') {
       throw new ConnectorFailure('configuration', 'The selected connection is not an Outlook connection');
@@ -703,6 +1043,7 @@ export async function applyConnectorFailureSideEffects(tx: TenantTransaction,
     const [existing] = await tx.select({
       id: connectorConnections.id, service: connectorConnections.service,
       name: connectorConnections.name, status: connectorConnections.status,
+      authEpoch: connectorConnections.authEpoch,
     }).from(connectorConnections).where(and(
       eq(connectorConnections.tenantId, delegated.tenantId),
       eq(connectorConnections.id, failure.connectionId)));
@@ -752,7 +1093,7 @@ export async function applyConnectorFailureSideEffects(tx: TenantTransaction,
 // ------------------------------------------------------------ service + API
 
 const connectionInput = z.strictObject({
-  service: z.enum(['teams', 'outlook']),
+  service: z.enum(['teams', 'outlook', 'onedrive']),
   name: z.string().trim().min(1).max(120),
   externalTenantId: z.string().trim().min(1).max(200).optional(),
 });
@@ -788,7 +1129,7 @@ function connectionView(row: ConnectionRow) {
 
 
 const connectionViewSchema = z.object({
-  id: z.string(), service: z.enum(['teams', 'outlook']), name: z.string(),
+  id: z.string(), service: z.enum(['teams', 'outlook', 'onedrive']), name: z.string(),
   externalTenantId: z.string().nullable(),
   status: z.enum(['pending_auth', 'active', 'expired', 'revoked', 'error']),
   subject: z.string().nullable(), credentialSet: z.boolean(),
@@ -806,6 +1147,7 @@ export const connectorHttp = {
   teamsReply: z.object({ teams: z.array(targetEntrySchema) }),
   channelsReply: z.object({ channels: z.array(targetEntrySchema) }),
   calendarsReply: z.object({ calendars: z.array(targetEntrySchema) }),
+  drivesReply: z.object({ drives: z.array(targetEntrySchema) }),
 };
 
 /** Translate a classified connector failure into the HTTP surface:
@@ -912,10 +1254,13 @@ export class ConnectorService {
           AND r.archived_at IS NULL
           AND (v.status = 'draft'
             OR (v.status = 'published' AND v.version = r.current_version))
-          AND EXISTS (
-            SELECT 1 FROM jsonb_array_elements(v.actions_json) AS elem
-            WHERE elem->>'type' IN ('CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL')
-              AND elem->'connector'->>'connectionId' = ${existing.id}
+          AND (
+            EXISTS (
+              SELECT 1 FROM jsonb_array_elements(v.actions_json) AS elem
+              WHERE elem->>'type' IN ('CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL', 'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD')
+                AND elem->'connector'->>'connectionId' = ${existing.id}
+            )
+            OR v.trigger_json->'connectorFileWatch'->>'connectionId' = ${existing.id}
           )
         GROUP BY v.rule_id`);
       const referencingRuleIds = ((referenceRows as unknown as { rows?: Record<string, unknown>[] }).rows
@@ -1048,6 +1393,10 @@ export class ConnectorService {
       const [row] = await tx.update(connectorConnections).set({
         status: 'active' as ConnectorConnectionStatus, subject,
         credentialEncrypted: encryptBlob(blob), pendingAuthEncrypted: null,
+        // F-1: a successful (re-)authorization opens a new authorization
+        // generation; a later expiry transition notifies under the new
+        // generation's dedup key.
+        authEpoch: sql`${connectorConnections.authEpoch} + 1`,
         lastErrorCategory: null, lastErrorMessage: null, updatedAt: sql`clock_timestamp()`,
       }).where(and(eq(connectorConnections.tenantId, context.tenantId),
         eq(connectorConnections.id, connection.id))).returning();
@@ -1126,6 +1475,15 @@ export class ConnectorService {
       return { calendars: await graphListCalendars(resolveDeps(deps), connectorEnvironment(), accessToken) };
     } catch (error) { throw connectorHttpError(error); }
   }
+
+  async drives(context: TenantContext, id: string, deps: ConnectorDeps = {}) {
+    await this.targetsGuard(context, id);
+    try {
+      const { connection, accessToken } = await acquireConnectorAccessToken(deps, context, id);
+      if (connection.service !== 'onedrive') throw new BadRequestException('Connection is not a OneDrive connection');
+      return { drives: await graphListDrives(resolveDeps(deps), connectorEnvironment(), accessToken) };
+    } catch (error) { throw connectorHttpError(error); }
+  }
 }
 
 @ApiTags('connectors')
@@ -1188,5 +1546,10 @@ export class ConnectorController {
   @Get(':id/calendars')
   calendars(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
     return this.connectors.calendars(context, parseInput(identifier, id));
+  }
+
+  @Get(':id/drives')
+  drives(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
+    return this.connectors.drives(context, parseInput(identifier, id));
   }
 }

@@ -11,7 +11,7 @@ import { useLanguage } from './i18n';
 // the API only reports whether credentials are stored.
 interface ConnectorConnectionView {
   id: string;
-  service: 'teams' | 'outlook';
+  service: 'teams' | 'outlook' | 'onedrive';
   name: string;
   externalTenantId: string | null;
   status: 'pending_auth' | 'active' | 'expired' | 'revoked' | 'error';
@@ -33,7 +33,7 @@ export function ConnectorsPanel({ session }: { session: Session }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [unavailable, setUnavailable] = useState(false);
-  const [service, setService] = useState<'teams' | 'outlook'>('teams');
+  const [service, setService] = useState<'teams' | 'outlook' | 'onedrive'>('teams');
   const [name, setName] = useState('');
   const [externalTenantId, setExternalTenantId] = useState('');
   const [authorizeUrl, setAuthorizeUrl] = useState('');
@@ -122,7 +122,7 @@ export function ConnectorsPanel({ session }: { session: Session }) {
     });
   }
 
-  async function loadTargets(connection: ConnectorConnectionView, kind: 'teams' | 'calendars') {
+  async function loadTargets(connection: ConnectorConnectionView, kind: 'teams' | 'calendars' | 'drives') {
     await run(async () => {
       const view = await api<Record<string, TargetEntry[]>>(
         `/tenant/connector-connections/${connection.id}/${kind}`, token);
@@ -154,9 +154,10 @@ export function ConnectorsPanel({ session }: { session: Session }) {
     {error && <p className="error" role="alert">{error}</p>}
 
     <form className="stack" onSubmit={(event) => { event.preventDefault(); void create(); }}>
-      <label>{t('j5Service')} <select value={service} onChange={(event) => setService(event.target.value as 'teams' | 'outlook')}>
+      <label>{t('j5Service')} <select value={service} onChange={(event) => setService(event.target.value as 'teams' | 'outlook' | 'onedrive')}>
         <option value="teams">{t('j5ServiceTeams')}</option>
         <option value="outlook">{t('j5ServiceOutlook')}</option>
+        <option value="onedrive">{t('j5ServiceOneDrive')}</option>
       </select></label>
       <label>{t('j5Name')} <input value={name} onChange={(event) => setName(event.target.value)} required /></label>
       <label>{t('j5ExternalTenant')} <input value={externalTenantId}
@@ -190,8 +191,11 @@ export function ConnectorsPanel({ session }: { session: Session }) {
           </div>)}
           {(targets[`${connection.id}:calendars`] ?? []).map((calendar) =>
             <div key={calendar.id} className="muted">{calendar.displayName} ({calendar.id})</div>)}
+          {(targets[`${connection.id}:drives`] ?? []).map((drive) =>
+            <div key={drive.id} className="muted">{drive.displayName} ({drive.id})</div>)}
         </td>
-        <td>{connection.service === 'teams' ? t('j5ServiceTeams') : t('j5ServiceOutlook')}</td>
+        <td>{connection.service === 'teams' ? t('j5ServiceTeams')
+          : connection.service === 'onedrive' ? t('j5ServiceOneDrive') : t('j5ServiceOutlook')}</td>
         <td>{statusLabel(connection.status)}</td>
         <td>{connection.subject ?? ''}</td>
         <td>{connection.credentialSet ? t('j5Yes') : t('j5No')}</td>
@@ -200,7 +204,9 @@ export function ConnectorsPanel({ session }: { session: Session }) {
             onClick={() => void startAuthorize(connection)}>{t('j5Authorize')}</button>
           {connection.service === 'teams'
             ? <button type="button" onClick={() => void loadTargets(connection, 'teams')}>{t('j5LoadTeams')}</button>
-            : <button type="button" onClick={() => void loadTargets(connection, 'calendars')}>{t('j5LoadCalendars')}</button>}
+            : connection.service === 'onedrive'
+              ? <button type="button" onClick={() => void loadTargets(connection, 'drives')}>{t('j5LoadDrives')}</button>
+              : <button type="button" onClick={() => void loadTargets(connection, 'calendars')}>{t('j5LoadCalendars')}</button>}
           <button type="button" onClick={() => void revoke(connection)}>{t('j5Revoke')}</button>
           <button type="button" onClick={() => void remove(connection)}>{t('j5Delete')}</button>
         </td>

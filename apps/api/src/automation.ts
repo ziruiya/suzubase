@@ -4,7 +4,7 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   and, apps, automationAuditEvents, automationCadencePlans, automationCadenceSlots, automationDateBackfills, automationGrants, automationRuleVersions, automationRunActions, automationRuns,
-  automationRules, automationProblemChains, automationSchedules, automationWebhookAttempts, automationWebhookDeliveries, automationWebhookEndpoints, connectorConnections, eq, groupMembers, inArray, isNull, notifications, outbox, recordEvents, records, sql, tenantMembers, TenantContext, TenantTransaction, withTenantTransaction, workflowAssignments,
+  automationRules, automationProblemChains, automationSchedules, automationWebhookAttempts, automationWebhookDeliveries, automationWebhookEndpoints, connectorConnections, connectorFileEvents, connectorFileWatches, eq, files, groupMembers, inArray, isNull, notifications, outbox, recordEvents, records, sql, tenantMembers, TenantContext, TenantTransaction, withTenantTransaction, workflowAssignments,
   type AutomationRuleConfig,
 } from '@suzubase/db';
 import {
@@ -22,7 +22,7 @@ import { mergeNotification } from './notification-merge';
 import { serializeRecord } from './record-events';
 import { RecordService } from './records';
 import { WorkflowRuntimeService } from './workflow-runtime';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   checkWebhookUrl, classifyTransportResult, decryptWebhookSecret, defaultWebhookResolver, defaultWebhookTransport,
   encryptWebhookSecret, hashPayload, resolvePublicIps, summarizeResponse, webhookRetryDelayMs, webhookSignature,
@@ -30,8 +30,11 @@ import {
   type WebhookPolicy, type WebhookResolver, type WebhookTransport,
 } from './automation-webhook';
 import {
-  applyConnectorFailureSideEffects, executeConnectorAction, type ConnectorDeps,
+  acquireConnectorAccessToken, applyConnectorFailureSideEffects, asConnectorFailure,
+  connectorEnvironment, executeConnectorAction, graphDownloadDriveItem, graphDriveDelta,
+  resolveConnectorDeps, type ConnectorActionType, type ConnectorDeps, type DriveItem,
 } from './connectors';
+import { attachmentKey, localAttachmentStorage } from './storage';
 
 export interface AutomationWebhookDeps {
   resolver?: WebhookResolver;
@@ -40,7 +43,26 @@ export interface AutomationWebhookDeps {
 }
 import { identifier, parseInput } from './validation';
 
-const eventTypes = ['record.created', 'record.updated', 'record.deleted', 'workflow.transitioned', 'workflow.rejected', 'schedule.fixed', 'schedule.dateRelative'] as const;
+const eventTypes = ['record.created', 'record.updated', 'record.deleted', 'workflow.transitioned', 'workflow.rejected', 'schedule.fixed', 'schedule.dateRelative', 'connector.fileChanged'] as const;
+
+/** J5-3: reserved source keys a file-watch mapping may read from the
+ * changed drive item. They are item metadata, never app fields, so the
+ * grant/readable-field machinery must not treat them as field ids. */
+export const CONNECTOR_FILE_SOURCE_KEYS = [
+  'filename', 'fileid', 'fileurl', 'filesize', 'filemodified', 'changekind', 'file',
+] as const;
+
+const connectorFileWatch = z.strictObject({
+  connectionId: identifier,
+  folderItemId: z.string().trim().min(1).max(500).optional(),
+  kinds: z.array(z.enum(['added', 'changed'])).min(1).max(2).optional(),
+  fileMappings: z.array(z.strictObject({
+    targetFieldId: identifier,
+    mode: z.enum(['constant', 'source']),
+    value: z.unknown().optional(),
+    sourceFieldId: z.string().trim().min(1).max(100).optional(),
+  })).min(1).max(50),
+});
 
 const fixedSchedule = z.strictObject({
   cadence: z.enum(['daily', 'weekly', 'monthly']),
@@ -84,6 +106,32 @@ export const AUTOMATION_SCHEDULE_ON_TIME_GRACE_MS = 15 * 60_000;
 // Due-plan backlog above this count alerts tenant admins (SYSTEM
 // notification + audit row, throttled to one alert per day per tenant).
 export const AUTOMATION_SCHEDULE_BACKLOG_ALERT_THRESHOLD = 100;
+
+// J5-3 polling differential detection (connector.fileChanged): one pass
+// polls at most this many due watches per tenant.
+export const AUTOMATION_CONNECTOR_WATCH_BATCH = 50;
+// One delta pass fires at most this many NEW item changes. The cap
+// counts only entries that are not already in the event ledger: a
+// pass first dedups the whole window against the ledger, then spends
+// its budget on new entries only. While new entries remain beyond
+// the budget the cursor does NOT advance, so the provider re-presents
+// the window on the next pass and the remainder is picked up then --
+// every entry is eventually ledgered and, when its kind is in scope,
+// fired exactly once. Nothing is silently dropped. (J53-F2: the
+// earlier shape sliced the raw window to the cap BEFORE dedup, so
+// already-ledgered entries refilled the slice on every pass and
+// entries past the cap starved forever, never even reaching the
+// ledger.)
+export const AUTOMATION_CONNECTOR_DELTA_ITEM_LIMIT = 200;
+
+/** Poll cadence for connector file watches: operator-tunable via
+ * SUZUBASE_CONNECTOR_POLL_INTERVAL_SECONDS, frozen floor of 300s
+ * (provider quota protection), default 900s. */
+export function connectorPollIntervalSeconds(): number {
+  const raw = Number(process.env.SUZUBASE_CONNECTOR_POLL_INTERVAL_SECONDS ?? 900);
+  if (!Number.isFinite(raw) || raw <= 0) return 900;
+  return Math.max(300, Math.floor(raw));
+}
 
 // P3-C date-relative (T-3 lower half): brief 3.2 late window -- a plan
 // executed within 24 ACTUAL hours of its due_at (UTC) is a late
@@ -143,6 +191,7 @@ const config = z.strictObject({
     allowManual: z.boolean().optional(),
     schedule: fixedSchedule.optional(),
     dateRelative: dateRelativeSchedule.optional(),
+    connectorFileWatch: connectorFileWatch.optional(),
   }),
   conditions: z.strictObject({
     eventSnapshot: conditionGroup,
@@ -151,7 +200,8 @@ const config = z.strictObject({
   actions: z.array(z.strictObject({
     actionId: identifier,
     type: z.enum(['NOTIFY', 'UPDATE_FIELDS', 'CREATE_RECORD', 'ADVANCE_WORKFLOW', 'WEBHOOK',
-      'CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL']),
+      'CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL',
+      'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD']),
     targetAppId: identifier.optional(),
     targetFieldIds: z.array(identifier).max(100).optional(),
     notify: z.strictObject({
@@ -192,6 +242,11 @@ const config = z.strictObject({
       timeZone: z.string().max(64).optional(),
       toRecipients: z.array(z.string().trim().min(3).max(320)).max(50).optional(),
       errorNotifyEmail: z.boolean().optional(),
+      sourceFieldId: identifier.optional(),
+      folderPath: z.string().max(500).optional(),
+      itemId: z.string().trim().min(1).max(500).optional(),
+      itemPath: z.string().max(1000).optional(),
+      targetFieldId: identifier.optional(),
     }).optional(),
   })).max(50).refine((actions) => new Set(actions.map(({ actionId }) => actionId)).size === actions.length),
 }).superRefine((value, ctx) => {
@@ -265,6 +320,41 @@ const config = z.strictObject({
   } else if (trigger.dateRelative) {
     ctx.addIssue({ code: 'custom', message: 'Only date-relative triggers take a dateRelative configuration' });
   }
+  if (trigger.eventType === 'connector.fileChanged') {
+    if (!trigger.connectorFileWatch) {
+      ctx.addIssue({ code: 'custom', message: 'Connector file-change triggers require a connectorFileWatch configuration' });
+    } else {
+      if (trigger.fieldId || trigger.fromStateId || trigger.toStateId ||
+        'oldValue' in trigger && trigger.oldValue !== undefined || 'newValue' in trigger && trigger.newValue !== undefined) {
+        ctx.addIssue({ code: 'custom', message: 'Connector file-change triggers do not take event selectors' });
+      }
+      const watch = trigger.connectorFileWatch;
+      if (watch.kinds && new Set(watch.kinds).size !== watch.kinds.length) {
+        ctx.addIssue({ code: 'custom', message: 'File-change kinds must be unique' });
+      }
+      const mappedTargets = watch.fileMappings.map(({ targetFieldId }) => targetFieldId);
+      if (new Set(mappedTargets).size !== mappedTargets.length) {
+        ctx.addIssue({ code: 'custom', message: 'File mappings must target each field at most once' });
+      }
+      for (const mapping of watch.fileMappings) {
+        if (mapping.mode === 'source' && !mapping.sourceFieldId) {
+          ctx.addIssue({ code: 'custom', message: 'source file mappings require a source key' });
+        }
+        if (mapping.mode === 'source' && mapping.sourceFieldId &&
+          !(CONNECTOR_FILE_SOURCE_KEYS as readonly string[]).includes(mapping.sourceFieldId)) {
+          ctx.addIssue({ code: 'custom', message: 'File mapping source keys are limited to the reserved item keys: ' + CONNECTOR_FILE_SOURCE_KEYS.join(', ') });
+        }
+        if (mapping.mode === 'constant' && !('value' in mapping)) {
+          ctx.addIssue({ code: 'custom', message: 'constant file mappings require a value' });
+        }
+        if (mapping.mode === 'constant' && mapping.sourceFieldId) {
+          ctx.addIssue({ code: 'custom', message: 'Only source file mappings take a source key' });
+        }
+      }
+    }
+  } else if (trigger.connectorFileWatch) {
+    ctx.addIssue({ code: 'custom', message: 'Only connector file-change triggers take a connectorFileWatch configuration' });
+  }
   const sameIds = (left: string[], right: string[]) =>
     left.length === right.length && left.every((id) => right.includes(id));
   for (const action of value.actions) {
@@ -328,6 +418,15 @@ const config = z.strictObject({
       } else if (action.type === 'CONNECTOR_OUTLOOK_MAIL' &&
         !(connector.toRecipients?.length && connector.subject)) {
         ctx.addIssue({ code: 'custom', message: 'Outlook mail actions require recipients and a subject' });
+      } else if (action.type === 'CONNECTOR_ONEDRIVE_UPLOAD' && !connector.sourceFieldId) {
+        ctx.addIssue({ code: 'custom', message: 'OneDrive upload actions require a source attachment field' });
+      } else if (action.type === 'CONNECTOR_ONEDRIVE_DOWNLOAD') {
+        if (!connector.targetFieldId) {
+          ctx.addIssue({ code: 'custom', message: 'OneDrive download actions require a target attachment field' });
+        }
+        if (Boolean(connector.itemId) === Boolean(connector.itemPath)) {
+          ctx.addIssue({ code: 'custom', message: 'OneDrive download actions take exactly one of an item id or an item path' });
+        }
       }
     }
     if (!action.type.startsWith('CONNECTOR_') && action.connector) {
@@ -344,7 +443,8 @@ const grantInput = z.strictObject({
   targetAppIds: z.array(identifier).max(50),
   writableFieldIds: z.array(identifier).max(500),
   allowedOperations: z.array(z.enum(['NOTIFY', 'UPDATE_FIELDS', 'CREATE_RECORD', 'ADVANCE_WORKFLOW', 'WEBHOOK',
-    'CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL'])).max(10),
+    'CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL',
+    'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD'])).max(12),
 });
 const versionInput = z.strictObject({ version: z.number().int().positive() });
 const enableInput = z.strictObject({ enabled: z.boolean() });
@@ -513,9 +613,16 @@ function fieldsFor(configValue: AutomationRuleConfig) {
     for (const text of [action.notify?.title, action.notify?.body]) {
       for (const match of text?.matchAll(/\{\{([A-Za-z0-9_-]+)\}\}/g) ?? []) ids.add(match[1].toLowerCase());
     }
-    for (const text of [action.connector?.message, action.connector?.subject, action.connector?.body]) {
+    for (const text of [action.connector?.message, action.connector?.subject, action.connector?.body,
+      action.connector?.folderPath, action.connector?.itemPath]) {
       for (const match of text?.matchAll(/\{\{([A-Za-z0-9_-]+)\}\}/g) ?? []) ids.add(match[1].toLowerCase());
     }
+    // J5-3: the OneDrive upload reads the trigger record's attachment
+    // field, so that field belongs to the readable set. The download's
+    // target field is a WRITE target (derived into targetFieldIds by
+    // configOf), not a read. File-watch mapping sources are reserved
+    // item keys, never fields, and stay out of this set by design.
+    if (action.connector?.sourceFieldId) ids.add(action.connector.sourceFieldId);
     for (const update of action.updates ?? []) if (update.sourceFieldId) ids.add(update.sourceFieldId);
     for (const mapping of action.mappings ?? []) if (mapping.sourceFieldId) ids.add(mapping.sourceFieldId);
   }
@@ -1867,6 +1974,345 @@ export class AutomationService {
   }
 
   // ---------------------------------------------------------------------
+  // J5-3 polling differential detection (connector.fileChanged trigger):
+  // the worker polls each published file-watch rule's OneDrive folder
+  // through the provider delta feed. Detection state lives in
+  // connector_file_watches (cursor, backoff) and connector_file_events
+  // (per-item dedup ledger). A detected change materializes ONE record
+  // in the rule's own app from the configured file mappings, then runs
+  // the rule's actions on it through the shared engine. The first poll
+  // of a watch only establishes the baseline and fires nothing.
+  // ---------------------------------------------------------------------
+
+  /** One detection pass for a tenant: ensure watch rows for published
+   * file-watch rules, then poll every due ACTIVE watch. */
+  async processConnectorFileWatches(context: TenantContext, options: { now?: Date } = {}) {
+    const now = options.now ?? new Date();
+    await withTenantTransaction(context, async (tx) => { await this.ensureConnectorFileWatches(tx, context); });
+    const due = await withTenantTransaction(context, async (tx) => tx.select().from(connectorFileWatches)
+      .where(and(eq(connectorFileWatches.tenantId, context.tenantId),
+        eq(connectorFileWatches.status, 'ACTIVE'),
+        // Due under the caller's clock, or already due under the
+        // database clock (a watch created by this very pass stamps its
+        // first next_poll_at with clock_timestamp(), which is always a
+        // few milliseconds after the caller's `now` was captured; it
+        // must still be polled in this pass, not the next one).
+        sql`(${connectorFileWatches.nextPollAt} <= ${now.toISOString()}::timestamptz
+          OR ${connectorFileWatches.nextPollAt} <= clock_timestamp())`))
+      .orderBy(connectorFileWatches.nextPollAt).limit(AUTOMATION_CONNECTOR_WATCH_BATCH));
+    let fired = 0;
+    for (const watch of due) {
+      fired += await this.pollConnectorFileWatch(context, watch, now);
+    }
+    return { watches: due.length, fired };
+  }
+
+  private async ensureConnectorFileWatches(tx: TenantTransaction, context: TenantContext) {
+    const candidates = await tx.select({ rule: automationRules, version: automationRuleVersions })
+      .from(automationRules).innerJoin(automationRuleVersions, and(
+        eq(automationRuleVersions.tenantId, automationRules.tenantId),
+        eq(automationRuleVersions.appId, automationRules.appId),
+        eq(automationRuleVersions.ruleId, automationRules.id),
+        eq(automationRuleVersions.version, automationRules.currentVersion),
+      )).innerJoin(automationGrants, and(
+        eq(automationGrants.tenantId, automationRules.tenantId),
+        eq(automationGrants.ruleId, automationRules.id),
+        eq(automationGrants.ruleVersion, automationRuleVersions.version),
+        isNull(automationGrants.revokedAt),
+      )).where(and(eq(automationRules.tenantId, context.tenantId),
+        eq(automationRules.enabled, true), isNull(automationRules.archivedAt),
+        isNull(automationRules.authPausedAt),
+        eq(automationRuleVersions.status, 'published'),
+        sql`${automationRuleVersions.trigger}->>'eventType' = 'connector.fileChanged'`));
+    for (const { rule, version } of candidates) {
+      const cfg = this.configOf(version);
+      const watchCfg = cfg.trigger.connectorFileWatch;
+      if (!watchCfg) continue;
+      const configHash = createHash('sha256').update(JSON.stringify(watchCfg)).digest('hex');
+      const [existing] = await tx.select().from(connectorFileWatches).where(and(
+        eq(connectorFileWatches.tenantId, context.tenantId),
+        eq(connectorFileWatches.ruleId, rule.id),
+        eq(connectorFileWatches.ruleVersion, version.version)));
+      if (!existing) {
+        await tx.insert(connectorFileWatches).values({
+          tenantId: context.tenantId, appId: rule.appId, ruleId: rule.id, ruleVersion: version.version,
+          connectionId: watchCfg.connectionId, folderItemId: watchCfg.folderItemId ?? 'root', configHash,
+        }).onConflictDoNothing();
+      } else if (existing.configHash !== configHash || existing.connectionId !== watchCfg.connectionId) {
+        // The watch configuration changed: restart detection from a
+        // fresh baseline under the new configuration.
+        await tx.update(connectorFileWatches).set({
+          connectionId: watchCfg.connectionId, folderItemId: watchCfg.folderItemId ?? 'root', configHash,
+          deltaCursor: null, consecutiveFailures: 0, status: 'ACTIVE', lastError: null,
+          nextPollAt: sql`clock_timestamp()`, updatedAt: sql`clock_timestamp()`,
+        }).where(and(eq(connectorFileWatches.tenantId, context.tenantId),
+          eq(connectorFileWatches.id, existing.id)));
+      } else if (existing.status === 'PAUSED') {
+        // A fresh grant exists again (the candidates join requires one)
+        // and the rule is no longer authorization-paused: resume.
+        await tx.update(connectorFileWatches).set({
+          status: 'ACTIVE', nextPollAt: sql`clock_timestamp()`, updatedAt: sql`clock_timestamp()`,
+        }).where(and(eq(connectorFileWatches.tenantId, context.tenantId),
+          eq(connectorFileWatches.id, existing.id)));
+      }
+    }
+  }
+
+  private async pollConnectorFileWatch(context: TenantContext,
+    watch: typeof connectorFileWatches.$inferSelect, now: Date): Promise<number> {
+    const intervalSeconds = connectorPollIntervalSeconds();
+    const prepared = await withTenantTransaction(context, async (tx) => {
+      const [rule] = await tx.select().from(automationRules).where(and(
+        eq(automationRules.tenantId, context.tenantId), eq(automationRules.id, watch.ruleId)));
+      const version = rule?.currentVersion === watch.ruleVersion
+        ? await this.readVersion(tx, context, watch.appId, watch.ruleId, watch.ruleVersion).catch(() => null) : null;
+      const cfg = version ? this.configOf(version) : null;
+      const pauseWatch = async (latch: boolean) => {
+        if (latch) await this.latchAuthorizationPause(tx, context, watch.appId, watch.ruleId, watch.ruleVersion);
+        await tx.update(connectorFileWatches).set({ status: 'PAUSED', updatedAt: sql`clock_timestamp()` })
+          .where(and(eq(connectorFileWatches.tenantId, context.tenantId),
+            eq(connectorFileWatches.id, watch.id)));
+      };
+      if (!rule?.enabled || rule.archivedAt || !version || version.status !== 'published' ||
+        !cfg?.trigger.connectorFileWatch) {
+        await pauseWatch(false);
+        return null;
+      }
+      const [grant] = await tx.select().from(automationGrants).where(and(
+        eq(automationGrants.tenantId, context.tenantId), eq(automationGrants.ruleId, watch.ruleId),
+        eq(automationGrants.ruleVersion, watch.ruleVersion), isNull(automationGrants.revokedAt)));
+      if (!grant || !await this.grantCoversExecution(tx, context.tenantId, watch.appId, cfg, grant)) {
+        await pauseWatch(true);
+        return null;
+      }
+      return { cfg, grant };
+    });
+    if (!prepared) return 0;
+    const { cfg, grant } = prepared;
+    const watchCfg = cfg.trigger.connectorFileWatch!;
+    const kinds = new Set<string>(watchCfg.kinds ?? ['added', 'changed']);
+    try {
+      const deps = resolveConnectorDeps(this.connectorDeps);
+      const env = connectorEnvironment();
+      const { accessToken } = await acquireConnectorAccessToken(this.connectorDeps, context, watch.connectionId);
+      const { items, deltaLink } = await graphDriveDelta(deps, env, accessToken,
+        watch.folderItemId, watch.deltaCursor);
+      const baseline = watch.deltaCursor === null;
+      // J53-F2: dedup the WHOLE window against the event ledger
+      // before the per-pass cap is spent. Entries already ledgered
+      // (fired or baselined by an earlier pass) are skipped without
+      // consuming budget; the cap applies to new entries only. The
+      // window counts as drained only when every entry was skipped
+      // or processed -- otherwise the cursor stays put and the next
+      // pass re-presents the window, where the now-ledgered head is
+      // skipped cheaply and the remainder is processed.
+      const etagOf = (item: DriveItem) => item.eTag ?? item.cTag
+        ?? `${item.id}:${item.lastModifiedDateTime ?? ''}:${item.size ?? ''}`;
+      const ledgered = await withTenantTransaction(context, async (tx) => {
+        const ids = [...new Set(items.filter((item) => !item.folder && !item.deleted)
+          .map((item) => item.id))];
+        if (!ids.length) return new Set<string>();
+        const rows = await tx.select({
+          itemId: connectorFileEvents.itemId, etag: connectorFileEvents.etag,
+        }).from(connectorFileEvents).where(and(
+          eq(connectorFileEvents.tenantId, context.tenantId),
+          eq(connectorFileEvents.watchId, watch.id),
+          inArray(connectorFileEvents.itemId, ids)));
+        return new Set(rows.map((row) => `${row.itemId}\n${row.etag}`));
+      });
+      let fired = 0;
+      let processedNew = 0;
+      let drained = true;
+      for (const item of items) {
+        if (item.folder || item.deleted) continue;
+        const etag = etagOf(item);
+        if (ledgered.has(`${item.id}\n${etag}`)) continue;
+        if (processedNew >= AUTOMATION_CONNECTOR_DELTA_ITEM_LIMIT) {
+          drained = false;
+          break;
+        }
+        processedNew += 1;
+        const didFire = await withTenantTransaction(context, async (tx) => {
+          const [prior] = await tx.select({ id: connectorFileEvents.id }).from(connectorFileEvents)
+            .where(and(eq(connectorFileEvents.tenantId, context.tenantId),
+              eq(connectorFileEvents.watchId, watch.id),
+              eq(connectorFileEvents.itemId, item.id))).limit(1);
+          const kind = baseline ? 'baseline' as const : prior ? 'changed' as const : 'added' as const;
+          const [event] = await tx.insert(connectorFileEvents).values({
+            tenantId: context.tenantId, watchId: watch.id, itemId: item.id, etag,
+            changeKind: kind, fired: false, itemName: item.name,
+          }).onConflictDoNothing().returning();
+          if (!event) return false; // this exact (item, etag) is already ledgered
+          if (baseline || !kinds.has(kind)) return false;
+          return this.materializeConnectorFileChange(tx, context, watch, cfg, grant, item,
+            kind as 'added' | 'changed', etag, now, { deps, env, accessToken }, event.id);
+        });
+        if (didFire) fired++;
+      }
+      await withTenantTransaction(context, async (tx) => {
+        await tx.update(connectorFileWatches).set({
+          ...(drained ? { deltaCursor: deltaLink } : {}),
+          lastPolledAt: now, consecutiveFailures: 0, lastError: null,
+          nextPollAt: new Date(now.getTime() + intervalSeconds * 1000),
+          updatedAt: sql`clock_timestamp()`,
+        }).where(and(eq(connectorFileWatches.tenantId, context.tenantId),
+          eq(connectorFileWatches.id, watch.id)));
+      });
+      return fired;
+    } catch (error) {
+      // Poll failure: the cursor does NOT advance, the failure count
+      // drives exponential backoff (interval x2^n, capped at x16), and
+      // the next successful pass resumes exactly where this one stopped
+      // -- the event ledger makes re-presentation duplicate-safe.
+      const failure = asConnectorFailure(error);
+      const message = (failure?.message ?? (error instanceof Error ? error.message : String(error))).slice(0, 1000);
+      const failures = watch.consecutiveFailures + 1;
+      const backoffSeconds = intervalSeconds * 2 ** Math.min(failures, 4);
+      await withTenantTransaction(context, async (tx) => {
+        await tx.update(connectorFileWatches).set({
+          consecutiveFailures: failures, lastError: message,
+          nextPollAt: new Date(now.getTime() + backoffSeconds * 1000),
+          updatedAt: sql`clock_timestamp()`,
+        }).where(and(eq(connectorFileWatches.tenantId, context.tenantId),
+          eq(connectorFileWatches.id, watch.id)));
+      }).catch(() => undefined);
+      return 0;
+    }
+  }
+
+  private async materializeConnectorFileChange(tx: TenantTransaction, context: TenantContext,
+    watch: typeof connectorFileWatches.$inferSelect, cfg: AutomationRuleConfig,
+    grant: typeof automationGrants.$inferSelect, item: DriveItem,
+    kind: 'added' | 'changed', etag: string, now: Date,
+    provider: { deps: Required<ConnectorDeps>; env: ReturnType<typeof connectorEnvironment>; accessToken: string },
+    eventRowId: string): Promise<boolean> {
+    const watchCfg = cfg.trigger.connectorFileWatch!;
+    const delegated = { tenantId: context.tenantId, userId: grant.approvedBy };
+    const target = await this.schema.writable(tx, delegated, watch.appId, 'create');
+    const byId = new Map(target.fields.map((field) => [field.fieldId, field]));
+    const data: RecordData = {};
+    const prevalidatedFileIds = new Set<string>();
+    for (const mapping of watchCfg.fileMappings) {
+      const field = byId.get(mapping.targetFieldId);
+      if (!field) {
+        throw codedError('CONNECTOR_FILE_TARGET_FIELD_NOT_FOUND',
+          'File mapping target field is not in the application schema: ' + mapping.targetFieldId);
+      }
+      if (mapping.mode === 'constant') {
+        const rawConstant = typeof mapping.value === 'string' ? mapping.value
+          : typeof mapping.value === 'object' ? JSON.stringify(mapping.value) : String(mapping.value);
+        const normalized = normalizeValue(field.type, rawConstant, field.options);
+        if (normalized === undefined) throw codedError('INVALID_FIELD_VALUE', 'Value is not valid for field ' + mapping.targetFieldId);
+        data[mapping.targetFieldId] = normalized;
+        continue;
+      }
+      const key = mapping.sourceFieldId!;
+      if (key === 'file') {
+        if (field.type !== 'attachment') {
+          throw codedError('CONNECTOR_FILE_TARGET_NOT_ATTACHMENT',
+            'The file source key requires an attachment target field: ' + mapping.targetFieldId);
+        }
+        const { bytes, contentType } = await graphDownloadDriveItem(provider.deps, provider.env,
+          provider.accessToken, item.id);
+        const fileId = randomUUID();
+        const stored = await localAttachmentStorage()
+          .put(attachmentKey(context.tenantId, watch.appId, fileId), bytes);
+        await tx.insert(files).values({
+          tenantId: context.tenantId, appId: watch.appId, id: fileId, uploadedBy: grant.approvedBy,
+          name: item.name, contentType: item.mimeType ?? contentType ?? 'application/octet-stream',
+          bytes: stored.bytes, sha256: stored.sha256, state: 'READY',
+        });
+        data[mapping.targetFieldId] = JSON.stringify([fileId]);
+        prevalidatedFileIds.add(fileId);
+        continue;
+      }
+      const raw = key === 'filename' ? item.name
+        : key === 'fileid' ? item.id
+          : key === 'fileurl' ? (item.webUrl ?? '')
+            : key === 'filesize' ? String(item.size ?? '')
+              : key === 'filemodified' ? (item.lastModifiedDateTime ?? '')
+                : kind;
+      const normalized = normalizeValue(field.type, raw, field.options);
+      if (normalized === undefined) throw codedError('INVALID_FIELD_VALUE', 'Value is not valid for field ' + mapping.targetFieldId);
+      data[mapping.targetFieldId] = normalized;
+    }
+    const runId = randomUUID();
+    const batchId = randomUUID();
+    const identity = `${watch.appId}:connector-file:${watch.ruleId}:${watch.ruleVersion}:${watch.id}:${item.id}:${etag}`;
+    // origin_action_id is a uuid column: the watch origin is a stable
+    // synthetic action id derived from the watch id (the origin rule
+    // itself is carried by originRuleId).
+    const originDigest = createHash('sha256').update(`connector-file-watch:${watch.id}`).digest();
+    originDigest[6] = (originDigest[6] & 0x0f) | 0x50;
+    originDigest[8] = (originDigest[8] & 0x3f) | 0x80;
+    const originActionId = [
+      originDigest.subarray(0, 4).toString('hex'), originDigest.subarray(4, 6).toString('hex'),
+      originDigest.subarray(6, 8).toString('hex'), originDigest.subarray(8, 10).toString('hex'),
+      originDigest.subarray(10, 16).toString('hex'),
+    ].join('-');
+    const causation = {
+      rootCausationId: batchId, parentRunId: runId, causationDepth: 1,
+      originRuleId: watch.ruleId, originActionId,
+    };
+    // Replay guard: a committed run under this identity means the
+    // change was already materialized (the event ledger normally
+    // catches this first; this is the second line).
+    const [priorRun] = await tx.select({ id: automationRuns.id }).from(automationRuns)
+      .where(and(eq(automationRuns.tenantId, context.tenantId),
+        eq(automationRuns.idempotencyKey, identity))).limit(1);
+    if (priorRun) {
+      await tx.update(connectorFileEvents).set({ runId: priorRun.id, fired: true })
+        .where(and(eq(connectorFileEvents.tenantId, context.tenantId),
+          eq(connectorFileEvents.id, eventRowId)));
+      return true;
+    }
+    // The record is created WITHOUT automation causation: the outbox
+    // parent-run FK requires the run to exist before any event may
+    // reference it, and the run in turn requires the record. The
+    // created event is therefore a plain record.created (other rules
+    // may legitimately react to it); the watch run below carries the
+    // provenance, and its actions write with the run as their parent.
+    void causation;
+    const created = await this.recordWrites.persistCreate(tx, delegated, watch.appId, data, target, 'api',
+      identity, undefined, undefined, prevalidatedFileIds);
+    const [run] = await tx.insert(automationRuns).values({
+      id: runId, tenantId: context.tenantId, appId: watch.appId, ruleId: watch.ruleId,
+      ruleVersion: watch.ruleVersion, eventId: null,
+      triggerIdentity: `connector-file:${kind}:${item.id}`, idempotencyKey: identity,
+      recordId: created.id, batchId, rootCausationId: batchId, parentRunId: null,
+      causationDepth: 1, originRuleId: watch.ruleId, originActionId: null,
+      status: 'RUNNING', startedAt: now.toISOString(),
+    }).onConflictDoNothing().returning();
+    if (!run) return false; // defensive: the event ledger already claimed this change
+    await tx.update(connectorFileEvents).set({ runId: run.id, fired: true })
+      .where(and(eq(connectorFileEvents.tenantId, context.tenantId),
+        eq(connectorFileEvents.id, eventRowId)));
+    const actionRows: { action: AutomationRuleConfig['actions'][number];
+      row: { actionId: string; idempotencyKey: string } }[] = [];
+    for (const [position, action] of cfg.actions.entries()) {
+      const [row] = await tx.insert(automationRunActions).values({
+        tenantId: context.tenantId, appId: watch.appId, runId: run.id, actionId: action.actionId,
+        position, status: 'PENDING', idempotencyKey: `${identity}:${action.actionId}`,
+      }).onConflictDoNothing().returning();
+      if (row) actionRows.push({ action, row: { actionId: row.actionId, idempotencyKey: row.idempotencyKey } });
+    }
+    const matches = evaluateGroup(created.data, cfg.conditions.eventSnapshot, []) &&
+      evaluateGroup(created.data, cfg.conditions.currentState, []);
+    if (!matches) {
+      await tx.update(automationRuns).set({
+        status: 'SKIPPED_CONDITION', completedAt: sql`clock_timestamp()`,
+      }).where(and(eq(automationRuns.tenantId, context.tenantId), eq(automationRuns.id, run.id)));
+      return true;
+    }
+    await this.executeActions(tx, delegated, {
+      runId: run.id, appId: watch.appId, ruleId: watch.ruleId,
+      rootCausationId: batchId, causationDepth: 1, cfg, record: created, eventId: null,
+      actionRows, readableFieldIds: grant.readableFieldIds,
+    });
+    return true;
+  }
+
+  // ---------------------------------------------------------------------
   // P3-C date-relative (T-3 lower half): per-record persistent plans in
   // automation_schedules, maintained by record lifecycle events and by a
   // checkpointed backfill, consumed by the same worker loop and the same
@@ -2372,6 +2818,11 @@ export class AutomationService {
     if (grant.revokedAt || grant.sourceAppId !== appId) return false;
     const relevantIds = fieldsFor(cfg);
     if (![...relevantIds].every((id) => grant.readableFieldIds.includes(id))) return false;
+    // J5-3: a file-watch trigger WRITES its mapped target fields when it
+    // materializes a record; those targets are part of the grant surface
+    // exactly like action target fields.
+    if (cfg.trigger.connectorFileWatch &&
+      !cfg.trigger.connectorFileWatch.fileMappings.every(({ targetFieldId }) => grant.writableFieldIds.includes(targetFieldId))) return false;
     if (!cfg.actions.every((action) => grant.allowedOperations.includes(action.type) &&
       (!action.targetAppId || grant.targetAppIds.includes(action.targetAppId)) &&
       (action.targetFieldIds ?? []).every((id) => grant.writableFieldIds.includes(id)))) return false;
@@ -2565,7 +3016,9 @@ export class AutomationService {
       case 'WEBHOOK': return this.executeWebhook(tx, delegated, args);
       case 'CONNECTOR_TEAMS_POST':
       case 'CONNECTOR_OUTLOOK_EVENT':
-      case 'CONNECTOR_OUTLOOK_MAIL': return this.executeConnector(tx, delegated, args);
+      case 'CONNECTOR_OUTLOOK_MAIL':
+      case 'CONNECTOR_ONEDRIVE_UPLOAD':
+      case 'CONNECTOR_ONEDRIVE_DOWNLOAD': return this.executeConnector(tx, delegated, args);
       default: throw codedError('ACTION_TYPE_UNSUPPORTED', 'Unsupported action type: ' + args.action.type);
     }
   }
@@ -2576,24 +3029,49 @@ export class AutomationService {
   private async executeConnector(tx: TenantTransaction, delegated: TenantContext, args: {
     appId: string; ruleId: string; runId: string; idempotencyKey: string;
     action: AutomationRuleConfig['actions'][number]; record: RecordResponse;
-    eventId: string | null; readableFieldIds: string[];
+    eventId: string | null; readableFieldIds: string[]; causation: ReturnType<typeof automationActionCausation>;
   }) {
     const connector = args.action.connector!;
     const readable = new Set(args.readableFieldIds);
     const render = (template: string | undefined) => template === undefined
       ? undefined : renderTemplate(template, args.record.data, readable);
-    return executeConnectorAction(this.connectorDeps, tx, delegated, {
+    const result = await executeConnectorAction(this.connectorDeps, tx, delegated, {
       appId: args.appId, runId: args.runId, ruleId: args.ruleId,
       input: {
-        type: args.action.type as 'CONNECTOR_TEAMS_POST' | 'CONNECTOR_OUTLOOK_EVENT' | 'CONNECTOR_OUTLOOK_MAIL',
+        type: args.action.type as ConnectorActionType,
         connectionId: connector.connectionId,
         teamId: connector.teamId, channelId: connector.channelId, calendarId: connector.calendarId,
         message: render(connector.message), subject: render(connector.subject), body: render(connector.body),
         start: connector.start, end: connector.end, durationMinutes: connector.durationMinutes,
         timeZone: connector.timeZone, toRecipients: connector.toRecipients,
         errorNotifyEmail: connector.errorNotifyEmail,
+        sourceFieldId: connector.sourceFieldId,
+        folderPath: render(connector.folderPath),
+        itemId: connector.itemId, itemPath: render(connector.itemPath),
+        targetFieldId: connector.targetFieldId,
+        recordId: args.record.id, recordData: args.record.data,
       },
     });
+    if (result.createdFileId && connector.targetFieldId) {
+      // J5-3 download: attach the fetched file to the trigger record
+      // through the normal record-write funnel (revision-checked,
+      // event-emitting), replacing nothing that is already attached.
+      // Attachment values are stored as a JSON string of file ids.
+      let existingIds: string[] = [];
+      const existingRaw = args.record.data[connector.targetFieldId];
+      if (typeof existingRaw === 'string' && existingRaw) {
+        try {
+          const parsed: unknown = JSON.parse(existingRaw);
+          if (Array.isArray(parsed)) existingIds = parsed.filter((value): value is string => typeof value === 'string');
+        } catch { /* a malformed stored value is replaced, not merged */ }
+      }
+      const updated = await this.recordWrites.persistUpdate(tx, delegated, args.appId, args.record.id,
+        { revision: args.record.revision,
+          data: { [connector.targetFieldId]: JSON.stringify([...existingIds, result.createdFileId]) } },
+        args.causation);
+      return { resultRef: result.resultRef, record: updated };
+    }
+    return { resultRef: result.resultRef };
   }
 
   /**
@@ -3647,13 +4125,10 @@ export class AutomationService {
     }
     // J5 wave 1: connector actions preflight against the connector
     // connections of the tenant, mirroring the webhook endpoint checks.
-    for (const action of cfg.actions) {
-      if (!action.type.startsWith('CONNECTOR_')) continue;
-      const connectionId = action.connector?.connectionId;
-      if (!connectionId) {
-        findings.push({ code: 'CONNECTOR_NOT_CONFIGURED', severity: 'WARNING' });
-        continue;
-      }
+    // J5-3: the file-watch trigger's connection is checked the same way,
+    // under its own finding codes so the operator can tell a broken
+    // watch from a broken action.
+    const checkConnection = async (connectionId: string, expectedService: string, prefix: string) => {
       const [connection] = await tx.select({
         id: connectorConnections.id, service: connectorConnections.service,
         status: connectorConnections.status,
@@ -3661,17 +4136,30 @@ export class AutomationService {
         eq(connectorConnections.tenantId, context.tenantId),
         eq(connectorConnections.id, connectionId)));
       if (!connection) {
-        findings.push({ code: 'CONNECTOR_CONNECTION_NOT_FOUND', severity: 'BLOCKING' });
-        continue;
+        findings.push({ code: `${prefix}_CONNECTION_NOT_FOUND`, severity: 'BLOCKING' });
+        return;
       }
-      const expectedService = action.type === 'CONNECTOR_TEAMS_POST' ? 'teams' : 'outlook';
       if (connection.service !== expectedService) {
-        findings.push({ code: 'CONNECTOR_SERVICE_MISMATCH', severity: 'BLOCKING' });
-        continue;
+        findings.push({ code: `${prefix}_SERVICE_MISMATCH`, severity: 'BLOCKING' });
+        return;
       }
       if (connection.status !== 'active') {
-        findings.push({ code: 'CONNECTOR_CONNECTION_NOT_ACTIVE', severity: 'BLOCKING' });
+        findings.push({ code: `${prefix}_CONNECTION_NOT_ACTIVE`, severity: 'BLOCKING' });
       }
+    };
+    if (cfg.trigger.connectorFileWatch) {
+      await checkConnection(cfg.trigger.connectorFileWatch.connectionId, 'onedrive', 'CONNECTOR_WATCH');
+    }
+    for (const action of cfg.actions) {
+      if (!action.type.startsWith('CONNECTOR_')) continue;
+      const connectionId = action.connector?.connectionId;
+      if (!connectionId) {
+        findings.push({ code: 'CONNECTOR_NOT_CONFIGURED', severity: 'WARNING' });
+        continue;
+      }
+      const expectedService = action.type === 'CONNECTOR_TEAMS_POST' ? 'teams'
+        : action.type.startsWith('CONNECTOR_ONEDRIVE_') ? 'onedrive' : 'outlook';
+      await checkConnection(connectionId, expectedService, 'CONNECTOR');
     }
     const [grant] = await tx.select().from(automationGrants).where(and(
       eq(automationGrants.tenantId, context.tenantId), eq(automationGrants.ruleId, version.ruleId),
@@ -3685,6 +4173,11 @@ export class AutomationService {
         if (!grant.allowedOperations.includes(action.type)) findings.push({ code: 'OPERATION_GRANT_MISSING', severity: 'BLOCKING' });
         if (action.targetAppId && !grant.targetAppIds.includes(action.targetAppId)) findings.push({ code: 'TARGET_GRANT_MISSING', severity: 'BLOCKING', targetAppId: action.targetAppId });
         for (const id of action.targetFieldIds ?? []) if (!grant.writableFieldIds.includes(id)) findings.push({ code: 'WRITE_GRANT_MISSING', severity: 'BLOCKING', fieldId: id });
+      }
+      for (const mapping of cfg.trigger.connectorFileWatch?.fileMappings ?? []) {
+        if (!grant.writableFieldIds.includes(mapping.targetFieldId)) {
+          findings.push({ code: 'WRITE_GRANT_MISSING', severity: 'BLOCKING', fieldId: mapping.targetFieldId });
+        }
       }
     }
     return findings;
@@ -3712,6 +4205,9 @@ export class AutomationService {
       }
       if (action.type === 'CREATE_RECORD' && !action.targetFieldIds && action.mappings) {
         action.targetFieldIds = [...new Set(action.mappings.map(({ targetFieldId }) => targetFieldId))];
+      }
+      if (action.type === 'CONNECTOR_ONEDRIVE_DOWNLOAD' && !action.targetFieldIds && action.connector?.targetFieldId) {
+        action.targetFieldIds = [action.connector.targetFieldId];
       }
     }
     return cfg;
