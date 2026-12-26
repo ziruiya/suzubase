@@ -146,7 +146,7 @@ export function asConnectorFailure(error: unknown): ConnectorFailure | undefined
 // ------------------------------------------------------------- transport
 
 export interface ConnectorHttpRequest {
-  method: 'GET' | 'POST' | 'PUT';
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH';
   url: string;
   headers?: Record<string, string>;
   body?: string;
@@ -255,12 +255,18 @@ const SERVICE_SCOPES: Record<ConnectorServiceKind, string> = {
   teams: 'openid profile offline_access User.Read Team.ReadBasic.All Channel.ReadBasic.All ChannelMessage.Send',
   outlook: 'openid profile offline_access User.Read Calendars.ReadWrite Mail.Send',
   onedrive: 'openid profile offline_access User.Read Files.ReadWrite',
+  // J5-5: Excel rides the same delegated identity as OneDrive (the
+  // workbook plane lives under the drive); the connection is still a
+  // separate service row so grants, preflight and usage accounting
+  // stay per-service.
+  excel: 'openid profile offline_access User.Read Files.ReadWrite',
 };
 
 export const CONNECTOR_SERVICE_LABELS: Record<ConnectorServiceKind, string> = {
   teams: 'Microsoft Teams',
   outlook: 'Microsoft Outlook',
   onedrive: 'Microsoft OneDrive',
+  excel: 'Microsoft Excel',
 };
 
 // ------------------------------------------------------------ Entra OAuth
@@ -348,7 +354,7 @@ function blobFromToken(token: TokenResponse, now: Date, previous?: CredentialBlo
 // ------------------------------------------------------------- Graph calls
 
 async function graphCall(deps: Required<ConnectorDeps>, env: ConnectorEnvironment, accessToken: string,
-  method: 'GET' | 'POST', path: string, body?: unknown): Promise<{ status: number; headers: Record<string, string>; json: Record<string, unknown> | undefined }> {
+  method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<{ status: number; headers: Record<string, string>; json: Record<string, unknown> | undefined }> {
   const url = `${env.graphBaseUrl}${path}`;
   assertEndpointAllowed(url, env);
   let response: ConnectorHttpResponse;
@@ -540,6 +546,45 @@ export async function graphDriveDelta(deps: Required<ConnectorDeps>, env: Connec
   throw new ConnectorFailure('upstream', 'Microsoft Graph delta response paged beyond the safety bound');
 }
 
+/** J53-F3, shared since J5-5: reject traversal segments in a
+ * root-relative drive path explicitly at the validation layer -- raw
+ * or percent-encoded -- instead of relying on downstream URL
+ * normalization to collapse them. Normalization resolves '..'
+ * against the request URL and can carry the path outside the drive
+ * prefix before the request ever leaves; an encoded spelling must
+ * not slip past by decoding later, either. A decoded segment that
+ * contains a separator is rejected for the same reason. Returns the
+ * path's segments for the caller to encode. Every drive-addressing
+ * surface (download itemPath, Excel workbook itemPath, and -- since
+ * J53-FIX-F1 closed inside J5-5 -- the upload drivePath) runs this
+ * same check; no surface may grow a weaker variant. */
+export function assertDrivePathSegmentsSafe(path: string, refusal: string): string[] {
+  const segments = path.replace(/^\/+|\/+$/g, '').split('/');
+  for (const segment of segments) {
+    let decoded = segment;
+    try { decoded = decodeURIComponent(segment); } catch { /* keep the raw segment */ }
+    const parts = decoded.split(/[\\/]+/);
+    if (parts.some((part) => part === '..' || part === '.')) {
+      throw new ConnectorFailure('configuration', refusal);
+    }
+  }
+  return segments;
+}
+
+/** Resolves a drive item addressed by its root-relative path, under
+ * the shared F3 segment validation (J5-3 download, J5-5 Excel). */
+export async function graphResolveDriveItemByPath(deps: Required<ConnectorDeps>,
+  env: ConnectorEnvironment, accessToken: string, itemPath: string): Promise<DriveItem> {
+  const segments = assertDrivePathSegmentsSafe(itemPath,
+    'OneDrive download path must not contain traversal segments');
+  const encodedPath = segments.map((segment) => encodeURIComponent(segment)).join('/');
+  const { json } = await graphCall(deps, env, accessToken, 'GET',
+    `/v1.0/me/drive/root:/${encodedPath}`);
+  const item = json ? driveItemFromJson(json) : undefined;
+  if (!item) throw new ConnectorFailure('upstream', 'Microsoft Graph returned a malformed drive item');
+  return item;
+}
+
 export async function graphGetDriveItem(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
   accessToken: string, itemId: string): Promise<DriveItem> {
   const { json } = await graphCall(deps, env, accessToken, 'GET',
@@ -604,7 +649,15 @@ export async function graphUploadDriveItem(deps: Required<ConnectorDeps>, env: C
     throw new ConnectorFailure('configuration',
       'OneDrive simple upload is limited to 4 MiB per file in this version');
   }
-  const encodedPath = drivePath.split('/').map((segment) => encodeURIComponent(segment)).join('/');
+  // J53-FIX-F1 (closed inside J5-5): the upload drivePath -- the
+  // template-rendered folder path joined with the stored file name --
+  // passes the same F3 traversal-segment validation as every other
+  // drive-addressing surface before the request URL is built, so a
+  // crafted folder template or file name cannot carry the upload
+  // outside the drive prefix either.
+  const safeSegments = assertDrivePathSegmentsSafe(drivePath,
+    'OneDrive upload path must not contain traversal segments');
+  const encodedPath = safeSegments.map((segment) => encodeURIComponent(segment)).join('/');
   const url = `${env.graphBaseUrl}/v1.0/me/drive/root:/${encodedPath}:/content`;
   assertEndpointAllowed(url, env);
   let response: ConnectorHttpResponse;
@@ -626,6 +679,116 @@ export async function graphUploadDriveItem(deps: Required<ConnectorDeps>, env: C
   const item = json ? driveItemFromJson(json) : undefined;
   if (!item) throw new ConnectorFailure('upstream', 'Microsoft Graph returned a malformed upload result');
   return item;
+}
+
+// ---------------------------------------------------- Excel plane (J5-5)
+// The workbook plane of the authorized account's drive: a workbook is
+// a drive item (located by id or by in-drive path through the same
+// resolvers as the OneDrive actions), and its tables / worksheets are
+// addressed by NAME, which Graph accepts as the resource identifier.
+// Cell values are normalized to strings at this boundary -- the frozen
+// key-identity semantics of docs/connectors.md -- so every comparison
+// the engine makes happens on one canonical form.
+
+/** Canonical string form of a workbook cell: empty stays empty,
+ * numbers use their plain decimal spelling, booleans use the
+ * spreadsheet spelling, strings pass through untrimmed (trimming is
+ * a comparison concern, applied by excelCellKey). */
+export function excelCellToString(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'bigint') return String(value);
+  if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
+  return JSON.stringify(value) ?? '';
+}
+
+/** The identity form of a cell used for key matching: the canonical
+ * string, trimmed. An empty result means the cell carries no
+ * identity (a row with an empty key cell is never matched, appended
+ * over, or detected). */
+export function excelCellKey(value: unknown): string {
+  return excelCellToString(value).trim();
+}
+
+function workbookBase(itemId: string): string {
+  return `/v1.0/me/drive/items/${encodeURIComponent(itemId)}/workbook`;
+}
+
+export async function graphListWorkbookTables(deps: Required<ConnectorDeps>,
+  env: ConnectorEnvironment, accessToken: string, itemId: string,
+): Promise<{ id: string; name: string }[]> {
+  const { json } = await graphCall(deps, env, accessToken, 'GET', `${workbookBase(itemId)}/tables`);
+  const value = Array.isArray(json?.value) ? json.value as Record<string, unknown>[] : [];
+  return value.flatMap((entry) => typeof entry?.name === 'string'
+    ? [{ id: typeof entry.id === 'string' ? entry.id : entry.name, name: entry.name }] : []);
+}
+
+export async function graphListWorkbookWorksheets(deps: Required<ConnectorDeps>,
+  env: ConnectorEnvironment, accessToken: string, itemId: string,
+): Promise<{ id: string; name: string }[]> {
+  const { json } = await graphCall(deps, env, accessToken, 'GET', `${workbookBase(itemId)}/worksheets`);
+  const value = Array.isArray(json?.value) ? json.value as Record<string, unknown>[] : [];
+  return value.flatMap((entry) => typeof entry?.name === 'string'
+    ? [{ id: typeof entry.id === 'string' ? entry.id : entry.name, name: entry.name }] : []);
+}
+
+function rangeValues(json: Record<string, unknown> | undefined): unknown[][] {
+  return Array.isArray(json?.values) ? json.values as unknown[][] : [];
+}
+
+/** Reads a whole table as canonical strings: the header row plus the
+ * data body rows, each padded/truncated to the header width so row
+ * indices line up with the provider's rows/itemAt addressing. */
+export async function graphGetWorkbookTable(deps: Required<ConnectorDeps>,
+  env: ConnectorEnvironment, accessToken: string, itemId: string, tableName: string,
+): Promise<{ headers: string[]; rows: string[][] }> {
+  const base = `${workbookBase(itemId)}/tables/${encodeURIComponent(tableName)}`;
+  const header = await graphCall(deps, env, accessToken, 'GET', `${base}/headerRowRange`);
+  const headers = (rangeValues(header.json)[0] ?? []).map(excelCellToString);
+  if (!headers.length) {
+    throw new ConnectorFailure('configuration', `Excel table "${tableName}" has no header row`);
+  }
+  const body = await graphCall(deps, env, accessToken, 'GET', `${base}/dataBodyRange`);
+  const rows = rangeValues(body.json).map((row) => headers.map((_, index) => excelCellToString(row?.[index])));
+  return { headers, rows };
+}
+
+/** Appends one row at the end of the table body; returns the
+ * zero-based data-body index the row landed at. */
+export async function graphAppendWorkbookTableRow(deps: Required<ConnectorDeps>,
+  env: ConnectorEnvironment, accessToken: string, itemId: string, tableName: string,
+  row: string[]): Promise<number> {
+  const { json } = await graphCall(deps, env, accessToken, 'POST',
+    `${workbookBase(itemId)}/tables/${encodeURIComponent(tableName)}/rows/add`,
+    { index: null, values: [row] });
+  return typeof json?.index === 'number' ? json.index : -1;
+}
+
+/** Replaces the data-body row at the given zero-based index. */
+export async function graphUpdateWorkbookTableRow(deps: Required<ConnectorDeps>,
+  env: ConnectorEnvironment, accessToken: string, itemId: string, tableName: string,
+  index: number, row: string[]): Promise<void> {
+  await graphCall(deps, env, accessToken, 'PATCH',
+    `${workbookBase(itemId)}/tables/${encodeURIComponent(tableName)}/rows/itemAt(index=${index})`,
+    { values: [row] });
+}
+
+export const EXCEL_CELL_ADDRESS = /^[A-Za-z]{1,3}[0-9]{1,7}$/;
+
+/** Writes one cell of a worksheet through its used-range address
+ * (A1 notation). The address is validated before any request: it is
+ * interpolated into the resource path, so anything beyond plain A1
+ * form is refused as a configuration error. */
+export async function graphSetWorkbookWorksheetCell(deps: Required<ConnectorDeps>,
+  env: ConnectorEnvironment, accessToken: string, itemId: string, worksheet: string,
+  address: string, value: string): Promise<void> {
+  if (!EXCEL_CELL_ADDRESS.test(address)) {
+    throw new ConnectorFailure('configuration',
+      `Excel cell address "${address}" is not a valid A1 address`);
+  }
+  await graphCall(deps, env, accessToken, 'PATCH',
+    `${workbookBase(itemId)}/worksheets/${encodeURIComponent(worksheet)}/range(address='${address.toUpperCase()}')`,
+    { values: [[value]] });
 }
 
 async function graphProfile(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
@@ -804,7 +967,7 @@ export async function countConnectorStepsThisMonth(tx: TenantTransaction, tenant
       AND EXISTS (
         SELECT 1 FROM jsonb_array_elements(v.actions_json) AS elem
         WHERE elem->>'actionId' = a.action_id::text
-          AND elem->>'type' IN ('CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL', 'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD')
+          AND elem->>'type' IN ('CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL', 'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD', 'CONNECTOR_EXCEL_APPEND_ROW', 'CONNECTOR_EXCEL_UPDATE_ROW', 'CONNECTOR_EXCEL_SET_CELL')
       )`);
   const first = (rows as unknown as { rows?: Record<string, unknown>[] }).rows?.[0]
     ?? (rows as unknown as Record<string, unknown>[])[0];
@@ -815,7 +978,8 @@ export async function countConnectorStepsThisMonth(tx: TenantTransaction, tenant
 
 export type ConnectorActionType =
   | 'CONNECTOR_TEAMS_POST' | 'CONNECTOR_OUTLOOK_EVENT' | 'CONNECTOR_OUTLOOK_MAIL'
-  | 'CONNECTOR_ONEDRIVE_UPLOAD' | 'CONNECTOR_ONEDRIVE_DOWNLOAD';
+  | 'CONNECTOR_ONEDRIVE_UPLOAD' | 'CONNECTOR_ONEDRIVE_DOWNLOAD'
+  | 'CONNECTOR_EXCEL_APPEND_ROW' | 'CONNECTOR_EXCEL_UPDATE_ROW' | 'CONNECTOR_EXCEL_SET_CELL';
 
 export interface ConnectorActionInput {
   type: ConnectorActionType;
@@ -845,6 +1009,18 @@ export interface ConnectorActionInput {
   targetFieldId?: string;
   recordId?: string;
   recordData?: Record<string, unknown>;
+  // Excel (J5-5). The workbook is addressed by itemId / itemPath
+  // (shared with OneDrive above); tableName / keyColumn address the
+  // table and its identity column; excelValues carries the per-column
+  // values ALREADY resolved by the engine under its field-masking
+  // rules (record data never reaches this layer unresolved).
+  tableName?: string;
+  keyColumn?: string;
+  worksheet?: string;
+  cellAddress?: string;
+  /** Template-rendered cell value (SET_CELL). */
+  cellValue?: string;
+  excelValues?: { column: string; value: string }[];
 }
 
 /**
@@ -944,31 +1120,10 @@ export async function executeConnectorAction(deps: ConnectorDeps,
       if (input.itemId) {
         item = await graphGetDriveItem(resolved, env, accessToken, input.itemId);
       } else if (input.itemPath) {
-        const rawSegments = input.itemPath.replace(/^\/+|\/+$/g, '').split('/');
-        // J53-F3: reject traversal segments explicitly at this
-        // validation layer -- raw or percent-encoded -- instead of
-        // relying on downstream URL normalization to collapse them.
-        // Normalization resolves '..' against the request URL and
-        // can carry the path outside the drive prefix before the
-        // request ever leaves; an encoded spelling must not slip
-        // past by decoding later, either. A decoded segment that
-        // contains a separator is rejected for the same reason.
-        for (const segment of rawSegments) {
-          let decoded = segment;
-          try { decoded = decodeURIComponent(segment); } catch { /* keep the raw segment */ }
-          const parts = decoded.split(/[\\/]+/);
-          if (parts.some((part) => part === '..' || part === '.')) {
-            throw new ConnectorFailure('configuration',
-              'OneDrive download path must not contain traversal segments');
-          }
-        }
-        const encodedPath = rawSegments
-          .map((segment) => encodeURIComponent(segment)).join('/');
-        const { json } = await graphCall(resolved, env, accessToken, 'GET',
-          `/v1.0/me/drive/root:/${encodedPath}`);
-        const found = json ? driveItemFromJson(json) : undefined;
-        if (!found) throw new ConnectorFailure('upstream', 'Microsoft Graph returned a malformed drive item');
-        item = found;
+        // J53-F3: traversal segments are rejected inside the shared
+        // resolver (assertDrivePathSegmentsSafe) at this validation
+        // layer, before any Graph request is built.
+        item = await graphResolveDriveItemByPath(resolved, env, accessToken, input.itemPath);
       } else {
         throw new ConnectorFailure('configuration', 'OneDrive download needs an item id or an item path');
       }
@@ -986,6 +1141,100 @@ export async function executeConnectorAction(deps: ConnectorDeps,
         bytes: stored.bytes, sha256: stored.sha256, state: 'READY',
       });
       return { resultRef: `onedrive-download:${item.id}`, createdFileId: fileId };
+    }
+    if (input.type === 'CONNECTOR_EXCEL_APPEND_ROW' || input.type === 'CONNECTOR_EXCEL_UPDATE_ROW'
+      || input.type === 'CONNECTOR_EXCEL_SET_CELL') {
+      if (connection.service !== 'excel') {
+        throw new ConnectorFailure('configuration', 'The selected connection is not an Excel connection');
+      }
+      // The workbook is a drive item of the authorized account,
+      // addressed exactly like a OneDrive download target (id, or
+      // in-drive path under the shared F3 validation).
+      const workbook = input.itemId
+        ? await graphGetDriveItem(resolved, env, accessToken, input.itemId)
+        : input.itemPath
+          ? await graphResolveDriveItemByPath(resolved, env, accessToken, input.itemPath)
+          : undefined;
+      if (!workbook) {
+        throw new ConnectorFailure('configuration', 'Excel actions need a workbook item id or item path');
+      }
+      if (workbook.folder || workbook.deleted) {
+        throw new ConnectorFailure('configuration', 'Excel workbook target is not a workbook file');
+      }
+      if (input.type === 'CONNECTOR_EXCEL_SET_CELL') {
+        const worksheet = input.worksheet ?? '';
+        const address = input.cellAddress ?? '';
+        if (!worksheet || !address) {
+          throw new ConnectorFailure('configuration', 'Excel cell update needs a worksheet and a cell address');
+        }
+        await graphSetWorkbookWorksheetCell(resolved, env, accessToken, workbook.id,
+          worksheet, address, input.cellValue ?? '');
+        return { resultRef: `excel-cell:${workbook.id}:${worksheet}!${address.toUpperCase()}` };
+      }
+      // Row actions share the frozen key-identity semantics
+      // (docs/connectors.md): the key column gives a row its
+      // identity; APPEND refuses a key that already exists, UPDATE
+      // requires exactly one row carrying the key. Both are
+      // configuration failures with stable codes -- the scenario is
+      // pointed at a table state it cannot safely write.
+      const tableName = input.tableName ?? '';
+      const keyColumn = (input.keyColumn ?? '').trim();
+      if (!tableName || !keyColumn) {
+        throw new ConnectorFailure('configuration', 'Excel row actions need a table name and a key column');
+      }
+      const values = input.excelValues ?? [];
+      const keyEntry = values.find((entry) => entry.column.trim() === keyColumn);
+      const key = keyEntry ? excelCellKey(keyEntry.value) : '';
+      if (!key) {
+        throw new ConnectorFailure('configuration',
+          'Excel row actions need a non-empty value for the key column', 'CONNECTOR_EXCEL_KEY_REQUIRED');
+      }
+      const table = await graphGetWorkbookTable(resolved, env, accessToken, workbook.id, tableName);
+      const keyIndex = table.headers.findIndex((header) => header.trim() === keyColumn);
+      if (keyIndex < 0) {
+        throw new ConnectorFailure('configuration',
+          `Excel table "${tableName}" has no "${keyColumn}" column`, 'CONNECTOR_EXCEL_KEY_COLUMN_NOT_FOUND');
+      }
+      const columnIndex = new Map(table.headers.map((header, index) => [header.trim(), index]));
+      for (const entry of values) {
+        if (!columnIndex.has(entry.column.trim())) {
+          throw new ConnectorFailure('configuration',
+            `Excel table "${tableName}" has no "${entry.column}" column`, 'CONNECTOR_EXCEL_COLUMN_NOT_FOUND');
+        }
+      }
+      const matches = table.rows
+        .map((row, index) => ({ row, index }))
+        .filter(({ row }) => excelCellKey(row[keyIndex]) === key);
+      if (input.type === 'CONNECTOR_EXCEL_APPEND_ROW') {
+        if (matches.length) {
+          throw new ConnectorFailure('configuration',
+            `Excel table "${tableName}" already has a row with ${keyColumn} = "${key}"`,
+            'CONNECTOR_EXCEL_KEY_CONFLICT');
+        }
+        const row = table.headers.map((header) => {
+          const entry = values.find((candidate) => candidate.column.trim() === header.trim());
+          return entry ? excelCellToString(entry.value) : '';
+        });
+        const index = await graphAppendWorkbookTableRow(resolved, env, accessToken,
+          workbook.id, tableName, row);
+        return { resultRef: `excel-append:${workbook.id}:${tableName}:${index}` };
+      }
+      if (!matches.length) {
+        throw new ConnectorFailure('configuration',
+          `Excel table "${tableName}" has no row with ${keyColumn} = "${key}"`,
+          'CONNECTOR_EXCEL_KEY_NOT_FOUND');
+      }
+      if (matches.length > 1) {
+        throw new ConnectorFailure('configuration',
+          `Excel table "${tableName}" has ${matches.length} rows with ${keyColumn} = "${key}"; the key does not identify one row`,
+          'CONNECTOR_EXCEL_KEY_CONFLICT');
+      }
+      const target = matches[0];
+      const merged = [...target.row];
+      for (const entry of values) merged[columnIndex.get(entry.column.trim())!] = excelCellToString(entry.value);
+      await graphUpdateWorkbookTableRow(resolved, env, accessToken, workbook.id,
+        tableName, target.index, merged);
+      return { resultRef: `excel-update:${workbook.id}:${tableName}:${target.index}` };
     }
     if (connection.service !== 'outlook') {
       throw new ConnectorFailure('configuration', 'The selected connection is not an Outlook connection');
@@ -1093,7 +1342,7 @@ export async function applyConnectorFailureSideEffects(tx: TenantTransaction,
 // ------------------------------------------------------------ service + API
 
 const connectionInput = z.strictObject({
-  service: z.enum(['teams', 'outlook', 'onedrive']),
+  service: z.enum(['teams', 'outlook', 'onedrive', 'excel']),
   name: z.string().trim().min(1).max(120),
   externalTenantId: z.string().trim().min(1).max(200).optional(),
 });
@@ -1129,7 +1378,7 @@ function connectionView(row: ConnectionRow) {
 
 
 const connectionViewSchema = z.object({
-  id: z.string(), service: z.enum(['teams', 'outlook', 'onedrive']), name: z.string(),
+  id: z.string(), service: z.enum(['teams', 'outlook', 'onedrive', 'excel']), name: z.string(),
   externalTenantId: z.string().nullable(),
   status: z.enum(['pending_auth', 'active', 'expired', 'revoked', 'error']),
   subject: z.string().nullable(), credentialSet: z.boolean(),
@@ -1148,6 +1397,8 @@ export const connectorHttp = {
   channelsReply: z.object({ channels: z.array(targetEntrySchema) }),
   calendarsReply: z.object({ calendars: z.array(targetEntrySchema) }),
   drivesReply: z.object({ drives: z.array(targetEntrySchema) }),
+  tablesReply: z.object({ tables: z.array(targetEntrySchema) }),
+  worksheetsReply: z.object({ worksheets: z.array(targetEntrySchema) }),
 };
 
 /** Translate a classified connector failure into the HTTP surface:
@@ -1257,10 +1508,11 @@ export class ConnectorService {
           AND (
             EXISTS (
               SELECT 1 FROM jsonb_array_elements(v.actions_json) AS elem
-              WHERE elem->>'type' IN ('CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL', 'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD')
+              WHERE elem->>'type' IN ('CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL', 'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD', 'CONNECTOR_EXCEL_APPEND_ROW', 'CONNECTOR_EXCEL_UPDATE_ROW', 'CONNECTOR_EXCEL_SET_CELL')
                 AND elem->'connector'->>'connectionId' = ${existing.id}
             )
             OR v.trigger_json->'connectorFileWatch'->>'connectionId' = ${existing.id}
+            OR v.trigger_json->'connectorExcelWatch'->>'connectionId' = ${existing.id}
           )
         GROUP BY v.rule_id`);
       const referencingRuleIds = ((referenceRows as unknown as { rows?: Record<string, unknown>[] }).rows
@@ -1480,8 +1732,35 @@ export class ConnectorService {
     await this.targetsGuard(context, id);
     try {
       const { connection, accessToken } = await acquireConnectorAccessToken(deps, context, id);
-      if (connection.service !== 'onedrive') throw new BadRequestException('Connection is not a OneDrive connection');
+      // J5-5: Excel workbooks are located through the same drive
+      // enumeration, so an excel connection may list drives too.
+      if (connection.service !== 'onedrive' && connection.service !== 'excel') {
+        throw new BadRequestException('Connection is not a OneDrive or Excel connection');
+      }
       return { drives: await graphListDrives(resolveDeps(deps), connectorEnvironment(), accessToken) };
+    } catch (error) { throw connectorHttpError(error); }
+  }
+
+  /** Workbook table picker (J5-5): enumerates the tables of the
+   * workbook item through the connection's own authorized account --
+   * same visibility rule as every other target picker. */
+  async workbookTables(context: TenantContext, id: string, itemId: string, deps: ConnectorDeps = {}) {
+    await this.targetsGuard(context, id);
+    try {
+      const { connection, accessToken } = await acquireConnectorAccessToken(deps, context, id);
+      if (connection.service !== 'excel') throw new BadRequestException('Connection is not an Excel connection');
+      const tables = await graphListWorkbookTables(resolveDeps(deps), connectorEnvironment(), accessToken, itemId);
+      return { tables: tables.map((table) => ({ id: table.id, displayName: table.name })) };
+    } catch (error) { throw connectorHttpError(error); }
+  }
+
+  async workbookWorksheets(context: TenantContext, id: string, itemId: string, deps: ConnectorDeps = {}) {
+    await this.targetsGuard(context, id);
+    try {
+      const { connection, accessToken } = await acquireConnectorAccessToken(deps, context, id);
+      if (connection.service !== 'excel') throw new BadRequestException('Connection is not an Excel connection');
+      const worksheets = await graphListWorkbookWorksheets(resolveDeps(deps), connectorEnvironment(), accessToken, itemId);
+      return { worksheets: worksheets.map((sheet) => ({ id: sheet.id, displayName: sheet.name })) };
     } catch (error) { throw connectorHttpError(error); }
   }
 }
@@ -1551,5 +1830,17 @@ export class ConnectorController {
   @Get(':id/drives')
   drives(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string) {
     return this.connectors.drives(context, parseInput(identifier, id));
+  }
+
+  @Get(':id/workbook-items/:itemId/tables')
+  workbookTables(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
+    @Param('itemId') itemId: string) {
+    return this.connectors.workbookTables(context, parseInput(identifier, id), itemId);
+  }
+
+  @Get(':id/workbook-items/:itemId/worksheets')
+  workbookWorksheets(@AuthenticatedTenant() context: TenantContext, @Param('id') id: string,
+    @Param('itemId') itemId: string) {
+    return this.connectors.workbookWorksheets(context, parseInput(identifier, id), itemId);
   }
 }
