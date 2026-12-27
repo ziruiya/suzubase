@@ -334,7 +334,10 @@ export const apps = pgTable('apps', {
   // search indexer; orthogonal to authorization).
   searchExcluded: boolean('search_excluded').notNull().default(false),
   numericPrecision: integer('numeric_precision').notNull().default(2),
-  attachmentMaxBytes: integer('attachment_max_bytes').notNull().default(1048576),
+  // B10: product default raised 1 MiB -> 8 MiB (8388608) so ordinary phone
+  // photos fit out of the box (U-07 real-device evidence); the per-app
+  // adjustable ceiling (app-schema zod max) is unchanged.
+  attachmentMaxBytes: integer('attachment_max_bytes').notNull().default(8388608),
   attachmentMaxCount: integer('attachment_max_count').notNull().default(5),
   attachmentTypes: jsonb('attachment_types').$type<string[]>().notNull().default(sql`'["image/png","image/jpeg","application/pdf"]'::jsonb`),
   localDrafts: boolean('local_drafts').notNull().default(true),

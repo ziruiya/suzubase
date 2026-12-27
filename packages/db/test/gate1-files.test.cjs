@@ -139,3 +139,21 @@ test('GF-04 retention removes expired deleted bytes and crash-left temporary art
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('B10 new apps default attachmentMaxBytes to 8 MiB', async () => {
+  const owner = await provision();
+  const token = await login(owner);
+  // No attachmentMaxBytes in the create body: the product default applies.
+  const app = await createApp(token, 'b10-default');
+  assert.equal(app.attachmentMaxBytes, 8 * 1024 * 1024);
+  // The stored row carries the same default (not a response-layer mask).
+  const db = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
+  await db.connect();
+  try {
+    const row = await db.query('SELECT attachment_max_bytes FROM apps WHERE tenant_id = $1 AND id = $2',
+      [owner.tenantId, app.id]);
+    assert.equal(row.rows[0].attachment_max_bytes, 8 * 1024 * 1024);
+  } finally {
+    await db.end();
+  }
+});
