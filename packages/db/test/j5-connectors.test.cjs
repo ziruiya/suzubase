@@ -301,7 +301,18 @@ test('J5-4 target enumeration stays inside the authorized account and tenant', a
   const channels = await expectRequest(200, `/tenant/connector-connections/${teams.id}/teams/team-1/channels`, { token });
   assert.deepEqual(channels.channels, [{ id: 'channel-1', displayName: 'General' }]);
   const calendars = await expectRequest(200, `/tenant/connector-connections/${outlook.id}/calendars`, { token });
-  assert.deepEqual(calendars.calendars, [{ id: 'cal-1', displayName: 'Calendar' }]);
+  // Batch 12: Graph calendar objects carry `name`, not `displayName`
+  // (live finding 2026-12-27 — the picker showed calendar ids). The
+  // stub fixture models the real Graph shapes: cal-1 is name-only and
+  // must enumerate by name, not id; cal-2 pins name winning over a
+  // stray displayName; cal-3 pins the displayName fallback. The teams
+  // and channels assertions above pin the reverse direction: objects
+  // whose Graph name field IS displayName keep mapping from it.
+  assert.deepEqual(calendars.calendars, [
+    { id: 'cal-1', displayName: 'Calendar' },
+    { id: 'cal-2', displayName: 'Named Wins' },
+    { id: 'cal-3', displayName: 'Display Only' },
+  ]);
   assert.equal((await request(`/tenant/connector-connections/${teams.id}/calendars`, { token })).status, 400);
 
   const other = await provision({ isAdmin: true });

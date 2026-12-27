@@ -438,8 +438,23 @@ export function graphListChannels(deps: Required<ConnectorDeps>, env: ConnectorE
   return graphList(deps, env, accessToken, `/v1.0/teams/${encodeURIComponent(teamId)}/channels`);
 }
 
-export function graphListCalendars(deps: Required<ConnectorDeps>, env: ConnectorEnvironment, accessToken: string) {
-  return graphList(deps, env, accessToken, '/v1.0/me/calendars');
+/** Outlook calendars of the authorized account. Graph names the
+ * display field `name` on calendars, unlike teams/channels, so the
+ * shared graphList mapping (displayName only) fell back to the
+ * calendar id and the picker never showed calendar names (live
+ * finding 2026-12-27, batch 12). Name wins, displayName is the
+ * fallback, then the id. */
+export async function graphListCalendars(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
+  accessToken: string): Promise<{ id: string; displayName: string }[]> {
+  const { json } = await graphCall(deps, env, accessToken, 'GET', '/v1.0/me/calendars');
+  const value = Array.isArray(json?.value) ? json.value as Record<string, unknown>[] : [];
+  return value.flatMap((entry) => typeof entry?.id === 'string'
+    ? [{
+      id: entry.id,
+      displayName: typeof entry.name === 'string' ? entry.name
+        : typeof entry.displayName === 'string' ? entry.displayName : entry.id,
+    }]
+    : []);
 }
 
 /** OneDrive drives of the authorized account (J5-3). Graph names the
