@@ -6,7 +6,7 @@ import {
   and, apps, eq, gt, inArray, indexNumericPattern, isNull, records, recordEvents, recordWorkflowState, sql, tenantMembers, users, workflowActions, workflowAssignments,
   workflowComments, workflowCountersignDecisions, workflowCountersignInstances, workflowDefinitions, workflowEvents, workflowStates, withTenantTransaction, type TenantContext, type TenantTransaction,
 } from '@suzubase/db';
-import type { ViewCondition, WorkflowCommentMode, WorkflowCondition } from '@suzubase/shared-types';
+import type { AssigneeSource, ViewCondition, WorkflowCommentMode, WorkflowCondition } from '@suzubase/shared-types';
 import { z } from 'zod';
 import { AppSchemaService } from './app-schema';
 import { AuthorizationService, type RecordAccess } from './authorization';
@@ -108,6 +108,23 @@ const stateColumns = {
   id: workflowStates.id, code: workflowStates.code, name: workflowStates.name, terminal: workflowStates.terminal,
 };
 
+// B11: a transition target carries its own assignee rules alongside the
+// state summary. The rules never leave the server (the runtime summary
+// schema stays stateSummary); they only steer assignee resolution.
+type WorkflowTargetState = z.infer<typeof stateSummary> & { assignees: AssigneeSource[] };
+
+// B11: on every transition path the target state's own assignee rules win
+// when configured; the action's rules are the fallback for states that
+// carry none. Before this fix the transition paths read only
+// action.assignees, so a state configured kintone-style (assignees on the
+// state) silently became 担当者：なし on arrival.
+async function resolveTransitionAssignees(tx: TenantTransaction, tenantId: string,
+  record: Parameters<typeof resolveAssignees>[2],
+  target: WorkflowTargetState, action: { assignees: AssigneeSource[] }, previous: string[]) {
+  const rules = target.assignees.length ? target.assignees : action.assignees;
+  return resolveAssignees(tx, tenantId, record, rules, previous);
+}
+
 function isOrdinaryCondition(condition: WorkflowCondition): condition is ViewCondition {
   return !['lt', 'lte', 'gt', 'gte'].includes(condition.operator);
 }
@@ -159,7 +176,7 @@ export class WorkflowRuntimeService {
       eq(tenantMembers.userId, workflowAssignments.userId))).innerJoin(users, and(eq(users.tenantId, tenantMembers.tenantId),
       eq(users.id, tenantMembers.userId))).where(and(assignmentScope(scope), eq(workflowAssignments.active, true)))
       .orderBy(sql`2`, users.id);
-    const graphRows = state.terminal ? [] : await tx.select({ action: workflowActions, target: stateColumns }).from(workflowActions)
+    const graphRows = state.terminal ? [] : await tx.select({ action: workflowActions, target: { ...stateColumns, assignees: workflowStates.assignees } }).from(workflowActions)
       .innerJoin(workflowStates, and(stateScope, eq(workflowStates.id, workflowActions.toStateId)))
       .where(and(eq(workflowActions.tenantId, context.tenantId), eq(workflowActions.appId, appId),
         eq(workflowActions.workflowId, workflowId), eq(workflowActions.fromStateId, stateId)))
@@ -179,8 +196,9 @@ export class WorkflowRuntimeService {
           eq(records.revision, record.revision)));
         if (!result?.met) reason = 'アクションの実行条件を満たしていません';
       }
+      const { assignees: _targetAssignees, ...targetSummary } = target;
       actions.push({
-        id: action.id, name: action.name, ...(action.instructions ? { instructions: action.instructions } : {}), target, reason,
+        id: action.id, name: action.name, ...(action.instructions ? { instructions: action.instructions } : {}), target: targetSummary, reason,
         commentMode: action.commentMode, buttonHidden: action.buttonHidden,
       });
     }
@@ -318,7 +336,7 @@ export class WorkflowRuntimeService {
       return this.countersignVote(tx, context, loaded, runtime!, action, target, input.revision, input.comment);
     }
     const record = serializeRecord(loaded.record);
-    const assignees = await resolveAssignees(tx, context.tenantId, record, action.assignees,
+    const assignees = await resolveTransitionAssignees(tx, context.tenantId, record, target, action,
       runtime!.assignees.filter(({ disabled }) => !disabled).map(({ id }) => id));
     const result = await this.persist(tx, context, loaded, input.revision, target, target.terminal ? [] : assignees,
       'workflow-action', action.id, undefined, action.eventType, undefined,
@@ -343,7 +361,7 @@ export class WorkflowRuntimeService {
   private async countersignVote(tx: TenantTransaction, context: TenantContext,
     loaded: Awaited<ReturnType<WorkflowRuntimeService['load']>>,
     runtime: NonNullable<Awaited<ReturnType<WorkflowRuntimeService['available']>>['runtime']>,
-    action: typeof workflowActions.$inferSelect, target: z.infer<typeof stateSummary>, revision: number,
+    action: typeof workflowActions.$inferSelect, target: WorkflowTargetState, revision: number,
     comment?: string) {
     const { scope } = loaded;
     const [existing] = await tx.select().from(workflowCountersignInstances).where(and(
@@ -372,7 +390,7 @@ export class WorkflowRuntimeService {
       }).where(and(eq(workflowCountersignInstances.tenantId, scope.tenantId), eq(workflowCountersignInstances.appId, scope.appId),
         eq(workflowCountersignInstances.id, instance.id)));
       const record = serializeRecord(loaded.record);
-      const assignees = await resolveAssignees(tx, context.tenantId, record, action.assignees,
+      const assignees = await resolveTransitionAssignees(tx, context.tenantId, record, target, action,
         runtime.assignees.filter(({ disabled }) => !disabled).map(({ id }) => id));
       const result = await this.persist(tx, context, loaded, revision, target, target.terminal ? [] : assignees,
         'workflow-action', action.id, undefined, 'rejected', undefined, undefined, comment);
@@ -408,7 +426,7 @@ export class WorkflowRuntimeService {
     }).where(and(eq(workflowCountersignInstances.tenantId, scope.tenantId), eq(workflowCountersignInstances.appId, scope.appId),
       eq(workflowCountersignInstances.id, instance.id)));
     const record = serializeRecord(loaded.record);
-    const assignees = await resolveAssignees(tx, context.tenantId, record, action.assignees,
+    const assignees = await resolveTransitionAssignees(tx, context.tenantId, record, target, action,
       runtime.assignees.filter(({ disabled }) => !disabled).map(({ id }) => id));
     const result = await this.persist(tx, context, loaded, revision, target, target.terminal ? [] : assignees,
       'workflow-action', action.id, undefined, 'transitioned', undefined, undefined, comment);
@@ -526,7 +544,7 @@ export class WorkflowRuntimeService {
       const agreed = instance.executorIds.filter((id) => decisions.some(({ userId }) => userId === id));
       const pending = instance.executorIds.filter((id) => !agreed.includes(id));
       if (pending.length) return { instanceId: instance.id, status: 'open' as const, agreed, pending };
-      const [target] = await tx.select(stateColumns).from(workflowStates).where(and(
+      const [target] = await tx.select({ ...stateColumns, assignees: workflowStates.assignees }).from(workflowStates).where(and(
         eq(workflowStates.tenantId, context.tenantId), eq(workflowStates.appId, appId),
         eq(workflowStates.workflowId, instance.workflowId), eq(workflowStates.id, action.toStateId)));
       if (!target) throw new BadRequestException('Countersign target state is unavailable');
@@ -538,7 +556,7 @@ export class WorkflowRuntimeService {
       const record = serializeRecord(loaded.record);
       const currentAssignees = await tx.select({ userId: workflowAssignments.userId }).from(workflowAssignments)
         .where(and(assignmentScope(loaded.scope), eq(workflowAssignments.active, true)));
-      const assignees = await resolveAssignees(tx, context.tenantId, record, action.assignees,
+      const assignees = await resolveTransitionAssignees(tx, context.tenantId, record, target, action,
         currentAssignees.map(({ userId }) => userId));
       const result = await this.persist(tx, context, loaded, loaded.record.revision, target,
         target.terminal ? [] : assignees, 'workflow-action', action.id, input.reason, action.eventType);
@@ -564,7 +582,7 @@ export class WorkflowRuntimeService {
     const { workflowId, stateId } = loaded.workflow!;
     const stateScope = and(eq(workflowStates.tenantId, context.tenantId), eq(workflowStates.appId, appId),
       eq(workflowStates.workflowId, workflowId));
-    const [transition] = await tx.select({ action: workflowActions, target: stateColumns }).from(workflowActions)
+    const [transition] = await tx.select({ action: workflowActions, target: { ...stateColumns, assignees: workflowStates.assignees } }).from(workflowActions)
       .innerJoin(workflowStates, and(stateScope, eq(workflowStates.id, workflowActions.toStateId)))
       .where(and(eq(workflowActions.tenantId, context.tenantId), eq(workflowActions.appId, appId),
         eq(workflowActions.workflowId, workflowId), eq(workflowActions.id, actionId)));
@@ -588,7 +606,7 @@ export class WorkflowRuntimeService {
     }
     const currentAssignees = await tx.select({ userId: workflowAssignments.userId }).from(workflowAssignments)
       .where(and(assignmentScope(loaded.scope), eq(workflowAssignments.active, true)));
-    const assignees = await resolveAssignees(tx, context.tenantId, record, action.assignees,
+    const assignees = await resolveTransitionAssignees(tx, context.tenantId, record, target, action,
       currentAssignees.map(({ userId }) => userId));
     return this.persist(tx, context, loaded, record.revision, target, target.terminal ? [] : assignees,
       'workflow-action', action.id, undefined, action.eventType, causation,
@@ -814,7 +832,13 @@ export class WorkflowRuntimeService {
       source: 'api', trigger: 'workflow-action', schemaVersion: loaded.app.publishedSchemaVersion,
       workflowActionId: actionId, stateCode: target.code,
     });
-    return { eventId, revision: updated.revision, version: workflow!.workflowVersion, state: target, assigneeIds: ids };
+    // B11 F1 (CORE-B11-REVIEW-VERDICT-20261228): transition callers pass a
+    // target that also carries the state assignees column (needed by
+    // resolveTransitionAssignees); the mutation reply contract is the
+    // four-field stateSummary, so compose the returned state field-by-field
+    // instead of passing the target object through.
+    return { eventId, revision: updated.revision, version: workflow!.workflowVersion,
+      state: { id: target.id, code: target.code, name: target.name, terminal: target.terminal }, assigneeIds: ids };
   }
 
   tasks(context: TenantContext, input: z.infer<typeof taskQuery>, unassigned = false) {
