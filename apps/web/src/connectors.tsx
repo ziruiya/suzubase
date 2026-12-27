@@ -11,7 +11,7 @@ import { useLanguage } from './i18n';
 // the API only reports whether credentials are stored.
 interface ConnectorConnectionView {
   id: string;
-  service: 'teams' | 'outlook' | 'onedrive' | 'sharepoint';
+  service: 'teams' | 'outlook' | 'onedrive' | 'sharepoint' | 'excel';
   name: string;
   externalTenantId: string | null;
   status: 'pending_auth' | 'active' | 'expired' | 'revoked' | 'error';
@@ -33,7 +33,7 @@ export function ConnectorsPanel({ session }: { session: Session }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [unavailable, setUnavailable] = useState(false);
-  const [service, setService] = useState<'teams' | 'outlook' | 'onedrive' | 'sharepoint'>('teams');
+  const [service, setService] = useState<'teams' | 'outlook' | 'onedrive' | 'sharepoint' | 'excel'>('teams');
   const [name, setName] = useState('');
   const [externalTenantId, setExternalTenantId] = useState('');
   const [authorizeUrl, setAuthorizeUrl] = useState('');
@@ -162,11 +162,12 @@ export function ConnectorsPanel({ session }: { session: Session }) {
     {error && <p className="error" role="alert">{error}</p>}
 
     <form className="stack" onSubmit={(event) => { event.preventDefault(); void create(); }}>
-      <label>{t('j5Service')} <select value={service} onChange={(event) => setService(event.target.value as 'teams' | 'outlook' | 'onedrive' | 'sharepoint')}>
+      <label>{t('j5Service')} <select value={service} onChange={(event) => setService(event.target.value as 'teams' | 'outlook' | 'onedrive' | 'sharepoint' | 'excel')}>
         <option value="teams">{t('j5ServiceTeams')}</option>
         <option value="outlook">{t('j5ServiceOutlook')}</option>
         <option value="onedrive">{t('j5ServiceOneDrive')}</option>
         <option value="sharepoint">{t('j5ServiceSharePoint')}</option>
+        <option value="excel">{t('j5ServiceExcel')}</option>
       </select></label>
       <label>{t('j5Name')} <input value={name} onChange={(event) => setName(event.target.value)} required /></label>
       <label>{t('j5ExternalTenant')} <input value={externalTenantId}
@@ -214,7 +215,8 @@ export function ConnectorsPanel({ session }: { session: Session }) {
         </td>
         <td>{connection.service === 'teams' ? t('j5ServiceTeams')
           : connection.service === 'onedrive' ? t('j5ServiceOneDrive')
-            : connection.service === 'sharepoint' ? t('j5ServiceSharePoint') : t('j5ServiceOutlook')}</td>
+            : connection.service === 'sharepoint' ? t('j5ServiceSharePoint')
+            : connection.service === 'excel' ? t('j5ServiceExcel') : t('j5ServiceOutlook')}</td>
         <td>{statusLabel(connection.status)}</td>
         <td>{connection.subject ?? ''}</td>
         <td>{connection.credentialSet ? t('j5Yes') : t('j5No')}</td>
@@ -223,7 +225,7 @@ export function ConnectorsPanel({ session }: { session: Session }) {
             onClick={() => void startAuthorize(connection)}>{t('j5Authorize')}</button>
           {connection.service === 'teams'
             ? <button type="button" onClick={() => void loadTargets(connection, 'teams')}>{t('j5LoadTeams')}</button>
-            : connection.service === 'onedrive'
+            : connection.service === 'onedrive' || connection.service === 'excel'
               ? <button type="button" onClick={() => void loadTargets(connection, 'drives')}>{t('j5LoadDrives')}</button>
               : connection.service === 'sharepoint'
                 ? <button type="button" onClick={() => void loadTargets(connection, 'sites')}>{t('j5LoadSites')}</button>

@@ -28,9 +28,10 @@ const actionTypes = ['NOTIFY', 'UPDATE_FIELDS', 'CREATE_RECORD', 'ADVANCE_WORKFL
   'CONNECTOR_TEAMS_POST', 'CONNECTOR_OUTLOOK_EVENT', 'CONNECTOR_OUTLOOK_MAIL',
   'CONNECTOR_ONEDRIVE_UPLOAD', 'CONNECTOR_ONEDRIVE_DOWNLOAD',
   'CONNECTOR_SHAREPOINT_UPLOAD', 'CONNECTOR_SHAREPOINT_DOWNLOAD',
-  'CONNECTOR_SHAREPOINT_CREATE_FOLDER', 'CONNECTOR_SHAREPOINT_APPEND_ITEM'] as const;
+  'CONNECTOR_SHAREPOINT_CREATE_FOLDER', 'CONNECTOR_SHAREPOINT_APPEND_ITEM',
+  'CONNECTOR_EXCEL_APPEND_ROW', 'CONNECTOR_EXCEL_UPDATE_ROW', 'CONNECTOR_EXCEL_SET_CELL'] as const;
 type ActionType = typeof actionTypes[number];
-const actionLabels = {"NOTIFY": "f1SendNotice", "UPDATE_FIELDS": "f1AutomationUpdateFields", "CREATE_RECORD": "f1AutomationCreateRecord", "ADVANCE_WORKFLOW": "f1AutomationAdvanceWorkflow", "WEBHOOK": "f1AutomationSendWebhook", "CONNECTOR_TEAMS_POST": "j5AutomationTeamsPost", "CONNECTOR_OUTLOOK_EVENT": "j5AutomationOutlookEvent", "CONNECTOR_OUTLOOK_MAIL": "j5AutomationOutlookMail", "CONNECTOR_ONEDRIVE_UPLOAD": "j5AutomationOneDriveUpload", "CONNECTOR_ONEDRIVE_DOWNLOAD": "j5AutomationOneDriveDownload", "CONNECTOR_SHAREPOINT_UPLOAD": "j5AutomationSharePointUpload", "CONNECTOR_SHAREPOINT_DOWNLOAD": "j5AutomationSharePointDownload", "CONNECTOR_SHAREPOINT_CREATE_FOLDER": "j5AutomationSharePointCreateFolder", "CONNECTOR_SHAREPOINT_APPEND_ITEM": "j5AutomationSharePointAppendItem"} as const;
+const actionLabels = {"NOTIFY": "f1SendNotice", "UPDATE_FIELDS": "f1AutomationUpdateFields", "CREATE_RECORD": "f1AutomationCreateRecord", "ADVANCE_WORKFLOW": "f1AutomationAdvanceWorkflow", "WEBHOOK": "f1AutomationSendWebhook", "CONNECTOR_TEAMS_POST": "j5AutomationTeamsPost", "CONNECTOR_OUTLOOK_EVENT": "j5AutomationOutlookEvent", "CONNECTOR_OUTLOOK_MAIL": "j5AutomationOutlookMail", "CONNECTOR_ONEDRIVE_UPLOAD": "j5AutomationOneDriveUpload", "CONNECTOR_ONEDRIVE_DOWNLOAD": "j5AutomationOneDriveDownload", "CONNECTOR_SHAREPOINT_UPLOAD": "j5AutomationSharePointUpload", "CONNECTOR_SHAREPOINT_DOWNLOAD": "j5AutomationSharePointDownload", "CONNECTOR_SHAREPOINT_CREATE_FOLDER": "j5AutomationSharePointCreateFolder", "CONNECTOR_SHAREPOINT_APPEND_ITEM": "j5AutomationSharePointAppendItem", "CONNECTOR_EXCEL_APPEND_ROW": "j5AutomationExcelAppendRow", "CONNECTOR_EXCEL_UPDATE_ROW": "j5AutomationExcelUpdateRow", "CONNECTOR_EXCEL_SET_CELL": "j5AutomationExcelSetCell"} as const;
 const fileSourceKeys = ['filename', 'fileid', 'fileurl', 'filesize', 'filemodified', 'changekind', 'file'] as const;
 
 type ActionDraft = {
@@ -50,6 +51,10 @@ type ActionDraft = {
   connectorParentItemId: string; connectorFolderName: string;
   connectorItemFieldName: string; connectorItemFieldMode: string;
   connectorItemFieldValue: string; connectorItemSourceFieldId: string;
+  connectorTableName: string; connectorKeyColumn: string; connectorWorksheet: string;
+  connectorCellAddress: string; connectorCellValue: string;
+  connectorExcelColumn: string; connectorExcelMode: string; connectorExcelValue: string;
+  connectorExcelSourceFieldId: string;
 };
 const newAction = (key: number): ActionDraft => ({
   key, type: 'NOTIFY',
@@ -68,6 +73,10 @@ const newAction = (key: number): ActionDraft => ({
   connectorParentItemId: '', connectorFolderName: '',
   connectorItemFieldName: '', connectorItemFieldMode: 'source',
   connectorItemFieldValue: '', connectorItemSourceFieldId: '',
+  connectorTableName: '', connectorKeyColumn: '', connectorWorksheet: '',
+  connectorCellAddress: '', connectorCellValue: '',
+  connectorExcelColumn: '', connectorExcelMode: 'source', connectorExcelValue: '',
+  connectorExcelSourceFieldId: '',
 });
 
 let actionKey = 1;
@@ -110,6 +119,14 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
   const [watchMapMode, setWatchMapMode] = useState('source');
   const [watchMapValue, setWatchMapValue] = useState('');
   const [watchMapSourceKey, setWatchMapSourceKey] = useState('filename');
+  const [excelWatchItemId, setExcelWatchItemId] = useState('');
+  const [excelWatchItemPath, setExcelWatchItemPath] = useState('');
+  const [excelWatchTableName, setExcelWatchTableName] = useState('');
+  const [excelWatchKeyColumn, setExcelWatchKeyColumn] = useState('');
+  const [excelWatchMapTargetFieldId, setExcelWatchMapTargetFieldId] = useState('');
+  const [excelWatchMapMode, setExcelWatchMapMode] = useState('source');
+  const [excelWatchMapValue, setExcelWatchMapValue] = useState('');
+  const [excelWatchMapSource, setExcelWatchMapSource] = useState('');
   const [condFieldId, setCondFieldId] = useState('');
   const [condOperator, setCondOperator] = useState('eq');
   const [condValue, setCondValue] = useState('');
@@ -187,6 +204,18 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
         }],
       };
     }
+    if (triggerType === 'connector.excelRowAdded') {
+      trigger.connectorExcelWatch = {
+        connectionId: watchConnectionId,
+        ...(excelWatchItemId.trim() ? { itemId: excelWatchItemId.trim() } : {}),
+        ...(excelWatchItemPath.trim() ? { itemPath: excelWatchItemPath.trim() } : {}),
+        tableName: excelWatchTableName, keyColumn: excelWatchKeyColumn,
+        rowMappings: [{
+          targetFieldId: excelWatchMapTargetFieldId, mode: excelWatchMapMode,
+          ...(excelWatchMapMode === 'source' ? { sourceFieldId: excelWatchMapSource } : { value: excelWatchMapValue }),
+        }],
+      };
+    }
     const conditionGroup = condFieldId
       ? { operator: 'and', groups: [{ conditions: [{ fieldId: condFieldId, operator: condOperator, ...(condOperator !== 'empty' && condOperator !== 'nonempty' && { value: condValue }) }] }] }
       : emptyGroup;
@@ -250,6 +279,15 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
                 ? { sourceFieldId: draft.connectorItemSourceFieldId }
                 : { value: draft.connectorItemFieldValue }),
             }] } : {}),
+            ...(draft.connectorTableName ? { tableName: draft.connectorTableName } : {}),
+            ...(draft.connectorKeyColumn ? { keyColumn: draft.connectorKeyColumn } : {}),
+            ...(draft.connectorWorksheet ? { worksheet: draft.connectorWorksheet } : {}),
+            ...(draft.connectorCellAddress ? { cellAddress: draft.connectorCellAddress } : {}),
+            ...(draft.connectorCellValue ? { cellValue: draft.connectorCellValue } : {}),
+            ...((draft.type === 'CONNECTOR_EXCEL_APPEND_ROW' || draft.type === 'CONNECTOR_EXCEL_UPDATE_ROW') && draft.connectorExcelColumn ? { excelColumns: [{
+              column: draft.connectorExcelColumn, mode: draft.connectorExcelMode,
+              ...(draft.connectorExcelMode === 'source' ? { sourceFieldId: draft.connectorExcelSourceFieldId } : { value: draft.connectorExcelValue }),
+            }] } : {}),
           },
         };
         return { actionId, type: draft.type, webhook: { endpointId: draft.endpointId } };
@@ -279,6 +317,7 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
           }
           if ((a.type === 'CONNECTOR_ONEDRIVE_UPLOAD' || a.type === 'CONNECTOR_SHAREPOINT_UPLOAD') && a.connectorSourceFieldId) readableIds.add(a.connectorSourceFieldId);
           if (a.type === 'CONNECTOR_SHAREPOINT_APPEND_ITEM' && a.connectorItemFieldMode === 'source' && a.connectorItemSourceFieldId) readableIds.add(a.connectorItemSourceFieldId);
+          if ((a.type === 'CONNECTOR_EXCEL_APPEND_ROW' || a.type === 'CONNECTOR_EXCEL_UPDATE_ROW') && a.connectorExcelSourceFieldId) readableIds.add(a.connectorExcelSourceFieldId);
         }
         if (a.type === 'NOTIFY' && a.recipientFieldId) readableIds.add(a.recipientFieldId);
         if (a.type === 'UPDATE_FIELDS' && a.updateSourceFieldId) readableIds.add(a.updateSourceFieldId);
@@ -287,7 +326,8 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
       setReadable([...readableIds]);
       setWritable([...actions.filter((a) => a.type === 'UPDATE_FIELDS').map((a) => a.updateFieldId).filter(Boolean),
         ...actions.filter((a) => a.type === 'CONNECTOR_ONEDRIVE_DOWNLOAD' || a.type === 'CONNECTOR_SHAREPOINT_DOWNLOAD').map((a) => a.connectorTargetFieldId).filter(Boolean),
-        ...(triggerType === 'connector.fileChanged' && watchMapTargetFieldId ? [watchMapTargetFieldId] : [])]);
+        ...(triggerType === 'connector.fileChanged' && watchMapTargetFieldId ? [watchMapTargetFieldId] : []),
+        ...(triggerType === 'connector.excelRowAdded' && excelWatchMapTargetFieldId ? [excelWatchMapTargetFieldId] : [])]);
       setGrantTargets(actions.filter((a) => a.type === 'CREATE_RECORD').map((a) => a.targetAppId).filter(Boolean));
       setGrantOps([...new Set(config.actions.map((a) => a.type))]);
       await loadRules();
@@ -369,7 +409,26 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
         <option value="schedule.fixed">{t('f1FixedSchedule')}</option>
         <option value="schedule.dateRelative">{t('f1FieldSchedule')}</option>
         <option value="connector.fileChanged">{t('j5TriggerFileChanged')}</option>
+        <option value="connector.excelRowAdded">{t('j5TriggerExcelRowAdded')}</option>
       </select></label>
+      {triggerType === 'connector.excelRowAdded' && <>
+        <label>{t('j5ConnectorConnection')} <select value={watchConnectionId} onChange={(e) => setWatchConnectionId(e.target.value)} required>
+          <option value=""></option>{connections.filter((c) => c.service === 'excel').map((c) => <option key={c.id} value={c.id}>{c.name} ({c.status})</option>)}
+        </select></label>
+        <label>{t('j5ConnectorItemId')} <input value={excelWatchItemId} onChange={(e) => setExcelWatchItemId(e.target.value)} /></label>
+        <label>{t('j5ConnectorItemPath')} <input value={excelWatchItemPath} onChange={(e) => setExcelWatchItemPath(e.target.value)} /></label>
+        <label>{t('j5ConnectorTable')} <input value={excelWatchTableName} onChange={(e) => setExcelWatchTableName(e.target.value)} required /></label>
+        <label>{t('j5ConnectorKeyColumn')} <input value={excelWatchKeyColumn} onChange={(e) => setExcelWatchKeyColumn(e.target.value)} required /></label>
+        <label>{t('f1TargetField')} <select value={excelWatchMapTargetFieldId} onChange={(e) => setExcelWatchMapTargetFieldId(e.target.value)} required>
+          <option value="">{t('f1ChooseField')}</option>{fieldOptions(fields)}
+        </select></label>
+        <label>{t('f1ValueFrom')} <select value={excelWatchMapMode} onChange={(e) => setExcelWatchMapMode(e.target.value)}>
+          <option value="source">{t('j5WatchColumnSource')}</option><option value="constant">{t('f1Constant')}</option>
+        </select></label>
+        {excelWatchMapMode === 'source'
+          ? <label>{t('j5WatchColumnSource')} <input value={excelWatchMapSource} onChange={(e) => setExcelWatchMapSource(e.target.value)} /></label>
+          : <label>{t('f1Constant')} <input value={excelWatchMapValue} onChange={(e) => setExcelWatchMapValue(e.target.value)} /></label>}
+      </>}
       {triggerType === 'connector.fileChanged' && <>
         <label>{t('j5ConnectorConnection')} <select value={watchConnectionId} onChange={(e) => setWatchConnectionId(e.target.value)} required>
           <option value=""></option>{connections.filter((c) => c.service === 'onedrive' || c.service === 'sharepoint').map((c) => <option key={c.id} value={c.id}>{c.name} ({c.status})</option>)}
@@ -489,7 +548,7 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
             </select></label>}
           {draft.type.startsWith('CONNECTOR_') && <>
             <label>{t('j5ConnectorConnection')} <select value={draft.connectorConnectionId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorConnectionId: e.target.value } : a))}>
-              <option value=""></option>{connections.filter((c) => c.service === (draft.type === 'CONNECTOR_TEAMS_POST' ? 'teams' : draft.type.startsWith('CONNECTOR_ONEDRIVE_') ? 'onedrive' : draft.type.startsWith('CONNECTOR_SHAREPOINT_') ? 'sharepoint' : 'outlook')).map((c) => <option key={c.id} value={c.id}>{c.name} ({c.status})</option>)}
+              <option value=""></option>{connections.filter((c) => c.service === (draft.type === 'CONNECTOR_TEAMS_POST' ? 'teams' : draft.type.startsWith('CONNECTOR_ONEDRIVE_') ? 'onedrive' : draft.type.startsWith('CONNECTOR_SHAREPOINT_') ? 'sharepoint' : draft.type.startsWith('CONNECTOR_EXCEL_') ? 'excel' : 'outlook')).map((c) => <option key={c.id} value={c.id}>{c.name} ({c.status})</option>)}
             </select></label>
             {draft.type === 'CONNECTOR_TEAMS_POST' && <>
               <label>{t('j5ConnectorTeam')} <input value={draft.connectorTeamId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorTeamId: e.target.value } : a))} /></label>
@@ -555,6 +614,28 @@ export function AutomationRuleBuilder({ app, token }: { app: App; token: string 
                     <option value="">{t('f1ChooseField')}</option>{fieldOptions(fields)}
                   </select></label>
                 : <label>{t('f1Constant')} <input value={draft.connectorItemFieldValue} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorItemFieldValue: e.target.value } : a))} /></label>}
+            </>}
+            {(draft.type === 'CONNECTOR_EXCEL_APPEND_ROW' || draft.type === 'CONNECTOR_EXCEL_UPDATE_ROW') && <>
+              <label>{t('j5ConnectorItemId')} <input value={draft.connectorItemId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorItemId: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorItemPath')} <input value={draft.connectorItemPath} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorItemPath: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorTable')} <input value={draft.connectorTableName} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorTableName: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorKeyColumn')} <input value={draft.connectorKeyColumn} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorKeyColumn: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorExcelColumn')} <input value={draft.connectorExcelColumn} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorExcelColumn: e.target.value } : a))} /></label>
+              <label>{t('f1ValueFrom')} <select value={draft.connectorExcelMode} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorExcelMode: e.target.value } : a))}>
+                <option value="source">{t('f1RecordField')}</option><option value="constant">{t('f1Constant')}</option>
+              </select></label>
+              {draft.connectorExcelMode === 'source'
+                ? <label>{t('f1SourceField')} <select value={draft.connectorExcelSourceFieldId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorExcelSourceFieldId: e.target.value } : a))}>
+                    <option value="">{t('f1ChooseField')}</option>{fieldOptions(fields)}
+                  </select></label>
+                : <label>{t('f1Constant')} <input value={draft.connectorExcelValue} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorExcelValue: e.target.value } : a))} /></label>}
+            </>}
+            {draft.type === 'CONNECTOR_EXCEL_SET_CELL' && <>
+              <label>{t('j5ConnectorItemId')} <input value={draft.connectorItemId} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorItemId: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorItemPath')} <input value={draft.connectorItemPath} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorItemPath: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorWorksheet')} <input value={draft.connectorWorksheet} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorWorksheet: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorCellAddress')} <input value={draft.connectorCellAddress} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorCellAddress: e.target.value } : a))} /></label>
+              <label>{t('j5ConnectorCellValue')} <input value={draft.connectorCellValue} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorCellValue: e.target.value } : a))} /></label>
             </>}
             <label className="option"><input type="checkbox" checked={draft.connectorErrorEmail} onChange={(e) => setActions(actions.map((a) => a.key === draft.key ? { ...a, connectorErrorEmail: e.target.checked } : a))} /> {t('j5ConnectorErrorEmail')}</label>
           </>}

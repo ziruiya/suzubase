@@ -966,6 +966,12 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   '/tenant/connector-connections/{id}/sites/{siteId}/lists': {
     get: { reply: connectorHttp.listsReply, description: 'J5-4: lists of one visible SharePoint site.' },
   },
+  '/tenant/connector-connections/{id}/workbook-items/{itemId}/tables': {
+    get: { reply: connectorHttp.tablesReply, description: 'J5-5: tables of the workbook item visible to the authorized Excel account; enumeration never leaves the authorized identity.' },
+  },
+  '/tenant/connector-connections/{id}/workbook-items/{itemId}/worksheets': {
+    get: { reply: connectorHttp.worksheetsReply, description: 'J5-5: worksheets of the workbook item visible to the authorized Excel account.' },
+  },
   '/tenant/external-apps': {
     get: { reply: externalAppsHttp.externalAppListReply, description: 'X-W5: external application definitions (tenant administrators only, feature-gated).' },
     post: { body: externalAppsHttp.externalAppCreateInput, reply: externalAppsHttp.externalAppView, description: 'X-W5: define an external application over a connection. The app starts unverified; records stay unavailable until verification passes (spec 3.5).' },

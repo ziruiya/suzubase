@@ -234,6 +234,10 @@ async function main() {
           if (fileWatches.watches || fileWatches.fired) {
             console.info('Automation connector file watches', { tenantId: context.tenantId, ...fileWatches });
           }
+          const excelWatches = await automation.processConnectorExcelWatches(context);
+          if (excelWatches.watches || excelWatches.fired) {
+            console.info('Automation connector excel watches', { tenantId: context.tenantId, ...excelWatches });
+          }
           const webhookDeliveries = await automation.processWebhookDeliveries(context);
           if (webhookDeliveries.attempted) {
             console.info("Automation webhook deliveries", { tenantId: context.tenantId, ...webhookDeliveries });

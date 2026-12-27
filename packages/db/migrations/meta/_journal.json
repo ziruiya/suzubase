@@ -981,6 +981,13 @@
       "when": 1797175057093,
       "tag": "0151_j54_sharepoint",
       "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1797175057094,
+      "tag": "0152_j55_excel",
+      "breakpoints": true
     }
   ]
 }
