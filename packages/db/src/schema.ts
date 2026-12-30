@@ -359,6 +359,12 @@ export const apps = pgTable('apps', {
   activationState: text('activation_state').notNull().default('active'),
   createdBy: uuid('created_by').notNull(),
   publishedSchemaVersion: integer('published_schema_version').notNull().default(1),
+  // Perfection 20261230 A1/A4 (migration 0154): explicit first-publish
+  // marker. NULL = never published (the birth version row is an empty
+  // 'initial' schema, NOT a publication). The version number alone can
+  // never express this, so every "unpublished" decision (record-write
+  // gate, status label) reads this column, never publishedSchemaVersion.
+  firstPublishedAt: time('first_published_at'),
   draftSchemaVersion: integer('draft_schema_version'),
   draftStatus: draftStatus('draft_status'),
   draftRevision: integer('draft_revision').notNull().default(0),
@@ -4078,6 +4084,11 @@ export const connectorConnections = pgTable('connector_connections', {
   pendingAuthEncrypted: text('pending_auth_encrypted'),
   lastErrorCategory: text('last_error_category'),
   lastErrorMessage: text('last_error_message'),
+  /** Perfection 20261230 D1 (migration 0154): last time a REAL live
+   * verification of this connection succeeded. Only the live verify
+   * path writes it; unverified connections stay NULL and the UI shows
+   * "not verified" -- never infer it from updatedAt. */
+  lastVerifiedAt: timestamp('last_verified_at', { withTimezone: true }),
   /** J5-3 (F-1): authorization generation. authorize-complete increments
    * it on every successful (re-)authorization; the Q9 expiry dedup key
    * binds to it, so dedup collapses only repeats of the SAME transition

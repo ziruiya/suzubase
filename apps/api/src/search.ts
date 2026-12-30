@@ -59,7 +59,7 @@ export class SearchService {
     // so partial matching cannot widen visibility. Unlike the range
     // modes it cannot use the projection btree as a range; the search
     // statement_timeout in search() bounds the scan.
-    if (!kind || !kinds.includes(kind) || (input.mode === 'prefix' && kind !== 'customer-id')
+    if (!kind || !kinds.includes(kind) || (input.mode === 'prefix' && kind !== 'customer-id' && kind !== 'text')
       || (input.mode === 'partial' && (kind === 'phone' || kind === 'phone-reverse'))) {
       throw new BadRequestException('Search mode is unavailable for this field');
     }

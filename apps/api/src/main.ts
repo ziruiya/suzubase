@@ -73,6 +73,7 @@ import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 import { completeOpenApi } from './openapi';
+import { APP_VERSION } from './version';
 import { checkDatabase, tenantAuditEvents, withTenantTransaction } from '@suzubase/db';
 
 function requiredSessionSecret(): string {
@@ -90,7 +91,9 @@ class HealthController {
   async health() {
     try {
       await checkDatabase();
-      return { status: 'ok', database: 'connected' };
+      // D8 (P-07): the running build's version rides along so a user
+      // (or a supporter) can always answer "which version is this?".
+      return { status: 'ok', database: 'connected', version: APP_VERSION };
     } catch {
       throw new ServiceUnavailableException('Database unavailable');
     }
@@ -287,8 +290,14 @@ async function main() {
         size += chunk.length;
         if (size > limit) {
           finished = true;
-          const error = new Error('Request body is too large') as Error & { statusCode: number };
+          // C6 (U-11): a too-large upload must say the limit and the
+          // size it received, never a bare "Payload too large".
+          const error = new Error('Request body is too large') as Error & {
+            statusCode: number; limitBytes: number; receivedBytes: number;
+          };
           error.statusCode = 413;
+          error.limitBytes = limit;
+          error.receivedBytes = size;
           done(error);
           return;
         }

@@ -142,6 +142,26 @@ export function AppShell(props: {
     };
   }, [accountOpen, searchOpen]);
 
+  /* D9 (P-08): pressing "/" anywhere in the shell jumps to the
+     global search box. Guards: never steal the key while an IME
+     composition is in progress (Japanese input), while the user is
+     already typing in a form control or editable region, or with a
+     modifier held. */
+  useEffect(() => {
+    const onSlash = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      const input = searchRef.current?.querySelector('input');
+      if (!input) return;
+      event.preventDefault();
+      input.focus();
+      setSearchOpen(true);
+    };
+    document.addEventListener('keydown', onSlash);
+    return () => document.removeEventListener('keydown', onSlash);
+  }, []);
+
   /* Recent apps live in localStorage (written by Root when an app
      opens, i.e. after this component renders), so they are read into
      state and refreshed whenever the surface or an overlay changes —
@@ -360,6 +380,7 @@ export function AppShell(props: {
                 <button type="button" className="sb-menu-danger" onClick={() => go(props.onLogout)}>
                   <IconLogout size={18} />{t('f1Logout')}
                 </button>
+                <div className="sb-menu-version muted">SuzuBase {__SUZUBASE_VERSION__}</div>
               </div>
             </div>
           )}
@@ -504,6 +525,7 @@ export function AppShell(props: {
               onClick={() => go(props.onLogout)}>
               <IconLogout size={20} />{t('f1Logout')}
             </button>
+            <div className="sb-menu-row muted" style={{ cursor: 'default' }}>SuzuBase {__SUZUBASE_VERSION__}</div>
           </div>
         </div>
       )}

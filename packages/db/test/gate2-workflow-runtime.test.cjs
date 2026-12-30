@@ -180,6 +180,9 @@ test('G2-06 disable wizard requires active assignments to be transferred with hi
   await send(base + '/workflow/draft', { states: [assigned], actions: [] }, 'PUT', 200);
   await send(base + '/workflow/publish');
   await send(base + '/workflow/enabled', { enabled: true }, 'PATCH', 200);
+  // Perfection A1: records require a published app schema (409
+  // APP_NOT_PUBLISHED otherwise); publish before creating the record.
+  await publish(token, app.id);
   const record = await send(base + '/records', { data: {} });
   const disable = '/tenant/users/' + old.userId + '/disable';
   const preview = await send(disable, undefined, 'GET', 200);

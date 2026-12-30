@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { appCounters, apps, eq, and, fields, TenantContext, TenantTransaction } from '@suzubase/db';
+import { appCounters, apps, eq, and, fields, workflowActions, workflowDefinitions, workflowStates, TenantContext, TenantTransaction } from '@suzubase/db';
 import type { FieldAttributes, FieldOption, FieldType, TextSearchMode } from '@suzubase/shared-types';
 import { buildVersionRow, insertVersionRow } from './version-row';
 
@@ -23,6 +23,7 @@ export const templateCatalog: TemplateInfo[] = [
   { id: 'crm', name: '顧客管理＋案件管理', category: '業種', description: '顧客マスタと、顧客をLookupで参照する案件管理の2アプリをまとめて作成します。', creates: ['顧客管理', '案件管理'] },
   { id: 'daily-report', name: '日報', category: '業務', description: '日付（初期値＝今日）・担当者・業務内容・工数・進捗を記録する日報アプリ。', creates: ['日報'] },
   { id: 'expenses', name: '経費精算', category: 'シーン', description: '金額の下限チェックと円表示を持つ経費精算アプリ。', creates: ['経費精算'] },
+  { id: 'approval', name: '申請・承認', category: 'シーン', description: '申請→承認／差戻しのワークフロー付き申請アプリ。1人でも全手順を試せます（担当は作成者プリセット、設定で変更可）。', creates: ['申請・承認'] },
 ];
 
 export const templateIds = templateCatalog.map(({ id }) => id);
@@ -158,6 +159,61 @@ export async function buildExpensesTemplate(
     },
   ]);
   await setTitle(tx, context, main.id, ids.get('summary')!);
+}
+
+/**
+ * Perfection D10 (P-09): the ONE workflow sample template. Every other
+ * template ships workflowEnabled=false, so a new user could never see
+ * a working approval chain without building one from zero. This one
+ * is completable by a single person end to end: 申請 (submit) lands in
+ * 申請中， then 承認 moves it to 承認済 and 差戻し returns it to 下書き
+ * for revision. All assignees preset to the record creator so the
+ * chain runs out of the box; the workflow settings screen is where a
+ * team re-points them at real approvers.
+ */
+export async function buildApprovalTemplate(
+  tx: TenantTransaction, context: TenantContext, main: { id: string },
+): Promise<void> {
+  const identity = { tenantId: context.tenantId, appId: main.id };
+  const ids = await insertFields(tx, identity, [
+    { code: 'title', name: '件名', type: 'text', required: true },
+    { code: 'body', name: '申請内容', type: 'multiline', required: true },
+    { code: 'applicant', name: '申請者', type: 'user' },
+    { code: 'applied-on', name: '申請日', type: 'date', attributes: { defaultValue: '$$now' } },
+  ]);
+  await setTitle(tx, context, main.id, ids.get('title')!);
+  const workflowId = randomUUID();
+  const wfIdentity = { ...identity, workflowId };
+  // Same lifecycle as the import path: insert as draft, add the graph
+  // rows, then publish by update.
+  await tx.insert(workflowDefinitions).values({ ...identity, id: workflowId, version: 1, status: 'draft' });
+  const draft = randomUUID();
+  const inReview = randomUUID();
+  const approved = randomUUID();
+  await tx.insert(workflowStates).values([
+    { ...wfIdentity, id: draft, code: 'draft', name: '下書き', terminal: false, initial: true, assignees: [{ kind: 'creator' }] },
+    { ...wfIdentity, id: inReview, code: 'in-review', name: '申請中', terminal: false, initial: false, assignees: [{ kind: 'creator' }] },
+    { ...wfIdentity, id: approved, code: 'approved', name: '承認済', terminal: true, initial: false, assignees: [{ kind: 'creator' }] },
+  ]);
+  await tx.insert(workflowActions).values([
+    {
+      ...wfIdentity, id: randomUUID(), name: '申請', fromStateId: draft, toStateId: inReview,
+      eventType: 'transitioned', conditions: [], assignees: [{ kind: 'creator' }],
+    },
+    {
+      ...wfIdentity, id: randomUUID(), name: '承認', fromStateId: inReview, toStateId: approved,
+      eventType: 'transitioned', conditions: [], assignees: [{ kind: 'creator' }],
+    },
+    {
+      ...wfIdentity, id: randomUUID(), name: '差戻し', fromStateId: inReview, toStateId: draft,
+      eventType: 'rejected', conditions: [], assignees: [{ kind: 'creator' }],
+    },
+  ]);
+  await tx.update(workflowDefinitions).set({ status: 'published' }).where(and(
+    eq(workflowDefinitions.tenantId, context.tenantId), eq(workflowDefinitions.appId, main.id),
+    eq(workflowDefinitions.id, workflowId)));
+  await tx.update(apps).set({ workflowEnabled: true }).where(and(
+    eq(apps.tenantId, context.tenantId), eq(apps.id, main.id)));
 }
 
 export function newTemplateAppCode(base: string): string {

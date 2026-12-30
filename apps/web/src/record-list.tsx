@@ -8,7 +8,7 @@ import { useLanguage } from './i18n';
 import type { SelectorOptions } from './selector-options';
 import { AttachmentThumbs } from './thumbs';
 
-type Item = Pick<RecordResponse, 'id' | 'recordNo' | 'data' | 'revision' | 'schemaVersion'> & { status?: string; updatedAt?: string };
+type Item = Pick<RecordResponse, 'id' | 'recordNo' | 'data' | 'revision' | 'schemaVersion'> & { status?: string; updatedAt?: string; truncatedFields?: string[] };
 
 export interface ListTotals {
   count: string;
@@ -145,9 +145,13 @@ export function RecordTable({ app, session, view: selectedView, items, directory
   // use (recordTitle ?? viewRecord + recordNo), never a blank cell.
   const displayValue = (record: Item, field: Field) => {
     const value = valueFor(record, field);
-    return field === titleField && (value === '' || value === undefined)
-      ? (recordTitle(app.fields, record.data) ?? t('viewRecord') + ' ' + record.recordNo)
-      : value;
+    if (field === titleField && (value === '' || value === undefined)) {
+      return recordTitle(app.fields, record.data) ?? t('viewRecord') + ' ' + record.recordNo;
+    }
+    // C4: a shortened list value is marked as continued, never
+    // silently passed off as the full text.
+    if (typeof value === 'string' && value && record.truncatedFields?.includes(field.fieldId)) return value + '…';
+    return value;
   };
   const stickyLeft = selection ? 38 : 0;
   // The wrap only becomes a horizontal scroll container when the

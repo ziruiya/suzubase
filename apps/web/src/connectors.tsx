@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, json, message, type Session } from './api';
+import { api, formatMemberTimestamp, json, message, type Session } from './api';
 import { useLanguage } from './i18n';
 
 // J5 wave 1: the tenant connector-connection administration surface
@@ -19,6 +19,8 @@ interface ConnectorConnectionView {
   credentialSet: boolean;
   lastErrorCategory: string | null;
   lastErrorMessage: string | null;
+  /** D1: dedicated last-live-verification instant; null = not verified. */
+  lastVerifiedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -187,7 +189,7 @@ export function ConnectorsPanel({ session }: { session: Session }) {
     <table>
       <thead><tr>
         <th>{t('j5Name')}</th><th>{t('j5Service')}</th><th>{t('j5Status')}</th>
-        <th>{t('j5Subject')}</th><th>{t('j5CredentialSet')}</th><th>{t('j5Actions')}</th>
+        <th>{t('j5Subject')}</th><th>{t('j5CredentialSet')}</th><th>{t('j5LastVerified')}</th><th>{t('j5Actions')}</th>
       </tr></thead>
       <tbody>{connections.map((connection) => <tr key={connection.id}>
         <td>{connection.name}
@@ -220,6 +222,9 @@ export function ConnectorsPanel({ session }: { session: Session }) {
         <td>{statusLabel(connection.status)}</td>
         <td>{connection.subject ?? ''}</td>
         <td>{connection.credentialSet ? t('j5Yes') : t('j5No')}</td>
+        <td>{connection.lastVerifiedAt
+          ? formatMemberTimestamp(connection.lastVerifiedAt, session.profile)
+          : t('j5NotVerified')}</td>
         <td>
           <button type="button" disabled={usage !== undefined && !usage.configured}
             onClick={() => void startAuthorize(connection)}>{t('j5Authorize')}</button>

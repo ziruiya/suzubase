@@ -37,6 +37,10 @@ export interface AppSummary {
    * present on app-list payloads only, null when no visible record
    * has ever been written (or the app cannot be opened for viewing). */
   recordUpdatedAt?: string | null;
+  /** Perfection A4: explicit first-publish marker from the API;
+   * null = never published (the UI shows 未公開). Absent on payloads
+   * that do not carry it. */
+  firstPublishedAt?: string | null;
   code: string;
   archivedAt: string | null;
 }
@@ -74,6 +78,8 @@ export interface App extends AppSummary, ViewConfiguration {
   commentsEnabled: boolean;
   adminMemo?: string;
   bulkDeleteEnabled?: boolean;
+  /** C6: per-app attachment size cap, used for the client pre-check. */
+  attachmentMaxBytes?: number;
   inlineEditEnabled?: boolean;
   thumbnailsEnabled?: boolean;
   historyDisabled?: boolean;
@@ -110,7 +116,14 @@ export function formatMemberTimestamp(value: string | number | Date, profile: Pr
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly body: Record<string, unknown>) {
-    super([403, 404].includes(status) ? translate('f1ApiNoAccess') : typeof body.message === 'string' ? body.message : translate('f1ApiInvalidInput'));
+    // B2/B4: 404 (invisible or nonexistent -- deliberately the same
+    // wording) and 403 (visible but not writable) present DIFFERENTLY;
+    // only other statuses fall back to the server message / generic
+    // input wording. Machine原文 (Zod etc.) never reaches the user:
+    // array-shaped validation bodies use the generic input message.
+    super(status === 404 ? translate('f1ApiNoAccess')
+      : status === 403 ? translate('f1ApiForbidden')
+      : typeof body.message === 'string' ? body.message : translate('f1ApiInvalidInput'));
   }
 }
 

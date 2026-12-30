@@ -438,7 +438,7 @@ function AppGridView({ session, widget, data, navigate, favorites }: {
   const visible = apps.filter((app) =>
     (!favoritesOnly || app.isFavorite) && (!groupId || app.groupId === groupId));
   const canFavorite = !profile.guest && !profile.sampleGuest;
-  const canCreate = profile.isAdmin || profile.canCreateApps || profile.allowAppCreation;
+  const canCreate = !profile.guest && !profile.sampleGuest && (profile.isAdmin || profile.canCreateApps || profile.allowAppCreation);
   if (creating && canCreate) return <DesignerEntry token={token} onCancel={() => setCreating(false)}
     onCreate={(appId) => navigate(appId, undefined, 'Form')} />;
   return <div className="stack">
@@ -462,7 +462,7 @@ function AppGridView({ session, widget, data, navigate, favorites }: {
       <div className="app-grid-item" key={app.id}>
         <button type="button" className="app-card" onClick={() => navigate(app.id)}>
           <span className="app-icon" aria-hidden="true">{appIconGlyph(app.icon) ?? app.name.slice(0, 1)}</span>
-          <span><strong>{app.name}</strong><small>{app.description || app.code}</small>{app.recordUpdatedAt && <small>{t('b9RecordUpdated', { at: formatMemberTimestamp(app.recordUpdatedAt, profile) })}</small>}{app.archivedAt && <small>{t('f1Archived')}</small>}</span>
+          <span><strong>{app.name}</strong><small>{app.description || app.code}</small>{app.firstPublishedAt === null && <small>{t('appUnpublishedBadge')}</small>}{app.recordUpdatedAt && <small>{t('b9RecordUpdated', { at: formatMemberTimestamp(app.recordUpdatedAt, profile) })}</small>}{app.archivedAt && <small>{t('f1Archived')}</small>}</span>
         </button>
         {canFavorite && <button type="button" className="app-favorite"
           aria-label={t('f1cFavoriteApp', { name: app.name })} aria-pressed={app.isFavorite} disabled={favorites.pending[app.id]}
@@ -748,7 +748,7 @@ function PortalAppsSection({ session, widget, data, navigate, favorites, spaceNa
     return () => { live = false; };
   }, [appIds, token]);
   const canFavorite = !profile.guest && !profile.sampleGuest;
-  const canCreate = profile.isAdmin || profile.canCreateApps || profile.allowAppCreation;
+  const canCreate = !profile.guest && !profile.sampleGuest && (profile.isAdmin || profile.canCreateApps || profile.allowAppCreation);
   if (creating && canCreate) return <section aria-label={t('f1Applications')}>
     <DesignerEntry token={token} onCancel={() => setCreating(false)}
       onCreate={(appId) => navigate(appId, undefined, 'Form')} /></section>;

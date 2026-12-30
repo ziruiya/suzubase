@@ -8,6 +8,11 @@ type FieldSpec = {
   type: FieldType;
   width: LayoutCell['width'];
   required?: boolean;
+  /** B1 (U-01): explicit per-field search mode for text fields.
+   * Absent = the generic text fallback (search-projection), which is
+   * what makes template apps searchable out of the box; name-like
+   * fields name their dedicated kind here. */
+  searchMode?: 'name' | 'kana' | 'customer-id';
   choices?: string[];
   money?: boolean;
   children?: FieldSpec[];
@@ -33,7 +38,7 @@ export const designerTemplates: readonly Template[] = [
     id: 'customer', name: labels('顧客管理', '客户管理'), icon: '◎',
     description: labels('会社名・担当者・取引段階などを管理', '管理公司名、负责人及交易阶段'),
     rows: [
-      row(f('company', '会社名', '公司名', 'text', 12, { required: true })),
+      row(f('company', '会社名', '公司名', 'text', 12, { required: true, searchMode: 'name' })),
       row(owner, f('phone', '電話番号', '电话号码', 'phone', 6)),
       row(f('email', 'メール', '邮箱', 'email', 6), f('industry', '業種', '行业', 'select', 6,
         { choices: ['製造業', '卸売・小売', 'サービス', 'IT・通信', '建設・不動産', 'その他'] })),
@@ -111,7 +116,7 @@ export const designerTemplates: readonly Template[] = [
     id: 'task', name: labels('タスク管理', '任务管理'), icon: '✓',
     description: labels('担当者・期限・進捗をシンプルに', '轻松管理负责人、期限和进度'),
     rows: [
-      row(f('task', 'タスク名', '任务名', 'text', 12, { required: true })),
+      row(f('task', 'タスク名', '任务名', 'text', 12, { required: true, searchMode: 'name' })),
       row(owner, f('due', '期限', '期限', 'date', 6)),
       row(f('priority', '優先度', '优先级', 'radio', 6, priority),
         f('status', '状態', '状态', 'select', 6, { choices: ['未着手', '進行中', '完了'] })),

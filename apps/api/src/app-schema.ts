@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  and, appFavorites, appGroups, appPurgeTasks, apps, appCounters, appVersions, appFormVariants, asc, automationRules, automationRuleVersions, desc, eq, records, fields, isNull, lte, memberGroups, organizations, or, recordReferences, recordUniqueValues, spaceAuditEvents, spaces, sql, tenantMembers, testrunSessions, users, workflowDefinitions, TenantContext, TenantTransaction, withTenantTransaction,
+  and, appFavorites, appGroups, appPurgeTasks, apps, appCounters, appVersions, appFormVariants, asc, automationRules, automationRuleVersions, desc, eq, inArray, records, fields, isNull, lte, memberGroups, organizations, or, recordReferences, recordUniqueValues, spaceAuditEvents, spaces, sql, tenantMembers, testrunSessions, users, workflowDefinitions, TenantContext, TenantTransaction, withTenantTransaction,
 } from '@suzubase/db';
 import { AclConfiguration, AppAction, appActions, appIconKeys, autoNumberHelp, bucketFieldTypeOk, calculationDisplayFormats, conditionFieldTypeOk, defaultNowSentinel, fieldContract, fieldTypes, groupableFieldType, measureFieldTypeOk, isRecordInput, layoutKinds, lookupTargets, multiOptionFieldTypes, notificationPlaceholders, optionFieldTypes, recordActions, type AppRecordAction, type CategoryConfiguration, type ChartDefinition, type FieldAttributes, type FieldDefinition, type FormLayout, type FormVariantDefinition, type NotificationRule, SavedView, type AssigneeSource, type WorkflowAction, type WorkflowState, tableFieldTypes, tableRowLimit, textSearchModes, ViewConfiguration } from '@suzubase/shared-types';
 import {
@@ -50,7 +50,7 @@ import { conditions, viewInput } from './view-input';
 import { chartInput } from './chart-input';
 import { categoryConfigurationInput, categoryRemovalProblems, validateCategoryTree } from './categories';
 import { identifier, parseInput, postgresErrorCode } from './validation';
-import { buildCrmTemplate, buildDailyReportTemplate, buildExpensesTemplate, templateCatalog } from './templates';
+import { buildApprovalTemplate, buildCrmTemplate, buildDailyReportTemplate, buildExpensesTemplate, templateCatalog } from './templates';
 
 const codePattern = /^[a-z][a-z0-9_-]{0,63}$/;
 const metadata = {
@@ -59,7 +59,7 @@ const metadata = {
 };
 const appInput = z.strictObject(metadata);
 const createAppInput = appInput.extend({
-  template: z.enum(['customers', 'crm', 'daily-report', 'expenses']).optional(),
+  template: z.enum(['customers', 'crm', 'daily-report', 'expenses', 'approval']).optional(),
   spaceId: identifier.optional(),
   acceptRestrictedSpacePlacement: z.boolean().optional(),
   // CORE-B9 item 2: the creation wizard's step 2 (description + icon)
@@ -794,6 +794,15 @@ export class AppSchemaService {
         if (template === 'crm') await buildCrmTemplate(tx, context, app, input);
         if (template === 'daily-report') await buildDailyReportTemplate(tx, context, app);
         if (template === 'expenses') await buildExpensesTemplate(tx, context, app);
+        if (template === 'approval') await buildApprovalTemplate(tx, context, app);
+        if (template) {
+          // A1: built-in templates are born with a real published v1
+          // schema (fields land on the published version), so they are
+          // published from birth -- stamp the explicit marker.
+          await tx.update(apps).set({ firstPublishedAt: sql`clock_timestamp()` }).where(and(
+            eq(apps.tenantId, context.tenantId), eq(apps.id, app.id),
+          ));
+        }
         // CORE-B1 (contract 4.3): the product creation funnels that land
         // here (from-scratch, designer templates, Excel/CSV import, MCP)
         // start life with the colleague-sharing preset already on the
@@ -845,6 +854,9 @@ export class AppSchemaService {
         id: apps.id, code: apps.code, name: apps.name, description: apps.description, icon: apps.icon,
         sortOrder: apps.sortOrder,
         archivedAt: apps.archivedAt,
+        // A4: the explicit never-published marker drives the UI status
+        // label (未公開), never the version number.
+        firstPublishedAt: apps.firstPublishedAt,
         deletedAt: apps.deletedAt, spaceId: apps.spaceId,
         groupId: apps.groupId, groupName: appGroups.name,
         isFavorite: sql<boolean>`${appFavorites.appId} IS NOT NULL`,
@@ -874,23 +886,111 @@ export class AppSchemaService {
       // non-managers, ACL misses) report null, never another scope's
       // timestamp. The bin list skips the enrichment entirely.
       if (bin) return rows.map((row) => ({ ...row, recordUpdatedAt: null }));
-      const enriched = [];
-      for (const row of rows) {
-        let recordUpdatedAt: string | null = null;
-        try {
-          const { access } = await this.access(tx, context, row.id, 'view');
+      return this.enrichRecordUpdatedAt(tx, context, rows);
+    });
+  }
+
+  /**
+   * Perfection C5 (P-06, ex C1 #32 / B9-F1): the recordUpdatedAt
+   * enrichment used to run access() + a max() query PER APP (5+
+   * queries each, linear in the app count). It now bulk-loads the
+   * published snapshots and field rows for every listed app in two
+   * queries, rebuilds each app's RecordAccess in memory (the exact
+   * getFields fieldEdits semantics), groups apps by their record
+   * scope signature (published ACL + field types), and answers each
+   * UNRESTRICTED group with ONE grouped max() query. Only apps whose
+   * ACL actually restricts record visibility keep a per-app query.
+   * Semantics are unchanged: maintenance-mode apps report null to
+   * non-managers, and a restricted scope never leaks another scope's
+   * timestamp.
+   */
+  private async enrichRecordUpdatedAt<T extends { id: string }>(tx: TenantTransaction, context: TenantContext,
+    rows: T[]): Promise<(T & { recordUpdatedAt: string | null })[]> {
+    const blank = () => rows.map((row) => ({ ...row, recordUpdatedAt: null as string | null }));
+    if (!rows.length) return blank();
+    const appIds = rows.map(({ id }) => id);
+    const principal = await this.authorization.principal(tx, context).catch(() => undefined);
+    if (!principal) return blank();
+    const appRows = await tx.select({
+      id: apps.id, publishedSchemaVersion: apps.publishedSchemaVersion, maintenanceMode: apps.maintenanceMode,
+    }).from(apps).where(and(eq(apps.tenantId, context.tenantId), inArray(apps.id, appIds)));
+    const appById = new Map(appRows.map((row) => [row.id, row]));
+    const snapshots = await tx.select({
+      appId: appVersions.appId, version: appVersions.version,
+      aclConfiguration: appVersions.aclConfiguration, fieldEdits: appVersions.fieldEdits,
+    }).from(appVersions).where(and(eq(appVersions.tenantId, context.tenantId), inArray(appVersions.appId, appIds)));
+    const snapshotByKey = new Map(snapshots.map((row) => [row.appId + ':' + row.version, row]));
+    const fieldRows = await tx.select({
+      appId: fields.appId, introducedIn: fields.introducedIn,
+      fieldId: fields.fieldId, code: fields.code, name: fields.name, type: fields.type, required: fields.required,
+      uniqueValue: fields.uniqueValue, autoNumber: fields.autoNumber, searchMode: fields.searchMode,
+      options: fields.options, lookup: fields.lookup, related: fields.related, table: fields.table, formula: fields.formula,
+      layoutElement: fields.layoutElement, attributes: fields.attributes,
+    }).from(fields).where(and(eq(fields.tenantId, context.tenantId), inArray(fields.appId, appIds)))
+      .orderBy(fields.introducedIn, fields.code);
+    const fieldsByApp = new Map<string, typeof fieldRows>();
+    for (const row of fieldRows) {
+      const list = fieldsByApp.get(row.appId) ?? [];
+      list.push(row);
+      fieldsByApp.set(row.appId, list);
+    }
+    // Maintenance gate (mirrors access()): tenant admins and holders
+    // of the app 'manage' action are managers; one query resolves the
+    // caller's managed set for every listed app at once.
+    const [member] = await tx.select({ isAdmin: tenantMembers.isAdmin }).from(tenantMembers).where(and(
+      eq(tenantMembers.tenantId, context.tenantId), eq(tenantMembers.userId, context.userId),
+      isNull(tenantMembers.disabledAt)));
+    const managedIds = member?.isAdmin ? new Set(appIds) : new Set((await tx.select({ id: apps.id }).from(apps)
+      .where(this.authorization.appScope(context, undefined, 'manage'))).map(({ id }) => id));
+    const updatedByApp = new Map<string, string | null>(appIds.map((id) => [id, null]));
+    const groups = new Map<string, { access: RecordAccess; appIds: string[] }>();
+    for (const row of rows) {
+      const app = appById.get(row.id);
+      const snapshot = app && snapshotByKey.get(row.id + ':' + app.publishedSchemaVersion);
+      if (!app || !snapshot) continue;
+      if (app.maintenanceMode && !managedIds.has(row.id)) continue;
+      const definitions = (fieldsByApp.get(row.id) ?? [])
+        .filter(({ introducedIn }) => introducedIn <= app.publishedSchemaVersion)
+        .flatMap((field) => {
+          const { appId: _appId, introducedIn: _introducedIn, ...definition } = field;
+          const edited = snapshot.fieldEdits[field.fieldId];
+          return edited === null ? [] : [edited ?? definition as FieldDefinition];
+        });
+      const access: RecordAccess = {
+        acl: snapshot.aclConfiguration, principal,
+        types: new Map(definitions.map((field) => [field.fieldId, field.type])),
+        formulaRefs: formulaReferences(definitions),
+      };
+      const signature = JSON.stringify([snapshot.aclConfiguration,
+        definitions.map((field) => [field.fieldId, field.type])]);
+      const group = groups.get(signature) ?? { access, appIds: [] };
+      group.appIds.push(row.id);
+      groups.set(signature, group);
+    }
+    for (const { access, appIds: groupIds } of groups.values()) {
+      const scope = this.authorization.recordScope(access, 'view');
+      if (!scope) {
+        const latest = await tx.select({
+          appId: records.appId, updatedAt: sql<string | null>`max(${records.updatedAt})`,
+        }).from(records).where(and(
+          eq(records.tenantId, context.tenantId), inArray(records.appId, groupIds), isNull(records.deletedAt),
+        )).groupBy(records.appId);
+        for (const { appId, updatedAt } of latest) {
+          updatedByApp.set(appId, updatedAt ? new Date(updatedAt).toISOString() : null);
+        }
+      } else {
+        for (const appId of groupIds) {
           const [latest] = await tx.select({
             updatedAt: sql<string | null>`max(${records.updatedAt})`,
           }).from(records).where(and(
-            eq(records.tenantId, context.tenantId), eq(records.appId, row.id),
-            isNull(records.deletedAt), this.authorization.recordScope(access, 'view'),
+            eq(records.tenantId, context.tenantId), eq(records.appId, appId),
+            isNull(records.deletedAt), scope,
           ));
-          recordUpdatedAt = latest?.updatedAt ? new Date(latest.updatedAt).toISOString() : null;
-        } catch { recordUpdatedAt = null; }
-        enriched.push({ ...row, recordUpdatedAt });
+          updatedByApp.set(appId, latest?.updatedAt ? new Date(latest.updatedAt).toISOString() : null);
+        }
       }
-      return enriched;
-    });
+    }
+    return rows.map((row) => ({ ...row, recordUpdatedAt: updatedByApp.get(row.id) ?? null }));
   }
 
   async setFavorite(context: TenantContext, appId: string, isFavorite: boolean) {
@@ -1108,6 +1208,8 @@ export class AppSchemaService {
         const [copy] = await tx.insert(apps).values({
           ...input, description, icon, themeColor, duplicateHint, numericPrecision, adminMemo, attachmentMaxBytes, attachmentMaxCount, attachmentTypes, localDrafts, commentsEnabled, inlineEditEnabled, thumbnailsEnabled,
           tenantId: context.tenantId, createdBy: context.userId,
+          // A1: a copy is born published (see the version-row note below).
+          firstPublishedAt: sql`clock_timestamp()`,
         }).returning();
         const identity = { tenantId: context.tenantId, appId: copy.id };
         // The version row is inserted ONCE, complete, at the end of the
@@ -2585,7 +2687,7 @@ export class AppSchemaService {
           ? JSON.stringify(old.formula) !== JSON.stringify(formula) || old.searchMode !== searchMode
           : Boolean(formula && type === 'text');
       });
-      const { issues, repaired, plan } = await dataPreflight(tx, context, appId, currentFields, draftFields, destructive, migration, !dependencyProblems.some(({ dependency }) => dependency === 'formula'));
+      const { issues, warnings, repaired, plan, softDeletedCount } = await dataPreflight(tx, context, appId, currentFields, draftFields, destructive, migration, !dependencyProblems.some(({ dependency }) => dependency === 'formula'));
       if (app.archivedAt && plan.length) throw new ConflictException('Application is archived');
       const disclose = async (items: typeof issues) => {
         if (!items.length) return [];
@@ -2604,6 +2706,11 @@ export class AppSchemaService {
       };
       const disclosedIssues = await disclose(issues);
       const disclosedRepairs = await disclose(repaired);
+      // A1: missing-required warnings are disclosed with the same
+      // visibility rules as blocking problems, and ride along on both
+      // the failure body and the success confirmation -- a publish that
+      // leaves records short of a required value is never silent.
+      const disclosedWarnings = await disclose(warnings);
       // R2 merge fix: the no-changes gate must judge the draft AS IT WILL BE
       // PUBLISHED — the same effective ACL computeImpact prices into the
       // impact digest (B-M01). Comparing the pre-share draft ACL here made a
@@ -2623,6 +2730,7 @@ export class AppSchemaService {
           message: issues.length ? 'Existing records are incompatible' : dependencyProblems.length ? 'Dependency check failed' :
             needsMigration ? 'Choose an explicit data migration strategy' : 'Draft has no changes',
           problems: [...disclosedIssues, ...dependencyProblems], migrationRequired: needsMigration, skippedDependencies: [],
+          warnings: disclosedWarnings, softDeletedRecords: softDeletedCount,
         } };
       }
       const retiring = await retireChangedIndexes(tx, context, appId, currentFields, draftFields);
@@ -2651,6 +2759,9 @@ export class AppSchemaService {
         componentHashes: componentHashesOf(draft),
       });
       const [published] = await tx.update(apps).set({
+        // Perfection A1: the first successful publish stamps the
+        // explicit never-published marker; later publishes keep it.
+        ...(app.firstPublishedAt ? {} : { firstPublishedAt: sql`clock_timestamp()` }),
         // R2-A (A-M03): revisions are monotonic across draft lifecycles —
         // publishing ADVANCES both counters instead of resetting them to
         // 0, so a stale window from the previous draft cycle can never
@@ -2667,7 +2778,11 @@ export class AppSchemaService {
       // relying on the browser's best-effort DELETE.
       await tx.delete(testrunSessions).where(and(
         eq(testrunSessions.tenantId, context.tenantId), eq(testrunSessions.appId, appId)));
-      const confirmation = { ...published, skippedDependencies: [], resolvedDependencies: workflow.resolved };
+      const confirmation = { ...published, skippedDependencies: [], resolvedDependencies: workflow.resolved,
+        // A1: records left short of a required value are named in the
+        // confirmation (never silently waived); recycled records were
+        // excluded from the check and are only counted.
+        warnings: disclosedWarnings, softDeletedRecords: softDeletedCount };
       const report = plan.length ? await this.applyMigration(tx, context, appId, version, draftFields, plan, disclosedRepairs, migration!) : undefined;
       await moveToAdministratorPool(tx, context, appId, workflow.pool);
       await enqueueSearchEvent(tx, context.tenantId, 'app', appId);
@@ -3846,9 +3961,23 @@ export class AppSchemaService {
   }
 
   async writable(tx: TenantTransaction, context: TenantContext, appId: string, action: AppAction) {
-    const authorized = await this.access(tx, context, appId, action, true);
-    if (authorized.app.archivedAt) throw new ConflictException('Application is archived');
-    return authorized;
+    // Perfection B4 (C-1/P-05 ruling): the permission matrix is
+    // deliberate -- an app the caller cannot see at all answers 404
+    // (identical to a nonexistent app, no existence leak), while an
+    // app the caller CAN see but may not write answers 403. access()
+    // alone collapses both into 404, so writable() first probes view
+    // access: viewable + not writable = 403.
+    try {
+      const authorized = await this.access(tx, context, appId, action, true);
+      if (authorized.app.archivedAt) throw new ConflictException('Application is archived');
+      return authorized;
+    } catch (error) {
+      if (error instanceof NotFoundException && action !== 'view') {
+        const viewable = await this.access(tx, context, appId, 'view').catch(() => undefined);
+        if (viewable) throw new ForbiddenException('无权限');
+      }
+      throw error;
+    }
   }
 
 }

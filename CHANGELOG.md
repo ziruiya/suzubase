@@ -1,5 +1,72 @@
 # Change log
 
+## Release check (standing note)
+
+- The product version lives ONLY in the root `package.json`. The API
+  `/health` endpoint and the web account menu both read that same
+  value (D8); a release is not complete until both report the new
+  version on the deployed build.
+- `pnpm-lock.yaml` is written by pnpm 12.21.0 (the `packageManager`
+  field) and intentionally contains TWO YAML documents: pnpm 12's
+  package-manager preamble document followed by the lockfile body.
+  Older pnpm (9.x) reads only the first document and reports a broken
+  lockfile — always install with the pinned pnpm (corepack or
+  `npx pnpm@12.21.0`), never regenerate the lockfile with another
+  major version (D5 diagnosis, 2026-12-30).
+
+## 2.23.0 — 2026-12-30 (perfection + usability batch)
+
+- Publish flow: soft-deleted records and required-field gaps no longer
+  deadlock a first publish; publish problems render as a structured
+  per-record report; never-published apps carry an explicit marker
+  and refuse record creation with a clear code.
+- Search: plain text fields are searchable by default (substring);
+  customer/task template name fields preset to name search.
+- Connector failures notify tenant admins and the connection owner,
+  aggregated per day; connections show their last verified time.
+- Record lists ship long-text summaries instead of full bodies;
+  app-list enrichment is batched instead of per-app queries.
+- Bulk delete gains a record-list entry; attachment size errors state
+  the limit and the actual size on both client and server.
+- App deletion lifecycle completed in the UI: recycle-bin purge now
+  requires typing the app name and lists referencing apps on refusal.
+- Mail send failure history is retained for 90 days by a worker task.
+- `/health` reports the build version; the account menu shows it too.
+- "/" focuses global search (IME-safe); one workflow sample template
+  （申請・承認） joins the catalog; restricted management-queue entries
+  no longer expose the app id.
+
+## Milestones 2.0.0 → 2.22.3 (reconstructed from the version history)
+
+- 2.22.3 (2026-12-27): batch 12 — Outlook calendar name mapping.
+- 2.22.2 (2026-12-27): batch 11 — workflow state assignees.
+- 2.22.1 (2026-12-27): batch 10 — attachment default 8 MB (migration 0153).
+- 2.22.0 (2026-12-27): J5-5 — Excel connector.
+- 2.21.x (2026-12-26/27): attachment default groundwork; workflow transition assignees.
+- 2.21.0 (2026-12-26): J5-4 — SharePoint connector (migration 0151).
+- 2.20.1 (2026-12-26): batch 7b — purge contract completion (migration 0145).
+- 2.20.0 (2026-12-26): J5-3 — OneDrive connector (migration 0150).
+- 2.19.0 (2026-12-25): J5-2 connector batch.
+- 2.16.0 (2026-12-22): CORE-B6 total-gate polish batch.
+- 2.15.0 (2026-12-20): CORE-B5 guide browser suite + cold-start total gate.
+- 2.14.0 (2026-12-20): CORE-B4.
+- 2.13.0 (2026-12-20): CORE-B3.
+- 2.12.0 (2026-12-19): CORE-B2.
+- 2.11.0 (2026-12-19): CORE-B1.
+- 2.10.0 (2026-12-17): release batch.
+- 2.9.0 (2026-12-17): release batch.
+- 2.8.0 (2026-12-17): UI redesign batch B6.
+- 2.7.0 (2026-12-17): UI redesign batch B4.
+- 2.6.0 (2026-12-17): UI redesign batch B3.
+- 2.5.0 (2026-12-17): release batch.
+- 2.4.0 (2026-12-16): release batch.
+- 2.3.1 (2026-12-16): G1-08/M1 guest apps-list 403 restore.
+- 2.3.0 (2026-12-16): UI redesign B0 — design-system foundation.
+- 2.2.1 (2026-12-15): guest-auth fix.
+- 2.2.0 (2026-12-14): exceed-kintone J1/J4/J5, governance, X-W10 batches.
+- 2.1.1 (2026-12-08): designer F-3 final sign-off.
+- 2.0.0 (2026-12-02): 2.0.0 candidate code batch closed (see below).
+
 ## 2.0.0 candidate — not release-approved
 
 > R2 addendum (2026-12-04): GPT's final integration review R1 (marker `suzubase-2-0-final-integration-r1-reject-20261204`) rejected the `af34a24` candidate with scope capped at FINAL-CODE-01 (worker-isolated customization execution with a commit-gated ready watchdog), FINAL-CODE-02 (bounded fingerprint polling: 10 s, visible pages only, single-flight), and FINAL-DOC-01 (this documentation closeout, including `MATRIX_FINAL_STATUS.md`). The M1 field-level creator question was resolved from the Matrix primary sources: M1 requires creator only at the application/record ACL layer (implemented in B6); field-level access control is item M3, already PARITY_CLOSED. Text below this addendum is the pre-R1 candidate record.

@@ -4,6 +4,7 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "lint:controls": "node scripts/check-controls.mjs",
     "start": "vite --host 0.0.0.0"
   },
   "dependencies": {

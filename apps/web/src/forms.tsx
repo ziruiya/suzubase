@@ -265,6 +265,14 @@ export function RuntimeField({
     const next: typeof pending = [];
     const uploaded = [...values];
     for (const file of files) {
+      // C6 (U-11): pre-check the size BEFORE uploading -- the user
+      // learns the limit and the file's size immediately, not after a
+      // failed round trip.
+      const limitBytes = app.attachmentMaxBytes ?? 8 * 1024 * 1024;
+      if (file.size > limitBytes) {
+        next.push({ file, error: t('f1FileTooLarge', { limit: limitBytes, size: file.size }) });
+        continue;
+      }
       try {
         const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
         const type = file.type || {

@@ -325,6 +325,11 @@ export function DeletedApps({ session }: { session: Session }) {
   const [targetSpace, setTargetSpace] = useState<Record<string, string>>({});
   const [spaceConflict, setSpaceConflict] = useState<Record<string, boolean>>({});
   const [confirmPurge, setConfirmPurge] = useState<Record<string, boolean>>({});
+  // D2: permanent deletion requires typing the application name, and
+  // a dependency refusal lists the referencing applications.
+  const [purgeName, setPurgeName] = useState<Record<string, string>>({});
+  const [purgeProblems, setPurgeProblems] = useState<Record<string,
+    { appName: string; dependency: string; fieldId?: string }[]>>({});
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const { token } = session;
@@ -369,12 +374,21 @@ export function DeletedApps({ session }: { session: Session }) {
 
   async function purge(id: string) {
     setError(''); setNotice('');
+    setPurgeProblems((current) => ({ ...current, [id]: [] }));
     try {
       const task = await api<PurgeTaskRow>('/apps/' + id + '/purge-tasks', token, json('POST', {}));
       setTasks((current) => ({ ...current, [id]: task }));
       setConfirmPurge((current) => ({ ...current, [id]: false }));
       setNotice(t('f1PurgeScheduled'));
     } catch (cause) {
+      // D2: a dependency refusal names the referencing applications
+      // so the user can sever them first, not just "check failed".
+      if (cause instanceof ApiError && Array.isArray(cause.body.problems)) {
+        setPurgeProblems((current) => ({
+          ...current,
+          [id]: cause.body.problems as { appName: string; dependency: string; fieldId?: string }[],
+        }));
+      }
       setError(message(cause));
     }
   }
@@ -415,8 +429,21 @@ export function DeletedApps({ session }: { session: Session }) {
           <button type="button" disabled={!item.restorable || purgeActive(task)} onClick={() => void restore(item.id)}>{t('f1Restore')}</button>
           {!confirmPurge[item.id]
             ? <button type="button" disabled={purgeActive(task)} onClick={() => setConfirmPurge((c) => ({ ...c, [item.id]: true }))}>{t('f1DeletePermanently')}</button>
-            : <button type="button" onClick={() => void purge(item.id)}>{t('f1ConfirmPurging')}</button>}
+            : <span className="inline">
+              <input type="text" aria-label={t('f1PurgeTypeName')} placeholder={item.name}
+                value={purgeName[item.id] ?? ''}
+                onChange={(event) => setPurgeName((c) => ({ ...c, [item.id]: event.target.value }))} />
+              <button type="button" disabled={purgeName[item.id] !== item.name}
+                onClick={() => void purge(item.id)}>{t('f1ConfirmPurging')}</button>
+              <button type="button" onClick={() => setConfirmPurge((c) => ({ ...c, [item.id]: false }))}>{t('f1Cancel')}</button>
+            </span>}
         </div>
+        {(purgeProblems[item.id]?.length ?? 0) > 0 && <div className="stack" role="alert">
+          <span>{t('f1PurgeBlockedBy')}</span>
+          <ul className="plain">{purgeProblems[item.id]!.map((problem, index) => <li key={index}>
+            {problem.appName} · {problem.dependency}{problem.fieldId ? ' · ' + problem.fieldId : ''}
+          </li>)}</ul>
+        </div>}
         {spaceConflict[item.id] && <div className="inline">
           <span className="muted">{t('f1RestoreOrphanedApp')}</span>
           <select aria-label={t('f1TargetSpace')} value={targetSpace[item.id] ?? ''}
@@ -1077,7 +1104,7 @@ export function SpacePage({ session, spaceId, back, openApp, openAppDesigner }: 
   /* R3 §2.3/§2.4: app creation follows the real server rule — space
      admins only when the space restricts creation, otherwise the
      tenant-level creation capability decides. */
-  const canCreateApp = access.canEnter && (space.onlyAdminsCreateApps
+  const canCreateApp = access.canEnter && !profile.guest && !profile.sampleGuest && (space.onlyAdminsCreateApps
     ? access.isSpaceAdmin
     : (access.canManageMetadata || profile.isAdmin || profile.canCreateApps || profile.allowAppCreation));
   /* R3 §3.6 (D-22): the sample guest is server-denied space posting

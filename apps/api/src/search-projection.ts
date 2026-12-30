@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { and, eq, recordSearchValues, searchIndexOutbox, sql, type TenantContext, type TenantTransaction } from '@suzubase/db';
 import type { FieldDefinition, FieldType, RecordResponse, TextSearchMode } from '@suzubase/shared-types';
 
-export type SearchKind = TextSearchMode | 'phone' | 'phone-reverse' | 'email' | 'projected';
+export type SearchKind = TextSearchMode | 'phone' | 'phone-reverse' | 'email' | 'projected' | 'text';
 
 export function normalizeSearch(kind: SearchKind, value: string) {
   if (typeof value !== 'string') return '';
@@ -12,18 +12,22 @@ export function normalizeSearch(kind: SearchKind, value: string) {
     if (!/^\+?[0-9]+$/.test(digits)) return '';
     return kind === 'phone-reverse' ? [...digits].reverse().join('') : digits;
   }
-  if (kind === 'name' || kind === 'kana') return normalized.replace(/\s/gu, '').toLowerCase();
+  if (kind === 'name' || kind === 'kana' || kind === 'text') return normalized.replace(/\s/gu, '').toLowerCase();
   if (kind === 'email') return normalized.toLowerCase();
   return normalized;
 }
 
 /**
- * R7-W2 O4 search coverage matrix (frozen). phone/email keep their
- * dedicated kinds; text fields are covered only through an explicit
- * searchMode (name/kana/customer-id, text-only by definition
- * validation); the structured types below are covered through the
- * multi-type projector (projectFieldSearchText) under the single
- * 'projected' kind. Everything else (multiline without a mode, time,
+ * R7-W2 O4 search coverage matrix (frozen), amended by Perfection
+ * 20261230 B1 (U-01): text/multiline fields WITHOUT an explicit
+ * searchMode are no longer invisible -- they fall back to the generic
+ * 'text' kind (normalized full text), so template and blank apps are
+ * searchable out of the box in both the global index and per-field
+ * search. An explicit searchMode still wins; there is no stored "off"
+ * value, so nothing that was deliberately configured changes meaning.
+ * phone/email keep their dedicated kinds; the structured types below
+ * are covered through the multi-type projector (projectFieldSearchText)
+ * under the single 'projected' kind. Everything else (time,
  * autoNumber, attachment, richText, lookup, related, table, layout)
  * stays out of the index by design.
  */
@@ -36,6 +40,9 @@ export function searchableKinds(field: { type: FieldType; searchMode: TextSearch
   if (field.type === 'phone') return ['phone', 'phone-reverse'];
   if (field.type === 'email') return ['email'];
   if (field.searchMode) return [field.searchMode];
+  // B1: unset searchMode on a text-shaped field means the generic
+  // text kind, NOT "not searchable" (the F-02 dead end).
+  if (field.type === 'text' || field.type === 'multiline') return ['text'];
   return projectedTypes.has(field.type) ? ['projected'] : [];
 }
 
@@ -44,7 +51,7 @@ export function searchableKinds(field: { type: FieldType; searchMode: TextSearch
  * the phone/email/text-mode kinds. The 'projected' kind is served by
  * the full-text index instead, so per-field callers filter to this set.
  */
-const perFieldKinds: ReadonlySet<SearchKind> = new Set(['phone', 'phone-reverse', 'email', 'name', 'kana', 'customer-id']);
+const perFieldKinds: ReadonlySet<SearchKind> = new Set(['phone', 'phone-reverse', 'email', 'name', 'kana', 'customer-id', 'text']);
 
 export function perFieldSearchKinds(field: { type: FieldType; searchMode: TextSearchMode | null }): SearchKind[] {
   return searchableKinds(field).filter((kind) => perFieldKinds.has(kind));
@@ -151,6 +158,11 @@ export async function projectSearchValues(
     const rows = fields.flatMap(({ fieldId, kinds }) => kinds.flatMap((kind) => {
       const value = normalizeSearch(kind, record.data[fieldId] ?? '');
       if (Buffer.byteLength(value) > 1000) {
+        // B1/N-05: the generic text fallback is best-effort -- a long
+        // value is simply not per-field indexed (the full-text index
+        // still covers it) instead of refusing the record write. The
+        // dedicated kinds keep the hard limit they always had.
+        if (kind === 'text') return [];
         throw new BadRequestException([{ field: fieldId, message: 'Searchable value is too long' }]);
       }
       return value ? [{ ...identity, fieldId, kind, value }] : [];

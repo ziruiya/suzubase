@@ -20,7 +20,9 @@ test('published field IDs round-trip text and canonical decimal JSONB values', a
   const draft = await expectRequest(200, base, { token });
   assert.equal(draft.schemaVersion, 1);
   assert.deepEqual(draft.fields, []);
-  await expectRequest(400, `${base}/records`, { method: 'POST', token, body: { data: { [number.fieldId]: '1' } } });
+  // Perfection A1: creating a record on a never-published app is the
+  // explicit 409 APP_NOT_PUBLISHED, not a bare schema 400.
+  await expectRequest(409, `${base}/records`, { method: 'POST', token, body: { data: { [number.fieldId]: '1' } } });
   assert.equal((await publish(token, app.id)).publishedSchemaVersion, 2);
 
   const body = { data: { [text.fieldId]: 'Invoice 7', [number.fieldId]: '+000123.45000' } };

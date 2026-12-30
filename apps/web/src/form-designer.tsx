@@ -16,6 +16,7 @@ import { LanguageSwitcher, useLanguage } from './i18n';
 import { PropertyPanel } from './property-panel';
 import { FormVariantsPanel } from './form-variants-panel';
 import { PublishImpactPanel, removeColleaguePresetFromDraft, type ImpactUnknown, type PublishImpactData } from './publish-impact';
+import { PublishProblemsReport, type PublishProblem } from './publish-problems';
 import { TestrunView } from './testrun';
 import { createDraftSaveService, useDraftSaveUiState, type DraftSaveService } from './draft-save';
 
@@ -91,6 +92,9 @@ export function FormDesigner({
   const [appName, setAppName] = useState<string>();
   const [error, setError] = useState('');
   const [publishProblems, setPublishProblems] = useState<{ reason?: string; message?: string }[]>();
+  // A3: the rest of the structured publish report (A1 warnings,
+  // skipped dependencies, recycle-bin count) shares one component.
+  const [publishReport, setPublishReport] = useState<{ warnings?: PublishProblem[]; skippedDependencies?: string[]; softDeletedRecords?: number }>();
   const [migrationRequired, setMigrationRequired] = useState(false);
   const [migration, setMigration] = useState('');
   const [workflowFallback, setWorkflowFallback] = useState(false);
@@ -505,7 +509,7 @@ export function FormDesigner({
 
   async function doPublish(current: PublishImpactData, acknowledged: string[]) {
     try {
-      const publishResult = await api<{ publishedSchemaVersion?: number }>(path + '/publish', token, json('POST', {
+      const publishResult = await api<{ publishedSchemaVersion?: number; warnings?: PublishProblem[]; softDeletedRecords?: number }>(path + '/publish', token, json('POST', {
         expectedBaseVersion: current.baseVersion,
         ...(current.impactDigest ? { expectedImpactDigest: current.impactDigest } : {}),
         acknowledgeLowRiskUnknowns: acknowledged,
@@ -519,6 +523,9 @@ export function FormDesigner({
       }));
       setWorkflowFallback(false);
       setMigration('');
+      // A1/A3: a successful publish can still carry missing-required
+      // warnings -- they stay on screen in the confirmation, not buried.
+      setPublishReport({ warnings: publishResult?.warnings, softDeletedRecords: publishResult?.softDeletedRecords });
       setImpact(undefined);
       setUnacknowledged([]);
       await refreshDraftTracked();
@@ -562,6 +569,7 @@ export function FormDesigner({
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         const body = err.body as { problems?: { reason?: string; message?: string }[]; migrationRequired?: boolean;
+          warnings?: PublishProblem[]; skippedDependencies?: string[]; softDeletedRecords?: number;
           staleImpact?: boolean; impact?: PublishImpactData; blockingUnknowns?: unknown[]; unacknowledgedUnknowns?: ImpactUnknown[] };
         if (body.impact && (body.staleImpact || body.blockingUnknowns || body.unacknowledgedUnknowns)) {
           setImpact(body.impact);
@@ -571,6 +579,7 @@ export function FormDesigner({
           return;
         }
         setPublishProblems(body.problems);
+        setPublishReport({ warnings: body.warnings, skippedDependencies: body.skippedDependencies, softDeletedRecords: body.softDeletedRecords });
         setMigrationRequired(!!body.migrationRequired);
         await refreshDraftTracked();
         setError(t('publishConflictNotice'));
@@ -730,7 +739,7 @@ export function FormDesigner({
       </div>
     </header>
 
-    {hasUnpublished && !narrow && (migrationRequired || migration || workflowFallback) && <div className="designer-publish-options inline">
+    {hasUnpublished && (migrationRequired || migration || workflowFallback) && <div className="designer-publish-options inline">
       <label>{t('migrationLabel')}
         <select value={migration} onChange={(event) => setMigration(event.target.value)}>
           <option value="">{t('migrationDefault')}</option>
@@ -773,12 +782,8 @@ export function FormDesigner({
       <button type="button" data-testid="draft-conflict-load-latest" onClick={() => void loadLatest()}>{t('draftLoadLatest')}</button>
       <button type="button" data-testid="draft-conflict-overwrite" onClick={() => void overwriteConflict()}>{t('draftOverwrite')}</button>
     </div>}
-    {publishProblems && publishProblems.length > 0 && <details open className="notice">
-      <summary>{t('publishReportSummary')}</summary>
-      <ul className="plain">
-        {publishProblems.map((problem, index) => <li key={index}>{problem.reason || problem.message}</li>)}
-      </ul>
-    </details>}
+    <PublishProblemsReport problems={publishProblems} warnings={publishReport?.warnings}
+      skippedDependencies={publishReport?.skippedDependencies} softDeletedRecords={publishReport?.softDeletedRecords} />
     {impact && <PublishImpactPanel impact={impact} shareColleagues={shareColleagues} onShareChange={(value) => void handleShareChange(value)}
       busy={busy} unacknowledged={unacknowledged}
       onCancel={() => { setImpact(undefined); setUnacknowledged([]); setShareColleagues(false); }}

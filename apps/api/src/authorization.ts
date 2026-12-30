@@ -173,6 +173,12 @@ export class AuthorizationService {
   }
 
   async canCreateApp(tx: TenantTransaction, context: TenantContext) {
+    // Perfection A6 (N-12 reverify, confirmed): guests are bound to
+    // individual spaces by guest_memberships and must never create
+    // apps -- the tenant-wide allowAppCreation switch previously let a
+    // guest principal through this gate, so the UI offered creation
+    // and the refusal only arrived after the form was filled in.
+    if (context.principalKind === 'guest' || context.principalKind === 'sample-guest') return false;
     const [member] = await tx.select({ allowed: tenantMembers.canCreateApps, admin: tenantMembers.isAdmin, tenantAllows: tenants.allowAppCreation })
       .from(tenantMembers).innerJoin(tenants, eq(tenants.id, tenantMembers.tenantId)).where(this.membership(context));
     return Boolean(member && (member.admin || member.allowed || member.tenantAllows));

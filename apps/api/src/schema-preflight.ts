@@ -172,6 +172,16 @@ export async function dataPreflight(tx: TenantTransaction, context: TenantContex
       .where(eq(organizations.tenantId, context.tenantId))).map(({ id }) => id)) : undefined,
   };
   const issues: { recordNo: string; fieldId: string; field: string; value: string | null; reason: string }[] = [];
+  // Perfection 20261230 A1: a record that merely lacks a value for a
+  // newly-required (or newly added required) field is a WARNING, not a
+  // publish blocker -- the publish proceeds, the impact/confirmation
+  // surfaces the affected records, and the record's next edit-save must
+  // fill the field (record validation enforces required on save).
+  // Type-incompatible values that would lose data stay hard blockers.
+  const warnings: typeof issues = [];
+  // A1: soft-deleted records never block a publish. They are skipped
+  // here and only surfaced as a count (recycle-bin notice).
+  let softDeletedCount = 0;
   const repaired: typeof issues = [];
   const reserved = new Map<string, string>();
   const plan = [];
@@ -183,6 +193,14 @@ export async function dataPreflight(tx: TenantTransaction, context: TenantContex
         archive[id] = value;
         delete data[id];
       }
+    }
+    if (row.deletedAt) {
+      // A1: recycled records are excluded from preflight/blocking. The
+      // destructive plan still carries the row so its stored data is
+      // normalised with everyone else's; it can produce no issue.
+      softDeletedCount += 1;
+      if (destructive) plan.push({ row, data, archive });
+      continue;
     }
     for (const field of targets) {
       const { fieldId, name, type } = field;
@@ -205,8 +223,10 @@ export async function dataPreflight(tx: TenantTransaction, context: TenantContex
       const recordNo = row.recordNo.toString();
       const key = field.uniqueValue && !row.deletedAt && value ? fieldId + ':' + uniqueKey(value) : undefined;
       const conflict = key && reserved.get(key);
+      // B1: the generic 'text' fallback kind is best-effort and never
+      // produces a publish problem; dedicated kinds keep the limit.
       const searchTooLarge = Boolean(value) && searchableKinds(field).some((kind) =>
-        Buffer.byteLength(normalizeSearch(kind, value!)) > 1000);
+        kind !== 'text' && Buffer.byteLength(normalizeSearch(kind, value!)) > 1000);
       const reason = field.required && !value && valueIsEmpty ? 'required'
         : !value && !valueIsEmpty ? 'incompatible value'
         : searchTooLarge ? 'search projection is too long'
@@ -217,6 +237,9 @@ export async function dataPreflight(tx: TenantTransaction, context: TenantContex
         if (destructive && strategy?.incompatible === 'clear-optional' && !field.required) {
           delete data[fieldId];
           repaired.push(item);
+        } else if (reason === 'required') {
+          // A1: missing a newly-required value warns, never blocks.
+          warnings.push(item);
         } else issues.push(item);
       } else if (value) {
         if (key) reserved.set(key, recordNo);
@@ -246,5 +269,5 @@ export async function dataPreflight(tx: TenantTransaction, context: TenantContex
       plan.push({ row, data, archive });
     }
   }
-  return { issues, repaired, plan };
+  return { issues, warnings, repaired, plan, softDeletedCount };
 }

@@ -21,6 +21,7 @@ import { IntegrationsPanel } from './integrations';
 import { PublicFormsSettings } from './public-forms';
 import { ChartSettings } from './charts';
 import { PublishImpactPanel, removeColleaguePresetFromDraft, type ImpactUnknown, type PublishImpactData } from './publish-impact';
+import { PublishProblemsReport, type PublishProblem } from './publish-problems';
 
 type Draft = ViewConfiguration & { version: number | null; status: string | null; revision: number; layoutRevision: number; fields: Field[]; publishedFields: Field[]; formLayout: FormLayout; state?: DraftStateInfo };
 
@@ -358,7 +359,12 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab, on
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [preflight, setPreflight] = useState<unknown>();
+  // A3: publish outcomes render through the shared structured report
+  // component -- never as a raw JSON dump.
+  const [preflight, setPreflight] = useState<{ problems?: PublishProblem[]; warnings?: PublishProblem[];
+    skippedDependencies?: string[]; softDeletedRecords?: number;
+    migrationReport?: { migrated?: number; incompatibleValues?: PublishProblem[] };
+    resolvedDependencies?: unknown[] }>();
   const [migration, setMigration] = useState('');
   const [workflowFallback, setWorkflowFallback] = useState(false);
   // Batch 1 segment B (P2-01): a settings-tab publish refused for the
@@ -406,11 +412,11 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab, on
     } : {};
     const body = { ...migrationBody, ...guardBody };
     try {
-      const result = await api<{ migrationReport?: unknown; resolvedDependencies?: unknown[] }>(path + '/publish', token,
+      const result = await api<{ migrationReport?: { migrated?: number; incompatibleValues?: PublishProblem[] };
+        resolvedDependencies?: unknown[]; warnings?: PublishProblem[]; softDeletedRecords?: number }>(path + '/publish', token,
         json('POST', Object.keys(body).length ? body : undefined));
-      setPreflight(result.resolvedDependencies?.length ? {
-        migrationReport: result.migrationReport, resolvedDependencies: result.resolvedDependencies,
-      } : result.migrationReport);
+      setPreflight({ migrationReport: result.migrationReport, resolvedDependencies: result.resolvedDependencies,
+        warnings: result.warnings, softDeletedRecords: result.softDeletedRecords });
       setWorkflowFallback(false);
       setMigration('');
       setImpact(undefined); setUnacknowledged([]); setShareColleagues(false);
@@ -555,19 +561,24 @@ export function Settings({ app, session, narrow, onClose, reload, initialTab, on
         await publishFromSettings();
       })}>{active === 'Views' && !legacyViews ? t('viewPublish') : t('f1PreflightPublish')}</button>
       {active === 'Views' && viewPending && <p>{t('viewPending')}</p>}
-      {!narrow && <label>{t('f1DataMigration')} <select value={migration} onChange={(event) => setMigration(event.target.value)}>
+      <label>{t('f1DataMigration')} <select value={migration} onChange={(event) => setMigration(event.target.value)}>
         <option value="">{t('f1NoneSelected')}</option>
         <option value="reject">{t('f1CompatibleMigration')}</option>
         <option value="clear-optional">{t('f1ClearIncompatible')}</option>
-      </select></label>}
-      {!narrow && <label className="option"><input type="checkbox" checked={workflowFallback} onChange={(event) =>
-        setWorkflowFallback(event.target.checked)} /> {t('f1RerouteWorkflow')}</label>}
+      </select></label>
+      <label className="option"><input type="checkbox" checked={workflowFallback} onChange={(event) =>
+        setWorkflowFallback(event.target.checked)} /> {t('f1RerouteWorkflow')}</label>
     </div>}
     {active !== 'Form' && impact && <PublishImpactPanel impact={impact} shareColleagues={shareColleagues}
       onShareChange={(value) => void changeShare(value)} busy={busy} unacknowledged={unacknowledged}
       onCancel={() => { setImpact(undefined); setUnacknowledged([]); setShareColleagues(false); }}
       onConfirm={(acknowledged) => void run(async () => { await publishFromSettings({ current: impact, acknowledged }); })} />}
-    {active !== 'Form' && preflight !== undefined && <details open><summary>{t('f1PublicationReport')}</summary><pre>{JSON.stringify(preflight, null, 2)}</pre></details>}
+    {active !== 'Form' && preflight !== undefined && <div className="stack">
+      <PublishProblemsReport problems={[...(preflight.problems ?? []), ...(preflight.migrationReport?.incompatibleValues ?? [])]}
+        warnings={preflight.warnings} skippedDependencies={preflight.skippedDependencies}
+        softDeletedRecords={preflight.softDeletedRecords} />
+      {preflight.migrationReport?.migrated !== undefined && <p className="muted">{t('f1PublicationReport')}：{preflight.migrationReport.migrated}</p>}
+    </div>}
   </section>;
 }
 

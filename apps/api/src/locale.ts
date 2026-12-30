@@ -102,11 +102,22 @@ export class ApiErrorShapeFilter implements ExceptionFilter {
       : typeof carried?.status === 'number' ? carried.status : undefined;
     if (carriedStatus !== undefined && carriedStatus >= 400 && carriedStatus < 500) {
       const language = parseAcceptLanguage(request.headers['accept-language']);
+      // C6 (U-11): the raw-body parser's 413 carries the numbers --
+      // surface limit and received size in the message and as fields.
+      const detail = exception as { limitBytes?: unknown; receivedBytes?: unknown } | null;
+      const limitBytes = typeof detail?.limitBytes === 'number' ? detail.limitBytes : undefined;
+      const receivedBytes = typeof detail?.receivedBytes === 'number' ? detail.receivedBytes : undefined;
       return reply.status(carriedStatus).send({
         statusCode: carriedStatus,
         code: codeForStatus(carriedStatus),
+        ...(limitBytes !== undefined ? { limitBytes } : {}),
+        ...(receivedBytes !== undefined ? { receivedBytes } : {}),
         message: localizeMessage(
-          carriedStatus === 413 ? 'Payload too large' : (exception as Error)?.message ?? 'Error', language),
+          carriedStatus === 413
+            ? (limitBytes !== undefined
+              ? `Payload too large: the limit is ${limitBytes} bytes and the upload exceeded it (received at least ${receivedBytes ?? limitBytes + 1} bytes)`
+              : 'Payload too large')
+            : (exception as Error)?.message ?? 'Error', language),
       });
     }
     // Unknown failures: log the real error server-side and answer with

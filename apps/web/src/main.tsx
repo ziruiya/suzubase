@@ -319,6 +319,18 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
   }, [listMenuOpen]);
   useEffect(() => { setSelectedIds(new Set()); }, [appId, view, search, category, statusFilter, overviewFilter]);
+  // C2 (N-11/DU-D08): selection must never outlive the records it
+  // names -- after any reload (delete, bulk delete, restore), prune
+  // ids that are no longer in the list so the "N selected" counter
+  // can never count records already in the recycle bin.
+  useEffect(() => {
+    setSelectedIds((previous) => {
+      if (previous.size === 0) return previous;
+      const present = new Set(items.map((item) => item.id));
+      const next = new Set([...previous].filter((id) => present.has(id)));
+      return next.size === previous.size ? previous : next;
+    });
+  }, [items]);
   const token = session.token;
   const base = appPath(appId);
   const root = base + '/records';
@@ -611,6 +623,23 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
     if (next) copy.add(id); else copy.delete(id);
     return copy;
   });
+  // C3 (N-01): record-list entry into the EXISTING bulk-delete task
+  // machinery (per-app opt-in switch + task panel in Integrations).
+  // Multi-select -> count confirmation -> task -> execute -> the
+  // records land in the recycle bin, restorable like any delete.
+  async function bulkDeleteSelected() {
+    const ids = [...selectedIds];
+    if (!ids.length) return;
+    if (!window.confirm(t('rlBulkDeleteConfirm', { count: ids.length }))) return;
+    try {
+      const task = await api<{ id: string }>(base + '/bulk-delete/tasks', token, json('POST', {
+        recordIds: ids, conditionSummary: t('rlBulkDeleteSummary'),
+      }));
+      await api(base + '/bulk-delete/tasks/' + task.id + '/execute', token, json('POST'));
+      setSelectedIds(new Set());
+      await load();
+    } catch (error) { setError(message(error)); }
+  }
   const inlineRenderValue = (record: Item, field: Field, value: ReactNode) => inlineEdit?.recordId === record.id && inlineEdit.fieldId === field.fieldId
     ? <span className="inline"><RuntimeField field={field} value={inlineEdit.value} session={session} app={app}
         directory={selectors.options} disabled={false} translate={t} onPending={() => undefined}
@@ -649,6 +678,9 @@ function Records({ appId, initialRecord, initialSettingsTab, session, narrow, le
   if (app.can.export) listMenuItems.push({ label: t('rlExportPanel'), icon: <IconDownload size={17} />, onClick: () => setExportOpen((open) => !open) });
   if (listMenuItems.length > 0) listMenuItems.push('sep');
   if (app.can.edit && !app.archivedAt && items.length > 0) listMenuItems.push({ label: t('f1BulkEdit'), icon: <IconPencil size={17} />, onClick: () => setBulkEdit((open) => !open) });
+  if (app.can.delete && app.bulkDeleteEnabled && !app.archivedAt && selectedIds.size > 0) {
+    listMenuItems.push({ label: t('f1BulkDelete'), onClick: () => void bulkDeleteSelected() });
+  }
   if (app.can.edit && !app.archivedAt && items.length > 0 && app.workflowStates.length > 0) {
     listMenuItems.push({ label: t('f1BulkProcess'), onClick: () => setWorkflowBatch((open) => !open) });
   }

@@ -988,6 +988,14 @@ export class SessionProfileController {
       ));
       if (!profile) throw new UnauthorizedException('无权限');
       const { memberLanguage, displayTimeZone, memberTimeFormat, systemLanguage, timeZone: systemTimeZone, ...rest } = profile;
+      // Perfection A4: ONE fact source for "may this member create
+      // apps". canCreateApps in the profile is the EFFECTIVE verdict --
+      // the exact rule AuthorizationService.canCreateApp enforces
+      // (admin OR per-member grant OR tenant-wide allowAppCreation).
+      // allowAppCreation stays in the payload as what it is -- the
+      // tenant-wide policy switch -- never as a second, seemingly
+      // contradictory permission flag.
+      rest.canCreateApps = Boolean(rest.isAdmin || rest.canCreateApps || rest.allowAppCreation);
       return {
         ...rest, ...context, localDraftLogout: 'clear', draftExpiryHours: 168,
         guest: context.principalKind === 'guest',

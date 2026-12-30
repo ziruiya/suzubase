@@ -27,7 +27,7 @@ import { TenantAdminService } from './tenant-admin';
 import { rollupStatistics } from './statistics-rollup';
 import { processGovernance } from './governance-worker';
 import { processSiem } from './siem-worker';
-import { pruneAuditRetention } from './audit-retention';
+import { pruneAuditRetention, pruneMailFailureRetention } from './audit-retention';
 import { processPush } from './push-worker';
 import { processAiUsageRetention } from './ai';
 
@@ -336,6 +336,17 @@ async function main() {
         } catch (error) {
           console.error('Audit retention failed', { tenantId: context.tenantId, error });
               noteFailure(context.tenantId, 'audit-retention', error);
+          if (once) process.exitCode = 1;
+        }
+        try {
+          // Perfection D4 (P-04): mail send failure history retention,
+          // 90 days (audit-retention.ts). The first production run's
+          // count lands in this log line for the report-back.
+          const pruned = await pruneMailFailureRetention(context);
+          if (pruned.mailFailures) console.info('Mail failure retention', { tenantId: context.tenantId, ...pruned });
+        } catch (error) {
+          console.error('Mail failure retention failed', { tenantId: context.tenantId, error });
+              noteFailure(context.tenantId, 'mail-failure-retention', error);
           if (once) process.exitCode = 1;
         }
         try {

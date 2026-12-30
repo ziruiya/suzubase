@@ -123,7 +123,13 @@ function CanvasField({ field, app, session, onInlinePatch, onInlineDraft, onInli
         : field.lookup ? <LookupPreview path={appPath(app.id) + '/records/lookup-preview'} token={session.token}
           fieldId={field.fieldId} value="" disabled actionLabel={t('fetchLookup')} />
         : field.related ? <output id={id}>—</output>
-        : field.type === 'calculation' ? <output id={id}>{field.formula ? formulaPlainText(field.formula, allFields, language) ?? '—' : '—'}</output>
+        : field.type === 'calculation' ? <output id={id}>{field.formula
+          // N-09 reverify: a configured formula renders its plain text;
+          // '—' previously also covered "formula set but not
+          // renderable", which read as "no value". The two states now
+          // have distinct, honest placeholders.
+          ? formulaPlainText(field.formula, allFields, language) ?? t('calcFormulaUnreadable')
+          : t('calcFormulaUnset')}</output>
         : <RuntimeField controlId={id} field={field} value="" session={session} app={app} disabled
           translate={t} onChange={noChange} onPending={noChange} />}
     </div>

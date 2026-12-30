@@ -64,7 +64,7 @@ type DisablePlan = {
 const statusLabel = { active: 'b2bStatusActive', deactivation_pending_transfer: 'b2bStatusPending', inactive: 'b2bStatusInactive' } as const;
 
 type TransferException = {
-  id: string; userId: string; userName: string; appId: string; appName: string | null; recordId: string | null; recordNo: string | null; restricted: boolean;
+  id: string; userId: string; userName: string; appId: string | null; appName: string | null; recordId: string | null; recordNo: string | null; restricted: boolean;
   reason: 'no_preset_transferee' | 'preset_transferee_unavailable' | 'transfer_rejected';
   status: 'open' | 'resolved'; resolution: string | null; createdAt: string; resolvedAt: string | null;
 };

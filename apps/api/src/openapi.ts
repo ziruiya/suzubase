@@ -549,7 +549,7 @@ const govDetail = z.looseObject({
 });
 
 const contracts: Record<string, Partial<Record<Method, Contract>>> = {
-  '/health': { get: { reply: z.object({ status: z.literal('ok'), database: z.literal('connected') }) } },
+  '/health': { get: { reply: z.object({ status: z.literal('ok'), database: z.literal('connected'), version: z.string() }) } },
   '/apps/{appId}/customization/resources': {
     get: { reply: z.array(z.looseObject({ id, name: text, kind: z.enum(['javascript', 'css']), sha256: text, version: integer, enabled: flag })) },
     post: { body: z.looseObject({ name: text, kind: z.enum(['javascript', 'css']), content: text }), reply: z.looseObject({ id, name: text, kind: z.enum(['javascript', 'css']), sha256: text, version: integer, enabled: flag }), conflict: errorSchema },
@@ -1394,7 +1394,7 @@ const contracts: Record<string, Partial<Record<Method, Contract>>> = {
   [tenant + '/users/{id}/transfer']: { post: { body: tenantHttp.transferInput, reply: z.object({ status: memberStatus, transferred: integer, failed: z.array(id) }),
     conflict: errorSchema, description: 'Administrator-chosen handover of queued responsibility items of a member waiting for handover.' } },
   [tenant + '/member-transfer-exceptions']: { get: { query: tenantHttp.exceptionQuery, reply: z.object({ items: z.array(z.object({
-    id, userId: id, userName: text, itemKind: z.literal('workflow_assignment'), appId: id, appName: text.nullable(), recordId: nullableId, recordNo: recordNo.nullable(), restricted: flag,
+    id, userId: id, userName: text, itemKind: z.literal('workflow_assignment'), appId: nullableId, appName: text.nullable(), recordId: nullableId, recordNo: recordNo.nullable(), restricted: flag,
     reason: z.enum(['no_preset_transferee', 'preset_transferee_unavailable', 'transfer_rejected']), status: z.enum(['open', 'resolved']),
     resolution: z.enum(['transferred', 'handled_elsewhere', 'reactivated']).nullable(), resolvedBy: nullableId, resolvedToUserId: nullableId,
     createdAt: timestamp, resolvedAt: dateOrNull,

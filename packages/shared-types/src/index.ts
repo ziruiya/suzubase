@@ -27,6 +27,11 @@ export interface RecordResponse {
    * Never use the presence or absence of this property for
    * authorization decisions. */
   categoryIds?: string[];
+  /** Perfection C4 (U-09): present ONLY on list responses. Names the
+   * long-text fields whose values were shortened to a summary in
+   * `data` (the full text is on the record detail). Absence means no
+   * field was shortened in this response. */
+  truncatedFields?: string[];
   /** Present only for migration-restored records (contracts 4 SS4.5.3). */
   migration?: {
     importJobId: string;

@@ -6,7 +6,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   and, desc, eq, inArray, isNull, sql,
-  connectorConnections, fileReferences, files, notifications, tenantMembers, withTenantTransaction,
+  connectorConnections, fileReferences, files, notifications, tenantMembers, tenants, withTenantTransaction,
   type ConnectorConnectionStatus, type ConnectorService as ConnectorServiceKind,
   type TenantContext, type TenantTransaction,
 } from '@suzubase/db';
@@ -458,7 +458,8 @@ export async function graphListCalendars(deps: Required<ConnectorDeps>, env: Con
 }
 
 /** OneDrive drives of the authorized account (J5-3). Graph names the
- * display field `name` on drives, unlike teams/calendars. */
+ * display field `name` on drives, unlike teams/channels (calendars
+ * use `name` too since batch 12 -- see graphListCalendars). */
 export async function graphListDrives(deps: Required<ConnectorDeps>, env: ConnectorEnvironment,
   accessToken: string): Promise<{ id: string; displayName: string }[]> {
   const { json } = await graphCall(deps, env, accessToken, 'GET', '/v1.0/me/drives');
@@ -996,6 +997,9 @@ export async function acquireConnectorAccessToken(deps: ConnectorDeps,
       const next = blobFromToken(token, resolved.now(), blob);
       await handle.update(connectorConnections).set({
         credentialEncrypted: encryptBlob(next), lastErrorCategory: null, lastErrorMessage: null,
+        // D1: the provider just accepted this connection's refresh
+        // token live -- a real verification instant.
+        lastVerifiedAt: sql`clock_timestamp()`,
         updatedAt: sql`clock_timestamp()`,
       }).where(and(eq(connectorConnections.tenantId, context.tenantId),
         eq(connectorConnections.id, connection.id)));
@@ -1493,33 +1497,92 @@ export async function applyConnectorFailureSideEffects(tx: TenantTransaction,
   const admins = await tx.select({ userId: tenantMembers.userId }).from(tenantMembers).where(and(
     eq(tenantMembers.tenantId, delegated.tenantId), eq(tenantMembers.isAdmin, true),
     isNull(tenantMembers.disabledAt)));
+  // Perfection B3 (U-03): connector failure notices go ONLY to the
+  // people who can act on them -- tenant administrators and the
+  // connection's owner (its creator) -- never to ordinary members.
+  const recipients = new Map(admins.map(({ userId }) => [userId, true]));
+  if (failure.connectionId) {
+    const [connection] = await tx.select({ createdBy: connectorConnections.createdBy }).from(connectorConnections)
+      .where(and(eq(connectorConnections.tenantId, delegated.tenantId),
+        eq(connectorConnections.id, failure.connectionId)));
+    if (connection) {
+      const [owner] = await tx.select({ userId: tenantMembers.userId }).from(tenantMembers).where(and(
+        eq(tenantMembers.tenantId, delegated.tenantId), eq(tenantMembers.userId, connection.createdBy),
+        isNull(tenantMembers.disabledAt)));
+      if (owner) recipients.set(owner.userId, true);
+    }
+  }
   const isCap = failure.category === 'usage_cap';
   // SYSTEM notifications require a source event id (notifications_dedup
   // _check); event-less operational notices mint a synthetic one, the
   // same pattern as the break-glass and public-form notices.
   const sourceEventId = randomUUID();
   const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
-  for (const { userId } of admins) {
+  const day = now.toISOString().slice(0, 10);
+  // B3: title/body follow the tenant's system language, not the
+  // producing code's language.
+  const [tenantRow] = await tx.select({ systemLanguage: tenants.systemLanguage }).from(tenants)
+    .where(eq(tenants.id, delegated.tenantId));
+  const lang = tenantRow?.systemLanguage === 'zh' ? 'zh' : tenantRow?.systemLanguage === 'ja' ? 'ja' : 'en';
+  const title = isCap
+    ? { ja: 'コネクタの月間上限に達しました', zh: '连接器已达月度上限', en: 'Connector usage cap reached' }[lang]
+    : { ja: 'コネクタの処理に失敗しました', zh: '连接器处理失败', en: 'Connector action failed' }[lang];
+  const body = isCap
+    ? { ja: 'コネクタの月間ステップ上限に達しました。コネクタを使うシナリオは来月まで停止します。',
+        zh: '连接器已达月度步骤上限，使用连接器的场景将暂停至下月。',
+        en: 'The monthly connector step cap was reached. Scenarios using connectors are paused until next month.' }[lang]
+    : `(${failure.category}) ${failure.message}`.slice(0, 1000);
+  for (const userId of recipients.keys()) {
+    if (isCap) {
+      await tx.insert(notifications).values({
+        tenantId: delegated.tenantId, userId, sourceType: 'SYSTEM',
+        ruleKey: 'CONNECTOR_USAGE_CAP_REACHED',
+        title, body,
+        dedupKey: `connector-usage-cap:${delegated.tenantId}:${month}`,
+        eventType: 'CONNECTOR_USAGE_CAP_REACHED',
+        targetRole: 'TENANT_ADMIN',
+        sourceEventId,
+        payload: {
+          runId: args.runId, ruleId: args.ruleId, actionId: args.actionId,
+          category: failure.category, code: failure.code,
+          connectionId: failure.connectionId ?? null, service: failure.service ?? null,
+        },
+        emailState: 'skipped',
+      }).onConflictDoNothing();
+      continue;
+    }
+    // B3 aggregation: repeats of the same failure (same connection +
+    // category, same UTC day) merge into ONE row per recipient via the
+    // notifications merge-key index; the row counts occurrences in its
+    // payload and always shows the latest message. Fifteen identical
+    // failures no longer fill fifteen unread slots.
+    const mergeKey = `sys:connector-failure:${userId}:${failure.connectionId ?? 'none'}:${failure.category}:${day}`;
     await tx.insert(notifications).values({
       tenantId: delegated.tenantId, userId, sourceType: 'SYSTEM',
-      ruleKey: isCap ? 'CONNECTOR_USAGE_CAP_REACHED' : 'CONNECTOR_ACTION_FAILED',
-      title: isCap ? 'Connector usage cap reached' : 'Connector action failed',
-      body: isCap
-        ? 'The monthly connector step cap was reached. Scenarios using connectors are paused until next month.'
-        : `A connector action failed (${failure.category}). ${failure.message}`.slice(0, 1000),
-      dedupKey: isCap
-        ? `connector-usage-cap:${delegated.tenantId}:${month}`
-        : `connector-failure:${args.runId}:${args.actionId}`,
-      eventType: isCap ? 'CONNECTOR_USAGE_CAP_REACHED' : 'CONNECTOR_ACTION_FAILED',
+      ruleKey: 'CONNECTOR_ACTION_FAILED',
+      title, body,
+      dedupKey: `connector-failure:${args.runId}:${args.actionId}`,
+      eventType: 'CONNECTOR_ACTION_FAILED',
       targetRole: 'TENANT_ADMIN',
       sourceEventId,
+      mergeKey,
       payload: {
         runId: args.runId, ruleId: args.ruleId, actionId: args.actionId,
         category: failure.category, code: failure.code,
         connectionId: failure.connectionId ?? null, service: failure.service ?? null,
+        count: 1,
       },
-      emailState: !isCap && args.errorNotifyEmail ? 'pending' : 'skipped',
-    }).onConflictDoNothing();
+      emailState: args.errorNotifyEmail ? 'pending' : 'skipped',
+    }).onConflictDoUpdate({
+      target: [notifications.tenantId, notifications.mergeKey],
+      targetWhere: sql`${notifications.mergeKey} IS NOT NULL`,
+      set: {
+        body,
+        occurredAt: sql`clock_timestamp()`,
+        payload: sql`jsonb_set(COALESCE(${notifications.payload}, '{}'::jsonb), '{count}',
+          to_jsonb(COALESCE((${notifications.payload}->>'count')::int, 1) + 1))`,
+      },
+    });
   }
 }
 
@@ -1554,6 +1617,8 @@ function connectionView(row: ConnectionRow) {
     credentialSet: Boolean(row.credentialEncrypted),
     lastErrorCategory: row.lastErrorCategory,
     lastErrorMessage: row.lastErrorMessage,
+    // D1: dedicated last-verified column (null = never verified live).
+    lastVerifiedAt: row.lastVerifiedAt,
     createdBy: row.createdBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -1835,6 +1900,11 @@ export class ConnectorService {
         // generation; a later expiry transition notifies under the new
         // generation's dedup key.
         authEpoch: sql`${connectorConnections.authEpoch} + 1`,
+        // D1: authorization completed against the LIVE provider (the
+        // Graph profile call above succeeded with the fresh token), so
+        // this is a real verification instant -- the only writer of
+        // lastVerifiedAt besides a successful live action.
+        lastVerifiedAt: sql`clock_timestamp()`,
         lastErrorCategory: null, lastErrorMessage: null, updatedAt: sql`clock_timestamp()`,
       }).where(and(eq(connectorConnections.tenantId, context.tenantId),
         eq(connectorConnections.id, connection.id))).returning();

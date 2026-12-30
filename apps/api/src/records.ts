@@ -132,7 +132,7 @@ export class RecordService {
     const definitions = await this.appSchema.getFields(tx, context, appId, version);
     const fields = new Map(definitions.map((field) => [field.fieldId, field]));
     const published = existing && new Map(existing.fields.map((field) => [field.fieldId, field]));
-    const errors: { field: string; message: string }[] = [];
+    const errors: { field: string; fieldName?: string; message: string }[] = [];
     const normalizedData: RecordData = {};
     for (const [fieldId, value] of Object.entries(data)) {
       const field = fields.get(fieldId);
@@ -198,7 +198,9 @@ export class RecordService {
       const required = existing?.fields.find((entry) => entry.fieldId === field.fieldId)?.required ?? field.required;
       const value = normalizedData[field.fieldId];
       if (required && (!value || ((multiOptionFieldTypes.has(field.type) || field.type === 'attachment') && value === '[]'))) {
-        errors.push({ field: field.fieldId, message: 'Required field' });
+        // B2: errors carry the field DISPLAY name, not only the id, so
+        // API consumers and the UI can name the field to the user.
+        errors.push({ field: field.fieldId, fieldName: field.name, message: 'Required field' });
       }
     }
     if (errors.length) throw new BadRequestException(errors);
@@ -277,6 +279,17 @@ export class RecordService {
   async create(context: TenantContext, appId: string, input: z.infer<typeof createInput>, key?: string) {
     return withTenantTransaction(context, async (tx) => {
       const grant = await this.appSchema.writable(tx, context, appId, 'create');
+      // Perfection A1(4): a never-published app (explicit marker, not the
+      // version number) refuses FORMAL record writes through the record
+      // API and points at test records instead. Internal funnels
+      // (import / template initialisation / automation persistCreate)
+      // are deliberately not gated here, per the finalized list.
+      if (!grant.app.firstPublishedAt) {
+        throw new ConflictException({
+          code: 'APP_NOT_PUBLISHED',
+          message: 'This application has not been published yet. Publish it first, or use test records while designing.',
+        });
+      }
       return this.persistCreate(tx, context, appId, input.data, grant, 'api', key, undefined, input.categoryIds);
     });
   }
@@ -783,6 +796,26 @@ export class RecordService {
       }
       const data = refresh ? { ...current.data } :
         await this.normalizeData(tx, context, appId, current.schemaVersion, candidate, { data: current.data, fields });
+      if (!refresh) {
+        // Perfection A1(2): a publish that turned a field required only
+        // WARNS about existing records that lack a value; the debt is
+        // collected here -- the record's next edit-save (full, single
+        // field, batch or API, all of which funnel through this method)
+        // must fill every field the PUBLISHED schema marks required.
+        const publishedFields = await this.appSchema.getFields(tx, context, appId, app.publishedSchemaVersion);
+        const recordVersionById = new Map(definitions.map((field) => [field.fieldId, field]));
+        const missing = publishedFields.filter((field) => {
+          const own = recordVersionById.get(field.fieldId);
+          if (!field.required || !own || own.type !== field.type || field.formula || !isRecordInput(field.type)) return false;
+          const value = data[field.fieldId];
+          return !value || ((multiOptionFieldTypes.has(field.type) || field.type === 'attachment') && value === '[]');
+        });
+        if (missing.length) {
+          throw new BadRequestException(missing.map((field) => ({
+            field: field.fieldId, fieldName: field.name, message: 'Required field',
+          })));
+        }
+      }
       const references = refresh ? [] : await this.resolveLookups(tx, context, definitions, data, current.data, fields);
       if (refresh) this.copyLookupValues(refresh.field, refresh.source.data, data, fields);
       if (restoreMeta && restoredSnapshots) {
@@ -1173,6 +1206,29 @@ export class RecordService {
         ? await selectPage().where(and(scope, afterCondition)).orderBy(...order).limit(limit + 1)
         : await selectPage().where(scope).orderBy(...order).offset((page - 1) * limit).limit(limit);
       const items = (page === undefined ? rows.slice(0, limit) : rows).map(serializeRecord);
+      // Perfection C4 (U-09): list payloads carry SUMMARIES of long
+      // text, never the full body inline (a few 100k-char records made
+      // one list response exceed 160 KB). Values over the summary
+      // limit are cut at the limit and the field is named in
+      // truncatedFields; the record detail keeps returning full text.
+      // No new low cap is invented for storage -- this trims only the
+      // list representation.
+      const LIST_TEXT_SUMMARY_LIMIT = 500;
+      const longTextIds = fields.filter(({ type }) => type === 'text' || type === 'multiline' || type === 'richText')
+        .map(({ fieldId }) => fieldId);
+      if (longTextIds.length) {
+        for (const item of items) {
+          const truncated: string[] = [];
+          for (const fieldId of longTextIds) {
+            const value = item.data[fieldId];
+            if (typeof value === 'string' && [...value].length > LIST_TEXT_SUMMARY_LIMIT) {
+              item.data[fieldId] = [...value].slice(0, LIST_TEXT_SUMMARY_LIMIT).join('');
+              truncated.push(fieldId);
+            }
+          }
+          if (truncated.length) item.truncatedFields = truncated;
+        }
+      }
       if (items.length) {
         const categoryMap = await recordCategoryIds(tx, context, appId, items.map(({ id }) => id));
         for (const item of items) {
@@ -1422,6 +1478,10 @@ export class RecordService {
       if (current.revision !== revision) this.rejectRevision(current);
       const [row] = await tx.update(records).set({
         revision: sql`${records.revision} + 1`, updatedBy: context.userId, updatedAt: sql`clock_timestamp()`,
+        // C2 (P-02): the lifecycle write must move the record's status
+        // WITH deletedAt -- the DELETE response previously serialized
+        // the row with status still 'active', contradicting the list.
+        status: restore ? 'active' : 'deleted',
         deletedAt: restore ? null : sql`clock_timestamp()`, deletedBy: restore ? null : context.userId,
       }).where(and(
         eq(records.tenantId, context.tenantId), eq(records.appId, appId), eq(records.id, id), eq(records.revision, revision),

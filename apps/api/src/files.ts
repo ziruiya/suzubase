@@ -91,7 +91,11 @@ export class FileService {
         return this.schema.writable(tx, context, appId, 'create');
       });
       if (body.length > app.attachmentMaxBytes) {
-        throw new BadRequestException({ file: input.name, message: 'File exceeds the application size limit' });
+        // C6 (U-11): state the app's limit and the file's actual size.
+        throw new BadRequestException({
+          file: input.name, limitBytes: app.attachmentMaxBytes, fileBytes: body.length,
+          message: `File exceeds the application size limit of ${app.attachmentMaxBytes} bytes (this file is ${body.length} bytes)`,
+        });
       }
       if (!app.attachmentTypes.includes(input.type) || !hasSignature(input.type, body)) {
         throw new BadRequestException({ file: input.name, message: 'File type is not allowed or failed its signature check' });
@@ -160,7 +164,11 @@ export class FileService {
         if (!record) throw new NotFoundException('无权限');
       }
       if (body.length > app.attachmentMaxBytes) {
-        throw new BadRequestException({ file: input.name, message: 'File exceeds the application size limit' });
+        // C6 (U-11): state the app's limit and the file's actual size.
+        throw new BadRequestException({
+          file: input.name, limitBytes: app.attachmentMaxBytes, fileBytes: body.length,
+          message: `File exceeds the application size limit of ${app.attachmentMaxBytes} bytes (this file is ${body.length} bytes)`,
+        });
       }
       if (!app.attachmentTypes.includes(input.type) || !hasSignature(input.type, body)) {
         throw new BadRequestException({ file: input.name, message: 'File type is not allowed or failed its signature check' });

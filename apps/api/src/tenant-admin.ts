@@ -1469,9 +1469,15 @@ export class TenantAdminService {
           eq(records.appId, appId), inArray(records.id, ids), this.authorization.recordScope(grant.access, 'view')));
         for (const { id } of seen) visible.add(appId + ':' + id);
       }
+      // D3 (B2B-P3-2, ruling 2026-12-30): a restricted entry carries
+      // ONLY the restricted marker -- no appId. The opaque UUID still
+      // let a queue reader correlate entries to an application they
+      // have no view access to; the queue stays actionable through
+      // the exception row id and the member id, which are not the
+      // application's identifier.
       return { items: rows.map((row) => visible.has(row.appId + ':' + row.recordId)
         ? { ...row, restricted: false }
-        : { ...row, appName: null, recordId: null, recordNo: null, restricted: true }) };
+        : { ...row, appId: null, appName: null, recordId: null, recordNo: null, restricted: true }) };
     });
   }
 

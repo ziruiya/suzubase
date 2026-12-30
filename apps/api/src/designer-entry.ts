@@ -81,6 +81,7 @@ export class DesignerEntryController {
           });
           const field = await this.schemas.addField(context, app.id, parseInput(appHttp.fieldInput, {
             code, name: spec.label.ja, type: spec.type, required: spec.required,
+            ...(spec.searchMode && { searchMode: spec.searchMode }),
             attributes: { labels: spec.label, ...(spec.money && money) },
             options: spec.choices?.map((label, index) => ({ label, value: `opt_${index + 1}` })),
             ...(spec.type === 'autoNumber' && {
